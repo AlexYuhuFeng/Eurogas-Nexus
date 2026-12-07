@@ -72,6 +72,8 @@ x-runtime-environment: &runtime-environment
   FORWARDED_ALLOW_IPS: ${NEXUS_SUBNET_PREFIX:-172.30.58}.10
   # No scraper on a small desk: with no metrics token or network set, /metrics does not exist.
   PROMETHEUS_MULTIPROC_DIR: /run/eurogas-metrics
+  EUROGAS_NEXUS_AI_TIMEOUT_SECONDS: ${EUROGAS_NEXUS_AI_TIMEOUT_SECONDS:-}
+  EUROGAS_NEXUS_AI_DRAFT_TIMEOUT_SECONDS: ${EUROGAS_NEXUS_AI_DRAFT_TIMEOUT_SECONDS:-}
 
 x-logging: &default-logging
   driver: json-file

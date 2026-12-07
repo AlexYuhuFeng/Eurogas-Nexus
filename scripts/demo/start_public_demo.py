@@ -300,8 +300,17 @@ def configure_environment(environ: dict[str, str] | os._Environ) -> list[str]:
         # AI only when the operator supplied a model key.
         "EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED": "true" if llm_key else "false",
         # There is no default model provider (security review M10): the demo names DeepSeek,
-        # the provider its operator supplies a key for.
-        **({"EUROGAS_NEXUS_LLM_BASE_URL": "https://api.deepseek.com"} if llm_key else {}),
+        # the provider its operator supplies a key for, and gives WAN reasoning calls room
+        # beyond the 3 s on-prem default unless the operator overrides it.
+        **(
+            {
+                "EUROGAS_NEXUS_LLM_BASE_URL": "https://api.deepseek.com",
+                "EUROGAS_NEXUS_LLM_PROVIDER_NAME": "DEEPSEEK",
+                "EUROGAS_NEXUS_AI_TIMEOUT_SECONDS": "15",
+            }
+            if llm_key
+            else {}
+        ),
         "EUROGAS_NEXUS_WEB_CLIENT_DIR": str(ROOT / "web"),
         "EUROGAS_NEXUS_RESEARCH_ARTIFACT_ROOT": "/tmp/eurogas-nexus-snapshots",
         # A desk page fires some 28 reads at once. With 3 + 2 connections and the default 5 s

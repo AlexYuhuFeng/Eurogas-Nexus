@@ -42,7 +42,8 @@ BREAK_GLASS_HEADER = "X-Eurogas-Break-Glass"
 PRODUCTION = frozenset({"trial", "release"})
 MIN_BREAK_GLASS_REASON = 20
 
-from eurogas_nexus.application.sock_puppet import (  # noqa: E402
+from eurogas_nexus.application.sock_puppet import (  # noqa: E402, F401 - re-exported
+    cooling_days,
     sock_puppet_refusal,
 )
 

@@ -115,6 +115,7 @@ def _period(rows: list[dict[str, Any]]) -> tuple[str | None, str | None]:
 def check_entsog(client, now: datetime) -> list[DatasetCheck]:
     from eurogas_nexus.ingestion.entsog_transport import EntsogTransportError, fetch_entsog_dataset
     from eurogas_nexus.ingestion.public_sources import (
+        entsog_connectionpoint_placeable,
         entsog_flow_observations_from_json,
         entsog_reference_nodes_from_connectionpoints,
     )
@@ -133,8 +134,10 @@ def check_entsog(client, now: datetime) -> list[DatasetCheck]:
         check = DatasetCheck(f"entsog:{dataset}")
         try:
             # One whole gas day of flows (a few thousand raw rows); a bounded slice of the
-            # reference points. Rows the provider publishes with no value ("not available"
-            # placeholders) are not expected to normalise and are not counted against it.
+            # reference points. Rows the provider publishes without a value (operationaldatas
+            # placeholders) or without a placed map position / marked invalid (connectionpoints
+            # unplaced 0/0 points) are deliberately skipped by the normaliser and are not counted
+            # against its acceptance share.
             whole_day = dataset == "operationaldatas"
             result = fetch_entsog_dataset(
                 client,
@@ -146,24 +149,24 @@ def check_entsog(client, now: datetime) -> list[DatasetCheck]:
             )
             if whole_day:
                 result.require_complete()
+            raw_records: list[dict[str, Any]] = []
             records: list[dict[str, Any]] = []
             rows: list[dict[str, Any]] = []
             for page in result.pages:
-                records += [
-                    r
-                    for r in page.payload.get(key, [])
-                    if isinstance(r, dict) and (not whole_day or _has_value(r.get("value")))
-                ]
-                if dataset == "operationaldatas":
+                page_items = [r for r in page.payload.get(key, []) if isinstance(r, dict)]
+                raw_records += page_items
+                if whole_day:
+                    records += [r for r in page_items if _has_value(r.get("value"))]
                     # As ingestion does: exact numeric text and the response receipt time.
                     rows += normalise(
                         page.numeric_lexeme_payload, observed_at_utc=page.received_at_utc
                     )
                 else:
+                    records += [r for r in page_items if entsog_connectionpoint_placeable(r)]
                     rows += normalise(page.payload)
             check.records, check.normalised = len(records), len(rows)
-            check.missing_fields = _missing(records, EXPECTED_FIELDS[check.dataset])
-            check.sample_sha256 = _sha(records)
+            check.missing_fields = _missing(raw_records, EXPECTED_FIELDS[check.dataset])
+            check.sample_sha256 = _sha(raw_records)
             check.period = _period(rows)
         except (EntsogTransportError, ValueError, RuntimeError) as exc:
             check.error = f"{exc.__class__.__name__}: {exc}"[:300]

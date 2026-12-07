@@ -103,6 +103,8 @@ x-runtime-environment: &runtime-environment
   PROMETHEUS_MULTIPROC_DIR: /run/eurogas-metrics
   EUROGAS_NEXUS_LOG_FORMAT: ${EUROGAS_NEXUS_LOG_FORMAT:-json}
   EUROGAS_NEXUS_OTEL_ENABLED: ${EUROGAS_NEXUS_OTEL_ENABLED:-0}
+  EUROGAS_NEXUS_AI_TIMEOUT_SECONDS: ${EUROGAS_NEXUS_AI_TIMEOUT_SECONDS:-}
+  EUROGAS_NEXUS_AI_DRAFT_TIMEOUT_SECONDS: ${EUROGAS_NEXUS_AI_DRAFT_TIMEOUT_SECONDS:-}
 
 # One JSON log line per record (stderr); Docker rotates the files (5 x 20 MB per container).
 x-logging: &default-logging

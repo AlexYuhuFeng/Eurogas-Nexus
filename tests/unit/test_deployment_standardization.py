@@ -77,8 +77,13 @@ def test_compose_files_forward_timescale_and_ship_timescale_overlays() -> None:
         "EUROGAS_NEXUS_LLM_BASE_URL",
         "EUROGAS_NEXUS_LLM_MODEL",
         "EUROGAS_NEXUS_LLM_PROVIDER_NAME",
+        "EUROGAS_NEXUS_AI_TIMEOUT_SECONDS",
+        "EUROGAS_NEXUS_AI_DRAFT_TIMEOUT_SECONDS",
     ):
         assert key in demo_env, f"{key} missing from deploy/demo/compose.yaml"
+
+    for key in ("EUROGAS_NEXUS_AI_TIMEOUT_SECONDS", "EUROGAS_NEXUS_AI_DRAFT_TIMEOUT_SECONDS"):
+        assert key in runtime["services"]["api"]["environment"]
 
     demo_ts = yaml.safe_load(
         (ROOT / "deploy/demo/compose.timescale.yaml").read_text(encoding="utf-8")
@@ -91,3 +96,87 @@ def test_compose_files_forward_timescale_and_ship_timescale_overlays() -> None:
     )
     for service in ("migrate", "api", "config-check"):
         assert "EUROGAS_NEXUS_TIMESCALE" in small_desk["services"][service]["environment"]
+    for key in ("EUROGAS_NEXUS_AI_TIMEOUT_SECONDS", "EUROGAS_NEXUS_AI_DRAFT_TIMEOUT_SECONDS"):
+        assert key in small_desk["services"]["api"]["environment"]
+
+
+def test_dual_control_reexports_cooling_days() -> None:
+    """GET /api/access/privileged-changes relies on eurogas_nexus.api.dual_control.cooling_days."""
+
+    from eurogas_nexus.api import dual_control
+
+    assert callable(dual_control.cooling_days)
+    assert isinstance(dual_control.cooling_days(), int)
+
+
+def test_entsog_live_validation_excludes_unplaced_zero_zero_connectionpoints(monkeypatch) -> None:
+    """Unplaced (0, 0) ENTSOG points are intentionally skipped and must not fail certification."""
+
+    from datetime import UTC, datetime
+
+    from eurogas_nexus.application.public_source_approval import check_entsog, decide
+    from eurogas_nexus.ingestion import entsog_transport
+    from tests.fixtures.entsog_protocol import connectionpoint, observation, query_result
+
+    placed = [
+        {**connectionpoint(f"ITP-000{i}"), "pointLabel": f"Point {i}"} for i in range(1, 5)
+    ]
+    unplaced = [
+        {**connectionpoint(f"DIS-000{i}"), "pointLabel": f"Unplaced {i}", "tpMapX": 0, "tpMapY": 0}
+        for i in range(1, 15)
+    ]
+
+    def fake_fetch(client, dataset, **kwargs):
+        if dataset == "connectionpoints":
+            return query_result("connectionpoints", placed + unplaced)
+        return query_result("operationaldatas", [observation()])
+
+    monkeypatch.setattr(entsog_transport, "fetch_entsog_dataset", fake_fetch)
+
+    checks = check_entsog(client=object(), now=datetime(2026, 12, 7, 15, 0, tzinfo=UTC))
+    cp_check = next(c for c in checks if c.dataset == "entsog:connectionpoints")
+    assert cp_check.records == len(placed)
+    assert cp_check.normalised == len(placed)
+    assert cp_check.shape_ok is True
+    assert cp_check.sample_ok is True
+    stage, passed = decide(checks, credential_checked=False)
+    assert stage == "live_validated"
+    assert "live_sample_validation" in passed
+
+
+def test_interest_rate_fetch_retries_transient_503_and_succeeds() -> None:
+    """Transient 503 responses from ECB/BoE/NYFed should retry with bounded backoff."""
+
+    from datetime import date
+
+    import httpx
+
+    from scripts.ops import ingest_interest_rates as rates
+
+    csv_body = (
+        "KEY,FREQ,BENCHMARK_ITEM,TIME_PERIOD,OBS_VALUE\n"
+        "EST.B.EU000A2X2A25.WT,B,WT,2026-12-04,2.915\n"
+    )
+    calls = {"count": 0}
+    sleeps: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        if calls["count"] < 3:
+            return httpx.Response(503, headers={"Retry-After": "0.5"}, request=request)
+        return httpx.Response(200, text=csv_body, request=request)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        fixings = rates.fetch(
+            client,
+            "ESTR",
+            date(2026, 12, 1),
+            date(2026, 12, 7),
+            max_attempts=3,
+            sleep=sleeps.append,
+        )
+
+    assert calls["count"] == 3
+    assert sleeps == [0.5, 0.5]
+    assert len(fixings) == 1
+    assert fixings[0].benchmark_id == "ESTR"

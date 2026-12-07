@@ -99,9 +99,16 @@ def test_a_model_key_turns_ai_on_and_an_explicit_choice_wins():
     with_key = {**_required(), "EUROGAS_NEXUS_LLM_API_KEY": "placeholder-not-a-key"}
     start.configure_environment(with_key)
     assert with_key["EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED"] == "true"
-    forced_off = {**with_key, "EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED": "false"}
+    assert with_key["EUROGAS_NEXUS_LLM_PROVIDER_NAME"] == "DEEPSEEK"
+    assert with_key["EUROGAS_NEXUS_AI_TIMEOUT_SECONDS"] == "15"
+    forced_off = {
+        **with_key,
+        "EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED": "false",
+        "EUROGAS_NEXUS_AI_TIMEOUT_SECONDS": "8",
+    }
     start.configure_environment(forced_off)
     assert forced_off["EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED"] == "false"
+    assert forced_off["EUROGAS_NEXUS_AI_TIMEOUT_SECONDS"] == "8"
 
 
 def test_testers_cover_every_role_and_job_function():
