@@ -180,3 +180,31 @@ def test_interest_rate_fetch_retries_transient_503_and_succeeds() -> None:
     assert sleeps == [0.5, 0.5]
     assert len(fixings) == 1
     assert fixings[0].benchmark_id == "ESTR"
+
+
+def test_server_env_template_uses_release_defaults_without_prose_values() -> None:
+    """deploy/runtime/env.server.example must emit valid release KEY=VALUE assignments."""
+
+    text = (ROOT / "deploy/runtime/env.server.example").read_text(encoding="utf-8")
+    lines = [line for line in text.splitlines() if line and not line.startswith("#")]
+    values = dict(line.split("=", 1) for line in lines if "=" in line)
+    assert values["EUROGAS_NEXUS_ENV"] == "release"
+    assert values["EUROGAS_NEXUS_API_PROFILE"] == "release"
+    assert values["EUROGAS_NEXUS_DEMO_MARKS"] == "false"
+    assert values["EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED"] == "false"
+    assert values["EUROGAS_NEXUS_ENABLE_SIMULATED_SOURCES"] == "false"
+    for key, val in values.items():
+        assert "(forced false" not in val, f"{key} contains prose in value: {val!r}"
+
+
+def test_public_source_ingestion_commits_between_sources_to_release_audit_lock() -> None:
+    """ingest_public_sources.py must commit after each source so SEAL_LOCK_KEY never spans HTTP."""
+
+    text = (ROOT / "scripts/ops/ingest_public_sources.py").read_text(encoding="utf-8")
+    loop_block = text.split('for entsog_route in (', 1)[1].split('if selected & {"gie-agsi"', 1)[0]
+    assert "_ingest_entsog_source(" in loop_block
+    assert "session.commit()" in loop_block
+    gie_block = text.split('for gie_route, gie_product, source_name in _gie_plan(', 1)[1].split(
+        'if "eex-ngp" in selected:', 1
+    )[0]
+    assert gie_block.count("session.commit()") >= 3

@@ -9,8 +9,8 @@ pip-audit==2.10.1
 
 # pip-audit -> cachecontrol transitives. They are build/scan-only, but the
 # installed-environment CVE audit sees them, so enforce reviewed patched floors.
-# filelock 3.32.6: CVE-2026-112940, CVE-2026-112913, CVE-2026-112907; fixed 4.2.1.
-filelock>=4.2.1
+# filelock 4.2.1: CVE-2026-144333..144405; fixed 4.3.0+.
+filelock>=4.3.0
 # msgpack 1.2.2: CVE-2026-114613; fixed 1.2.3.
 msgpack>=1.2.3
 

@@ -240,7 +240,28 @@ def _client_scope_vars() -> dict[str, ConfigVar]:
     }
 
 
-def _render_var(var: ConfigVar, *, include_scope_note: bool) -> str:
+#: Explicit profile overrides so `deploy/runtime/env.server.example` carries valid
+#: release-profile defaults rather than development switches.
+PROFILE_VALUE_OVERRIDES: dict[str, dict[str, str]] = {
+    "server": {
+        "EUROGAS_NEXUS_ENV": "release",
+        "EUROGAS_NEXUS_API_PROFILE": "release",
+        "EUROGAS_NEXUS_DEMO_MARKS": "false",
+        "EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED": "false",
+        "EUROGAS_NEXUS_ENABLE_SIMULATED_SOURCES": "false",
+    },
+}
+
+
+def _clean_env_value(raw: str) -> str:
+    """Strip explanatory parenthetical notes from default prose before emitting KEY=VALUE."""
+
+    if " (" in raw and raw.endswith(")"):
+        return raw.split(" (", 1)[0].strip()
+    return raw
+
+
+def _render_var(var: ConfigVar, *, include_scope_note: bool, profile: str = "development") -> str:
     lines = [f"# {var.purpose}"]
     if var.required_when:
         lines.append(f"# Required when: {var.required_when}")
@@ -256,7 +277,12 @@ def _render_var(var: ConfigVar, *, include_scope_note: bool) -> str:
         lines.append("# Secret: inject at deploy time; never commit a real value.")
         lines.append(f"{var.name}=")
     else:
-        value = var.example if var.example is not None else (var.default or "")
+        overrides = PROFILE_VALUE_OVERRIDES.get(profile, {})
+        if var.name in overrides:
+            value = overrides[var.name]
+        else:
+            raw = var.example if var.example is not None else (var.default or "")
+            value = _clean_env_value(raw)
         lines.append(f"{var.name}={value}")
     return "\n".join(lines)
 
@@ -274,7 +300,7 @@ def render(profile: str) -> str:
             var = by_name.get(name)
             if var is None:
                 continue
-            entries.append(_render_var(var, include_scope_note=True))
+            entries.append(_render_var(var, include_scope_note=True, profile=profile))
             placed.add(name)
         if entries:
             blocks.append(f"# --- {section_title} ---\n\n" + "\n\n".join(entries))
@@ -286,7 +312,9 @@ def render(profile: str) -> str:
     ]
     if leftover:
         blocks.append(
-            "\n\n".join(_render_var(var, include_scope_note=True) for var in leftover)
+            "\n\n".join(
+                _render_var(var, include_scope_note=True, profile=profile) for var in leftover
+            )
         )
 
     body = "\n\n".join(blocks)

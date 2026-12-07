@@ -100,7 +100,7 @@ def test_a_model_key_turns_ai_on_and_an_explicit_choice_wins():
     start.configure_environment(with_key)
     assert with_key["EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED"] == "true"
     assert with_key["EUROGAS_NEXUS_LLM_PROVIDER_NAME"] == "DEEPSEEK"
-    assert with_key["EUROGAS_NEXUS_AI_TIMEOUT_SECONDS"] == "15"
+    assert with_key["EUROGAS_NEXUS_AI_TIMEOUT_SECONDS"] == "25"
     forced_off = {
         **with_key,
         "EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED": "false",

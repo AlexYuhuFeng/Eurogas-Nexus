@@ -306,7 +306,7 @@ def configure_environment(environ: dict[str, str] | os._Environ) -> list[str]:
             {
                 "EUROGAS_NEXUS_LLM_BASE_URL": "https://api.deepseek.com",
                 "EUROGAS_NEXUS_LLM_PROVIDER_NAME": "DEEPSEEK",
-                "EUROGAS_NEXUS_AI_TIMEOUT_SECONDS": "15",
+                "EUROGAS_NEXUS_AI_TIMEOUT_SECONDS": "25",
             }
             if llm_key
             else {}

@@ -24,6 +24,21 @@ Isolation can be switched off only with `EUROGAS_NEXUS_PORTFOLIO_ISOLATION=false
 `trial` or `release` environment the API then refuses to start unless the deployment also
 declares `EUROGAS_NEXUS_SINGLE_BOOK_FIRM=true` (one office, no information barrier).
 
+### How trading desks structure books in practice
+
+Books are organised by **legal entity, desk/strategy mandate, and P&L boundary** — not forced
+into single-country geographic silos:
+
+- A single book naturally aggregates multi-hub exposure: for example, a cross-hub location swap
+  (such as ZTP/TTF) belongs to the single strategy/optimization book that owns its P&L and VaR,
+  never split across two geographic books.
+- Physical beach supply, regasified LNG send-out entering the pipeline grid, and virtual-hub
+  hedges (TTF, NBP, THE, ZTP, PEG, PSV) may sit in one integrated portfolio book, or be
+  separated into LNG and pipeline books reconciled via internal transfer deals.
+- Multi-entity firms enforce legal-entity information barriers with `BOOKS:ENTITY:<legal entity>`,
+  while single-entity desks may grant `BOOKS:BOOK:<book id>` per strategy or `BOOKS:*` for
+  firm-wide risk and management oversight.
+
 ## Where it is enforced: one place
 
 The scope is enforced in the ORM layer (`src/eurogas_nexus/db/book_scope.py`), not route by
