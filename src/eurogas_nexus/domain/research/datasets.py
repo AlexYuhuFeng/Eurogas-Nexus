@@ -680,37 +680,49 @@ def _compute_target_value(
         allowed_kinds.add(ObservationKind.SIMULATED)
     delta = _target_delta(target)
     threshold = _utc(origin) + delta
+    # Upper-bound lag window prevents a long holiday or missing gap from silently
+    # labelling a target with a price observed weeks or months in the future.
+    upper_bound = threshold + max(delta * 4, timedelta(days=7))
     series_ids = _target_series_ids(target)
     candidates = [
         record
         for record in records
         if record.series_id in series_ids
         and record.observation_kind in allowed_kinds
-        and _utc(record.observed_at) >= threshold
+        and threshold <= _utc(record.observed_at) <= upper_bound
     ]
     if not candidates:
         return None, [], False
+
+    def _latest_revision(items: list[DatasetEvidenceRecord]) -> DatasetEvidenceRecord:
+        return max(items, key=lambda item: _utc(item.available_at))
+
     if len(series_ids) == 2:
         left_series, right_series = series_ids
-        left = min(
-            (record for record in candidates if record.series_id == left_series),
-            key=lambda record: _utc(record.observed_at),
-            default=None,
-        )
-        right = min(
-            (record for record in candidates if record.series_id == right_series),
-            key=lambda record: _utc(record.observed_at),
-            default=None,
-        )
-        if left is None or right is None:
+        left_by_ts: dict[datetime, list[DatasetEvidenceRecord]] = {}
+        right_by_ts: dict[datetime, list[DatasetEvidenceRecord]] = {}
+        for record in candidates:
+            ts = _utc(record.observed_at)
+            if record.series_id == left_series:
+                left_by_ts.setdefault(ts, []).append(record)
+            elif record.series_id == right_series:
+                right_by_ts.setdefault(ts, []).append(record)
+        common_ts = sorted(set(left_by_ts) & set(right_by_ts))
+        if not common_ts:
             return None, [], False
+        matched_ts = common_ts[0]
+        left = _latest_revision(left_by_ts[matched_ts])
+        right = _latest_revision(right_by_ts[matched_ts])
         value = round(float(left.value) - float(right.value), 4)
         simulated = (
             left.observation_kind is ObservationKind.SIMULATED
             or right.observation_kind is ObservationKind.SIMULATED
         )
         return value, [left.source_reference, right.source_reference], simulated
-    selected = min(candidates, key=lambda record: _utc(record.observed_at))
+    earliest_ts = min(_utc(record.observed_at) for record in candidates)
+    selected = _latest_revision(
+        [record for record in candidates if _utc(record.observed_at) == earliest_ts]
+    )
     return (
         selected.value,
         [selected.source_reference],
@@ -836,6 +848,13 @@ def build_dataset(
                     if (record := chosen.get(series_id)) is not None
                 }
             )
+            contributing_available = [
+                _utc(record.available_at)
+                for chosen in used
+                for series_id in feature.input_dependencies
+                if (record := chosen.get(series_id)) is not None
+            ]
+            row_available_at = max(contributing_available) if contributing_available else origin
             row = {
                 "forecast_origin": origin,
                 "feature_id": feature_id,
@@ -845,7 +864,7 @@ def build_dataset(
                 "is_observed": value is not None,
                 "is_imputed": False,
                 "quality_state": "OBSERVED" if value is not None else "MISSING",
-                "available_at": origin,
+                "available_at": row_available_at,
                 "temporal_integrity": _weakest_integrity(
                     [
                         _feature_temporal_integrity(chosen, feature.input_dependencies)

@@ -153,11 +153,8 @@ def bounded_resample(
             item
             for item in ordered
             if _utc(item.timestamp) <= target_utc
-            and (
-                policy.maximum_carry_seconds == 0
-                or (target_utc - _utc(item.timestamp)).total_seconds()
-                <= policy.maximum_carry_seconds
-            )
+            and (target_utc - _utc(item.timestamp)).total_seconds()
+            <= policy.maximum_carry_seconds
         ]
         if not eligible:
             result.append(None)

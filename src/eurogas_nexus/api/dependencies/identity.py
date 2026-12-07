@@ -68,7 +68,7 @@ IDENTITY_EXEMPT_PREFIXES = CREDENTIAL_EXEMPT_PREFIXES
 #: Threads that resolve credentials at once, beside the request threads (``db/session.py``
 #: counts their connections). Their own limit: a sign-in, a session check or a live stream's
 #: opening never queues behind request threads busy with a long computation.
-IDENTITY_THREADS = 2
+IDENTITY_THREADS = 8
 _IDENTITY_LIMITERS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
@@ -245,7 +245,8 @@ def _authenticate_identity_key(bearer: str) -> AuthenticatedPrincipal:
 
         with get_session_factory()() as session:
             principal = authenticate_identity_bearer(session, bearer)
-            session.commit()
+            if session.info.pop("_identity_dirty", False) or session.dirty:
+                session.commit()
     except IdentityAuthError as exc:
         _audit_auth_failure(exc.code)
         raise HTTPException(
@@ -321,7 +322,8 @@ def _authenticate_session_cookie(request: Request, token: str) -> AuthenticatedP
                 job_functions=tuple(principal.job_functions or ()),
                 office=principal.office,
             )
-            session.commit()
+            if session.info.pop("_identity_dirty", False) or session.dirty:
+                session.commit()
     except HTTPException:
         raise
     except _sqlalchemy_error_type() as exc:

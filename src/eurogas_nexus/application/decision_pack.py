@@ -116,6 +116,24 @@ def load_decision_pack(
         if item.get("snapshot_id")
     }
     resolvable = get_existing_analysis_snapshot_ids(session, cited)
+    remaining = cited - resolvable
+    if remaining:
+        from eurogas_nexus.db.models import DatasetSnapshotRecord, ValuationSnapshotRecord
+
+        val_rows = (
+            session.query(ValuationSnapshotRecord.snapshot_id)
+            .filter(ValuationSnapshotRecord.snapshot_id.in_(remaining))
+            .all()
+        )
+        resolvable |= {row[0] for row in val_rows}
+        remaining = cited - resolvable
+        if remaining:
+            ds_rows = (
+                session.query(DatasetSnapshotRecord.dataset_snapshot_id)
+                .filter(DatasetSnapshotRecord.dataset_snapshot_id.in_(remaining))
+                .all()
+            )
+            resolvable |= {row[0] for row in ds_rows}
     audit_events = list_audit_events_for_resource(session, f"decision_case:{case_id}")
     return build_decision_pack(
         resolved_case, resolvable_snapshots=resolvable, audit_events=audit_events
