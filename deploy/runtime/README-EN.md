@@ -1,8 +1,10 @@
 # Runtime Deployment Bundle
 
-This directory is the committed server-runtime definition used by `Server` and
-`Server` deployments. Operators should use `Deploy-EurogasNexus.ps1`; they
-should not edit or invoke individual Compose services during normal install.
+This directory is the committed server-runtime definition used by `Server`
+deployments. Windows operators should use `Deploy-EurogasNexus.ps1`; Linux operators run
+Docker Compose directly against `compose.yaml` (plus optional `compose.scale.yaml` and/or
+`compose.timescale.yaml`) with an operator-managed `.env` file copied from `env.server.example`.
+Do not edit or invoke individual Compose services outside the documented upgrade/ops commands.
 
 Services: PostgreSQL 16, a one-shot configuration preflight, a one-shot schema check
 (`migrate`: it never upgrades here; it stops the start when the database needs the gated
@@ -74,6 +76,26 @@ The preflight refuses more than one API process without a shared cache. Each pro
 its own live-update poller; the scheduler and the other workers stay single containers (the
 scheduler also holds a database lock), and database upgrades stay the gated step below. Pool
 sizing, what to watch and what happens when Valkey is down: `docs/operations/API_SERVING_AND_SHARED_CACHE.md`.
+
+## Optional TimescaleDB Community Edition
+
+Plain PostgreSQL 16 is the default runtime store (`EUROGAS_NEXUS_TIMESCALE=off`). To enable
+TimescaleDB Community Edition hypertable compression for `raw_payload_archives`, `market_quotes`
+and `market_trades`, overlay `compose.timescale.yaml` (can be combined with `compose.scale.yaml`):
+
+    docker compose -f compose.yaml -f compose.timescale.yaml --env-file .env up -d
+
+This switches `postgres` to `timescale/timescaledb:latest-pg16` and passes
+`EUROGAS_NEXUS_TIMESCALE=require` to `config-check`, `migrate` and `api`. Run the gated database
+upgrade (`upgrade_database.py upgrade`) or `python scripts/ops/timescale.py apply --mode require`
+afterwards, and review the licence and backup/restore requirements in
+`docs/deployment/TIMESCALEDB.md`.
+
+## Provider credentials
+
+In this release stack, third-party provider keys (GIE, EIA, ENTSO-E, LLM) are managed inside the
+encrypted credential store (`Admin -> Data Sources`, encrypted with `EUROGAS_NEXUS_SECRET_KEY`)
+rather than passed as container environment variables in `compose.yaml`.
 
 ## Upgrades and monitoring
 

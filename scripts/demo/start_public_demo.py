@@ -312,6 +312,9 @@ def configure_environment(environ: dict[str, str] | os._Environ) -> list[str]:
         "EUROGAS_NEXUS_DB_POOL_SIZE": "8",
         "EUROGAS_NEXUS_DB_MAX_OVERFLOW": "4",
         "EUROGAS_NEXUS_DB_POOL_TIMEOUT": "15",
+        # The deployment-token path stays closed in the demo (random token generated below);
+        # keep it in service mode so the API starts without a legacy_operator deprecation warning.
+        "EUROGAS_NEXUS_PUBLIC_API_TOKEN_MODE": "service",
         # Testers share accounts (several people on demo.trader, each with a few tabs), and the
         # live-stream cap counts per account: one stream per tab, at most 40 per account here.
         # The product default (8) is one person's tabs. Demo profile only.
@@ -1156,16 +1159,22 @@ def certify_public_sources(factory, now: datetime, environ=os.environ) -> None:
              "--accept-terms", "--json"],
             cwd=ROOT, check=False, capture_output=True, text=True,
         )
+        failure_detail = ""
         try:
-            state = (json.loads(result.stdout).get("results") or [{}])[0].get("state", "unknown")
+            payload = json.loads(result.stdout)
+            entry = (payload.get("results") or [{}])[0]
+            state = entry.get("state", "unknown")
+            failure_detail = str(entry.get("failure") or "").strip()
         except (ValueError, AttributeError):
             state = "not recorded"
+        if result.returncode != 0 and not failure_detail:
+            stderr_lines = (result.stderr or "").strip().splitlines()
+            failure_detail = stderr_lines[-1] if stderr_lines else f"exit {result.returncode}"
         outcome = "success" if result.returncode == 0 else "failed"
         log(
             f"catch-up {system} approval ({reason}): {state} in "
             f"{time.monotonic() - started:.0f}s"
-            + ("" if result.returncode == 0 else
-               f" ({((result.stderr or '').strip().splitlines() or [''])[-1][:200]})")
+            + ("" if result.returncode == 0 else f" ({failure_detail[:200]})")
         )
         with factory() as session:
             session.add(
@@ -1177,8 +1186,11 @@ def certify_public_sources(factory, now: datetime, environ=os.environ) -> None:
                     action=CERTIFY_ACTION,
                     resource=f"provider_certification:{system}",
                     outcome=outcome,
-                    detail=f"source={system}; state={state}; due={reason}; "
-                           f"reason={CERTIFICATION_REASON}",
+                    detail=(
+                        f"source={system}; state={state}; due={reason}; "
+                        f"reason={CERTIFICATION_REASON}"
+                        + (f"; failure={failure_detail[:200]}" if failure_detail else "")
+                    ),
                     event_ts_utc=datetime.now(UTC),
                     source_system="demo-start",
                     human_review_required=False,

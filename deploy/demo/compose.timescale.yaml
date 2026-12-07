@@ -1,0 +1,18 @@
+# Optional TimescaleDB Community Edition overlay for the self-hosted demo stack.
+#
+#   docker compose -f compose.yaml -f compose.timescale.yaml up -d --build
+#
+# Replaces the plain postgres:16-alpine container with TimescaleDB Community Edition on
+# PostgreSQL 16 and sets EUROGAS_NEXUS_TIMESCALE=require so migration 0093 converts
+# raw_payload_archives, market_quotes and market_trades into compressed hypertables
+# (or stops loudly if the extension cannot load).
+#
+# Trade-offs, licence terms and restore requirements: docs/deployment/TIMESCALEDB.md (ADR 39).
+
+services:
+  postgres:
+    image: timescale/timescaledb:latest-pg16
+
+  demo:
+    environment:
+      EUROGAS_NEXUS_TIMESCALE: ${EUROGAS_NEXUS_TIMESCALE:-require}

@@ -22,6 +22,8 @@ x-db-environment: &db-environment
   EUROGAS_NEXUS_DB_FAILOVER_HOSTS: ${EUROGAS_NEXUS_DB_FAILOVER_HOSTS:-}
   # Wait for the database with backoff at start-up instead of failing (seconds).
   EUROGAS_NEXUS_DB_STARTUP_WAIT_SECONDS: ${EUROGAS_NEXUS_DB_STARTUP_WAIT_SECONDS:-60}
+  # Optional TimescaleDB Community Edition mode (off, auto, require); see compose.timescale.yaml.
+  EUROGAS_NEXUS_TIMESCALE: ${EUROGAS_NEXUS_TIMESCALE:-off}
 
 # Object storage for retention archives and offloaded raw pages (docs/compliance/
 # RETENTION_SCHEDULE.md): only the services that write or read them, the scheduler (the daily
@@ -48,6 +50,7 @@ x-migrate-environment: &migrate-environment
   EUROGAS_NEXUS_ENV: release
   EUROGAS_NEXUS_API_PROFILE: release
   EUROGAS_NEXUS_VERSION: ${EUROGAS_NEXUS_VERSION}
+  EUROGAS_NEXUS_TIMESCALE: ${EUROGAS_NEXUS_TIMESCALE:-off}
 
 x-provider-environment: &provider-environment
   <<: *db-environment
