@@ -865,15 +865,16 @@ def get_nwe_balance(
 def post_itp_reconcile(body: dict[str, Any]) -> dict[str, Any]:
     """Run bilateral cross-border ITP flow reconciliation, H/L-gas split & MAD anomaly checks."""
 
+    from collections import defaultdict
+
     from eurogas_nexus.domain.fundamentals.itp_reconciliation import (
         EdgeSpec,
         GasQualityClass,
         PointOperatorKey,
-        RawFlowRecord,
         ReconciliationStrategy,
         SupplyOriginCorridor,
         UnclassifiedPointError,
-        reconcile_bilateral_flows,
+        reconcile_edge_flows,
     )
 
     try:
@@ -907,20 +908,37 @@ def post_itp_reconcile(body: dict[str, Any]) -> dict[str, Any]:
             )
             for e in body.get("edges", [])
         ]
-        records = [
-            RawFlowRecord(
-                channel=PointOperatorKey(
-                    point_key=str(r["point_key"]),
-                    operator_key=str(r["operator_key"]),
-                    direction_key=str(r["direction_key"]),
-                ),
-                gas_day=date.fromisoformat(str(r["gas_day"])),
-                value_gwh_d=float(r["value_gwh_d"]),
+        channel_series: dict[PointOperatorKey, dict[date, float]] = defaultdict(dict)
+        days: list[date] = []
+        for r in body.get("records", []):
+            key = PointOperatorKey(
+                point_key=str(r["point_key"]),
+                operator_key=str(r["operator_key"]),
+                direction_key=str(r["direction_key"]),
             )
-            for r in body.get("records", [])
-        ]
+            day = date.fromisoformat(str(r["gas_day"]))
+            channel_series[key][day] = float(r["value_gwh_d"])
+            days.append(day)
+        if not edges:
+            raise ValueError("edges must be a non-empty list of EdgeSpec definitions")
+        start_day = (
+            date.fromisoformat(str(body["start_day"]))
+            if body.get("start_day")
+            else (min(days) if days else date.today())
+        )
+        end_day = (
+            date.fromisoformat(str(body["end_day"]))
+            if body.get("end_day")
+            else (max(days) if days else start_day)
+        )
         strict = bool(body.get("strict", False))
-        reconciled = reconcile_bilateral_flows(records, edges, strict=strict)
+        reconciled = reconcile_edge_flows(
+            channel_series,
+            edges,
+            start_day=start_day,
+            end_day=end_day,
+            strict=strict,
+        )
     except (KeyError, ValueError, TypeError, UnclassifiedPointError) as exc:
         raise HTTPException(
             status_code=422, detail={"error_code": "itp_reconcile_invalid", "message": str(exc)}

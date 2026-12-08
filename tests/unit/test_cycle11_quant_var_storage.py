@@ -131,3 +131,60 @@ def test_storage_iv_calibration_bid_ask_and_extrinsic_greeks() -> None:
     )
     assert len(greeks) == 4
     assert all("extrinsic_delta_mwh" in g and "extrinsic_gamma_mwh_per_unit" in g for g in greeks)
+
+
+def test_itp_reconcile_api_endpoint(monkeypatch) -> None:
+    """POST /api/fundamentals/itp-reconcile reconciles bilateral flows and rejects empty edges."""
+    from fastapi.testclient import TestClient
+
+    from apps.api.main import create_app
+
+    monkeypatch.setenv("EUROGAS_NEXUS_PUBLIC_API_TOKEN", "test-itp-reconcile-token-32-chars")
+    client = TestClient(create_app())
+    headers = {"X-Eurogas-Api-Key": "test-itp-reconcile-token-32-chars"}
+
+    resp = client.post(
+        "/api/fundamentals/itp-reconcile",
+        headers=headers,
+        json={
+            "edges": [
+                {
+                    "edge_id": "vip-bbl",
+                    "display_name": "VIP BBL",
+                    "from_zone": "TTF",
+                    "to_zone": "NBP",
+                    "gas_quality": "H_GAS",
+                    "corridor": "INTRA_EU",
+                    "strategy": "mean",
+                    "channels": [
+                        {"point_key": "VIP-BBL", "operator_key": "GTS", "direction_key": "exit"},
+                        {"point_key": "VIP-BBL", "operator_key": "BBL", "direction_key": "entry"},
+                    ],
+                }
+            ],
+            "records": [
+                {
+                    "point_key": "VIP-BBL",
+                    "operator_key": "GTS",
+                    "direction_key": "exit",
+                    "gas_day": "2026-12-08",
+                    "value_gwh_d": 120.5,
+                },
+                {
+                    "point_key": "VIP-BBL",
+                    "operator_key": "BBL",
+                    "direction_key": "entry",
+                    "gas_day": "2026-12-08",
+                    "value_gwh_d": 119.5,
+                },
+            ],
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()["data"]
+    assert data["count"] == 1
+    assert data["rows"][0]["reconciled_gwh_d"] == 120.0
+    assert data["rows"][0]["discrepancy_alert"] is False
+
+    bad = client.post("/api/fundamentals/itp-reconcile", headers=headers, json={})
+    assert bad.status_code == 422
