@@ -139,6 +139,11 @@ _SCRIPT_COMMANDS = {
         "backfill_gie_history.py", "--product", "agsi", "--product", "alsi", "--years", "5",
         "--refresh", "--max-windows", "40", "--json",
     ),
+    # Wave 3 free public sources: Gassco, ECMWF forecasts, GIE facilities & LNG tariffs.
+    "src-gassco": ("ingest_gassco.py", "--commit", "--json"),
+    "src-ecmwf": ("ingest_ecmwf_forecasts.py", "--commit", "--json"),
+    "src-gie-facilities": ("ingest_gie_facilities.py", "--commit", "--json"),
+    "src-lng-tariffs": ("refresh_lng_terminal_tariffs.py", "--commit", "--json"),
 }
 
 
@@ -241,6 +246,26 @@ def run_ingestor_attempt(
                 ),
             )
         if not source_args and not script_command:
+            from datetime import timedelta
+
+            from eurogas_nexus.ingestion.enterprise_transport import DEFAULT_CONNECTOR_REGISTRY
+
+            plugin = DEFAULT_CONNECTOR_REGISTRY.get(source_id)
+            if plugin is not None:
+                now_utc = datetime.now(UTC)
+                res = DEFAULT_CONNECTOR_REGISTRY.dispatch(
+                    source_id,
+                    since_utc=now_utc - timedelta(days=1),
+                    until_utc=now_utc,
+                )
+                return IngestionAttemptResult(
+                    succeeded=res.ok,
+                    classification=None if res.ok else FailureCategory.BAD_RESPONSE,
+                    error_message="" if res.ok else f"plugin_connector_failed: {source_id}",
+                    rows_received=res.records_received,
+                    rows_accepted=res.records_normalized,
+                    rows_inserted=res.records_normalized,
+                )
             emit_event(
                 event="ingestion.attempt.unsupported",
                 level="error",

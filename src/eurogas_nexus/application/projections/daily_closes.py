@@ -313,6 +313,28 @@ def _daily_rows(
             if not allowed_sources:
                 return []
 
+        _energy_units = (
+            "EUR/MWh",
+            "GBP/MWh",
+            "USD/MWh",
+            "CAD/MWh",
+            "eur/mwh",
+            "gbp/mwh",
+            "usd/mwh",
+            "EUR/MWH",
+            "GBP/MWH",
+            "USD/MWH",
+            "MWh",
+            "GBp/th",
+            "p/th",
+            "P/TH",
+            "p/therm",
+            "GBp/therm",
+            "GBP/therm",
+            "USD/MMBtu",
+            "EUR/MWh/d",
+            "GBP/MWh/d",
+        )
         query = session.query(
             MarketObservationRecord.product,
             MarketObservationRecord.price,
@@ -326,13 +348,7 @@ def _daily_rows(
             cast(MarketObservationRecord.metadata_json, Text).label("metadata_text"),
             MarketObservationRecord.period_start_utc,
             MarketObservationRecord.period_end_utc,
-        ).filter(
-            or_(
-                func.upper(MarketObservationRecord.unit).like("%MWH%"),
-                func.upper(MarketObservationRecord.unit).like("%/TH"),
-                func.upper(MarketObservationRecord.unit).like("%THERM%"),
-            )
-        )
+        ).filter(MarketObservationRecord.unit.in_(_energy_units))
         if allowed_sources is not None:
             query = query.filter(MarketObservationRecord.source_system.in_(allowed_sources))
         # SQLite stores these timestamps without an offset; compare like with like.

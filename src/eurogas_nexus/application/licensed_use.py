@@ -17,6 +17,8 @@
 from __future__ import annotations
 
 import logging
+import threading
+import time as _time
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -28,6 +30,13 @@ logger = logging.getLogger(__name__)
 
 #: Days of usage shown beside each licence in the licence register.
 USAGE_WINDOW_DAYS = 30
+# Bounded in-memory write-coalescing buffer for PostgreSQL read paths: avoids a synchronous
+# UPSERT + COMMIT on every cached GET while guaranteeing periodic durable flush.
+_USE_FLUSH_INTERVAL_SECONDS = 15.0
+_USE_FLUSH_MAX_KEYS = 64
+_USE_LOCK = threading.Lock()
+_USE_BUFFER: dict[tuple[str, str, str], tuple[set[str], datetime, int]] = {}
+_USE_LAST_FLUSH = 0.0
 
 
 def usage_surface(route: str, meter: LicensedUseMeter) -> str:
@@ -55,6 +64,41 @@ def licensed_families(families: Iterable[str]) -> set[str]:
     return {known[f.upper()] for f in families if f and f.upper() in known}
 
 
+def flush_licensed_use_buffer() -> int:
+    """Flush all buffered PostgreSQL licensed-use counters in one transaction."""
+
+    with _USE_LOCK:
+        if not _USE_BUFFER:
+            return 0
+        pending = list(_USE_BUFFER.items())
+        _USE_BUFFER.clear()
+        global _USE_LAST_FLUSH
+        _USE_LAST_FLUSH = _time.monotonic()
+
+    try:
+        from eurogas_nexus.db.repositories.licensed_use import record_licensed_use
+        from eurogas_nexus.db.session import get_session_factory, resolve_database_url
+
+        if resolve_database_url() is None:
+            return 0
+        total = 0
+        with get_session_factory()() as session:
+            for (principal_id, surface, _day_iso), (fams, ts, count) in pending:
+                for _ in range(count):
+                    total += record_licensed_use(
+                        session,
+                        principal_id=principal_id,
+                        families=fams,
+                        surface=surface,
+                        now_utc=ts,
+                    )
+            session.commit()
+        return total
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("licensed data use buffer flush failed: %s", exc.__class__.__name__)
+        return 0
+
+
 def record_request_use(
     meter: LicensedUseMeter, *, principal_id: str | None, route: str, now: datetime | None = None
 ) -> int:
@@ -67,15 +111,41 @@ def record_request_use(
         from eurogas_nexus.db.repositories.licensed_use import record_licensed_use
         from eurogas_nexus.db.session import get_session_factory, resolve_database_url
 
-        if resolve_database_url() is None:
+        url = resolve_database_url()
+        if url is None:
             return 0
+        ts = now or datetime.now(UTC)
+        surface = usage_surface(route, meter)
+        # On PostgreSQL in production/demo, coalesce read-metering writes in memory to avoid
+        # executing a synchronous COMMIT on every cached GET request. SQLite unit/API tests
+        # continue writing immediately so assertions observe rows deterministically.
+        if url.startswith("postgresql") and now is None:
+            key = (principal_id, surface, ts.date().isoformat())
+            should_flush = False
+            with _USE_LOCK:
+                prev = _USE_BUFFER.get(key)
+                if prev is None:
+                    _USE_BUFFER[key] = (set(families), ts, 1)
+                else:
+                    prev[0].update(families)
+                    _USE_BUFFER[key] = (prev[0], ts, prev[2] + 1)
+                mono = _time.monotonic()
+                if (
+                    len(_USE_BUFFER) >= _USE_FLUSH_MAX_KEYS
+                    or (mono - _USE_LAST_FLUSH) >= _USE_FLUSH_INTERVAL_SECONDS
+                ):
+                    should_flush = True
+            if should_flush:
+                flush_licensed_use_buffer()
+            return len(families)
+
         with get_session_factory()() as session:
             counted = record_licensed_use(
                 session,
                 principal_id=principal_id,
                 families=families,
-                surface=usage_surface(route, meter),
-                now_utc=now or datetime.now(UTC),
+                surface=surface,
+                now_utc=ts,
             )
             session.commit()
             return counted

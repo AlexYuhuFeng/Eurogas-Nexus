@@ -59,7 +59,7 @@ class ExecutableConnector(Protocol):
 
 @dataclass(frozen=True)
 class PrefillHandoffReceipt:
-    """Acknowledgement returned by an ETRM / N-Trade adapter after receiving a pre-fill."""
+    """Acknowledgement returned by an ETRM / Enuit ENTRADE adapter after receiving a pre-fill."""
 
     system_name: str
     idempotency_key: str
@@ -70,7 +70,7 @@ class PrefillHandoffReceipt:
 
 @runtime_checkable
 class PortfolioSyncAdapter(Protocol):
-    """Standard ETRM / N-Trade integration bridge contract."""
+    """Standard ETRM / Enuit ENTRADE integration bridge contract."""
 
     system_name: str
 

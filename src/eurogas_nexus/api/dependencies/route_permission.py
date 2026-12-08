@@ -31,11 +31,11 @@ from eurogas_nexus.security.permissions import (
 
 PRINCIPAL_HEADER = "X-Eurogas-Principal"
 _AUDIT_READ_PATHS = frozenset({"/api/audit", "/api/audit/verify"})
-# Risk/middle-office read-only analytical endpoints that REVIEWER (e.g. demo.risk)
-# may access via fine-grained ``analysis.query`` without needing front-office write rights.
-_ANALYSIS_QUERY_GOVERNED_PATHS = frozenset(
+# Deterministic risk/middle-office read/valuation endpoints that REVIEWER (e.g. demo.risk)
+# may access via fine-grained ``risk.limits.read`` + ``review.record`` without granting
+# paid LLM spend authority (``analysis.query``) or front-office write rights.
+_RISK_ANALYTICS_GOVERNED_PATHS = frozenset(
     {
-        "/api/analysis/query",
         "/api/reports/portfolio",
         "/api/research/cash-valuation",
         "/api/research/spreads/evaluate",
@@ -80,8 +80,14 @@ def _allows_capability_override(request: Request, identity, permission: Permissi
 
     path = request.url.path
     method = request.method.upper()
-    if permission is Permission.GOVERNED and path in _ANALYSIS_QUERY_GOVERNED_PATHS:
-        return authorize(identity, FinePermission.ANALYSIS_QUERY).allowed
+    if permission is Permission.GOVERNED and path in _RISK_ANALYTICS_GOVERNED_PATHS:
+        return (
+            authorize(identity, FinePermission.ANALYSIS_QUERY).allowed
+            or (
+                authorize(identity, FinePermission.RISK_LIMITS_READ).allowed
+                and authorize(identity, FinePermission.REVIEW_RECORD).allowed
+            )
+        )
     if (
         permission is Permission.GOVERNED
         and method == "PUT"

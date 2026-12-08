@@ -69,6 +69,7 @@ PYTHON_INFRA_CLIENTS = re.compile(
 )
 ALLOWED_PYTHON_CLIENTS: dict[str, str] = {
     "pg8000": "ADR Decision 2: the PostgreSQL driver",
+    "psycopg": "ADR Decision 2: C-accelerated PostgreSQL driver (psycopg3) & native COPY",
     "sqlalchemy": "ADR Decision 2: the PostgreSQL access layer",
     "alembic": "ADR Decision 2: schema migrations",
     "valkey": "ADR Decision 40: shared cache client (optional)",
