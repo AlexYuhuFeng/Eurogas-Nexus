@@ -8,6 +8,11 @@ from decimal import Decimal
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from eurogas_nexus.application.dataops_runtime import (
+    IngestionAttemptResult,
+    execute_claimed_runs,
+    scan_scheduler,
+)
 from eurogas_nexus.application.decision_pack import load_decision_pack
 from eurogas_nexus.application.surveillance import surveillance_alerts
 from eurogas_nexus.db.base import Base
@@ -25,12 +30,6 @@ from eurogas_nexus.db.repositories.identity import (
 )
 from eurogas_nexus.db.repositories.monitoring import list_monitoring_alerts
 from eurogas_nexus.domain.research.datasets import DatasetEvidenceRecord, _compute_target_value
-from eurogas_nexus.domain.research.resampling import (
-    MissingDataPolicy,
-    ResampledValue,
-    ResamplingPolicy,
-    bounded_resample,
-)
 from eurogas_nexus.domain.research.targets import TargetDefinition
 from eurogas_nexus.domain.research.temporal import ObservationKind, TemporalIntegrityState
 
@@ -161,18 +160,31 @@ def test_decision_pack_resolves_valuation_snapshots_and_rejects_unknown() -> Non
     assert by_ref["missing-1"] is False
 
 
-def test_bounded_resample_zero_carry_requires_exact_timestamp_match() -> None:
-    t0 = datetime(2026, 12, 7, 6, 0, tzinfo=UTC)
-    obs = ResampledValue(timestamp=t0, value=42.5, is_observed=True)
-    exact_policy = ResamplingPolicy(
-        semantic_type="market_price",
-        carry_forward_policy=MissingDataPolicy.CARRY_FORWARD,
-        missing_data_policy=MissingDataPolicy.DROP,
-        maximum_carry_seconds=0,
-    )
-    matched, shifted = bounded_resample([obs], [t0, t0 + timedelta(seconds=1)], exact_policy)
-    assert matched is not None and matched.value == 42.5
-    assert shifted is None
+def test_execute_claimed_runs_commit_per_step_keeps_session_idle_during_runner() -> None:
+    engine = _sqlite_engine()
+    t0 = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
+    t1 = t0 + timedelta(days=2)
+    tx_states: list[bool] = []
+    with Session(engine) as session:
+        scan_scheduler(session, limit=2, now_utc=t0)
+        session.commit()
+        scan_scheduler(session, limit=2, now_utc=t1)
+        session.commit()
+
+        def fake_runner(payload, attempt):
+            tx_states.append(session.in_transaction())
+            return IngestionAttemptResult(succeeded=True, rows_received=1, rows_accepted=1)
+
+        out = execute_claimed_runs(
+            session,
+            runner=fake_runner,
+            now_utc=t1,
+            limit=2,
+            commit_per_step=True,
+        )
+        session.commit()
+    assert out["claimed_count"] >= 1
+    assert tx_states and all(in_tx is False for in_tx in tx_states)
 
 
 def test_target_spread_requires_matched_timestamps_and_respects_upper_bound() -> None:

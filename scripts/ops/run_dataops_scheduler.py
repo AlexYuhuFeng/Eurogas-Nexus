@@ -841,6 +841,7 @@ def _iteration(
                 runner=attempt_runner,
                 limit=run_limit,
                 now_utc=now_utc,
+                commit_per_step=True,
             )
             session.commit()
         # CP-13: ingestions that wrote rows mark their input class pending; a debounced

@@ -695,7 +695,13 @@ def _compute_target_value(
         return None, [], False
 
     def _latest_revision(items: list[DatasetEvidenceRecord]) -> DatasetEvidenceRecord:
-        return max(items, key=lambda item: _utc(item.available_at))
+        epoch_min = datetime.min.replace(tzinfo=UTC)
+        return max(
+            items,
+            key=lambda item: (
+                _utc(item.available_at) if item.available_at is not None else epoch_min
+            ),
+        )
 
     if len(series_ids) == 2:
         left_series, right_series = series_ids
@@ -853,6 +859,7 @@ def build_dataset(
                 for chosen in used
                 for series_id in feature.input_dependencies
                 if (record := chosen.get(series_id)) is not None
+                and record.available_at is not None
             ]
             row_available_at = max(contributing_available) if contributing_available else origin
             row = {
