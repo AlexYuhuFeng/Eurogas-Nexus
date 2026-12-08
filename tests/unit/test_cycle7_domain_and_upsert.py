@@ -316,3 +316,84 @@ def test_revision_safe_upsert_batches_prefetch_and_preserves_revision_semantics(
                 [initial_rows[0], initial_rows[0]],
                 revisions=policy,
             )
+
+
+def test_public_prices_store_latest_quotes_deletes_and_reinserts_on_timestamp_change() -> None:
+    """Moving a latest quote across a TimescaleDB chunk boundary must DELETE+INSERT, not UPDATE."""
+
+    from eurogas_nexus.application.public_prices import _store_latest_quotes
+    from eurogas_nexus.db.models import MarketObservationRecord, MarketQuoteRecord
+    from eurogas_nexus.domain.publications.public_prices import DAY_AHEAD, PricePoint
+
+    engine = create_engine("sqlite://")
+    MarketQuoteRecord.__table__.create(engine)
+    MarketObservationRecord.__table__.create(engine)
+
+    day1 = PricePoint(
+        series="mibgas:pvb-da",
+        hub="PVB",
+        tenor=DAY_AHEAD,
+        kind="daily_price",
+        name="MIBGAS daily price",
+        day=date(2026, 12, 6),
+        delivery_start=date(2026, 12, 7),
+        delivery_end=date(2026, 12, 8),
+        value=84.62,
+        unit="EUR/MWh",
+        status="final",
+    )
+    day2 = PricePoint(
+        series="mibgas:pvb-da",
+        hub="PVB",
+        tenor=DAY_AHEAD,
+        kind="daily_price",
+        name="MIBGAS daily price",
+        day=date(2026, 12, 7),
+        delivery_start=date(2026, 12, 8),
+        delivery_end=date(2026, 12, 9),
+        value=75.39,
+        unit="EUR/MWh",
+        status="final",
+    )
+
+    with Session(engine) as session:
+        _store_latest_quotes(
+            session,
+            [day1],
+            family="MIBGAS",
+            publication_id="mibgas-prices",
+            publisher="MIBGAS",
+            consent_publisher=None,
+            document_url="https://example.invalid/mibgas.csv",
+            now=datetime(2026, 12, 7, 1, 0, tzinfo=UTC),
+        )
+        session.commit()
+
+        statements: list[str] = []
+
+        @event.listens_for(engine, "before_cursor_execute")
+        def _record_sql(_conn, _cursor, statement, _params, _ctx, _many):
+            statements.append(statement.lstrip().upper())
+
+        try:
+            _store_latest_quotes(
+                session,
+                [day2],
+                family="MIBGAS",
+                publication_id="mibgas-prices",
+                publisher="MIBGAS",
+                consent_publisher=None,
+                document_url="https://example.invalid/mibgas.csv",
+                now=datetime(2026, 12, 8, 1, 0, tzinfo=UTC),
+            )
+            session.commit()
+        finally:
+            event.remove(engine, "before_cursor_execute", _record_sql)
+
+        assert any(s.startswith("DELETE FROM MARKET_QUOTES") for s in statements)
+        assert any(s.startswith("INSERT INTO MARKET_QUOTES") for s in statements)
+        assert not any(s.startswith("UPDATE MARKET_QUOTES") for s in statements)
+        row = session.get(MarketQuoteRecord, "pub:mibgas:pvb-da")
+        assert row is not None
+        assert row.last_price == pytest.approx(75.39)
+        assert row.source_record_id == "2026-12-07"

@@ -78,11 +78,14 @@ def test_single_header_nexus_bearer_authenticates_in_release_profile(
         session.commit()
     engine.dispose()
 
+    from eurogas_nexus.core.config import get_settings
+
     monkeypatch.setenv("RUNTIME_STORE_DATABASE_URL", db_url)
     monkeypatch.setenv("EUROGAS_NEXUS_API_PROFILE", "release")
     monkeypatch.setenv("EUROGAS_NEXUS_ENV", "release")
     monkeypatch.setenv("EUROGAS_NEXUS_PUBLIC_API_TOKEN", "separate-static-deployment-token-123456")
     monkeypatch.setenv("EUROGAS_NEXUS_LOCAL_ACCOUNTS", "on")
+    get_settings.cache_clear()
     dispose_cached_engines()
     try:
         with TestClient(create_app()) as client:
@@ -98,6 +101,8 @@ def test_single_header_nexus_bearer_authenticates_in_release_profile(
             )
             assert bad_resp.status_code == 403
     finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
         dispose_cached_engines()
 
 

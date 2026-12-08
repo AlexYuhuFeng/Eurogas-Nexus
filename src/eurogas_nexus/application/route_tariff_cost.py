@@ -49,6 +49,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from eurogas_nexus.domain.market.fx_forward import Delivery
+from eurogas_nexus.domain.market.units import ENERGY_UNITS_PER_MWH
 from eurogas_nexus.domain.route_cost.tariff_units import per_mwh
 from eurogas_nexus.domain.tariffs import precedence
 
@@ -924,8 +925,6 @@ MARGINAL_PRODUCT = {
     "month": "MONTHLY",
     "quarter": "QUARTERLY",
 }
-#: Exact ISO / ICE NBP thermal conversion factor (1 therm = 29.307107 kWh = 0.029307107 MWh).
-_MWH_PER_THERM = 0.029307107
 #: Register rows for flow-based charges: a commodity charge per MWh flowed, and fuel gas (gas
 #: in kind) as a share of the gas flowed. Entered as ``capacity_product`` COMMODITY or FUEL.
 COMMODITY_PRODUCT, FUEL_PRODUCT = "COMMODITY", "FUEL"
@@ -1040,12 +1039,13 @@ def _parse_flow_unit(unit: str) -> tuple[str, float] | None:
         base_ccy, ccy_scale = "EUR", 0.01
     else:
         base_ccy, ccy_scale = raw_ccy.upper(), 1.0
+    therms_per_mwh = float(ENERGY_UNITS_PER_MWH["therm"])
     per_scale = {
         "MWH": 1.0,
         "KWH": 1000.0,
-        "TH": 1.0 / _MWH_PER_THERM,
-        "THERM": 1.0 / _MWH_PER_THERM,
-        "THERMS": 1.0 / _MWH_PER_THERM,
+        "TH": therms_per_mwh,
+        "THERM": therms_per_mwh,
+        "THERMS": therms_per_mwh,
     }.get(raw_per.upper())
     if per_scale is None:
         return None
