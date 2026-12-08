@@ -386,6 +386,7 @@ DEFERRED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/research/datasets/{dataset_snapshot_id}/quality",
         "/api/research/features",
         "/api/research/features/{feature_id}",
+        "/api/research/forecasts/external",
         "/api/research/targets",
         "/api/research/targets/{target_id}",
     }

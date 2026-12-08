@@ -354,7 +354,13 @@ class DatasetBuildResult:
             return []
 
         def observed_at(row: dict[str, Any]) -> datetime | None:
-            for key in ("observed_at", "available_at", "event_time_utc", "observed_at_utc"):
+            for key in (
+                "forecast_origin",
+                "observed_at",
+                "available_at",
+                "event_time_utc",
+                "observed_at_utc",
+            ):
                 value = row.get(key)
                 if isinstance(value, str):
                     try:

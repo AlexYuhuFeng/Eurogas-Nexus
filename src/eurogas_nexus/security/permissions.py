@@ -443,6 +443,7 @@ ROUTE_PERMISSIONS: tuple[tuple[str, Permission], ...] = (
     ("/api/research/datasets/validate", Permission.GOVERNED),
     ("/api/research/datasets/{dataset_snapshot_id}/export", Permission.GOVERNED),
     ("/api/research/datasets/{dataset_snapshot_id}/download", Permission.GOVERNED),
+    ("/api/research/forecasts/external", Permission.READ),
     # --- compute / persistence families: policy-gated decision support ---
     ("/api/optimization/", Permission.GOVERNED),
     ("/api/research/", Permission.GOVERNED),
@@ -456,6 +457,7 @@ METHOD_ROUTE_PERMISSIONS: tuple[tuple[str, str, Permission], ...] = (
     ("PATCH", "/api/functional-models/{model_id}", Permission.REVIEW),
     ("POST", "/api/market/nwe-balance", Permission.GOVERNED),
     ("POST", "/api/research/datasets", Permission.GOVERNED),
+    ("POST", "/api/research/forecasts/external", Permission.GOVERNED),
     ("POST", "/api/analysis-snapshots", Permission.GOVERNED),
     ("POST", "/api/decision-cases", Permission.GOVERNED),
     ("POST", "/api/reports/market", Permission.GOVERNED),

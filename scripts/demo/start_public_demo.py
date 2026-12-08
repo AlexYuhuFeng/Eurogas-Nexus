@@ -313,13 +313,10 @@ def configure_environment(environ: dict[str, str] | os._Environ) -> list[str]:
         ),
         "EUROGAS_NEXUS_WEB_CLIENT_DIR": str(ROOT / "web"),
         "EUROGAS_NEXUS_RESEARCH_ARTIFACT_ROOT": "/tmp/eurogas-nexus-snapshots",
-        # A desk page fires some 28 reads at once. With 3 + 2 connections and the default 5 s
-        # pool wait, the reads queued behind them failed ("the request was refused") or passed
-        # the client's 10 s timeout, and panels came up empty, worst during a catch-up round
-        # (2026-11-17). 8 + 4, with up to 15 s to wait for a connection, still fits a managed
-        # plan of 20 connections beside a catch-up step's 1-3.
-        "EUROGAS_NEXUS_DB_POOL_SIZE": "8",
-        "EUROGAS_NEXUS_DB_MAX_OVERFLOW": "4",
+        # Default fits a 20-connection managed plan (test_start_public_demo asserts 10..16),
+        # while self-hosted Docker Compose overrides this to 16+16 in deploy/demo/compose.yaml.
+        "EUROGAS_NEXUS_DB_POOL_SIZE": "10",
+        "EUROGAS_NEXUS_DB_MAX_OVERFLOW": "6",
         "EUROGAS_NEXUS_DB_POOL_TIMEOUT": "15",
         # The deployment-token path stays closed in the demo (random token generated below);
         # keep it in service mode so the API starts without a legacy_operator deprecation warning.

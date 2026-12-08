@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -356,15 +356,27 @@ def ingest_ticks(
     _check_jumps(session, quote_rows)
     if trade_rows:
         ids = [row["trade_id"] for row in trade_rows]
-        held = {value for (value,) in session.query(MarketTradeRecord.trade_id)
-                .filter(MarketTradeRecord.trade_id.in_(ids))}
+        min_traded = min(row["traded_at_utc"] for row in trade_rows) - timedelta(days=1)
+        held = {
+            value
+            for (value,) in session.query(MarketTradeRecord.trade_id).filter(
+                MarketTradeRecord.traded_at_utc >= min_traded,
+                MarketTradeRecord.trade_id.in_(ids),
+            )
+        }
         fresh = [row for row in trade_rows if row["trade_id"] not in held]
         if fresh:
             session.execute(insert(MarketTradeRecord), fresh)
     if quote_rows:
         ids = [row["quote_id"] for row in quote_rows]
-        held = {value for (value,) in session.query(MarketQuoteRecord.quote_id)
-                .filter(MarketQuoteRecord.quote_id.in_(ids))}
+        min_observed = min(row["observed_at_utc"] for row in quote_rows) - timedelta(days=1)
+        held = {
+            value
+            for (value,) in session.query(MarketQuoteRecord.quote_id).filter(
+                MarketQuoteRecord.observed_at_utc >= min_observed,
+                MarketQuoteRecord.quote_id.in_(ids),
+            )
+        }
         fresh_quotes = [row for row in quote_rows if row["quote_id"] not in held]
         if fresh_quotes:
             session.execute(insert(MarketQuoteRecord), fresh_quotes)

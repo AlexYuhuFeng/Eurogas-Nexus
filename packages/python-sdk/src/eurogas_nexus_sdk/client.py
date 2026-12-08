@@ -322,6 +322,47 @@ class _DatasetsNamespace(_SyncNamespace):
         resp.raise_for_status()
         return resp.content
 
+    def publish_external_forecasts(
+        self,
+        *,
+        model_provider: str,
+        model_version: str,
+        points: Sequence[dict[str, Any]],
+        source_system: str = "EXTERNAL_QUANT",
+        dataset_snapshot_id: str | None = None,
+        timeout: float = 30.0,
+    ) -> SdkResult[dict[str, Any]]:
+        payload: dict[str, Any] = {
+            "model_provider": model_provider,
+            "model_version": model_version,
+            "source_system": source_system,
+            "points": list(points),
+        }
+        if dataset_snapshot_id is not None:
+            payload["dataset_snapshot_id"] = dataset_snapshot_id
+        data, meta = self._client.post_envelope(
+            "research/forecasts/external", payload, timeout=timeout
+        )
+        return SdkResult(data=dict(data), meta=meta)
+
+    def list_external_forecasts(
+        self,
+        *,
+        series_id: str | None = None,
+        entity_id: str | None = None,
+        model_provider: str | None = None,
+        limit: int = 100,
+    ) -> SdkResult[list[dict[str, Any]]]:
+        params: dict[str, Any] = {"limit": limit}
+        if series_id is not None:
+            params["series_id"] = series_id
+        if entity_id is not None:
+            params["entity_id"] = entity_id
+        if model_provider is not None:
+            params["model_provider"] = model_provider
+        data, meta = self._client.get_envelope("research/forecasts/external", params=params)
+        return SdkResult(data=list(data), meta=meta)
+
 
 class _StreamNamespace(_SyncNamespace):
     """Server-sent event streams with automatic ``Last-Event-ID`` reconnect."""
@@ -700,6 +741,49 @@ class _AsyncDatasetsNamespace(_AsyncNamespace):
         )
         resp.raise_for_status()
         return resp.content
+
+    async def publish_external_forecasts(
+        self,
+        *,
+        model_provider: str,
+        model_version: str,
+        points: Sequence[dict[str, Any]],
+        source_system: str = "EXTERNAL_QUANT",
+        dataset_snapshot_id: str | None = None,
+        timeout: float = 30.0,
+    ) -> SdkResult[dict[str, Any]]:
+        payload: dict[str, Any] = {
+            "model_provider": model_provider,
+            "model_version": model_version,
+            "source_system": source_system,
+            "points": list(points),
+        }
+        if dataset_snapshot_id is not None:
+            payload["dataset_snapshot_id"] = dataset_snapshot_id
+        data, meta = await self._client.post_envelope(
+            "research/forecasts/external", payload, timeout=timeout
+        )
+        return SdkResult(data=dict(data), meta=meta)
+
+    async def list_external_forecasts(
+        self,
+        *,
+        series_id: str | None = None,
+        entity_id: str | None = None,
+        model_provider: str | None = None,
+        limit: int = 100,
+    ) -> SdkResult[list[dict[str, Any]]]:
+        params: dict[str, Any] = {"limit": limit}
+        if series_id is not None:
+            params["series_id"] = series_id
+        if entity_id is not None:
+            params["entity_id"] = entity_id
+        if model_provider is not None:
+            params["model_provider"] = model_provider
+        data, meta = await self._client.get_envelope(
+            "research/forecasts/external", params=params
+        )
+        return SdkResult(data=list(data), meta=meta)
 
 
 class AsyncNexusClient:

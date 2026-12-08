@@ -68,7 +68,7 @@ KEEPER_INTERVAL_SECONDS = 15.0
 #: Minimum seconds between keeper-initiated refreshes for watermark-only staleness.
 MIN_KEEPER_REFRESH_SECONDS = 30.0
 #: Background computations at once (each holds a database connection).
-REFRESH_WORKERS = 1
+REFRESH_WORKERS = 4
 
 FRESH = "fresh"
 REFRESHING = "refreshing"

@@ -18,7 +18,8 @@ books. Nothing here trades, nominates or settles.
 from __future__ import annotations
 
 import threading
-from typing import Literal
+from datetime import UTC, datetime
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
@@ -110,13 +111,33 @@ def _editor_for(principal):
     return governed_model("report_editor", api_key=api_key, budget=EDITOR_CALL)
 
 
+_BALANCE_CACHE_TTL_SECONDS = 60.0
+_BALANCE_CACHE: dict[tuple[str, str], tuple[float, Any]] = {}
+_BALANCE_CACHE_LOCK = threading.RLock()
+
+
 def balance_reader():
-    """The NW Europe balance page's own read, for the report's balance section."""
+    """The NW Europe balance page's own read, for the report's balance section (60 s TTL)."""
+
+    import time
 
     from eurogas_nexus.api.routes.public.fundamentals import get_nwe_balance
+    from eurogas_nexus.db.session import resolve_database_url
 
+    cache_key = (resolve_database_url(), datetime.now(UTC).date().isoformat())
+    now_mono = time.monotonic()
+    with _BALANCE_CACHE_LOCK:
+        cached = _BALANCE_CACHE.get(cache_key)
+        if cached is not None and (now_mono - cached[0]) < _BALANCE_CACHE_TTL_SECONDS:
+            return cached[1]
     response = get_nwe_balance(None, days=14, history_days=400, format="json")
-    return response.get("data") if isinstance(response, dict) else None
+    data = response.get("data") if isinstance(response, dict) else None
+    if data is not None:
+        with _BALANCE_CACHE_LOCK:
+            _BALANCE_CACHE[cache_key] = (time.monotonic(), data)
+            if len(_BALANCE_CACHE) > 8:
+                _BALANCE_CACHE.pop(next(iter(_BALANCE_CACHE)))
+    return data
 
 
 def _unavailable(exc: Exception) -> HTTPException:
@@ -141,7 +162,7 @@ def _probe_pool():
         if _PROBE_POOL is None:
             from concurrent.futures import ThreadPoolExecutor
 
-            _PROBE_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="report-probe")
+            _PROBE_POOL = ThreadPoolExecutor(max_workers=6, thread_name_prefix="report-probe")
         return _PROBE_POOL
 
 
