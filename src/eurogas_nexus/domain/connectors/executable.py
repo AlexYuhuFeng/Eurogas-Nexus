@@ -7,7 +7,7 @@ versioned contracts rather than tightly coupling heavy ML or ETRM lifecycles int
 1. :class:`ExecutableConnector` — runnable data-source plugins discovered via the
    ``eurogas_nexus.connectors`` entry-point group (Kpler, ICE, EEX, Gassco, etc.).
 2. :class:`PortfolioSyncAdapter` — loosely-coupled ETRM integration contract implemented
-   by ``EurogasETRM`` or a thin ``N-Trade`` / Endur / Allegro adapter (inbound trade &
+   by ``EurogasETRM`` or a thin Enuit ENTRADE / Endur / Allegro adapter (inbound trade &
    position sync + stateless Pre-fill hand-off).
 3. :class:`ExternalForecastPoint` / :class:`ExternalForecastBatch` — probabilistic
    forecast ingestion contract (``P10``/``P50``/``P90`` + scoring metadata) published by

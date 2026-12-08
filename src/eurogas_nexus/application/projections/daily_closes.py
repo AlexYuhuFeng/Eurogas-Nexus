@@ -6,6 +6,8 @@ applied for the caller (an API request or an explicit worker caller).
 
 from __future__ import annotations
 
+import threading
+import time as _time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -15,6 +17,22 @@ from typing import Any
 from eurogas_nexus.application.caller import caller_of
 from eurogas_nexus.application.projections.market_reads import filter_entitled_rows
 from eurogas_nexus.domain.ontology.identity import resolve_hub
+
+# Short single-flight cache for PostgreSQL deployments so concurrent desk endpoints
+# (/api/desk/today, /api/research/spreads/board) do not run 16 simultaneous 150k-row
+# scans over the single CPython GIL on cold boot. Bypassed on SQLite (unit tests).
+_DAILY_ROWS_TTL_SECONDS = 15.0
+_DAILY_ROWS_CACHE: dict[tuple[Any, ...], tuple[float, list[dict[str, Any]]]] = {}
+_DAILY_ROWS_LOCKS: dict[tuple[Any, ...], threading.Lock] = {}
+_DAILY_ROWS_GUARD = threading.Lock()
+
+
+def clear_daily_rows_cache() -> None:
+    """Clear the process-local ``daily_rows`` single-flight cache."""
+
+    with _DAILY_ROWS_GUARD:
+        _DAILY_ROWS_CACHE.clear()
+        _DAILY_ROWS_LOCKS.clear()
 
 
 class ObservationWindowTooLarge(ValueError):
@@ -164,23 +182,70 @@ def daily_rows(
     checks the window exactly (``position_inputs.delivery_month``).
     """
 
+
     # Only a bounded curve read names delivery months; every other read calls as before.
     extra = {"delivery_months": tuple(delivery_months)} if delivery_months else {}
     shared = _SHARED_READS.get()
-    if shared is None:
-        return _daily_rows(who, date_from, date_to, tenors, **extra)
     principal = caller_of(who).principal
-    key = (
-        getattr(principal, "principal_id", None),
-        tuple(getattr(principal, "data_scopes", ()) or ()),
+    if shared is not None:
+        key = (
+            getattr(principal, "principal_id", None),
+            tuple(getattr(principal, "data_scopes", ()) or ()),
+            date_from,
+            date_to,
+            tenors,
+            extra.get("delivery_months"),
+        )
+        if key not in shared:
+            shared[key] = _daily_rows_cached(who, principal, date_from, date_to, tenors, extra)
+        return list(shared[key])
+    return _daily_rows_cached(who, principal, date_from, date_to, tenors, extra)
+
+
+def _daily_rows_cached(
+    who: Any,
+    principal: Any,
+    date_from: date | None,
+    date_to: date | None,
+    tenors: tuple[str, ...] | None,
+    extra: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Single-flight 15 s cache over PostgreSQL so concurrent desk users share one curve scan."""
+
+    from eurogas_nexus.db.session import resolve_database_url
+
+    db_url = resolve_database_url()
+    if db_url is None or db_url.startswith("sqlite"):
+        return _daily_rows(who, date_from, date_to, tenors, **extra)
+
+    cache_key = (
+        db_url,
+        getattr(principal, "auth_method", None),
+        tuple(sorted(str(s) for s in (getattr(principal, "data_scopes", ()) or ()))),
         date_from,
         date_to,
-        tenors,
+        tuple(sorted(t.lower() for t in (tenors or ()))),
         extra.get("delivery_months"),
     )
-    if key not in shared:
-        shared[key] = _daily_rows(who, date_from, date_to, tenors, **extra)
-    return list(shared[key])
+    now_mono = _time.monotonic()
+    with _DAILY_ROWS_GUARD:
+        cached = _DAILY_ROWS_CACHE.get(cache_key)
+        if cached is not None and (now_mono - cached[0]) < _DAILY_ROWS_TTL_SECONDS:
+            return list(cached[1])
+        key_lock = _DAILY_ROWS_LOCKS.setdefault(cache_key, threading.Lock())
+
+    with key_lock:
+        now_mono = _time.monotonic()
+        with _DAILY_ROWS_GUARD:
+            cached = _DAILY_ROWS_CACHE.get(cache_key)
+            if cached is not None and (now_mono - cached[0]) < _DAILY_ROWS_TTL_SECONDS:
+                return list(cached[1])
+        rows = _daily_rows(who, date_from, date_to, tenors, **extra)
+        with _DAILY_ROWS_GUARD:
+            _DAILY_ROWS_CACHE[cache_key] = (_time.monotonic(), list(rows))
+            if len(_DAILY_ROWS_CACHE) > 24:
+                _DAILY_ROWS_CACHE.pop(next(iter(_DAILY_ROWS_CACHE)))
+        return rows
 
 
 def _daily_rows(

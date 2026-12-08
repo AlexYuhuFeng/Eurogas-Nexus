@@ -68,7 +68,7 @@ KEEPER_INTERVAL_SECONDS = 15.0
 #: Minimum seconds between keeper-initiated refreshes for watermark-only staleness.
 MIN_KEEPER_REFRESH_SECONDS = 30.0
 #: Background computations at once (each holds a database connection).
-REFRESH_WORKERS = 4
+REFRESH_WORKERS = 2
 
 FRESH = "fresh"
 REFRESHING = "refreshing"
@@ -637,7 +637,7 @@ def scope_of(principal: Any) -> Hashable:
 
     if dataclasses.is_dataclass(principal) and not isinstance(principal, type):
         present = {item.name for item in dataclasses.fields(principal)}
-        blank = {"principal_id": "", "name": "", "email": None}
+        blank = {"principal_id": "", "name": "", "display_name": "", "email": None}
         return dataclasses.replace(
             principal, **{name: value for name, value in blank.items() if name in present}
         )

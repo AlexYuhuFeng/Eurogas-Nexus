@@ -162,7 +162,7 @@ def _probe_pool():
         if _PROBE_POOL is None:
             from concurrent.futures import ThreadPoolExecutor
 
-            _PROBE_POOL = ThreadPoolExecutor(max_workers=6, thread_name_prefix="report-probe")
+            _PROBE_POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="report-probe")
         return _PROBE_POOL
 
 

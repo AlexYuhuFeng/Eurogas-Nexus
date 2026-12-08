@@ -81,10 +81,10 @@ services:
       # Live streams per account (one per browser tab). Testers share accounts, so the demo
       # allows 40 where the product default is 8 (one person's tabs). SELF_HOSTED_DEMO.md.
       EUROGAS_NEXUS_MAX_STREAMS_PER_PRINCIPAL: ${EUROGAS_NEXUS_MAX_STREAMS_PER_PRINCIPAL:-40}
-      # Self-hosted Postgres allows 100 connections; 16+16 unlocks 27 concurrent API threads
-      # instead of starving at 7 threads under multi-role desk workloads.
-      EUROGAS_NEXUS_DB_POOL_SIZE: ${EUROGAS_NEXUS_DB_POOL_SIZE:-16}
-      EUROGAS_NEXUS_DB_MAX_OVERFLOW: ${EUROGAS_NEXUS_DB_MAX_OVERFLOW:-16}
+      # Self-hosted Postgres allows 100 connections; 10+6 yields 11 API threads (enough for
+      # 8+ concurrent desk users without triggering single-process CPython GIL convoying).
+      EUROGAS_NEXUS_DB_POOL_SIZE: ${EUROGAS_NEXUS_DB_POOL_SIZE:-10}
+      EUROGAS_NEXUS_DB_MAX_OVERFLOW: ${EUROGAS_NEXUS_DB_MAX_OVERFLOW:-6}
       EUROGAS_NEXUS_TIMESCALE: ${EUROGAS_NEXUS_TIMESCALE:-off}
       EUROGAS_NEXUS_LLM_API_KEY: ${EUROGAS_NEXUS_LLM_API_KEY:-}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
