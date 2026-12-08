@@ -7093,7 +7093,7 @@
   "warning.mandate_beyond_tenor": "交付至 {{month}} 超出 {{months}} 个月期限（{{ref}}）",
   "warning.mandate_net_over": "{{at}} 净头寸 {{net}} MWh，超过 {{limit}} MWh",
   "warning.mandate_var_over": "1 日 95% VaR {{var}} 超过授权限额 {{limit}}",
-  "warning.mandate_daily_loss_over": "当日盈亏 {{pnl}} 突破止损限额 -{{limit}}",
+  "warning.mandate_daily_loss_over": "当日损益 {{pnl}} 突破止损限额 -{{limit}}",
   "warning.mandate_hedged_above": "{{at}} 套保比例 {{pct}}%，高于 {{limit}}%",
   "warning.mandate_hedged_below": "{{at}} 套保比例 {{pct}}%，低于 {{limit}}%",
   "warning.approval_hedged_over": "{{at}} 套保比例 {{pct}}%，高于批准的 {{limit}}%",
