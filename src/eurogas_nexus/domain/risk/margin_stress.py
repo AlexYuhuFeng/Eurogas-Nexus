@@ -178,7 +178,7 @@ def compute_baseline_im(
         total_ccp = 0.0
         positive_eu_im = 0.0
         negative_eu_im = 0.0
-        eu_hubs = {m.code for m in european_gas_hubs()}
+        eu_hubs = set(european_gas_hubs())
         for hub, notionals in hub_signed_notional_list.items():
             scan = float(scan_table.get(hub, 0.16))
             long_notional = sum(v for v in notionals if v > 0)
