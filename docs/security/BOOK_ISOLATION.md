@@ -115,8 +115,9 @@ recorded a decision on it.
 ## Demo server
 
 The demo's testers carry explicit scopes (`scripts/demo/start_public_demo.py`,
-`TESTER_SCOPES`), re-applied on every start: each trader sees their own legal entity's books
-(`demo.trader` NWG-UK, `demo.nl.trader` NWG-NL), risk, management, analysts, finance,
-compliance, origination and scheduling see every book, data operations and the platform
-administrator see none, and the all-roles `tester` keeps `*`. Finance reads the books but not
-credit or mandate limits.
+`TESTER_SCOPES`), re-applied on every start: desk traders (`demo.trader` and
+`demo.nl.trader`) are scoped to European books (`BOOKS:REGION:europe`, with enterprise
+legal-entity isolation `BOOKS:ENTITY:<id>` enforced whenever configured), risk,
+management, analysts, finance, compliance, origination and scheduling see every book,
+data operations and the platform administrator see none, and the all-roles `tester`
+keeps `*`. Finance reads the books but not credit or mandate limits.

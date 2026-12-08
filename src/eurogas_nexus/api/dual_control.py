@@ -73,7 +73,20 @@ from eurogas_nexus.security.dual_control_policy import (  # noqa: E402, F401 - r
 
 
 def break_glass_allowed() -> bool:
-    return (os.environ.get(BREAK_GLASS_ENV) or "on").strip().lower() not in {"off", "false", "0"}
+    """Whether single-admin break-glass is enabled.
+
+    Hardened fail-closed policy: in production profiles (``trial`` / ``release``),
+    break-glass is **OFF by default** and requires explicit emergency opt-in
+    (``EUROGAS_NEXUS_BREAK_GLASS=on``). In development/test, unset remains allowed
+    unless explicitly switched off.
+    """
+
+    raw = (os.environ.get(BREAK_GLASS_ENV) or "").strip().lower()
+    if raw in {"on", "true", "1", "yes"}:
+        return True
+    if raw in {"off", "false", "0", "no"}:
+        return False
+    return _environment() not in PRODUCTION
 
 
 def body_digest(body: Any) -> str:

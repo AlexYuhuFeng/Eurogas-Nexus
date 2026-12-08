@@ -598,7 +598,32 @@ def put_book(book_id: str, body: BookRequest, request: Request) -> dict:
     from datetime import UTC, datetime
 
     from eurogas_nexus.domain.ontology.markets import Commodity
+    from eurogas_nexus.security.authorization import Permission as FinePermission
+    from eurogas_nexus.security.authorization import authorize
+    from eurogas_nexus.security.identity import legacy_public_token_principal
 
+    caller_identity = getattr(request.state, "identity", legacy_public_token_principal())
+    caller_functions = {
+        str(fn).strip().upper()
+        for fn in (getattr(caller_identity, "job_functions", ()) or ())
+        if str(fn).strip()
+    }
+    if (
+        "DATA_OPERATOR" in caller_functions
+        and "PLATFORM_ADMINISTRATOR" not in caller_functions
+        and not authorize(caller_identity, FinePermission.PORTFOLIO_WRITE).allowed
+        and not authorize(caller_identity, FinePermission.PORTFOLIO_READ).allowed
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "data_ops_cannot_modify_books",
+                "message": (
+                    "IT/data operations identities cannot modify legal trading book "
+                    "structures; assign middle-office book authority instead."
+                ),
+            },
+        )
     if not book_id or len(book_id) > 64 or book_id.upper() == "UNASSIGNED":
         raise HTTPException(status_code=422, detail={"code": "book_id_invalid"})
     unknown = [c for c in body.commodities if c not in {m.value for m in Commodity}]
