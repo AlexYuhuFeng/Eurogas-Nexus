@@ -7,9 +7,9 @@ licensed data is returned.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, ValidationError
 
 from eurogas_nexus.api.errors import ApiError
@@ -851,6 +851,110 @@ def export_dataset(dataset_snapshot_id: str, body: DatasetExportRequest, request
             "EXPORT_REFERENCE_ONLY: the artifact stays server-side; this response "
             "returns a governed reference, not dataset rows."
         ],
+    )
+
+
+@router.get("/api/research/datasets/{dataset_snapshot_id}/download")
+def download_dataset(
+    dataset_snapshot_id: str,
+    request: Request,
+    format: Literal["parquet", "csv"] = Query(default="csv"),
+) -> Response:
+    """Stream the verified, entitled dataset artifact (Parquet or CSV) over HTTP.
+
+    Applies the identical server-side entitlement, STRICT-block, and artifact integrity
+    gates as ``POST .../export``, then returns raw bytes with ``X-Content-SHA256`` and
+    ``Cache-Control: no-store`` so quant workflows can pull training data directly.
+    """
+
+    from eurogas_nexus.application import research_artifacts
+    from eurogas_nexus.db.repositories.research import (
+        get_dataset_snapshot,
+        list_dataset_artifacts,
+    )
+
+    principal = _request_principal(request)
+    with _session() as session:
+        row = get_dataset_snapshot(session, dataset_snapshot_id)
+        if row is None:
+            raise ApiError(
+                404,
+                "dataset_snapshot_not_found",
+                f"Unknown dataset snapshot: {dataset_snapshot_id}",
+                params={"dataset_snapshot_id": dataset_snapshot_id},
+            )
+        definitions = principal_can_read_snapshot(principal, row.metadata_json)
+        if definitions is None:
+            raise _source_access_denied()
+        if getattr(row, "status", None) == "BLOCKED":
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "snapshot_blocked",
+                    "message": (
+                        "This snapshot failed its STRICT leakage checks and cannot be "
+                        "downloaded for training. See its quality report."
+                    ),
+                    "reason": "BUILD_BLOCKED",
+                },
+            )
+        envelope = effective_entitlement_envelope(definitions)
+        policy = envelope["export_policy"]
+        if policy != "EXPORT_ALLOWED":
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "export_denied_entitlement",
+                    "message": "Export is not permitted by the canonical source policy.",
+                    "policy": policy,
+                },
+            )
+        artifacts = list_dataset_artifacts(session, dataset_snapshot_id)
+        available_formats = sorted({item.format for item in artifacts})
+        artifact = next((item for item in artifacts if item.format == format), None)
+        if artifact is None:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "artifact_not_available",
+                    "message": (
+                        "No stored artifact matches the requested format for this snapshot."
+                    ),
+                    "format": format,
+                    "available_formats": available_formats,
+                    "reason": "FORMAT_NOT_REGISTERED",
+                },
+            )
+        try:
+            artifact_file = research_artifacts.resolve_artifact_file(artifact.artifact_path)
+            if not artifact_file.is_file():
+                raise research_artifacts.ArtifactStoreUnavailable("missing")
+            content = artifact_file.read_bytes()
+        except research_artifacts.ArtifactStoreUnavailable as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "artifact_not_available",
+                    "message": "The registered artifact is no longer present in storage.",
+                    "format": format,
+                    "available_formats": available_formats,
+                    "reason": "FILE_MISSING",
+                },
+            ) from exc
+        sha256 = artifact.sha256
+
+    media_type = "application/vnd.apache.parquet" if format == "parquet" else "text/csv"
+    safe_name = "".join(
+        ch if ch.isalnum() or ch in ("-", "_", ".") else "_" for ch in dataset_snapshot_id
+    )
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_name}.{format}"',
+            "X-Content-SHA256": str(sha256 or ""),
+            "Cache-Control": "no-store",
+        },
     )
 
 

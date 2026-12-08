@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -463,8 +464,53 @@ def _origins(spec: DatasetSpec) -> list[datetime]:
     return [current + (step * index) for index in range(origin_count)]
 
 
+class _RecordIndex:
+    """Pre-sorted per-series index for O(log N) point-in-time & target lookups."""
+
+    __slots__ = ("by_series", "ts_by_series", "forecasts")
+
+    def __init__(self, records: list[DatasetEvidenceRecord], *, allow_simulated: bool) -> None:
+        buckets: dict[str, list[tuple[datetime, DatasetEvidenceRecord]]] = {}
+        forecasts: list[DatasetEvidenceRecord] = []
+        for record in records:
+            if not allow_simulated and record.observation_kind is ObservationKind.SIMULATED:
+                continue
+            if record.observation_kind is ObservationKind.FORECAST:
+                forecasts.append(record)
+            else:
+                buckets.setdefault(record.series_id, []).append((_utc(record.observed_at), record))
+        self.by_series: dict[str, list[DatasetEvidenceRecord]] = {}
+        self.ts_by_series: dict[str, list[datetime]] = {}
+        for series_id, items in buckets.items():
+            items.sort(key=lambda pair: pair[0])
+            self.ts_by_series[series_id] = [pair[0] for pair in items]
+            self.by_series[series_id] = [pair[1] for pair in items]
+        self.forecasts = forecasts
+
+    def slice_up_to(self, series_id: str, cutoff_utc: datetime) -> list[DatasetEvidenceRecord]:
+        timestamps = self.ts_by_series.get(series_id)
+        if not timestamps:
+            return []
+        end = bisect_right(timestamps, cutoff_utc)
+        return self.by_series[series_id][:end]
+
+    def slice_window(
+        self, series_id: str, start_utc: datetime, end_utc: datetime
+    ) -> list[DatasetEvidenceRecord]:
+        timestamps = self.ts_by_series.get(series_id)
+        if not timestamps:
+            return []
+        lo = bisect_left(timestamps, start_utc)
+        hi = bisect_right(timestamps, end_utc)
+        return self.by_series[series_id][lo:hi]
+
+
 def _as_of_candidates(
-    records: list[DatasetEvidenceRecord], origin: datetime, *, spec: DatasetSpec
+    records: list[DatasetEvidenceRecord],
+    origin: datetime,
+    *,
+    spec: DatasetSpec,
+    index: _RecordIndex | None = None,
 ) -> dict[str, list[DatasetEvidenceRecord]]:
     """Group the point-in-time eligible records per series at one origin.
 
@@ -474,8 +520,31 @@ def _as_of_candidates(
     """
 
     grouped: dict[str, list[DatasetEvidenceRecord]] = {}
-    # A revised observation arrives as one record per version, all with the same
-    # observed_at; the version known at the origin is the latest one available by then.
+    origin_utc = _utc(origin)
+    if index is not None:
+        # O(log N) slice per series + O(1) dict dedup instead of O(N) scan + list.remove.
+        for series_id in index.by_series:
+            by_obs: dict[datetime, DatasetEvidenceRecord] = {}
+            unkeyed: list[DatasetEvidenceRecord] = []
+            for record in index.slice_up_to(series_id, origin_utc):
+                if not as_of_eligible(record, origin, policy=spec.point_in_time_policy)[0]:
+                    continue
+                if record.available_at:
+                    obs_ts = _utc(record.observed_at)
+                    known = by_obs.get(obs_ts)
+                    if known is None or _utc(record.available_at) > _utc(known.available_at):
+                        by_obs[obs_ts] = record
+                else:
+                    unkeyed.append(record)
+            items = list(by_obs.values()) + unkeyed
+            if items:
+                grouped[series_id] = items
+        for record in index.forecasts:
+            if as_of_eligible(record, origin, policy=spec.point_in_time_policy)[0]:
+                grouped.setdefault(record.series_id, []).append(record)
+        return grouped
+
+    # Legacy fallback when called directly without a pre-built index.
     latest_version: dict[tuple[str, datetime], DatasetEvidenceRecord] = {}
     for record in records:
         if not as_of_eligible(record, origin, policy=spec.point_in_time_policy)[0]:
@@ -530,6 +599,7 @@ def _select_series_values(
     *,
     spec: DatasetSpec,
     resampling_policy: ResamplingPolicy,
+    index: _RecordIndex | None = None,
 ) -> dict[str, DatasetEvidenceRecord | None]:
     """Resolve one value per series at ``origin`` under the resolved policy.
 
@@ -542,7 +612,9 @@ def _select_series_values(
     """
 
     selected: dict[str, DatasetEvidenceRecord | None] = {}
-    for series_id, candidates in _as_of_candidates(records, origin, spec=spec).items():
+    for series_id, candidates in _as_of_candidates(
+        records, origin, spec=spec, index=index
+    ).items():
         forecasts = [
             record
             for record in candidates
@@ -666,6 +738,7 @@ def _compute_target_value(
     origin: datetime,
     *,
     allow_simulated: bool = False,
+    index: _RecordIndex | None = None,
 ) -> tuple[float | None, list[str], bool]:
     """Compute a realized target label strictly after origin + horizon.
 
@@ -684,13 +757,21 @@ def _compute_target_value(
     # labelling a target with a price observed weeks or months in the future.
     upper_bound = threshold + max(delta * 4, timedelta(days=7))
     series_ids = _target_series_ids(target)
-    candidates = [
-        record
-        for record in records
-        if record.series_id in series_ids
-        and record.observation_kind in allowed_kinds
-        and threshold <= _utc(record.observed_at) <= upper_bound
-    ]
+    if index is not None:
+        candidates = [
+            record
+            for sid in series_ids
+            for record in index.slice_window(sid, threshold, upper_bound)
+            if record.observation_kind in allowed_kinds
+        ]
+    else:
+        candidates = [
+            record
+            for record in records
+            if record.series_id in series_ids
+            and record.observation_kind in allowed_kinds
+            and threshold <= _utc(record.observed_at) <= upper_bound
+        ]
     if not candidates:
         return None, [], False
 
@@ -805,6 +886,12 @@ def build_dataset(
     validator = LeakageValidator(mode=spec.point_in_time_policy.mode.value)
     computers = feature_computers or {}
 
+    # Pre-sort records by series and observed_at once so per-origin point-in-time
+    # selection and target labeling scale in O(log N) instead of O(N_origins * N_records).
+    record_index = _RecordIndex(
+        records, allow_simulated=spec.point_in_time_policy.allow_simulated
+    )
+
     # Point-in-time selections keyed by cutoff: a lag or rolling window at one origin reads
     # the cutoffs earlier origins already resolved.
     selections: dict[datetime, dict[str, DatasetEvidenceRecord | None]] = {}
@@ -812,7 +899,11 @@ def build_dataset(
     def select_at(cutoff: datetime) -> dict[str, DatasetEvidenceRecord | None]:
         if cutoff not in selections:
             selections[cutoff] = _select_series_values(
-                records, cutoff, spec=spec, resampling_policy=resampling_policy
+                records,
+                cutoff,
+                spec=spec,
+                resampling_policy=resampling_policy,
+                index=record_index,
             )
         return selections[cutoff]
 
@@ -888,6 +979,7 @@ def build_dataset(
                 records,
                 origin,
                 allow_simulated=spec.point_in_time_policy.allow_simulated,
+                index=record_index,
             )
             rows.append(
                 {

@@ -264,6 +264,130 @@ class _SourcesNamespace(_SyncNamespace):
         return SdkResult(data=list(data), meta=meta)
 
 
+class _DatasetsNamespace(_SyncNamespace):
+    """Governed point-in-time ML dataset catalog, build, quality & artifact download."""
+
+    def list(self) -> SdkResult[list[dict[str, Any]]]:
+        data, meta = self._client.get_envelope("research/datasets")
+        return SdkResult(data=list(data), meta=meta)
+
+    def get(self, snapshot_id: str) -> SdkResult[dict[str, Any]]:
+        data, meta = self._client.get_envelope(f"research/datasets/{snapshot_id}")
+        return SdkResult(data=dict(data), meta=meta)
+
+    def validate(self, dataset_spec: dict[str, Any]) -> SdkResult[dict[str, Any]]:
+        data, meta = self._client.post_envelope(
+            "research/datasets/validate", {"dataset_spec": dataset_spec}
+        )
+        return SdkResult(data=dict(data), meta=meta)
+
+    def build(
+        self,
+        dataset_spec: dict[str, Any],
+        *,
+        snapshot_id: str | None = None,
+        materialize: bool = True,
+        background: bool = False,
+        timeout: float = 120.0,
+    ) -> SdkResult[dict[str, Any]]:
+        payload: dict[str, Any] = {
+            "dataset_spec": dataset_spec,
+            "materialize": materialize,
+            "background": background,
+        }
+        if snapshot_id is not None:
+            payload["snapshot_id"] = snapshot_id
+        data, meta = self._client.post_envelope("research/datasets", payload, timeout=timeout)
+        return SdkResult(data=dict(data), meta=meta)
+
+    def quality(self, snapshot_id: str) -> SdkResult[dict[str, Any]]:
+        data, meta = self._client.get_envelope(f"research/datasets/{snapshot_id}/quality")
+        return SdkResult(data=dict(data), meta=meta)
+
+    def export(self, snapshot_id: str, *, format: str = "parquet") -> SdkResult[dict[str, Any]]:
+        data, meta = self._client.post_envelope(
+            f"research/datasets/{snapshot_id}/export", {"format": format}
+        )
+        return SdkResult(data=dict(data), meta=meta)
+
+    def download(
+        self, snapshot_id: str, *, format: str = "csv", timeout: float = 60.0
+    ) -> bytes:
+        resp = self._client.request(
+            "GET",
+            f"research/datasets/{snapshot_id}/download",
+            params={"format": format},
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        return resp.content
+
+
+class _StreamNamespace(_SyncNamespace):
+    """Server-sent event streams with automatic ``Last-Event-ID`` reconnect."""
+
+    def iter_events(
+        self,
+        channel: str,
+        *,
+        max_events: int | None = None,
+        max_reconnects: int = 3,
+        timeout: float = 30.0,
+    ) -> Iterator[dict[str, Any]]:
+        import json as _json
+
+        last_event_id: str | None = None
+        yielded = 0
+        url = api_url(self._client.base_url, f"stream/{channel.lstrip('/')}")
+        for _attempt in range(max(1, max_reconnects + 1)):
+            headers = dict(self._client._base_headers)
+            headers["Accept"] = "text/event-stream"
+            if last_event_id:
+                headers["Last-Event-ID"] = last_event_id
+            try:
+                with self._client._http_client.stream(
+                    "GET", url, headers=headers, timeout=timeout
+                ) as resp:
+                    resp.raise_for_status()
+                    event_name: str | None = None
+                    for line in resp.iter_lines():
+                        if not line:
+                            event_name = None
+                            continue
+                        if line.startswith("id:"):
+                            last_event_id = line[3:].strip()
+                        elif line.startswith("event:"):
+                            event_name = line[6:].strip()
+                        elif line.startswith("data:"):
+                            raw = line[5:].strip()
+                            try:
+                                parsed: Any = _json.loads(raw)
+                            except ValueError:
+                                parsed = raw
+                            yield {"event": event_name, "id": last_event_id, "data": parsed}
+                            yielded += 1
+                            if max_events is not None and yielded >= max_events:
+                                return
+                return
+            except httpx.TransportError:
+                if _attempt >= max_reconnects:
+                    raise
+
+    def quotes(
+        self, *, max_events: int | None = None, max_reconnects: int = 3
+    ) -> Iterator[dict[str, Any]]:
+        return self.iter_events(
+            "quotes", max_events=max_events, max_reconnects=max_reconnects
+        )
+
+    def alerts(
+        self, *, max_events: int | None = None, max_reconnects: int = 3
+    ) -> Iterator[dict[str, Any]]:
+        return self.iter_events(
+            "alerts", max_events=max_events, max_reconnects=max_reconnects
+        )
+
+
 class NexusClient:
     """Pooled synchronous Eurogas Nexus API client with retry, ETag 304 cache & typed namespaces.
 
@@ -320,6 +444,8 @@ class NexusClient:
         self.research = _ResearchNamespace(self)
         self.monitoring = _MonitoringNamespace(self)
         self.sources = _SourcesNamespace(self)
+        self.datasets = _DatasetsNamespace(self)
+        self.stream = _StreamNamespace(self)
 
     def close(self) -> None:
         self._http_client.close()
@@ -533,6 +659,49 @@ class _AsyncFundamentalsNamespace(_AsyncNamespace):
         return SdkResult(data=dict(data), meta=meta)
 
 
+class _AsyncDatasetsNamespace(_AsyncNamespace):
+    async def list(self) -> SdkResult[list[dict[str, Any]]]:
+        data, meta = await self._client.get_envelope("research/datasets")
+        return SdkResult(data=list(data), meta=meta)
+
+    async def get(self, snapshot_id: str) -> SdkResult[dict[str, Any]]:
+        data, meta = await self._client.get_envelope(f"research/datasets/{snapshot_id}")
+        return SdkResult(data=dict(data), meta=meta)
+
+    async def build(
+        self,
+        dataset_spec: dict[str, Any],
+        *,
+        snapshot_id: str | None = None,
+        materialize: bool = True,
+        background: bool = False,
+        timeout: float = 120.0,
+    ) -> SdkResult[dict[str, Any]]:
+        payload: dict[str, Any] = {
+            "dataset_spec": dataset_spec,
+            "materialize": materialize,
+            "background": background,
+        }
+        if snapshot_id is not None:
+            payload["snapshot_id"] = snapshot_id
+        data, meta = await self._client.post_envelope(
+            "research/datasets", payload, timeout=timeout
+        )
+        return SdkResult(data=dict(data), meta=meta)
+
+    async def download(
+        self, snapshot_id: str, *, format: str = "csv", timeout: float = 60.0
+    ) -> bytes:
+        resp = await self._client.request(
+            "GET",
+            f"research/datasets/{snapshot_id}/download",
+            params={"format": format},
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        return resp.content
+
+
 class AsyncNexusClient:
     """Pooled asynchronous Eurogas Nexus API client for high-concurrency ``asyncio`` workloads."""
 
@@ -578,6 +747,7 @@ class AsyncNexusClient:
         self.optimization = _AsyncOptimizationNamespace(self)
         self.lng = _AsyncLngNamespace(self)
         self.fundamentals = _AsyncFundamentalsNamespace(self)
+        self.datasets = _AsyncDatasetsNamespace(self)
 
     async def aclose(self) -> None:
         await self._http_client.aclose()

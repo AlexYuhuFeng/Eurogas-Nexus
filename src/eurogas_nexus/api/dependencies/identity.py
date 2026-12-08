@@ -145,6 +145,16 @@ async def _resolve_identity(request: Request) -> None:
     # (book scope, reader) is set by ``require_identity`` on the loop, after this returns.
 
     bearer = request.headers.get(IDENTITY_HEADER)
+    if not (bearer or "").strip():
+        auth_header = request.headers.get("authorization", "")
+        scheme, _, auth_val = auth_header.partition(" ")
+        candidate = (
+            auth_val.strip()
+            if scheme.lower() == "bearer"
+            else (request.headers.get("x-eurogas-api-key") or "").strip()
+        )
+        if candidate.startswith("nexus_"):
+            bearer = candidate
     oidc_token = request.headers.get(OIDC_ACCESS_TOKEN_HEADER)
     session_cookie = request.cookies.get(SESSION_COOKIE, "")
     session_header = (request.headers.get(SESSION_HEADER) or "").strip()
