@@ -916,9 +916,16 @@ def tariff_rows(
 
 #: The capacity product a trade over a delivery buys at the margin (CAM standard products,
 #: their NC TAR multiplier and any seasonal factor already in the published price): a
-#: day-ahead spread the daily product, a month spread the monthly product. Yearly firm capacity
-#: at 100 % load factor is what a holder has already paid for: sunk, not marginal.
-MARGINAL_PRODUCT = {"day_ahead": "DAILY", "month": "MONTHLY"}
+#: day-ahead spread the daily product, a month spread the monthly product, a quarter spread
+#: the quarterly product. Yearly firm capacity at 100 % load factor is what a holder has
+#: already paid for: sunk, not marginal.
+MARGINAL_PRODUCT = {
+    "day_ahead": "DAILY",
+    "month": "MONTHLY",
+    "quarter": "QUARTERLY",
+}
+#: Exact ISO / ICE NBP thermal conversion factor (1 therm = 29.307107 kWh = 0.029307107 MWh).
+_MWH_PER_THERM = 0.029307107
 #: Register rows for flow-based charges: a commodity charge per MWh flowed, and fuel gas (gas
 #: in kind) as a share of the gas flowed. Entered as ``capacity_product`` COMMODITY or FUEL.
 COMMODITY_PRODUCT, FUEL_PRODUCT = "COMMODITY", "FUEL"
@@ -1015,6 +1022,36 @@ def _flow_rows(rows: Iterable[Mapping[str, Any]], leg: RouteLeg, on: date, produ
         yield row
 
 
+def _parse_flow_unit(unit: str) -> tuple[str, float] | None:
+    """Parse a flow commodity-charge unit into ``(base_currency, multiplier_to_per_mwh)``.
+
+    Supports major European and UK gas tariff conventions including sub-currency units:
+    ``EUR/MWh``, ``EUR/kWh``, ``ct/MWh``, ``ct/kWh``, ``EURc/kWh``, ``GBP/MWh``, ``GBP/kWh``,
+    ``p/kWh``, ``GBp/kWh``, ``p/th``, ``GBp/th``, ``p/therm``, ``GBP/th``.
+    """
+
+    cleaned = unit.replace(" ", "")
+    raw_ccy, sep, raw_per = cleaned.partition("/")
+    if not sep or not raw_ccy or not raw_per:
+        return None
+    if raw_ccy in {"p", "GBp", "GBP_PENCE"} or raw_ccy.lower() == "pence":
+        base_ccy, ccy_scale = "GBP", 0.01
+    elif raw_ccy in {"ct", "EURc", "c"} or raw_ccy.lower() == "cents":
+        base_ccy, ccy_scale = "EUR", 0.01
+    else:
+        base_ccy, ccy_scale = raw_ccy.upper(), 1.0
+    per_scale = {
+        "MWH": 1.0,
+        "KWH": 1000.0,
+        "TH": 1.0 / _MWH_PER_THERM,
+        "THERM": 1.0 / _MWH_PER_THERM,
+        "THERMS": 1.0 / _MWH_PER_THERM,
+    }.get(raw_per.upper())
+    if per_scale is None:
+        return None
+    return base_ccy, ccy_scale * per_scale
+
+
 def flow_charges(
     route: RouteCost,
     rows: Iterable[Mapping[str, Any]],
@@ -1032,18 +1069,21 @@ def flow_charges(
     """
 
     rows = rows if isinstance(rows, list) else list(rows)
+    target_ccy = reporting_currency.upper()
     commodity: float | None = None
     fuel_pct: float | None = None
     issues: list[str] = []
     for leg in route.legs:
         for row in _flow_rows(rows, leg, on, COMMODITY_PRODUCT):
             unit = str(row.get("unit") or "").replace(" ", "")
-            currency, _, per = unit.partition("/")
-            scale = {"MWH": 1.0, "KWH": 1000.0}.get(per.upper())
-            factor = 1.0 if currency.upper() == reporting_currency else (fx or {}).get(
-                currency.upper()
-            )
-            if scale is None or factor is None:
+            parsed = _parse_flow_unit(unit)
+            if parsed is None:
+                issues.append(f"commodity charge at {leg.point_name or leg.point_key} "
+                              f"({row.get('tariff_value')} {unit}) not converted")
+                continue
+            base_ccy, scale = parsed
+            factor = 1.0 if base_ccy == target_ccy else (fx or {}).get(base_ccy)
+            if factor is None:
                 issues.append(f"commodity charge at {leg.point_name or leg.point_key} "
                               f"({row.get('tariff_value')} {unit}) not converted")
                 continue

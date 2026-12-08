@@ -118,6 +118,9 @@ class CurveVarResult:
     refusal: str | None = None
     stale_series: tuple[str, ...] = ()
     newest_close: date | None = None
+    #: Tenor exposures mapped onto an active front pillar when ``map_in_delivery_to_front=True``
+    #: (pairs of ``("HUB:YYYY-MM", "HUB:YYYY-MM")``). Empty when no mapping occurred.
+    mapped_pillars: tuple[tuple[str, str], ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -150,6 +153,9 @@ class CurveVarResult:
             "refusal": self.refusal,
             "stale_series": list(self.stale_series),
             "newest_close": None if self.newest_close is None else self.newest_close.isoformat(),
+            "mapped_pillars": [
+                {"from": source, "to": target} for source, target in self.mapped_pillars
+            ],
         }
 
 
@@ -288,6 +294,7 @@ def compute_full_curve_var(
     min_observations: int = DEFAULT_MIN_OBSERVATIONS,
     max_gap_days: int = DEFAULT_MAX_GAP_DAYS,
     as_of: date | None = None,
+    map_in_delivery_to_front: bool = False,
 ) -> CurveVarResult:
     """Compute Full-Curve FHS-VaR, CVaR (ES 97.5%), Component ES and 3-factor PCA.
 
@@ -365,6 +372,74 @@ def compute_full_curve_var(
     normalized_fx_hist: dict[str, Mapping[date, float]] = {
         ccy.upper(): series for ccy, series in (daily_fx_by_currency or {}).items()
     }
+
+    as_of_month = None if as_of is None else f"{as_of.year:04d}-{as_of.month:02d}"
+    mapped_pillars: list[tuple[str, str]] = []
+    if map_in_delivery_to_front:
+        # Map in-delivery, missing, or stale-history tenors onto the nearest fresh active
+        # pillar on the same hub (standard institutional rolling-pillar mapping) so prompt
+        # physical books can still compute continuous VaR/CVaR instead of refusing wholesale.
+        hub_candidates: dict[str, list[str]] = {}
+        hub_newest_close: dict[str, date] = {}
+        for (h, m), series in normalized_closes.items():
+            if not series:
+                continue
+            if as_of_month is not None and m <= as_of_month:
+                continue
+            latest_day = max(series)
+            prev_newest = hub_newest_close.get(h)
+            if prev_newest is None or latest_day > prev_newest:
+                hub_newest_close[h] = latest_day
+        for (h, m), series in normalized_closes.items():
+            if not series:
+                continue
+            if as_of_month is not None and m <= as_of_month:
+                continue
+            newest_day = hub_newest_close.get(h)
+            if newest_day is not None and (newest_day - max(series)).days <= max_gap_days:
+                hub_candidates.setdefault(h, []).append(m)
+        for months in hub_candidates.values():
+            months.sort()
+
+        remapped: dict[tuple[str, str], tuple[float, str]] = {}
+        for hub, month, mwh, ccy in active:
+            series = normalized_closes.get((hub, month))
+            newest_day = hub_newest_close.get(hub)
+            is_in_delivery = as_of_month is not None and month <= as_of_month
+            is_stale = (
+                not series
+                or (newest_day is not None and (newest_day - max(series)).days > max_gap_days)
+            )
+            candidates = hub_candidates.get(hub)
+            target_month = month
+            if (is_in_delivery or is_stale) and candidates:
+                target_month = next((m for m in candidates if m >= month), candidates[0])
+                if target_month != month:
+                    mapped_pillars.append((f"{hub}:{month}", f"{hub}:{target_month}"))
+            prev_mwh, _ = remapped.get((hub, target_month), (0.0, ccy))
+            remapped[(hub, target_month)] = (prev_mwh + mwh, ccy)
+
+        active = [
+            (hub, month, mwh, ccy)
+            for (hub, month), (mwh, ccy) in sorted(remapped.items())
+            if abs(mwh) > 1e-9
+        ]
+        if not active:
+            return CurveVarResult(
+                var_95_1d=0.0,
+                var_99_1d=0.0,
+                cvar_975_1d=0.0,
+                cvar_95_1d=0.0,
+                observations=0,
+                method=method,
+                ewma_lambda=ewma_lambda,
+                fx_correlation_included=False,
+                reporting_currency=reporting_currency,
+                tenors_priced=0,
+                mapped_pillars=tuple(mapped_pillars),
+            )
+    mapped_pillars_tuple = tuple(mapped_pillars)
+
     target_ccy = (
         reporting_currency.upper()
         if reporting_currency
@@ -443,7 +518,6 @@ def compute_full_curve_var(
             {f"FX:{ccy}": max(normalized_fx_hist[ccy]) for ccy in fx_currencies_needed}
         )
     newest = max(last_close[f"{hub}:{month}"] for hub, month, _mwh, _ccy in active)
-    as_of_month = None if as_of is None else f"{as_of.year:04d}-{as_of.month:02d}"
     in_delivery = {
         f"{hub}:{month}"
         for hub, month, _mwh, _ccy in active
@@ -471,6 +545,7 @@ def compute_full_curve_var(
             refusal=CURVE_REFUSAL_STALE,
             stale_series=tuple(sorted(in_delivery | lagging)),
             newest_close=newest,
+            mapped_pillars=mapped_pillars_tuple,
         )
 
     price_moves_rows: list[list[float]] = []
@@ -601,4 +676,5 @@ def compute_full_curve_var(
         closes_from=min(used_days),
         closes_to=latest_common,
         newest_close=newest,
+        mapped_pillars=mapped_pillars_tuple,
     )
