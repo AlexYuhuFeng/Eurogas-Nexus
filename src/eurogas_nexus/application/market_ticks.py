@@ -60,12 +60,19 @@ def _venue(source_system: str) -> str:
 
 
 def check_source(source_system: str, *, simulated_allowed: bool) -> bool:
-    """Whether ``source_system`` may be stored here; returns whether it is simulated."""
+    """Whether ``source_system`` may be stored here; returns whether it is simulated.
+
+    Hard customer-delivery boundary: ``trial`` and ``release`` environments NEVER accept
+    simulated exchange feeds (``DEMO_Sim``, ``EEX_Sim``), even if a caller passes
+    ``simulated_allowed=True``.
+    """
 
     if source_system in LICENSED_QUOTE_SOURCES:
         return False
     if source_system in SIMULATED_FEED_SOURCES:
-        if not simulated_allowed:
+        from eurogas_nexus.core.config import runtime_environment
+
+        if runtime_environment() in {"trial", "release"} or not simulated_allowed:
             raise FeedError("simulated feeds are accepted only in the demo profile")
         return True
     raise FeedError(

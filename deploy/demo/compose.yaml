@@ -1,8 +1,11 @@
-# Eurogas Nexus TEST/DEMO SERVER on one machine - NOT the customer runtime.
+# Eurogas Nexus EVALUATION & SOAK-TEST SANDBOX on one machine - NOT the customer runtime.
 #
-# The customer runtime is deploy/runtime/compose.yaml (published, digest-pinned API image,
-# no demo data). This stack builds the root Dockerfile (demo image: API and web client on
-# one port, simulated demo desk, tester sign-in) and runs it with PostgreSQL 16.
+# Industrial isolation standard:
+# - Customer production runtime is deploy/runtime/compose.yaml (plus deploy/runtime/compose.scale.yaml
+#   for Valkey-backed multi-worker horizontal scaling): published, digest-pinned API image,
+#   zero demo accounts, zero /api/dev/auth/login, zero simulated DEMO_Sim/EEX_Sim ticks.
+# - This compose stack builds the root Dockerfile strictly as an evaluation / 77-hour soak
+#   sandbox with PostgreSQL 16 (and optional compose.timescale.yaml TimescaleDB CE overlay).
 #
 #   cd deploy/demo && cp .env.example .env    # then fill the three secrets
 #   docker compose up -d --build

@@ -127,6 +127,18 @@ class _PortfolioNamespace(_SyncNamespace):
         data, meta = self._client.get_envelope("portfolio/books")
         return SdkResult(data=list(data), meta=meta)
 
+    def pnl_explain(
+        self, payload: dict[str, Any], *, timeout: float = 30.0
+    ) -> SdkResult[dict[str, Any]]:
+        data, meta = self._client.post_envelope("portfolio/pnl-explain", payload, timeout=timeout)
+        return SdkResult(data=dict(data), meta=meta)
+
+    def margin_stress(
+        self, payload: dict[str, Any], *, timeout: float = 30.0
+    ) -> SdkResult[dict[str, Any]]:
+        data, meta = self._client.post_envelope("portfolio/margin-stress", payload, timeout=timeout)
+        return SdkResult(data=dict(data), meta=meta)
+
 
 class _OptimizationNamespace(_SyncNamespace):
     def storage_dispatch(
@@ -226,6 +238,14 @@ class _FundamentalsNamespace(_SyncNamespace):
 
     def lng(self) -> SdkResult[dict[str, Any]]:
         data, meta = self._client.get_envelope("fundamentals/lng")
+        return SdkResult(data=dict(data), meta=meta)
+
+    def itp_reconcile(
+        self, payload: dict[str, Any], *, timeout: float = 30.0
+    ) -> SdkResult[dict[str, Any]]:
+        data, meta = self._client.post_envelope(
+            "fundamentals/itp-reconcile", payload, timeout=timeout
+        )
         return SdkResult(data=dict(data), meta=meta)
 
 
@@ -364,6 +384,33 @@ class _DatasetsNamespace(_SyncNamespace):
         return SdkResult(data=list(data), meta=meta)
 
 
+class _SeriesNamespace(_SyncNamespace):
+    """Unified strongly-typed time-series query API (``POST /api/v1/series/query``)."""
+
+    def query(
+        self,
+        *,
+        dataset: str = "market",
+        entity: str | None = None,
+        from_utc: str | None = None,
+        to_utc: str | None = None,
+        as_of_utc: str | None = None,
+        limit: int = 500,
+        timeout: float = 30.0,
+    ) -> SdkResult[dict[str, Any]]:
+        payload: dict[str, Any] = {"dataset": dataset, "limit": limit}
+        if entity is not None:
+            payload["entity"] = entity
+        if from_utc is not None:
+            payload["from_utc"] = from_utc
+        if to_utc is not None:
+            payload["to_utc"] = to_utc
+        if as_of_utc is not None:
+            payload["as_of_utc"] = as_of_utc
+        data, meta = self._client.post_envelope("series/query", payload, timeout=timeout)
+        return SdkResult(data=dict(data), meta=meta)
+
+
 class _StreamNamespace(_SyncNamespace):
     """Server-sent event streams with automatic ``Last-Event-ID`` reconnect."""
 
@@ -486,6 +533,7 @@ class NexusClient:
         self.monitoring = _MonitoringNamespace(self)
         self.sources = _SourcesNamespace(self)
         self.datasets = _DatasetsNamespace(self)
+        self.series = _SeriesNamespace(self)
         self.stream = _StreamNamespace(self)
 
     def close(self) -> None:
@@ -786,6 +834,33 @@ class _AsyncDatasetsNamespace(_AsyncNamespace):
         return SdkResult(data=list(data), meta=meta)
 
 
+class _AsyncSeriesNamespace(_AsyncNamespace):
+    """Async strongly-typed time-series query API (``POST /api/v1/series/query``)."""
+
+    async def query(
+        self,
+        *,
+        dataset: str = "market",
+        entity: str | None = None,
+        from_utc: str | None = None,
+        to_utc: str | None = None,
+        as_of_utc: str | None = None,
+        limit: int = 500,
+        timeout: float = 30.0,
+    ) -> SdkResult[dict[str, Any]]:
+        payload: dict[str, Any] = {"dataset": dataset, "limit": limit}
+        if entity is not None:
+            payload["entity"] = entity
+        if from_utc is not None:
+            payload["from_utc"] = from_utc
+        if to_utc is not None:
+            payload["to_utc"] = to_utc
+        if as_of_utc is not None:
+            payload["as_of_utc"] = as_of_utc
+        data, meta = await self._client.post_envelope("series/query", payload, timeout=timeout)
+        return SdkResult(data=dict(data), meta=meta)
+
+
 class AsyncNexusClient:
     """Pooled asynchronous Eurogas Nexus API client for high-concurrency ``asyncio`` workloads."""
 
@@ -832,6 +907,7 @@ class AsyncNexusClient:
         self.lng = _AsyncLngNamespace(self)
         self.fundamentals = _AsyncFundamentalsNamespace(self)
         self.datasets = _AsyncDatasetsNamespace(self)
+        self.series = _AsyncSeriesNamespace(self)
 
     async def aclose(self) -> None:
         await self._http_client.aclose()

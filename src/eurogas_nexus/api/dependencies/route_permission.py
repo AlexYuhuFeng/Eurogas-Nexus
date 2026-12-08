@@ -38,7 +38,6 @@ _RISK_ANALYTICS_GOVERNED_PATHS = frozenset(
     {
         "/api/reports/portfolio",
         "/api/research/cash-valuation",
-        "/api/research/spreads/evaluate",
     }
 )
 # Risk-limit mutation prefixes where linear ROLE_RANK (ANALYST > REVIEWER) must NEVER

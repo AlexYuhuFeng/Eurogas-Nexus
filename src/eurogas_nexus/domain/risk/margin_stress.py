@@ -25,7 +25,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-#: Default 2-day MPOR 99% scanning range as fraction of notional price (calibrated to TTF/NBP).
+from eurogas_nexus.domain.ontology.markets import european_gas_hubs
+
+#: Default 2-day MPOR 99% scanning range as fraction of notional price (calibrated to cleared
+#: European gas & LNG/US benchmarks; explicitly allowlisted as CCP margin calibration subset).
 DEFAULT_IM_SCAN_PCT_BY_HUB: dict[str, float] = {
     "TTF": 0.14,
     "THE": 0.145,
@@ -175,7 +178,7 @@ def compute_baseline_im(
         total_ccp = 0.0
         positive_eu_im = 0.0
         negative_eu_im = 0.0
-        eu_hubs = {"TTF", "THE", "NBP", "PEG", "ZTP", "PSV"}
+        eu_hubs = {m.code for m in european_gas_hubs()}
         for hub, notionals in hub_signed_notional_list.items():
             scan = float(scan_table.get(hub, 0.16))
             long_notional = sum(v for v in notionals if v > 0)

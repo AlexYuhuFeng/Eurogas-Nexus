@@ -864,6 +864,8 @@ def post_desk_replay(request: Request, body: dict) -> dict:
 
 
 class PnlExplainPositionItem(BaseModel):
+    """Prior-day open position leg for daily P&L attribution."""
+
     hub: str
     tenor: str
     net_mwh: float
@@ -874,6 +876,8 @@ class PnlExplainPositionItem(BaseModel):
 
 
 class PnlExplainNewTradeItem(BaseModel):
+    """Intraday new-trade leg executed on the reporting day."""
+
     hub: str
     tenor: str
     signed_mwh: float
@@ -883,6 +887,8 @@ class PnlExplainNewTradeItem(BaseModel):
 
 
 class PnlExplainImbalanceItem(BaseModel):
+    """Physical TSO imbalance cashout leg for daily P&L attribution."""
+
     hub: str
     imbalance_mwh: float
     cashout_price: float
@@ -891,6 +897,8 @@ class PnlExplainImbalanceItem(BaseModel):
 
 
 class PnlExplainRequest(BaseModel):
+    """Request payload for ``POST /api/portfolio/pnl-explain``."""
+
     reporting_currency: str = "EUR"
     prior_positions: list[PnlExplainPositionItem] = Field(default_factory=list)
     prior_prices: dict[str, float] = Field(default_factory=dict)  # "HUB:YYYY-MM" -> price
@@ -948,6 +956,8 @@ def post_pnl_explain(request: Request, body: PnlExplainRequest) -> dict:
 
 
 class ClearedPositionItem(BaseModel):
+    """One exchange-cleared position held at ICE Clear Europe or EEX ECC."""
+
     ccp: str = "ICE_CLEAR_EUROPE"
     hub: str
     tenor: str
@@ -957,6 +967,8 @@ class ClearedPositionItem(BaseModel):
 
 
 class MarginStressRequest(BaseModel):
+    """Request payload for ``POST /api/portfolio/margin-stress``."""
+
     reporting_currency: str = "EUR"
     positions: list[ClearedPositionItem] = Field(default_factory=list)
     posted_collateral: float = 0.0

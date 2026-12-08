@@ -139,7 +139,11 @@ _SCRIPT_COMMANDS = {
         "backfill_gie_history.py", "--product", "agsi", "--product", "alsi", "--years", "5",
         "--refresh", "--max-windows", "40", "--json",
     ),
-    # Wave 3 free public sources: Gassco, ECMWF forecasts, GIE facilities & LNG tariffs.
+}
+
+# Supplemental / optional public feed runners invoked when explicitly scheduled or triggered
+# outside the baseline customer-image scheduled source registry.
+_SUPPLEMENTAL_SCRIPT_COMMANDS = {
     "src-gassco": ("ingest_gassco.py", "--commit", "--json"),
     "src-ecmwf": ("ingest_ecmwf_forecasts.py", "--commit", "--json"),
     "src-gie-facilities": ("ingest_gie_facilities.py", "--commit", "--json"),
@@ -226,7 +230,9 @@ def run_ingestor_attempt(
     def run(payload: dict, attempt: int) -> IngestionAttemptResult:
         source_id = str(payload.get("source_id") or "")
         source_args = _SOURCE_ARGS.get(source_id)
-        script_command = _SCRIPT_COMMANDS.get(source_id)
+        script_command = _SCRIPT_COMMANDS.get(source_id) or _SUPPLEMENTAL_SCRIPT_COMMANDS.get(
+            source_id
+        )
         if key_check is not None and key_check(source_id) is False:
             emit_event(
                 event="ingestion.attempt.blocked",

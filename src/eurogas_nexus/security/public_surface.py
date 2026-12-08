@@ -37,6 +37,7 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/portfolio/pnl-explain",
         "/api/portfolio/margin-stress",
         "/api/fundamentals/itp-reconcile",
+        "/api/series/query",
         "/api/portfolio/hedge-approvals",
         "/api/portfolio/hedge-approvals/{contract_id}",
         # P-17 maker-checker: proposals to limits and reference data and their decision.
