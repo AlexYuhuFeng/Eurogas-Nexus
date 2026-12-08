@@ -861,3 +861,118 @@ def post_desk_replay(request: Request, body: dict) -> dict:
             ),
         ],
     )
+
+
+class PnlExplainPositionItem(BaseModel):
+    hub: str
+    tenor: str
+    net_mwh: float
+    currency: str = "EUR"
+    book_id: str = "default"
+    gamma: float = 0.0
+    theta_daily: float = 0.0
+
+
+class PnlExplainNewTradeItem(BaseModel):
+    hub: str
+    tenor: str
+    signed_mwh: float
+    trade_price: float
+    currency: str = "EUR"
+    book_id: str = "default"
+
+
+class PnlExplainImbalanceItem(BaseModel):
+    hub: str
+    imbalance_mwh: float
+    cashout_price: float
+    reference_price: float
+    currency: str = "EUR"
+
+
+class PnlExplainRequest(BaseModel):
+    reporting_currency: str = "EUR"
+    prior_positions: list[PnlExplainPositionItem] = Field(default_factory=list)
+    prior_prices: dict[str, float] = Field(default_factory=dict)  # "HUB:YYYY-MM" -> price
+    today_prices: dict[str, float] = Field(default_factory=dict)
+    prior_fx: dict[str, float] = Field(default_factory=lambda: {"EUR": 1.0})
+    today_fx: dict[str, float] = Field(default_factory=lambda: {"EUR": 1.0})
+    new_trades: list[PnlExplainNewTradeItem] = Field(default_factory=list)
+    imbalances: list[PnlExplainImbalanceItem] = Field(default_factory=list)
+    actual_total_pnl: float | None = None
+
+
+@router.post("/api/portfolio/pnl-explain")
+def post_pnl_explain(request: Request, body: PnlExplainRequest) -> dict:
+    """Institutional daily P&L attribution (curve shift/slope, new trades, FX, imbalance)."""
+
+    from eurogas_nexus.domain.portfolio.pnl_explain import (
+        NewTradeLeg,
+        PhysicalImbalanceLeg,
+        PositionSnapshotLeg,
+        compute_pnl_explain,
+    )
+
+    def _parse_curve(raw: dict[str, float]) -> dict[tuple[str, str], float]:
+        out: dict[tuple[str, str], float] = {}
+        for k, v in raw.items():
+            if ":" not in k:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "error_code": "invalid_curve_key",
+                        "message": f"Expected HUB:TENOR, got {k!r}",
+                    },
+                )
+            h, t = k.split(":", 1)
+            out[(h.strip().upper(), t.strip())] = float(v)
+        return out
+
+    try:
+        breakdown = compute_pnl_explain(
+            prior_positions=[PositionSnapshotLeg(**p.model_dump()) for p in body.prior_positions],
+            prior_prices=_parse_curve(body.prior_prices),
+            today_prices=_parse_curve(body.today_prices),
+            prior_fx=body.prior_fx,
+            today_fx=body.today_fx,
+            reporting_currency=body.reporting_currency,
+            new_trades=[NewTradeLeg(**t.model_dump()) for t in body.new_trades],
+            imbalances=[PhysicalImbalanceLeg(**i.model_dump()) for i in body.imbalances],
+            actual_total_pnl=body.actual_total_pnl,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail={"error_code": "pnl_explain_invalid", "message": str(exc)}
+        ) from exc
+    return _env(breakdown.as_dict(), request, source="pnl-explain", warnings=[])
+
+
+class ClearedPositionItem(BaseModel):
+    ccp: str = "ICE_CLEAR_EUROPE"
+    hub: str
+    tenor: str
+    net_mwh: float
+    mark_price: float
+    daily_vol_pct: float = 0.045
+
+
+class MarginStressRequest(BaseModel):
+    reporting_currency: str = "EUR"
+    positions: list[ClearedPositionItem] = Field(default_factory=list)
+    posted_collateral: float = 0.0
+    available_liquidity: float = 0.0
+
+
+@router.post("/api/portfolio/margin-stress")
+def post_margin_stress(request: Request, body: MarginStressRequest) -> dict:
+    """Clearinghouse Initial Margin (IM) & Variation Margin (VM) liquidity stress report."""
+
+    from eurogas_nexus.domain.risk.margin_stress import ClearedPosition, compute_margin_stress
+
+    report = compute_margin_stress(
+        positions=[ClearedPosition(**p.model_dump()) for p in body.positions],
+        posted_collateral=body.posted_collateral,
+        available_liquidity=body.available_liquidity,
+        reporting_currency=body.reporting_currency,
+    )
+    return _env(report.as_dict(), request, source="margin-stress", warnings=[])

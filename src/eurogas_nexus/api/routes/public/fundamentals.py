@@ -859,3 +859,78 @@ def get_nwe_balance(
         "runtime-postgresql",
         warnings,
     )
+
+
+@router.post("/api/fundamentals/itp-reconcile")
+def post_itp_reconcile(body: dict[str, Any]) -> dict[str, Any]:
+    """Run bilateral cross-border ITP flow reconciliation, H/L-gas split & MAD anomaly checks."""
+
+    from eurogas_nexus.domain.fundamentals.itp_reconciliation import (
+        EdgeSpec,
+        GasQualityClass,
+        PointOperatorKey,
+        RawFlowRecord,
+        ReconciliationStrategy,
+        SupplyOriginCorridor,
+        UnclassifiedPointError,
+        reconcile_bilateral_flows,
+    )
+
+    try:
+        edges = [
+            EdgeSpec(
+                edge_id=str(e["edge_id"]),
+                display_name=str(e.get("display_name") or e["edge_id"]),
+                from_zone=str(e["from_zone"]),
+                to_zone=str(e["to_zone"]),
+                gas_quality=GasQualityClass(str(e.get("gas_quality", "H_GAS")).upper()),
+                corridor=SupplyOriginCorridor(str(e.get("corridor", "INTRA_EU")).upper()),
+                strategy=ReconciliationStrategy(str(e.get("strategy", "mean")).lower()),
+                channels=tuple(
+                    PointOperatorKey(
+                        point_key=str(c["point_key"]),
+                        operator_key=str(c["operator_key"]),
+                        direction_key=str(c["direction_key"]),
+                    )
+                    for c in e["channels"]
+                ),
+                primary_channel=(
+                    PointOperatorKey(
+                        point_key=str(e["primary_channel"]["point_key"]),
+                        operator_key=str(e["primary_channel"]["operator_key"]),
+                        direction_key=str(e["primary_channel"]["direction_key"]),
+                    )
+                    if e.get("primary_channel")
+                    else None
+                ),
+                max_discrepancy_pct=float(e.get("max_discrepancy_pct", 5.0)),
+            )
+            for e in body.get("edges", [])
+        ]
+        records = [
+            RawFlowRecord(
+                channel=PointOperatorKey(
+                    point_key=str(r["point_key"]),
+                    operator_key=str(r["operator_key"]),
+                    direction_key=str(r["direction_key"]),
+                ),
+                gas_day=date.fromisoformat(str(r["gas_day"])),
+                value_gwh_d=float(r["value_gwh_d"]),
+            )
+            for r in body.get("records", [])
+        ]
+        strict = bool(body.get("strict", False))
+        reconciled = reconcile_bilateral_flows(records, edges, strict=strict)
+    except (KeyError, ValueError, TypeError, UnclassifiedPointError) as exc:
+        raise HTTPException(
+            status_code=422, detail={"error_code": "itp_reconcile_invalid", "message": str(exc)}
+        ) from exc
+
+    return _env(
+        {
+            "rows": [row.as_dict() for row in reconciled],
+            "count": len(reconciled),
+        },
+        "itp-reconciliation",
+        [],
+    )

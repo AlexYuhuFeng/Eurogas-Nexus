@@ -628,7 +628,13 @@ def _select_series_values(
             and spec.point_in_time_policy.allow_forecast_vintages
         ]
         if forecasts:
-            selected[series_id] = forecast_vintage_at(forecasts=forecasts, cutoff=origin)
+            horizon_end = origin + timedelta(hours=max(1, spec.horizon_hours))
+            selected[series_id] = forecast_vintage_at(
+                forecasts=forecasts,
+                cutoff=origin,
+                valid_start=origin,
+                valid_end=horizon_end,
+            )
             continue
         resampled = bounded_resample(
             [
@@ -951,23 +957,41 @@ def build_dataset(
                     if (record := chosen.get(series_id)) is not None
                 }
             )
-            contributing_available = [
-                _utc(record.available_at)
+            contributing_records = [
+                record
                 for chosen in used
                 for series_id in feature.input_dependencies
                 if (record := chosen.get(series_id)) is not None
-                and record.available_at is not None
+            ]
+            contributing_available = [
+                _utc(record.available_at)
+                for record in contributing_records
+                if record.available_at is not None
             ]
             row_available_at = max(contributing_available) if contributing_available else origin
+            any_imputed = any(record.is_imputed for record in contributing_records)
+            if value is None:
+                row_quality = "MISSING"
+            elif any_imputed:
+                row_quality = next(
+                    (
+                        record.quality_state
+                        for record in contributing_records
+                        if record.is_imputed and record.quality_state
+                    ),
+                    "FORWARD_FILLED",
+                )
+            else:
+                row_quality = "OBSERVED"
             row = {
                 "forecast_origin": origin,
                 "feature_id": feature_id,
                 "value": value,
                 "unit": feature.output_unit,
                 "availability_class": feature.availability_class.value,
-                "is_observed": value is not None,
-                "is_imputed": False,
-                "quality_state": "OBSERVED" if value is not None else "MISSING",
+                "is_observed": value is not None and not any_imputed,
+                "is_imputed": any_imputed,
+                "quality_state": row_quality,
                 "available_at": row_available_at,
                 "temporal_integrity": _weakest_integrity(
                     [
@@ -1070,6 +1094,18 @@ def _quality_report(
         "coverage": round(observed / total, 4) if total else 0.0,
         "build_blocked": False,
         "source_count": len({record.source_reference for record in records}),
+        "embargo_before": (
+            spec.split_policy.embargo_before.isoformat()
+            if getattr(spec, "split_policy", None) is not None
+            and getattr(spec.split_policy, "embargo_before", None) is not None
+            else None
+        ),
+        "gap_after_hours": (
+            spec.split_policy.gap_after.total_seconds() / 3600.0
+            if getattr(spec, "split_policy", None) is not None
+            and getattr(spec.split_policy, "gap_after", None) is not None
+            else None
+        ),
     }
 
 

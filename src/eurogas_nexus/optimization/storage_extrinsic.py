@@ -470,8 +470,101 @@ def _terminal_values(
     return values
 
 
-def _basis(spot: np.ndarray, forward: float) -> np.ndarray:
+def calibrate_two_factor_from_iv_term_structure(
+    maturities_years: Sequence[float],
+    atm_implied_vols: Sequence[float],
+    *,
+    correlation: float = 0.45,
+    dt_years: float = 1.0 / 12.0,
+    discount_rate: float = 0.0,
+) -> TwoFactorCurveParams:
+    """Calibrate ``TwoFactorCurveParams`` to an observed ATM implied volatility term structure.
+
+    In the Clewlow-Strickland two-factor model, the annualized integrated variance of a
+    forward contract maturing at ``T`` is:
+    ``(sigma_s^2 / (2*kappa*T))*(1 - exp(-2*kappa*T)) + sigma_l^2``
+    ``+ 2*rho*sigma_s*sigma_l*(1 - exp(-kappa*T)) / (kappa*T)``.
+    Fits ``(short_vol, long_vol, mean_reversion)`` by deterministic grid + coordinate refinement
+    against observed ``options.py`` Black-76 ATM implied volatilities.
+    """
+
+    if len(maturities_years) != len(atm_implied_vols) or len(maturities_years) < 2:
+        raise ValueError("Need at least 2 (maturity_years, atm_implied_vol) points to calibrate")
+    taus = np.asarray(maturities_years, dtype=np.float64)
+    vols = np.asarray(atm_implied_vols, dtype=np.float64)
+    if np.any(taus <= 0.0) or np.any(vols <= 0.0):
+        raise ValueError("maturities_years and atm_implied_vols must be strictly positive")
+
+    target_var = vols * vols
+    best_err = math.inf
+    best_tuple = (float(vols[0]), float(vols[-1]), 3.5)
+    rho = float(correlation)
+
+    def _model_var(sig_s: float, sig_l: float, kappa: float) -> np.ndarray:
+        kt = np.maximum(1e-8, kappa * taus)
+        term_s = (sig_s * sig_s) * (1.0 - np.exp(-2.0 * kt)) / (2.0 * kt)
+        term_l = sig_l * sig_l
+        term_c = 2.0 * rho * sig_s * sig_l * (1.0 - np.exp(-kt)) / kt
+        return term_s + term_l + term_c
+
+    long_floor = max(0.05, float(np.min(vols)) * 0.5)
+    long_ceil = float(np.max(vols)) * 1.1
+    short_ceil = float(np.max(vols)) * 2.5
+
+    for kappa in (0.75, 1.5, 2.5, 3.5, 5.0, 7.5, 10.0):
+        for sig_l in np.linspace(long_floor, long_ceil, 9):
+            for sig_s in np.linspace(0.05, short_ceil, 12):
+                pred = _model_var(float(sig_s), float(sig_l), float(kappa))
+                err = float(np.mean((pred - target_var) ** 2))
+                if err < best_err:
+                    best_err = err
+                    best_tuple = (float(sig_s), float(sig_l), float(kappa))
+
+    # Local coordinate refinement around best coarse point.
+    sig_s, sig_l, kappa = best_tuple
+    for step_scale in (0.15, 0.05, 0.015):
+        improved = True
+        while improved:
+            improved = False
+            for d_s, d_l, d_k in (
+                (step_scale, 0.0, 0.0),
+                (-step_scale, 0.0, 0.0),
+                (0.0, step_scale, 0.0),
+                (0.0, -step_scale, 0.0),
+                (0.0, 0.0, step_scale * 4.0),
+                (0.0, 0.0, -step_scale * 4.0),
+            ):
+                ns = max(0.01, sig_s + d_s)
+                nl = max(0.01, sig_l + d_l)
+                nk = max(0.1, kappa + d_k)
+                err = float(np.mean((_model_var(ns, nl, nk) - target_var) ** 2))
+                if err < best_err - 1e-12:
+                    best_err = err
+                    sig_s, sig_l, kappa = ns, nl, nk
+                    improved = True
+
+    return TwoFactorCurveParams(
+        short_vol=round(sig_s, 6),
+        long_vol=round(sig_l, 6),
+        mean_reversion=round(kappa, 6),
+        correlation=rho,
+        dt_years=dt_years,
+        discount_rate=discount_rate,
+    )
+
+
+def _basis(
+    spot: np.ndarray,
+    forward: float,
+    next_forward: np.ndarray | None = None,
+    next_f0: float | None = None,
+) -> np.ndarray:
+    """1-factor cubic spot basis, upgraded to 2-factor (S_t, F_{t,t+1}) when curves are supplied."""
+
     x = spot / max(1e-6, forward)
+    if next_forward is not None and next_f0 is not None:
+        y = next_forward / max(1e-6, next_f0)
+        return np.column_stack([np.ones(spot.size), x, x * x, x * x * x, y, x * y])
     return np.column_stack([np.ones(spot.size), x, x * x, x * x * x])
 
 
@@ -484,17 +577,15 @@ def _run_lsmc(
     dt_years: float,
     discount_rate: float,
     grid: np.ndarray,
+    regression_next_fwd: np.ndarray | None = None,
+    valuation_next_fwd: np.ndarray | None = None,
 ) -> tuple[float, np.ndarray]:
     """Least-Squares Monte Carlo (Boogert & de Jong 2008), valued out of sample.
 
-    Backward pass on ``regression_paths``: at each period and inventory level the decision
-    maximises immediate cash plus the regressed (cubic in spot over forward) discounted
-    continuation value, interpolated linearly in inventory between grid levels, and the
-    realised continuation (Longstaff-Schwartz) is carried back. The regression coefficients
-    are then applied in a forward pass to the independent ``valuation_paths``. The mean of
-    their realised cash is the value of that one trading policy, so the estimate carries no
-    in-sample (foresight) bias, and each path value is the cash outcome of that policy.
-    Returns the mean and the per-path values of the valuation paths.
+    When ``regression_next_fwd`` / ``valuation_next_fwd`` (next-period forward prices
+    ``curves[:, t, t+1]``) are provided, uses a 2-factor state regression basis
+    ``(1, S_t, S_t^2, S_t^3, F_{t,t+1}, S_t * F_{t,t+1})`` to capture prompt-vs-forward
+    spread optionality in two-factor gas storage valuation.
     """
 
     n_reg, n_steps = regression_paths.shape
@@ -512,15 +603,24 @@ def _run_lsmc(
     val_next = _terminal_values(facility, grid, n_reg, max_price)
     for t in range(n_steps - 1, -1, -1):
         spot = regression_paths[:, t]
+        use_2f = (
+            regression_next_fwd is not None
+            and valuation_next_fwd is not None
+            and t + 1 < n_steps
+            and n_reg >= 12
+        )
+        reg_nf = regression_next_fwd[:, t] if use_2f else None
+        nf0 = float(f0[t + 1]) if use_2f else None
+        b_mat = _basis(spot, f0[t], reg_nf, nf0)
         disc_next = df_step * val_next
         if t == 0:
             # Every path shares today's price: the conditional mean is the plain mean.
-            coeffs = np.zeros((4, levels), dtype=np.float64)
+            coeffs = np.zeros((b_mat.shape[1], levels), dtype=np.float64)
             coeffs[0, :] = np.mean(disc_next, axis=0)
         else:
-            coeffs, _, _, _ = np.linalg.lstsq(_basis(spot, f0[t]), disc_next, rcond=None)
+            coeffs, _, _, _ = np.linalg.lstsq(b_mat, disc_next, rcond=None)
         coefficients[t] = coeffs
-        regressed = _basis(spot, f0[t]) @ coeffs
+        regressed = b_mat @ coeffs
         val_curr = np.empty((n_reg, levels), dtype=np.float64)
         for g_idx, level in enumerate(grid):
             here = np.full(n_reg, level)
@@ -547,7 +647,15 @@ def _run_lsmc(
         if t == n_steps - 1:
             continuation = df_step * terminal
         else:
-            continuation = _basis(spot, f0[t]) @ coefficients[t]
+            use_2f = (
+                regression_next_fwd is not None
+                and valuation_next_fwd is not None
+                and t + 1 < n_steps
+                and n_reg >= 12
+            )
+            val_nf = valuation_next_fwd[:, t] if use_2f else None
+            nf0 = float(f0[t + 1]) if use_2f else None
+            continuation = _basis(spot, f0[t], val_nf, nf0) @ coefficients[t]
         best_est = np.full(n_val, -np.inf)
         best_next = inventory.copy()
         best_cash = np.zeros(n_val)
@@ -575,6 +683,7 @@ def _run_rolling_intrinsic(
     *,
     dt_years: float,
     discount_rate: float,
+    rebalance_bid_ask_per_mwh: float = 0.0,
 ) -> tuple[float, np.ndarray]:
     """Rolling Intrinsic valuation: re-optimize remaining horizon with HiGHS LP per step."""
 
@@ -640,7 +749,10 @@ def _run_rolling_intrinsic(
                 dtype=np.float64,
             )
             delta_h = new_hedge - hedge[m:]
+            half_spread = 0.5 * max(0.0, float(rebalance_bid_ask_per_mwh))
             pv += float(np.sum(dfs[m:] * delta_h * rem_prices))
+            if half_spread > 0.0:
+                pv -= float(np.sum(dfs[m:] * np.abs(delta_h) * half_spread))
             hedge[m:] = new_hedge
 
             step_m = sub_res.decisions[0]
@@ -670,6 +782,17 @@ def _spot_paths(curves: np.ndarray) -> np.ndarray:
     return np.diagonal(curves, axis1=1, axis2=2).copy()
 
 
+def _next_forward_paths(curves: np.ndarray) -> np.ndarray:
+    """Extract ``curves[:, t, min(t+1, N-1)]`` for 2-factor LSMC continuation regression."""
+
+    n_paths, n_steps, _ = curves.shape
+    out = np.empty((n_paths, n_steps), dtype=np.float64)
+    for t in range(n_steps):
+        k = min(t + 1, n_steps - 1)
+        out[:, t] = curves[:, t, k]
+    return out
+
+
 def value_storage_extrinsic(
     facility: StorageFacility,
     periods: Sequence[StoragePeriod],
@@ -679,6 +802,7 @@ def value_storage_extrinsic(
     rolling_intrinsic_paths: int = 64,
     inventory_grid_points: int = 15,
     seed: int = 42,
+    rebalance_bid_ask_per_mwh: float = 0.0,
 ) -> StorageExtrinsicResult:
     """Value a storage contract three ways and state which one is the headline.
 
@@ -730,18 +854,19 @@ def value_storage_extrinsic(
         ri_curves,
         dt_years=params.dt_years,
         discount_rate=params.discount_rate,
+        rebalance_bid_ask_per_mwh=rebalance_bid_ask_per_mwh,
     )
 
-    regression_paths = _spot_paths(
-        simulate_two_factor_forward_curves(
-            initial_curve, params, n_paths=lsmc_paths, seed=seed + _LSMC_REGRESSION_SEED_OFFSET
-        )
+    reg_curves = simulate_two_factor_forward_curves(
+        initial_curve, params, n_paths=lsmc_paths, seed=seed + _LSMC_REGRESSION_SEED_OFFSET
     )
-    valuation_paths = _spot_paths(
-        simulate_two_factor_forward_curves(
-            initial_curve, params, n_paths=lsmc_paths, seed=seed + _LSMC_VALUATION_SEED_OFFSET
-        )
+    val_curves = simulate_two_factor_forward_curves(
+        initial_curve, params, n_paths=lsmc_paths, seed=seed + _LSMC_VALUATION_SEED_OFFSET
     )
+    regression_paths = _spot_paths(reg_curves)
+    valuation_paths = _spot_paths(val_curves)
+    reg_next_fwd = _next_forward_paths(reg_curves)
+    val_next_fwd = _next_forward_paths(val_curves)
     lsmc_kwargs = {"dt_years": params.dt_years, "discount_rate": params.discount_rate}
     # Convergence check: with no volatility every path is today's curve, so LSMC must
     # reproduce intrinsic. A grid that cannot hold the dispatch shows up here. An unaligned
@@ -768,7 +893,14 @@ def value_storage_extrinsic(
             break
     lsmc_converged = best_gap <= LSMC_CONVERGENCE_TOLERANCE * scale
     lsmc_val, lsmc_path_vals = _run_lsmc(
-        facility, periods, regression_paths, valuation_paths, grid=grid, **lsmc_kwargs
+        facility,
+        periods,
+        regression_paths,
+        valuation_paths,
+        grid=grid,
+        regression_next_fwd=reg_next_fwd,
+        valuation_next_fwd=val_next_fwd,
+        **lsmc_kwargs,
     )
 
     total_val = ri_val
@@ -808,3 +940,61 @@ def value_storage_extrinsic(
         lsmc_grid_aligned=grid_aligned,
         lsmc_inventory_levels=int(grid.size),
     )
+
+
+def compute_storage_extrinsic_greeks(
+    facility: StorageFacility,
+    periods: Sequence[StoragePeriod],
+    *,
+    curve_params: TwoFactorCurveParams | None = None,
+    rolling_intrinsic_paths: int = 32,
+    bump_size: float = 0.5,
+    seed: int = 42,
+    rebalance_bid_ask_per_mwh: float = 0.0,
+) -> list[dict[str, Any]]:
+    """Compute stochastic Rolling-Intrinsic Delta & Gamma per period via common random numbers."""
+
+    if bump_size <= 0.0:
+        raise ValueError("bump_size must be positive")
+    params = curve_params or TwoFactorCurveParams()
+    base_curve = [float(p.market_price_gbp_mwh) for p in periods]
+
+    def _ri_val(curve_prices: list[float]) -> float:
+        bumped_periods = [
+            StoragePeriod(period_id=periods[i].period_id, market_price_gbp_mwh=curve_prices[i])
+            for i in range(len(periods))
+        ]
+        curves = simulate_two_factor_forward_curves(
+            curve_prices, params, n_paths=rolling_intrinsic_paths, seed=seed
+        )
+        val, _ = _run_rolling_intrinsic(
+            facility,
+            bumped_periods,
+            curves,
+            dt_years=params.dt_years,
+            discount_rate=params.discount_rate,
+            rebalance_bid_ask_per_mwh=rebalance_bid_ask_per_mwh,
+        )
+        return val
+
+    v0 = _ri_val(base_curve)
+    greeks: list[dict[str, Any]] = []
+    for idx, period in enumerate(periods):
+        up = list(base_curve)
+        dn = list(base_curve)
+        up[idx] = max(0.01, base_curve[idx] + bump_size)
+        dn[idx] = max(0.01, base_curve[idx] - bump_size)
+        h_up = up[idx] - base_curve[idx]
+        h_dn = base_curve[idx] - dn[idx]
+        v_up = _ri_val(up)
+        v_dn = _ri_val(dn)
+        delta = (v_up - v_dn) / max(1e-9, h_up + h_dn)
+        gamma = (v_up - 2.0 * v0 + v_dn) / max(1e-9, h_up * h_dn)
+        greeks.append(
+            {
+                "period_id": period.period_id,
+                "extrinsic_delta_mwh": round(delta, 2),
+                "extrinsic_gamma_mwh_per_unit": round(gamma, 4),
+            }
+        )
+    return greeks

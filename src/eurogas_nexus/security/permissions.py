@@ -270,6 +270,7 @@ ROUTE_PERMISSIONS: tuple[tuple[str, Permission], ...] = (
     ("/api/fundamentals/lng", Permission.READ),
     ("/api/fundamentals/flows", Permission.READ),
     ("/api/fundamentals/forward-balance", Permission.READ),
+    ("/api/fundamentals/itp-reconcile", Permission.READ),
     ("/api/stream/", Permission.READ),
     ("/api/weather/", Permission.READ),
     ("/api/optimization/runs/{run_id}", Permission.READ),
@@ -549,6 +550,9 @@ METHOD_ROUTE_PERMISSIONS: tuple[tuple[str, str, Permission], ...] = (
     ("POST", "/api/portfolio/desk-replay", Permission.READ),
     ("POST", "/api/portfolio/lng-cargo-bid", Permission.READ),
     ("POST", "/api/portfolio/sell-down-plan", Permission.READ),
+    ("POST", "/api/portfolio/pnl-explain", Permission.READ),
+    ("POST", "/api/portfolio/margin-stress", Permission.READ),
+    ("POST", "/api/fundamentals/itp-reconcile", Permission.READ),
     ("POST", "/api/weather/degree-days", Permission.READ),
     # A deal's hedge band is the risk function's (the handler holds REVIEWER itself).
     ("PUT", "/api/portfolio/hedge-approvals/{contract_id}", Permission.REVIEW),
