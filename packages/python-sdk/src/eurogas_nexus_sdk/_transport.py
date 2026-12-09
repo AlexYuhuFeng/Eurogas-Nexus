@@ -48,6 +48,39 @@ class SdkResult(Generic[T]):
             return []
         return [_to_record(self.data)]
 
+    def to_dataframe(self) -> Any:
+        """Convert ``data`` to a ``pandas.DataFrame`` (requires optional ``pandas``)."""
+
+        try:
+            import pandas as pd
+        except ImportError as exc:
+            raise ImportError(
+                "pandas is required for SdkResult.to_dataframe(); install pandas first."
+            ) from exc
+        return pd.DataFrame(self.to_records())
+
+    def to_polars(self) -> Any:
+        """Convert ``data`` to a ``polars.DataFrame`` (requires optional ``polars``)."""
+
+        try:
+            import polars as pl
+        except ImportError as exc:
+            raise ImportError(
+                "polars is required for SdkResult.to_polars(); install polars first."
+            ) from exc
+        return pl.DataFrame(self.to_records())
+
+    def to_arrow(self) -> Any:
+        """Convert ``data`` to a ``pyarrow.Table`` (requires optional ``pyarrow``)."""
+
+        try:
+            import pyarrow as pa
+        except ImportError as exc:
+            raise ImportError(
+                "pyarrow is required for SdkResult.to_arrow(); install pyarrow first."
+            ) from exc
+        return pa.Table.from_pylist(self.to_records())
+
 
 class SdkProtocolError(RuntimeError):
     """Raised when a backend response violates the public envelope contract."""

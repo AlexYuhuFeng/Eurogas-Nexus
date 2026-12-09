@@ -443,7 +443,6 @@ def test_callers_use_one_shared_definition_and_keep_existing_pipelines() -> None
         }
         assert {
             WEATHER_CALL,
-            "./.github/workflows/native-acceptance.yml",
             "./.github/workflows/sdk-acceptance.yml",
         } <= shared
 

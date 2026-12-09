@@ -1,4 +1,4 @@
-"""Benchmark methodology versions the desk relies on (migration ``0104_benchmark_methodology``).
+"""Benchmark methodology versions the desk relies on (migration ``0106_benchmark_methodology``).
 
 One row per approved version of one series' methodology (``domain/benchmarks/methodology``):
 the typed body, since when it is in force, who recorded it and, when a second person approved

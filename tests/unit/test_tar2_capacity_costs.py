@@ -466,7 +466,7 @@ def test_0088_adds_bookings_and_the_tariff_year_and_downgrades():
         module.upgrade()
         inspector = inspect(connection)
         columns = {c["name"] for c in inspector.get_columns("capacity_bookings")}
-        # 0103_beach_delivery adds the beach contract's stage columns on top of 0088's.
+        # 0105_beach_delivery adds the beach contract's stage columns on top of 0088's.
         beach = {"contract_id", "stage_key", "booked_by", "booked_at_utc", "recorded_by",
                  "confirmed_by", "confirmed_at_utc", "confirmation_reference", "simulated"}
         assert columns == set(CapacityBookingRecord.__table__.columns.keys()) - beach

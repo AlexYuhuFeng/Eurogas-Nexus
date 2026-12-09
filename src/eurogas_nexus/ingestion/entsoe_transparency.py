@@ -21,12 +21,18 @@ Fetching is separate from parsing so the parser is tested against stored documen
 
 from __future__ import annotations
 
+import http.client
 import re
+import time as _time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
+from email.utils import parsedate_to_datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
 ENTSOE_API_URL = "https://web-api.tp.entsoe.eu/api"
@@ -255,9 +261,58 @@ def request_url(token: str, document_type: str, zone: str, start: datetime, end:
     return f"{ENTSOE_API_URL}?{urllib.parse.urlencode(params)}"
 
 
-def fetch_document(url: str, *, timeout: float = 30.0) -> bytes:
-    """Fetch one document. The URL carries the token, so it is never logged."""
+_RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+_MAX_FETCH_ATTEMPTS = 3
+_RETRY_BACKOFF_SECONDS = 1.0
+_MAX_RETRY_DELAY_SECONDS = 30.0
 
-    request = urllib.request.Request(url, headers={"Accept": "application/xml"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
-        return response.read()
+
+def _retry_delay_seconds(headers: Any, attempt: int, backoff_seconds: float) -> float:
+    raw = (headers.get("Retry-After") or "").strip() if headers is not None else ""
+    if raw.isdigit():
+        return min(float(raw), _MAX_RETRY_DELAY_SECONDS)
+    if raw:
+        try:
+            target = parsedate_to_datetime(raw)
+        except (TypeError, ValueError, IndexError):
+            target = None
+        if target is not None:
+            if target.tzinfo is None:
+                target = target.replace(tzinfo=UTC)
+            delta = (target - datetime.now(UTC)).total_seconds()
+            if delta > 0:
+                return min(delta, _MAX_RETRY_DELAY_SECONDS)
+    return min(backoff_seconds * (2 ** (attempt - 1)), _MAX_RETRY_DELAY_SECONDS)
+
+
+def fetch_document(
+    url: str,
+    *,
+    timeout: float = 30.0,
+    max_attempts: int = _MAX_FETCH_ATTEMPTS,
+    backoff_seconds: float = _RETRY_BACKOFF_SECONDS,
+    sleep: Callable[[float], None] = _time.sleep,
+    opener: Callable[..., Any] = urllib.request.urlopen,
+) -> bytes:
+    """Fetch one document with bounded retry on transient failures.
+
+    The URL carries the token, so it is never logged.
+    """
+
+    request = urllib.request.Request(url, headers={"Accept": "application/xml"})  # noqa: S310
+    attempts = max(1, max_attempts)
+    for attempt in range(1, attempts + 1):
+        try:
+            with opener(request, timeout=timeout) as response:
+                return response.read()
+        except urllib.error.HTTPError as exc:
+            if exc.code in _RETRYABLE_STATUS_CODES and attempt < attempts:
+                sleep(_retry_delay_seconds(exc.headers, attempt, backoff_seconds))
+                continue
+            raise
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException):
+            if attempt < attempts:
+                sleep(_retry_delay_seconds(None, attempt, backoff_seconds))
+                continue
+            raise
+    raise RuntimeError("unreachable")

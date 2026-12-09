@@ -23,13 +23,38 @@ have, and the client reconnects (the safe direction).
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+import threading
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 
 logger = logging.getLogger(__name__)
 
 #: How long a note is kept: a session lives at most this long (``SESSION_ABSOLUTE_TTL_HOURS``).
 NOTE_TTL_SECONDS = 24 * 3600.0
+_LISTENER_LOCK = threading.Lock()
+_REVOCATION_LISTENERS: list[Callable[[str | None, str | None], None]] = []
+
+
+def register_revocation_listener(callback: Callable[[str | None, str | None], None]) -> None:
+    """Register an in-process listener ``(session_hash, principal_id)`` notified on revocation.
+
+    Inverts the dependency so higher layers (e.g. ``api.dependencies.identity`` session cache)
+    invalidate immediately on logout/revocation without ``security`` importing ``api``.
+    """
+
+    with _LISTENER_LOCK:
+        if callback not in _REVOCATION_LISTENERS:
+            _REVOCATION_LISTENERS.append(callback)
+
+
+def _notify_listeners(*, session_hash: str | None = None, principal_id: str | None = None) -> None:
+    with _LISTENER_LOCK:
+        listeners = list(_REVOCATION_LISTENERS)
+    for callback in listeners:
+        try:
+            callback(session_hash, principal_id)
+        except Exception:  # noqa: BLE001 - never block revocation on a cache listener
+            logger.debug("revocation listener failed", exc_info=True)
 
 
 def _session_key(session_hash: str) -> str:
@@ -43,6 +68,7 @@ def _principal_key(principal_id: str) -> str:
 def note_session_revoked(session_hash: str) -> None:
     from eurogas_nexus.core.shared_cache import SharedCacheUnavailable, shared_cache
 
+    _notify_listeners(session_hash=session_hash)
     try:
         shared_cache().set(_session_key(session_hash), b"1", ttl_seconds=NOTE_TTL_SECONDS)
     except SharedCacheUnavailable:
@@ -52,6 +78,7 @@ def note_session_revoked(session_hash: str) -> None:
 def note_principal_revoked(principal_id: str, at: datetime | None = None) -> None:
     from eurogas_nexus.core.shared_cache import SharedCacheUnavailable, shared_cache
 
+    _notify_listeners(principal_id=principal_id)
     stamp = (at or datetime.now(UTC)).astimezone(UTC).isoformat()
     try:
         shared_cache().set(

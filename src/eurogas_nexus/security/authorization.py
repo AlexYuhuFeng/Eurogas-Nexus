@@ -36,6 +36,9 @@ class Permission(StrEnum):
     #: marks: the risk function's and the front office's, not operations' or finance's unless
     #: granted explicitly (security review H1).
     RISK_LIMITS_READ = "risk.limits.read"
+    #: Independent Price Verification (IPV) / Valuation Control authority to maintain official
+    #: firm marks independently of front-office trading (ANALYST).
+    VALUATION_MARK_WRITE = "valuation.mark.write"
     GAS_DAY_RECORD = "gas_day.record"
     SCHEDULING_OPTIMIZE = "scheduling.optimize"
     SCENARIO_CREATE = "scenario.create"
@@ -69,6 +72,7 @@ COMMERCIAL_PERMISSIONS: frozenset[Permission] = frozenset(
         Permission.PORTFOLIO_READ,
         Permission.PORTFOLIO_WRITE,
         Permission.RISK_LIMITS_READ,
+        Permission.VALUATION_MARK_WRITE,
         Permission.GAS_DAY_RECORD,
         Permission.SCHEDULING_OPTIMIZE,
         Permission.SCENARIO_CREATE,
@@ -210,7 +214,12 @@ EXPLICIT_GRANT_PREFIX = "PERM:"
 #: immutable audit trail only when named (never write or user-management authority).
 #: A ``*`` scope never grants a permission.
 EXPLICITLY_GRANTABLE: frozenset[Permission] = frozenset(
-    {Permission.PORTFOLIO_READ, Permission.RISK_LIMITS_READ, Permission.AUDIT_READ}
+    {
+        Permission.PORTFOLIO_READ,
+        Permission.RISK_LIMITS_READ,
+        Permission.AUDIT_READ,
+        Permission.VALUATION_MARK_WRITE,
+    }
 )
 
 

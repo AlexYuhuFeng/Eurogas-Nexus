@@ -170,7 +170,7 @@ def runtime_dependencies(request: Request) -> dict:
     if database_url:
         engine = None
         try:
-            engine = get_engine(database_url)
+            engine = get_engine(database_url, one_off=True)
             missing = list(list_missing_required_tables(engine))
             db = {
                 "state": "AVAILABLE" if not missing else "DEGRADED",

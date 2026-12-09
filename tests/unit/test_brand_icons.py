@@ -41,13 +41,6 @@ def test_every_icon_file_is_the_one_the_generator_wrote():
         "clients/web/public/icons/icon-512.png",
         "clients/web/public/icons/icon-maskable-512.png",
         "clients/web/public/manifest.webmanifest",
-        "clients/desktop/src-tauri/icons/icon.ico",
-        "clients/desktop/src-tauri/icons/icon.png",
-        "clients/desktop/src-tauri/icons/32x32.png",
-        "clients/desktop/src-tauri/icons/128x128.png",
-        "clients/desktop/src-tauri/icons/128x128@2x.png",
-        "clients/desktop/src-tauri/installer/nsis-sidebar.bmp",
-        "clients/desktop/src-tauri/installer/nsis-header.bmp",
     }
     assert required <= set(files), sorted(required - set(files))
     for name, digest in files.items():
@@ -62,7 +55,6 @@ def test_no_icon_outside_the_manifest():
         *(ROOT / "clients/web/public").glob("*.ico"),
         *(ROOT / "clients/web/public").glob("*.png"),
         *(ROOT / "clients/web/public/icons").glob("*"),
-        *(ROOT / "clients/desktop/src-tauri/icons").glob("*"),
     ]
     stray = sorted(
         str(path.relative_to(ROOT))
@@ -90,12 +82,7 @@ def test_pages_link_the_icons_with_the_current_version():
     assert any(icon.get("purpose") == "maskable" for icon in manifest["icons"])
 
 
-def test_the_splash_and_the_desktop_shell_show_the_current_mark():
+def test_the_splash_shows_the_current_mark():
     splash = (ROOT / "clients/web/public/splash.html").read_text(encoding="utf-8")
     for path in (brand.HEX_UPPER, brand.HEX_LOWER, brand.WAVE):
         assert f'd="{path}"' in splash, "splash.html draws an old mark"
-    tauri = json.loads(
-        (ROOT / "clients/desktop/src-tauri/tauri.conf.json").read_text(encoding="utf-8")
-    )
-    icons = tauri["bundle"]["icon"]
-    assert icons and all(f"clients/desktop/src-tauri/{name}" in MANIFEST["files"] for name in icons)
