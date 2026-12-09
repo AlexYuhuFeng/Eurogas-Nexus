@@ -11,15 +11,15 @@
 
 Expand-only. The downgrade drops the table and the three columns only while no ETRM booking
 is stored and no trade is booked: with rows held it refuses, and going back means restoring a
-verified backup. Chained after ``0104_perf_tier1_indexes``.
+verified backup. Chained after ``0107_contract_term_bank``.
 """
 
 import sqlalchemy as sa
 
 from alembic import op
 
-revision = "0105_trade_booking_state"
-down_revision = "0104_perf_tier1_indexes"
+revision = "0108_trade_booking_state"
+down_revision = "0107_contract_term_bank"
 branch_labels = None
 depends_on = None
 # Reversibility, printed by the gated upgrade (scripts/ops/upgrade_database.py).
@@ -81,7 +81,7 @@ def downgrade() -> None:
         # Offline (``alembic downgrade --sql``) there is no database to count rows in: the
         # script says so, and the guard runs when the downgrade is applied to a live database.
         migration.impl.static_output(
-            "-- 0105_trade_booking_state: the downgrade refuses on a live database while ETRM "
+            "-- 0108_trade_booking_state: the downgrade refuses on a live database while ETRM "
             "bookings are stored or trades are booked; this offline script cannot check that."
         )
     else:
@@ -108,7 +108,7 @@ def _refusal(bind) -> str | None:
     )).scalar()
     if stored or booked:
         return (
-            f"refusing to downgrade below 0105_trade_booking_state: {stored} ETRM booking(s) "
+            f"refusing to downgrade below 0108_trade_booking_state: {stored} ETRM booking(s) "
             f"are stored and {booked} trade version(s) are booked (the earlier version would "
             "forget which trades the ETRM booked); restore a verified backup taken before this "
             "revision instead"

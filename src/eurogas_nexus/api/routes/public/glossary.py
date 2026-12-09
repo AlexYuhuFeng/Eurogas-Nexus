@@ -141,7 +141,7 @@ def _filter_terms(
 def _load_terms() -> tuple[list[GlossaryTerm], str, list[str]]:
     if not _db_is_configured():
         return (
-            baseline_glossary_terms(),
+            baseline_glossary_terms() + _benchmark_terms(None),
             "baseline-glossary",
             ["No runtime DB configured; using built-in bilingual glossary baseline."],
         )
@@ -170,19 +170,35 @@ def _load_terms() -> tuple[list[GlossaryTerm], str, list[str]]:
                 )
                 for row in rows.all()
             ]
+            # Each benchmark's methodology in force today (category "benchmark"): the shipped
+            # baseline and the versions the desk recorded (application/benchmark_methodology).
+            benchmarks = _benchmark_terms(session)
         if terms:
             # The shipped glossary is the baseline; the firm's own rows add to it and
             # override a shipped term with the same id, so new shipped terms always appear.
             merged = {term.term_id: term for term in baseline_glossary_terms()}
             merged.update({term.term_id: term for term in terms})
+            merged.update({term.term_id: term for term in benchmarks})
             return list(merged.values()), "runtime-postgresql+baseline", []
         return (
-            baseline_glossary_terms(),
+            baseline_glossary_terms() + benchmarks,
             "baseline-glossary",
             ["Runtime DB has no active glossary terms; using built-in bilingual baseline."],
         )
     except sqlalchemy_error as exc:
         raise _db_unavailable(exc) from exc
+
+
+def _benchmark_terms(session) -> list[GlossaryTerm]:
+    """Each benchmark's methodology in force on today's gas day, as a glossary term."""
+
+    from datetime import UTC, date
+
+    from eurogas_nexus.application.benchmark_methodology import glossary_terms
+    from eurogas_nexus.domain.market.gas_day import gas_day_label
+
+    today = date.fromisoformat(gas_day_label(datetime.now(UTC)))
+    return glossary_terms(session, today=today)
 
 
 def _db_is_configured() -> bool:

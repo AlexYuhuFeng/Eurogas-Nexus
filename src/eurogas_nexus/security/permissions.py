@@ -185,6 +185,38 @@ ROUTE_PERMISSIONS: tuple[tuple[str, Permission], ...] = (
     ("/api/desk/regas-auctions/{case_id}/optimiser-input", Permission.READ),
     ("/api/desk/regas-auctions/{case_id}/snapshots", Permission.READ),
     ("/api/desk/regas-auctions/{case_id}/close", Permission.WRITE),
+    # Beach delivery: reads of the caller's own books (portfolio.read in the handler). The
+    # daily records (nomination received, capacity booked and confirmed, the instruction to the
+    # scheduling agent, the allocation) need gas_day.record and benchmark values portfolio.write,
+    # held in the handler and audited; nothing is nominated, sent or booked (rule 8).
+    ("/api/desk/beach/templates", Permission.READ),
+    ("/api/desk/beach/contracts", Permission.READ),
+    ("/api/desk/beach/operations", Permission.READ),
+    ("/api/desk/beach/performance", Permission.READ),
+    ("/api/desk/beach/benchmarks", Permission.READ),
+    ("/api/desk/beach/benchmarks/import", Permission.WRITE),
+    ("/api/desk/beach/{contract_id}/capacity", Permission.READ),
+    ("/api/desk/beach/{contract_id}/cost", Permission.READ),
+    ("/api/desk/beach/{contract_id}/pass-back", Permission.READ),
+    ("/api/desk/beach/{contract_id}/balance", Permission.READ),
+    ("/api/desk/beach/{contract_id}/nominations", Permission.WRITE),
+    ("/api/desk/beach/{contract_id}/allocations", Permission.WRITE),
+    ("/api/desk/beach/{contract_id}/instructions", Permission.WRITE),
+    ("/api/desk/beach/{contract_id}/capacity/{booking_id}/confirm", Permission.WRITE),
+    # Benchmark methodologies: reads (portfolio.read in the handler); recording a version is
+    # a governed write (portfolio.write, four eyes, audited); a model draft from a pasted
+    # notice stores nothing, needs portfolio.write and the AI authority, and is audited.
+    ("/api/desk/benchmarks/methodologies", Permission.READ),
+    ("/api/desk/benchmarks/methodologies/{series}", Permission.READ),
+    ("/api/desk/benchmarks/methodologies/{series}/draft", Permission.GOVERNED),
+    # A contract's term bank: reads (portfolio.read in the handler, book scope); a term
+    # recorded, confirmed, rejected or removed is a governed write (portfolio.write, audited);
+    # reading the signed or scanned copy records proposals and may call the model (GOVERNED).
+    ("/api/contracts/{contract_id}/terms", Permission.READ),
+    ("/api/contracts/{contract_id}/terms/ledger", Permission.READ),
+    ("/api/contracts/{contract_id}/terms/{term_key}/revisions", Permission.READ),
+    ("/api/contracts/{contract_id}/terms/{term_key}", Permission.WRITE),
+    ("/api/contracts/{contract_id}/terms/documents", Permission.GOVERNED),
     # Market reports (application/reports): the catalogue is a declaration; reading a stored
     # report is a read of figures the reader is re-checked for (sources and books). Proposing
     # a plan may call the model, and generating one stores a record and may call the model,
@@ -496,6 +528,14 @@ METHOD_ROUTE_PERMISSIONS: tuple[tuple[str, str, Permission], ...] = (
     ("PUT", "/api/desk/regas-auctions/{case_id}", Permission.WRITE),
     ("POST", "/api/desk/regas-auctions/{case_id}/snapshots", Permission.WRITE),
     ("POST", "/api/desk/regas-auctions/{case_id}/close", Permission.WRITE),
+    # Beach delivery records and benchmark values (permission in the handler, audited).
+    ("POST", "/api/desk/beach/benchmarks", Permission.WRITE),
+    ("POST", "/api/desk/beach/benchmarks/import", Permission.WRITE),
+    ("POST", "/api/desk/beach/{contract_id}/capacity", Permission.WRITE),
+    ("POST", "/api/desk/beach/{contract_id}/capacity/{booking_id}/confirm", Permission.WRITE),
+    ("POST", "/api/desk/beach/{contract_id}/nominations", Permission.WRITE),
+    ("POST", "/api/desk/beach/{contract_id}/allocations", Permission.WRITE),
+    ("POST", "/api/desk/beach/{contract_id}/instructions", Permission.WRITE),
     ("POST", "/api/desk/deals/eod-check", Permission.READ),
     ("PUT", "/api/market/firm-marks", Permission.GOVERNED),
     ("POST", "/api/opportunities/evaluations", Permission.GOVERNED),
@@ -516,6 +556,9 @@ METHOD_ROUTE_PERMISSIONS: tuple[tuple[str, str, Permission], ...] = (
     ("POST", "/api/portfolio/change-requests/{change_id}/withdraw", Permission.REVIEW),
     # Reading a contract PDF into a draft (nothing stored); the save stays the governed write.
     ("POST", "/api/contracts/intake", Permission.GOVERNED),
+    # The term bank's writes (portfolio.write in the handler, audited).
+    ("PUT", "/api/contracts/{contract_id}/terms/{term_key}", Permission.WRITE),
+    ("POST", "/api/contracts/{contract_id}/terms/documents", Permission.GOVERNED),
     # The tariff publication register is reference data everyone reads; the desk maintains it.
     ("GET", "/api/route-cost/tariff-publications", Permission.READ),
     ("GET", "/api/route-cost/tariff-entries", Permission.READ),

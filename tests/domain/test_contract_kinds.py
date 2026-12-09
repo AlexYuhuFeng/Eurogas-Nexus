@@ -18,8 +18,8 @@ from eurogas_nexus.domain.route_cost.contract_revision import (
 TODAY = date(2026, 11, 19)
 
 
-def test_vocabulary_names_every_kind_and_all_nine_are_authorable() -> None:
-    assert len(kinds.CONTRACT_KINDS) == 9
+def test_vocabulary_names_every_kind_and_all_ten_are_authorable() -> None:
+    assert len(kinds.CONTRACT_KINDS) == 10
     assert kinds.AUTHORABLE_KINDS == set(kinds.CONTRACT_KINDS)
     assert kinds.validate_kind("lng_mspa") == "LNG_MSPA"
     with pytest.raises(kinds.ContractKindError) as refused:
