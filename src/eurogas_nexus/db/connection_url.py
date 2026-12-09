@@ -63,8 +63,13 @@ def normalize_database_url(raw: str) -> str:
     if not separator:
         raise DatabaseUrlError("database URL has no scheme (expected postgresql://...)")
     lowered = scheme.lower()
-    if lowered in {"postgres", "postgresql", "postgresql+psycopg2", "postgresql+psycopg"}:
-        return f"postgresql+pg8000://{rest}"
+    if lowered == "postgresql+psycopg":
+        # Preserve explicit psycopg3 driver selection (never force downgrade back to pg8000).
+        return value
+    preferred_driver = (os.environ.get("EUROGAS_NEXUS_PG_DRIVER") or "pg8000").strip().lower()
+    if lowered in {"postgres", "postgresql", "postgresql+psycopg2"}:
+        target = "psycopg" if preferred_driver == "psycopg" else "pg8000"
+        return f"postgresql+{target}://{rest}"
     return value
 
 

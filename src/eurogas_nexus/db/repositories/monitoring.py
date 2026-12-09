@@ -184,6 +184,8 @@ def list_monitoring_alerts(
         List of alert payload dicts.
     """
 
+    from sqlalchemy import case
+
     query = session.query(MonitoringAlertRecord)
     if status:
         query = query.filter(MonitoringAlertRecord.status == status)
@@ -191,7 +193,14 @@ def list_monitoring_alerts(
         query = query.filter(MonitoringAlertRecord.category == category)
     if severity:
         query = query.filter(MonitoringAlertRecord.severity == severity)
+    severity_rank = case(
+        (MonitoringAlertRecord.severity == "critical", 0),
+        (MonitoringAlertRecord.severity == "warning", 1),
+        (MonitoringAlertRecord.severity == "info", 2),
+        else_=3,
+    )
     rows = query.order_by(
+        severity_rank.asc(),
         MonitoringAlertRecord.updated_at_utc.desc(),
         MonitoringAlertRecord.detected_at_utc.desc(),
     )

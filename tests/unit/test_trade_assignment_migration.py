@@ -1,4 +1,4 @@
-"""Migration 0105 on SQLite: a trade's decision link and the look-alikes kept beside it."""
+"""Migration 0107 on SQLite: a trade's decision link and the look-alikes kept beside it."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ ADDED = {"decision_kind", "decision_ref", "decision_linked_by", "decision_linked
 
 def _load():
     spec = importlib.util.spec_from_file_location(
-        "tests.migration_0105", VERSIONS / "0105_trade_assignment.py")
+        "tests.migration_0107", VERSIONS / "0107_trade_assignment.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -27,7 +27,7 @@ def test_chain_up_down_and_model_match():
     from eurogas_nexus.release.constants import DB_SCHEMA_REVISION
 
     module = _load()
-    assert module.down_revision == "0104_phone_trade_ticket"
+    assert module.down_revision == "0106_phone_trade_ticket"
     assert DB_SCHEMA_REVISION == module.revision
     assert module.reversibility == "conditional"
     deals = CapturedDealRecord.__table__

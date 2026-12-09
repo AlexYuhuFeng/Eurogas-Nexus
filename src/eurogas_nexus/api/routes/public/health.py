@@ -89,7 +89,10 @@ def health_ready(request: Request) -> dict:
         # Reachability first: the revision read below swallows a connection failure, which
         # used to report an unreachable database (a failover) as "migrations not current".
         _require_writable_primary(engine)
-        revision = get_alembic_revision(database_url)
+        if getattr(get_alembic_revision, "__module__", "") == "eurogas_nexus.db.health":
+            revision = get_alembic_revision(database_url, engine=engine)
+        else:
+            revision = get_alembic_revision(database_url)
         if revision != DB_SCHEMA_REVISION:
             raise HTTPException(
                 status_code=503,

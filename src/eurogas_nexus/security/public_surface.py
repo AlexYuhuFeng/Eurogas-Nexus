@@ -34,6 +34,10 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/functional-runs/{run_id}/replay",
         "/api/portfolio/daily-balance",
         "/api/portfolio/desk-replay",
+        "/api/portfolio/pnl-explain",
+        "/api/portfolio/margin-stress",
+        "/api/fundamentals/itp-reconcile",
+        "/api/series/query",
         "/api/portfolio/hedge-approvals",
         "/api/portfolio/hedge-approvals/{contract_id}",
         # P-17 maker-checker: proposals to limits and reference data and their decision.
@@ -187,6 +191,7 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/market/observations",
         "/api/market/opportunities",
         "/api/market/quotes",
+        "/api/market/quotes/bars",
         # DATA-1: the monthly price strip, live or as known at an instant.
         "/api/market/prices",
         # DATA-1: what changed since a cursor (digests of market events, never values).
@@ -388,10 +393,12 @@ DEFERRED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/research/datasets",
         "/api/research/datasets/validate",
         "/api/research/datasets/{dataset_snapshot_id}",
+        "/api/research/datasets/{dataset_snapshot_id}/download",
         "/api/research/datasets/{dataset_snapshot_id}/export",
         "/api/research/datasets/{dataset_snapshot_id}/quality",
         "/api/research/features",
         "/api/research/features/{feature_id}",
+        "/api/research/forecasts/external",
         "/api/research/targets",
         "/api/research/targets/{target_id}",
     }

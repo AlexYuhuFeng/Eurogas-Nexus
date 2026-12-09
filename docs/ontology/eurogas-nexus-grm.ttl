@@ -329,7 +329,7 @@
 # ---------------------------------------------------------------------------
 
 :DecisionSupportOutput a owl:Class ;
-    rdfs:subClassOf saref:Commodity ;
+    rdfs:subClassOf owl:Thing ;
     rdfs:label "Decision-support output"@en ;
     skos:definition "A trader-reviewed, non-executable analysis or optimization output; never an order, nomination submission, or settlement instruction."@en .
 

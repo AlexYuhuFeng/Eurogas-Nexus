@@ -381,7 +381,19 @@ def put_firm_marks(body: FirmMarksPut, request: Request, response: Response) -> 
             ``change_pending`` while the same hubs have marks waiting for approval.
     """
 
-    principal = _require(request, Permission.PORTFOLIO_WRITE)
+    from eurogas_nexus.security.authorization import authorize
+    from eurogas_nexus.security.identity import legacy_public_token_principal
+    from eurogas_nexus.security.segregation import valuation_control_refusal
+
+    candidate = getattr(request.state, "identity", legacy_public_token_principal())
+    ipv_authorized = authorize(candidate, Permission.VALUATION_MARK_WRITE).allowed
+    if ipv_authorized:
+        refusal = valuation_control_refusal(candidate)
+        if refusal is not None:
+            raise HTTPException(status_code=403, detail=refusal)
+        principal = candidate
+    else:
+        principal = _require(request, Permission.PORTFOLIO_WRITE)
     entries = []
     for index, cell in enumerate(body.marks):
         try:

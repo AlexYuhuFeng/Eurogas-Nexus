@@ -125,13 +125,21 @@ def execute_claimed_runs(
     limit: int = 10,
     definitions: tuple[SourceDefinition, ...] | None = None,
     sleeper: Callable[[float], None] | None = None,
+    commit_per_step: bool = False,
 ) -> dict:
-    """Execute QUEUED runs with failure-category-aware retry."""
+    """Execute QUEUED runs with failure-category-aware retry.
+
+    When ``commit_per_step`` is True (used by the long-running scheduler loop), each
+    claim and finished run is committed immediately so ``pg_advisory_xact_lock``
+    (``SEAL_LOCK_KEY`` from audit sealing) and row locks are never held idle in
+    transaction across multi-minute provider subprocesses.
+    """
 
     now = as_utc(now_utc or datetime.now(UTC))
     resolved = definitions or source_definitions()
     definitions_by_id = {definition.source_id: definition for definition in resolved}
     runs = dataops_repository.claim_queued_runs(session, now_utc=now, limit=limit)
+    run_ids = [run.run_id for run in runs]
     sleep = sleeper or _default_sleep
     outcomes: list[dict[str, Any]] = []
     pending: list[_RunProgress] = []
@@ -153,6 +161,8 @@ def execute_claimed_runs(
             )
             continue
         pending.append(_RunProgress(run=run, definition=definition))
+    if commit_per_step and runs:
+        session.commit()
 
     # Attempts interleave across runs: while one source waits out its retry backoff, the
     # next source runs, so a provider that is slow or failing never holds up the others.
@@ -173,20 +183,26 @@ def execute_claimed_runs(
                 slept += wait
             continue
         for item in ready:
-            if _attempt_once(item, runner=runner):
+            payload = dataops_repository.ingestion_run_payload(item.run)
+            if commit_per_step:
+                # Keep the DB connection completely idle (not idle-in-transaction)
+                # while the external ingestor subprocess executes.
+                session.commit()
+            if _attempt_once(item, runner=runner, payload=payload):
                 pending.remove(item)
-                finished[item.run.run_id] = _finish_run(
-                    session, item=item, now_utc=now
-                )
+                run_id = item.run.run_id
+                finished[run_id] = _finish_run(session, item=item, now_utc=now)
+                if commit_per_step:
+                    session.commit()
             else:
                 item.ready_at = elapsed() + item.retry_delay_seconds
-    for run in runs:
-        if run.run_id in finished:
-            outcomes.append(finished[run.run_id])
+    for run_id in run_ids:
+        if run_id in finished:
+            outcomes.append(finished[run_id])
     session.flush()
     return {
         "executed_at_utc": now.isoformat(),
-        "claimed_count": len(runs),
+        "claimed_count": len(run_ids),
         "outcomes": outcomes,
     }
 
@@ -270,20 +286,28 @@ class _RunProgress:
     retry_delay_seconds: float = 0.0
 
 
-def _attempt_once(item: _RunProgress, *, runner: RunAttempt) -> bool:
+def _attempt_once(
+    item: _RunProgress, *, runner: RunAttempt, payload: dict[str, Any] | None = None
+) -> bool:
     """Make one attempt; True when the run is finished (succeeded or no retry left)."""
 
     policy = item.definition.retry_policy
     item.attempts += 1
-    item.run.attempt_number = item.attempts
+    run_payload = (
+        payload
+        if payload is not None
+        else dataops_repository.ingestion_run_payload(item.run)
+    )
+    run_payload = {**run_payload, "attempt_number": item.attempts}
     try:
-        result = runner(dataops_repository.ingestion_run_payload(item.run), item.attempts)
+        result = runner(run_payload, item.attempts)
     except Exception as exc:
         result = IngestionAttemptResult(
             succeeded=False,
             classification=classify_failure(error=exc).category,
             error_message=str(exc),
         )
+    item.run.attempt_number = item.attempts
     item.last_attempt = result
     if result.succeeded:
         item.classification = None
