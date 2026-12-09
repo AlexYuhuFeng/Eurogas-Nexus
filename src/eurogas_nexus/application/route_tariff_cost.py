@@ -827,6 +827,12 @@ def route_cost(
     ).chosen
 
 
+_TARIFF_CACHE_TTL_SECONDS = 30.0
+_TARIFF_CACHE_GUARD = __import__("threading").Lock()
+_TARIFF_CACHE: dict[tuple[str, str, str], tuple[float, list[dict[str, Any]]]] = {}
+_TARIFF_CACHE_LOCKS: dict[tuple[str, str, str], Any] = {}
+
+
 def load_tariff_rows(
     *, product: str = "ANNUAL", firmness: str = "FIRM", as_of: datetime | None = None
 ) -> list[dict[str, Any]]:
@@ -845,10 +851,36 @@ def load_tariff_rows(
 
     from eurogas_nexus.db.session import get_session_factory, resolve_database_url
 
-    if resolve_database_url() is None:
+    db_url = resolve_database_url()
+    if db_url is None:
         return []
-    with get_session_factory()() as session:
-        return tariff_rows(session, product=product, firmness=firmness, as_of=as_of)
+    if as_of is not None or db_url.startswith("sqlite"):
+        with get_session_factory()() as session:
+            return tariff_rows(session, product=product, firmness=firmness, as_of=as_of)
+
+    import threading
+    import time as _time
+
+    cache_key = (db_url, product, firmness)
+    now_mono = _time.monotonic()
+    with _TARIFF_CACHE_GUARD:
+        cached = _TARIFF_CACHE.get(cache_key)
+        if cached is not None and (now_mono - cached[0]) < _TARIFF_CACHE_TTL_SECONDS:
+            return [dict(row) for row in cached[1]]
+        lock = _TARIFF_CACHE_LOCKS.setdefault(cache_key, threading.Lock())
+    with lock:
+        now_mono = _time.monotonic()
+        with _TARIFF_CACHE_GUARD:
+            cached = _TARIFF_CACHE.get(cache_key)
+            if cached is not None and (now_mono - cached[0]) < _TARIFF_CACHE_TTL_SECONDS:
+                return [dict(row) for row in cached[1]]
+        with get_session_factory()() as session:
+            rows = tariff_rows(session, product=product, firmness=firmness, as_of=None)
+        with _TARIFF_CACHE_GUARD:
+            _TARIFF_CACHE[cache_key] = (_time.monotonic(), [dict(row) for row in rows])
+            if len(_TARIFF_CACHE) > 16:
+                _TARIFF_CACHE.pop(next(iter(_TARIFF_CACHE)))
+        return rows
 
 
 def load_route_capacity(

@@ -39,6 +39,7 @@ def get_today(request: Request) -> dict:
 
     from eurogas_nexus.application.caller import caller_of
     from eurogas_nexus.application.desk_today import BALANCE_DAYS, build_today
+    from eurogas_nexus.application.position_inputs import shared_position_snapshot
     from eurogas_nexus.application.projections.daily_closes import shared_daily_rows
     from eurogas_nexus.db.session import get_session_factory, resolve_database_url
 
@@ -46,16 +47,21 @@ def get_today(request: Request) -> dict:
         return _env({}, request, "runtime-db-not-configured", ["RUNTIME_DB_NOT_CONFIGURED"])
 
     def balance() -> dict | None:
-        # The balance page's own read, so the two cannot disagree.
+        # The balance page's own read, so the two cannot disagree; pass request by keyword so
+        # @warm_view intercepts it instead of bypassing the cache.
         from eurogas_nexus.api.routes.public.fundamentals import get_nwe_balance
 
-        response = get_nwe_balance(request, days=1, history_days=max(7, BALANCE_DAYS),
-                                   format="json")
+        response = get_nwe_balance(
+            request=request,
+            days=1,
+            history_days=max(7, BALANCE_DAYS),
+            format="json",
+        )
         return response.get("data") if isinstance(response, dict) else None
 
     try:
-        # The book, credit lines and mandates read the same closes: once, not three times.
-        with shared_daily_rows(), get_session_factory()() as session:
+        # The book, credit lines and mandates read the same closes and position snapshot once.
+        with shared_daily_rows(), shared_position_snapshot(), get_session_factory()() as session:
             data = build_today(session, caller_of(request), balance_reader=balance)
     except SQLAlchemyError as exc:
         raise HTTPException(

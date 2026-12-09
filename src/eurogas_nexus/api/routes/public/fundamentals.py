@@ -512,6 +512,12 @@ def calculate_nwe_balance_scenario(payload: NweBalanceRequest, request: Request)
         ) from exc
 
 
+_NWE_BALANCE_CACHE_TTL_SECONDS = 30.0
+_NWE_BALANCE_CACHE_GUARD = __import__("threading").Lock()
+_NWE_BALANCE_CACHE: dict[tuple[Any, ...], tuple[float, dict[str, Any]]] = {}
+_NWE_BALANCE_CACHE_LOCKS: dict[tuple[Any, ...], Any] = {}
+
+
 @router.get("/api/market/nwe-balance")
 @warm_view(ViewSpec("market.nwe_balance", max_age_seconds=300, shared_by_scope=True), skip=not_json)
 def get_nwe_balance(
@@ -529,6 +535,39 @@ def get_nwe_balance(
     states its method per component on every day (see ``domain.fundamentals.balance``).
     """
 
+    import copy
+    import threading
+    import time as _time
+
+    from eurogas_nexus.db.session import resolve_database_url
+
+    db_url = resolve_database_url()
+    if format != "json" or db_url is None or db_url.startswith("sqlite"):
+        return _compute_nwe_balance(days=days, history_days=history_days, format=format)
+
+    cache_key = (db_url, int(days), int(history_days), datetime.now(UTC).date())
+    now_mono = _time.monotonic()
+    with _NWE_BALANCE_CACHE_GUARD:
+        cached = _NWE_BALANCE_CACHE.get(cache_key)
+        if cached is not None and (now_mono - cached[0]) < _NWE_BALANCE_CACHE_TTL_SECONDS:
+            return copy.deepcopy(cached[1])
+        lock = _NWE_BALANCE_CACHE_LOCKS.setdefault(cache_key, threading.Lock())
+    with lock:
+        now_mono = _time.monotonic()
+        with _NWE_BALANCE_CACHE_GUARD:
+            cached = _NWE_BALANCE_CACHE.get(cache_key)
+            if cached is not None and (now_mono - cached[0]) < _NWE_BALANCE_CACHE_TTL_SECONDS:
+                return copy.deepcopy(cached[1])
+        result = _compute_nwe_balance(days=days, history_days=history_days, format=format)
+        if isinstance(result, dict):
+            with _NWE_BALANCE_CACHE_GUARD:
+                _NWE_BALANCE_CACHE[cache_key] = (_time.monotonic(), copy.deepcopy(result))
+                if len(_NWE_BALANCE_CACHE) > 16:
+                    _NWE_BALANCE_CACHE.pop(next(iter(_NWE_BALANCE_CACHE)))
+        return result
+
+
+def _compute_nwe_balance(*, days: int, history_days: int, format: str):
     from sqlalchemy import or_
     from sqlalchemy.exc import SQLAlchemyError
 
