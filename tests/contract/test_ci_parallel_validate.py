@@ -116,7 +116,6 @@ def test_only_a_docs_only_pull_request_skips_the_heavy_jobs() -> None:
     assert client_heavy == {
         "browser-acceptance-build",
         "browser-acceptance-shard",
-        "desktop-client-build",
     }
     assert jobs["validate-docs-tests"]["if"] == "needs.changes.outputs.docs_only == 'true'"
 

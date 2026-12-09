@@ -53,110 +53,16 @@ def _read_gas_network_map_source() -> str:
 
 def test_release_versions_are_aligned() -> None:
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    cargo = tomllib.loads(
-        (ROOT / "clients" / "desktop" / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8")
-    )
-    tauri = json.loads(
-        (ROOT / "clients" / "desktop" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
-    )
     web = json.loads((ROOT / "clients" / "web" / "package.json").read_text(encoding="utf-8"))
-    desktop = json.loads(
-        (ROOT / "clients" / "desktop" / "package.json").read_text(encoding="utf-8")
-    )
 
-    # pyproject holds the PEP 440 spelling (1.0.0b1) of the SemVer the others hold.
+    # pyproject holds the PEP 440 spelling (1.0.0b1) of the SemVer the Web client holds.
     assert parse_app_version(pyproject["project"]["version"]).semver == APPLICATION_VERSION
-    assert {
-        cargo["package"]["version"],
-        tauri["version"],
-        web["version"],
-        desktop["version"],
-    } == {APPLICATION_VERSION}
+    assert web["version"] == APPLICATION_VERSION
 
 
-def test_desktop_workstation_shares_business_ui_with_native_window_controls() -> None:
-
-    config = json.loads(
-        (ROOT / "clients" / "desktop" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
-    )
-
-    assert config["build"]["frontendDist"] == "../../web/dist"
-
-    assert config["build"]["beforeBuildCommand"] == "npm --prefix ../web run build"
-
-    assert config["build"]["devUrl"] == "http://127.0.0.1:3000"
-
-    assert "--port 3000 --strictPort" in config["build"]["beforeDevCommand"]
-
-    assert config["app"]["windows"][0]["label"] == "main"
-
-    assert config["app"]["windows"][0]["decorations"] is True
-
-    assert config["app"]["windows"][0]["fullscreen"] is False
-
-    assert config["app"]["windows"][0]["visible"] is False
-
-    assert config["bundle"]["active"] is True
-    assert config["bundle"]["windows"]["webviewInstallMode"]["type"] == "downloadBootstrapper"
-    assert config["bundle"]["windows"]["nsis"]["installMode"] == "perMachine"
-
-
-def test_windows_client_uses_startup_splash_window() -> None:
-
-    config = json.loads(
-        (ROOT / "clients" / "desktop" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
-    )
-
-    main_rs = (ROOT / "clients" / "desktop" / "src-tauri" / "src" / "main.rs").read_text(
-        encoding="utf-8"
-    )
-
-    windows = {window["label"]: window for window in config["app"]["windows"]}
-
-    assert windows["splashscreen"]["visible"] is True
-
-    assert windows["splashscreen"]["decorations"] is False
-
-    assert windows["splashscreen"]["fullscreen"] is False
-
-    assert 'get_webview_window("main")' in main_rs
-
-    assert 'get_webview_window("splashscreen")' in main_rs
-
-    assert "main_window.show()" in main_rs
-
-    assert "splashscreen.close()" in main_rs
-
-
-def test_windows_client_has_minimal_safe_permissions() -> None:
-
-    capability = json.loads(
-        (ROOT / "clients" / "desktop" / "src-tauri" / "capabilities" / "default.json").read_text(
-            encoding="utf-8"
-        )
-    )
-
-    config_text = (ROOT / "clients" / "desktop" / "src-tauri" / "tauri.conf.json").read_text(
-        encoding="utf-8"
-    )
-
-    assert capability["permissions"] == ["core:default"]
-
-    assert "postgres" not in config_text.lower()
-
-    assert "DATABASE_URL" not in config_text
-
-    assert ".env" not in config_text
-
-    assert "connect-src 'self' http://localhost:* http://127.0.0.1:* https:" in config_text
-
-    # Map tiles come from the service the customer chooses (their own, or one they license),
-    # so images may load from any HTTPS host; scripts still load only from the bundle, and
-    # plugins, framing and foreign form targets are refused.
-    assert "img-src 'self' data: blob: https:;" in config_text
-    assert "script-src 'self';" in config_text
-    assert "object-src 'none'" in config_text
-    assert "frame-ancestors 'none'" in config_text
+def test_desktop_client_is_permanently_retired() -> None:
+    assert not (ROOT / "clients" / "desktop").exists()
+    assert not (ROOT / ".github" / "workflows" / "native-acceptance.yml").exists()
 
 
 def test_client_dependency_policy_excludes_disallowed_frameworks() -> None:
@@ -165,20 +71,12 @@ def test_client_dependency_policy_excludes_disallowed_frameworks() -> None:
         (ROOT / "clients" / "web" / "package.json").read_text(encoding="utf-8")
     )
 
-    desktop_package = json.loads(
-        (ROOT / "clients" / "desktop" / "package.json").read_text(encoding="utf-8")
-    )
-
     names = set(web_package.get("dependencies", {}))
-
     names |= set(web_package.get("devDependencies", {}))
-
-    names |= set(desktop_package.get("dependencies", {}))
-
-    names |= set(desktop_package.get("devDependencies", {}))
 
     forbidden = {
         "electron",
+        "@tauri-apps/cli",
         "next",
         "tailwindcss",
         "@mui/material",
@@ -189,18 +87,15 @@ def test_client_dependency_policy_excludes_disallowed_frameworks() -> None:
 
     assert names.isdisjoint(forbidden)
 
-    assert "@tauri-apps/cli" in names
 
-
-def test_ci_builds_web_windows_and_linux_clients() -> None:
+def test_ci_builds_web_and_sdk_clients() -> None:
     import yaml
 
     workflows = ROOT / ".github" / "workflows"
     ci = yaml.safe_load((workflows / "ci.yml").read_text(encoding="utf-8"))
     jobs = ci["jobs"]
 
-    # The Web build stays in ordinary CI and still installs/builds the shared
-    # React/npm client from its lock file.
+    # The Web build stays in ordinary CI and installs/builds the shared React/npm client.
     web_steps = jobs["web-client-build"]["steps"]
     web_runs = {(step.get("working-directory"), step.get("run")) for step in web_steps}
     assert ("clients/web", "npm ci") in web_runs
@@ -214,77 +109,12 @@ def test_ci_builds_web_windows_and_linux_clients() -> None:
     }
     assert "react" in web_dependencies
 
-    # CI delegates the native build to the reviewed reusable workflow; path-gated on
-    # client/UAT/workflow changes (always on for manual workflow_dispatch) and carries no
-    # inline matrix, env or steps.
-    desktop = jobs["desktop-client-build"]
-    assert desktop["uses"] == "./.github/workflows/native-acceptance.yml"
-    assert desktop["needs"] == "changes"
-    assert desktop["if"] == "needs.changes.outputs.run_client_heavy == 'true'"
-    assert "strategy" not in desktop
-    assert "env" not in desktop
-    assert "secrets" not in desktop
-    assert "steps" not in desktop
+    assert "desktop-client-build" not in jobs
+    assert not (workflows / "native-acceptance.yml").exists()
 
     sdk = jobs["sdk-installed"]
     assert sdk["uses"] == "./.github/workflows/sdk-acceptance.yml"
     assert (workflows / "sdk-acceptance.yml").is_file()
-
-    native = yaml.safe_load((workflows / "native-acceptance.yml").read_text(encoding="utf-8"))
-    native_job = native["jobs"]["native-build"]
-    matrix = native_job["strategy"]["matrix"]["include"]
-    expected_matrix = {
-        "windows-x64": (
-            "windows-2025",
-            "nsis",
-            "clients/desktop/src-tauri/target/release/bundle/nsis/*.exe",
-        ),
-        "linux-x64": (
-            "ubuntu-24.04",
-            "deb",
-            "clients/desktop/src-tauri/target/release/bundle/deb/*.deb",
-        ),
-        "linux-arm64": (
-            "ubuntu-24.04-arm",
-            "deb",
-            "clients/desktop/src-tauri/target/release/bundle/deb/*.deb",
-        ),
-    }
-    actual_matrix = {
-        entry["artifact_label"]: (
-            entry["os"],
-            entry["bundle"],
-            entry["package_glob"],
-        )
-        for entry in matrix
-    }
-    assert len(matrix) == len(expected_matrix) == 3
-    assert actual_matrix == expected_matrix
-
-    steps = native_job["steps"]
-    actions = [step["uses"] for step in steps if "uses" in step]
-    assert actions
-    for action in actions:
-        if action.startswith("./"):
-            continue
-        _, separator, ref = action.rpartition("@")
-        assert separator and len(ref) == 40, action
-        assert all(character in "0123456789abcdef" for character in ref), action
-    assert any(action.startswith("dtolnay/rust-toolchain@6c977a6") for action in actions)
-
-    linux_setup = [
-        step
-        for step in steps
-        if step.get("run") == "bash scripts/ci/install_linux_tauri_dependencies.sh"
-    ]
-    assert len(linux_setup) == 1
-    assert linux_setup[0].get("if") == "runner.os == 'Linux'"
-
-    runs = [step.get("run") for step in steps]
-    assert runs.count("npm ci") == 2
-    build_commands = [run for run in runs if isinstance(run, str) and "npm run build" in run]
-    assert build_commands == ["npm run build -- --bundles ${{ matrix.bundle }} -- --locked"]
-    assert not any(isinstance(run, str) and "cargo build --release" in run for run in runs)
 
 
 def test_web_client_uses_api_only_and_supports_mandarin_theme() -> None:
@@ -1551,7 +1381,7 @@ def test_seed_preview_runtime_script_runs_directly_without_db_url() -> None:
     assert "ModuleNotFoundError" not in result.stderr
 
 
-def test_release_workflow_publishes_web_windows_and_linux_assets() -> None:
+def test_release_workflow_publishes_web_and_runtime_assets() -> None:
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
 
     assert "on:" in workflow
@@ -1559,26 +1389,14 @@ def test_release_workflow_publishes_web_windows_and_linux_assets() -> None:
     assert "contents: write" in workflow
     assert "gh release create" in workflow
     assert "eurogas-nexus-web-${RELEASE_VERSION}.tar.gz" in workflow
-    assert "bundle: nsis" in workflow
-    assert "bundle: deb" in workflow
-    assert "*.exe" in workflow
-    assert "*.deb" in workflow
+    assert "bundle: nsis" not in workflow
     assert "docker/setup-qemu-action@" in workflow and "# v4.3.0" in workflow
     assert "docker/setup-buildx-action@" in workflow and "# v4.3.0" in workflow
     assert "docker/login-action@" in workflow and "# v4.6.0" in workflow
     assert "docker/build-push-action@" in workflow and "# v7.3.0" in workflow
     # The full suite, in parallel worker processes (pytest-xdist).
     assert "pytest -q -n auto tests" in workflow
-    linux_dependencies = (
-        ROOT / "scripts" / "ci" / "install_linux_tauri_dependencies.sh"
-    ).read_text(encoding="utf-8")
-    assert "MAX_ATTEMPTS=4" in linux_dependencies
-    assert "Acquire::Retries=3" in linux_dependencies
-    assert "https://ports.ubuntu.com" in linux_dependencies
-    assert "bash scripts/ci/install_linux_tauri_dependencies.sh" in workflow
     build_ps1 = (ROOT / "scripts" / "release" / "build_release.ps1").read_text(encoding="utf-8")
     assert "npm --prefix $WebDir run build" in build_ps1
-    assert "npm --prefix $DesktopDir run build -- --bundles $Bundle" in build_ps1
     build_sh = (ROOT / "scripts" / "release" / "build_release.sh").read_text(encoding="utf-8")
     assert 'npm --prefix "${WEB_DIR}" run build' in build_sh
-    assert 'npm --prefix "${DESKTOP_DIR}" run build -- --bundles "${BUNDLE}"' in build_sh

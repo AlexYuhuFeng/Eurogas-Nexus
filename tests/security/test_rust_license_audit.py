@@ -39,7 +39,7 @@ INDEX = "registry+https://github.com/rust-lang/crates.io-index"
 GIT_SOURCE = "git+https://example.invalid/org/dep?rev=deadbeef#deadbeefcafefeed"
 
 CARGO_LOCK_COMMAND = (
-    "python scripts/ci/audit_dependencies.py --cargo-lock clients/desktop/src-tauri/Cargo.lock"
+    "python scripts/ci/audit_dependencies.py --cargo-lock crates/eurogas-compute/Cargo.lock"
 )
 JOB_HEADER_RE = re.compile(r"^  ([a-z0-9][a-z0-9-]*):$", re.MULTILINE)
 
@@ -1013,7 +1013,7 @@ def test_release_cargo_license_gate_is_wired_after_rust_setup_and_before_evidenc
 
     assert section.count("Rust license policy audit") == 1
     assert section.count(CARGO_LOCK_COMMAND) == 1
-    assert (ROOT / "clients/desktop/src-tauri/Cargo.lock").is_file()
+    assert (ROOT / "crates/eurogas-compute/Cargo.lock").is_file()
     rust_setup = section.index("Set up Rust")
     audit_at = section.index(CARGO_LOCK_COMMAND)
     wrap_at = section.index("Wrap scan evidence in a bound envelope")
@@ -1055,7 +1055,6 @@ def test_workflows_remain_valid_yaml() -> None:
     for workflow in (
         "ci.yml",
         "release.yml",
-        "native-acceptance.yml",
         "sdk-acceptance.yml",
     ):
         payload = _workflow_payload(workflow)
@@ -1082,23 +1081,15 @@ def test_all_rust_setup_actions_supply_the_repository_toolchain_pin() -> None:
                 job_id,
             )
 
-    # CI has two local Rust steps - dependency-audit, and rust-compute-kernel, which builds
-    # and tests the zero-crate compute kernel (crates/eurogas-compute) - and delegates the
-    # native desktop build to the reviewed local reusable workflow, which declares one Rust
-    # setup step for its platform matrix. The authoritative CI Rust setup graph is these three.
+    # CI has two Rust steps: dependency-audit and rust-compute-kernel (crates/eurogas-compute).
     ci = _workflow_payload("ci.yml")
-    desktop = ci["jobs"]["desktop-client-build"]
-    assert desktop.get("uses") == "./.github/workflows/native-acceptance.yml"
-    assert desktop.get("if") == "needs.changes.outputs.run_client_heavy == 'true'"
+    assert "desktop-client-build" not in ci["jobs"]
     assert counts.get("ci.yml") == 2
     assert setup_jobs.get("ci.yml") == {"dependency-audit", "rust-compute-kernel"}
-    assert counts.get("native-acceptance.yml") == 1
-    assert setup_jobs.get("native-acceptance.yml") == {"native-build"}
-    assert counts["ci.yml"] + counts["native-acceptance.yml"] == 3
 
-    # release.yml: the dependency scan and the Windows/Linux matrix (macOS is not built).
-    assert counts.get("release.yml") == 2
-    assert setup_jobs.get("release.yml") == {"dependency-scan", "desktop"}
+    # release.yml: dependency-scan only (desktop native builds retired).
+    assert counts.get("release.yml") == 1
+    assert setup_jobs.get("release.yml") == {"dependency-scan"}
 
     # The SDK workflow has no Rust action, so no RUST_TOOLCHAIN env is required.
     assert counts.get("sdk-acceptance.yml") == 0

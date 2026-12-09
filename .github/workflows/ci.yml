@@ -64,12 +64,11 @@ jobs:
           else
             changed=""
           fi
-          # Heavy client-only suites (3-platform Tauri native desktop builds + 4 Playwright
-          # browser acceptance shards, ~82 billed min/push) run automatically when client/UAT/SDK
-          # or workflow files change, or on manual workflow_dispatch. Pure backend/ops commits
-          # skip them to conserve private-repo Actions minutes (~60-70% savings).
+          # Heavy browser acceptance shards (~38 billed min/push) run automatically when Web client,
+          # UAT, SDK or CI workflow files change, or on manual workflow_dispatch. Pure backend/ops
+          # commits skip them to conserve private-repo Actions minutes.
           if test "$GITHUB_EVENT_NAME" != "workflow_dispatch" && test -n "$changed"; then
-            if ! printf '%s\n' "$changed" | grep -E '^(clients/|scripts/uat/|scripts/ci/browser-acceptance/|packages/python-sdk/|\.github/workflows/(ci|native-acceptance)\.yml)' >/dev/null; then
+            if ! printf '%s\n' "$changed" | grep -E '^(clients/web/|scripts/uat/|scripts/ci/browser-acceptance/|packages/python-sdk/|\.github/workflows/ci\.yml)' >/dev/null; then
               run_client_heavy=false
             fi
           fi
@@ -372,11 +371,11 @@ jobs:
       - name: License policy audit (fail-closed)
         run: python scripts/ci/audit_dependencies.py "$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
 
-      - name: Node license policy audit (both client locks, fail-closed)
-        # Audits exactly the checked-in lock files through the shared structured
+      - name: Node license policy audit (web client lock, fail-closed)
+        # Audits exactly the checked-in lock file through the shared structured
         # lock inventory reader; dev/optional entries included, so this is
         # conservative lock coverage rather than shipped-artifact proof.
-        run: python scripts/ci/audit_dependencies.py --npm-lock clients/web/package-lock.json --npm-lock clients/desktop/package-lock.json
+        run: python scripts/ci/audit_dependencies.py --npm-lock clients/web/package-lock.json
 
       - name: CVE audit (pip-audit, installed environment)
         # Audits what is actually installed in this job. Kept because it also sees
@@ -400,8 +399,8 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
-      - name: Rust license policy audit (desktop crate graph, fail-closed)
-        run: python scripts/ci/audit_dependencies.py --cargo-lock clients/desktop/src-tauri/Cargo.lock
+      - name: Rust license policy audit (compute kernel crate graph, fail-closed)
+        run: python scripts/ci/audit_dependencies.py --cargo-lock crates/eurogas-compute/Cargo.lock
 
   python-license-texts:
     name: Python license text evidence (runtime lock)
@@ -826,17 +825,6 @@ jobs:
             test "$BUILD" = "success"
             test "$SHARDS" = "success"
           fi
-
-  desktop-client-build:
-    # Single native pipeline. The reusable workflow owns the pinned three-platform
-    # matrix, the canonical Python fallback and hash-bound evidence; this caller
-    # deliberately has no matrix, env, secrets or build steps of its own. The job ID
-    # is retained for external references. Path-gated on client/UAT/workflow changes
-    # (and always runs on manual workflow_dispatch) to conserve private-repo CI minutes.
-    name: Native desktop build (Windows x64, Linux x64/ARM64)
-    needs: changes
-    if: needs.changes.outputs.run_client_heavy == 'true'
-    uses: ./.github/workflows/native-acceptance.yml
 
   sdk-installed:
     name: SDK installed-wheel acceptance

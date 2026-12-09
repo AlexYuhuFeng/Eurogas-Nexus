@@ -313,12 +313,6 @@ BASE_REQUIRED_JOBS = (
     "Browser acceptance (EN/ZH, 3 viewports)",
 )
 REUSABLE_ACCEPTANCE_LEAVES = (
-    "Native desktop build (Windows x64, Linux x64/ARM64) / "
-    "Build-only native acceptance (windows-x64)",
-    "Native desktop build (Windows x64, Linux x64/ARM64) / "
-    "Build-only native acceptance (linux-x64)",
-    "Native desktop build (Windows x64, Linux x64/ARM64) / "
-    "Build-only native acceptance (linux-arm64)",
     "SDK installed-wheel acceptance / Installed SDK (windows-x64)",
     "SDK installed-wheel acceptance / Installed SDK (linux-x64)",
     "Weather model numerical acceptance (internal, NumPy 2.3.5) / "
