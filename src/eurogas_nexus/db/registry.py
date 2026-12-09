@@ -186,7 +186,13 @@ REQUIRED_TABLES: tuple[RequiredTable, ...] = (
     RequiredTable(name="regas_auction_cases", introduced_in="0101_regas_auction_cases"),
     RequiredTable(name="regas_auction_snapshots", introduced_in="0101_regas_auction_cases"),
     RequiredTable(name="publisher_consent_states", introduced_in="0102_publisher_consents"),
-    RequiredTable(name="etrm_bookings", introduced_in="0105_trade_booking_state"),
+    RequiredTable(name="beach_daily_quantities", introduced_in="0105_beach_delivery"),
+    RequiredTable(name="beach_benchmark_values", introduced_in="0105_beach_delivery"),
+    RequiredTable(name="benchmark_methodology_versions",
+                  introduced_in="0106_benchmark_methodology"),
+    RequiredTable(name="contract_terms", introduced_in="0107_contract_term_bank"),
+    RequiredTable(name="contract_documents", introduced_in="0107_contract_term_bank"),
+    RequiredTable(name="etrm_bookings", introduced_in="0108_trade_booking_state"),
 )
 
 

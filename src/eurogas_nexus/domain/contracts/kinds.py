@@ -12,6 +12,9 @@ form never asks for a column the kind does not have and there is one authority f
 - ``UPSTREAM_TENDER``: producer gas sold by tender; DCQ with a min/max swing, index ± diff.
 - ``LNG_MSPA``: an LNG master agreement; no volume or price of its own, so it feeds no book.
 - ``LNG_CARGO``: a Confirmation Notice under an MSPA: one cargo, FOB or DES, in a window.
+- ``BEACH_SUPPLY``: producer gas taken at a beach terminal's entry point, the desk as shipper:
+  a DCQ, a fixed or benchmark price, a staged entry capacity plan and the costs passed back
+  to the seller (``domain/beach/terms.py``).
 
 Other kinds are named (so the vocabulary is complete) but not authorable yet.
 """
@@ -24,6 +27,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from eurogas_nexus.domain.beach.terms import BeachSupplyTerms
 from eurogas_nexus.domain.contracts.price_terms import PriceTerms, index_from_label
 from eurogas_nexus.domain.ontology.quantity import convert, convert_price
 
@@ -31,6 +35,7 @@ SUPPLY_GSA = "SUPPLY_GSA"
 UPSTREAM_TENDER = "UPSTREAM_TENDER"
 LNG_MSPA = "LNG_MSPA"
 LNG_CARGO = "LNG_CARGO"
+BEACH_SUPPLY = "BEACH_SUPPLY"
 LNG_TERM_SPA = "LNG_TERM_SPA"
 HUB_TRADE = "HUB_TRADE"
 TRANSPORT_CAPACITY = "TRANSPORT_CAPACITY"
@@ -48,8 +53,9 @@ CONTRACT_KINDS = (
     TRANSPORT_CAPACITY,
     LNG_TERMINAL_CAPACITY,
     STORAGE_CAPACITY,
+    BEACH_SUPPLY,
 )
-#: Kinds a person may create or edit in this release (all 9 institutional kinds unlocked).
+#: Kinds a person may create or edit in this release (all institutional kinds unlocked).
 AUTHORABLE_KINDS = frozenset(CONTRACT_KINDS)
 #: Kinds whose base columns are derived from typed terms.
 TYPED_KINDS = frozenset(
@@ -62,6 +68,7 @@ TYPED_KINDS = frozenset(
         TRANSPORT_CAPACITY,
         LNG_TERMINAL_CAPACITY,
         STORAGE_CAPACITY,
+        BEACH_SUPPLY,
     }
 )
 #: Kinds that frame other contracts and are never a position themselves.
@@ -493,6 +500,7 @@ _TERMS_MODEL: dict[str, type[_Terms]] = {
     TRANSPORT_CAPACITY: TransportCapacityTerms,
     LNG_TERMINAL_CAPACITY: LngTerminalCapacityTerms,
     STORAGE_CAPACITY: StorageCapacityTerms,
+    BEACH_SUPPLY: BeachSupplyTerms,
 }
 
 
@@ -784,6 +792,38 @@ def derive_base_fields(
                 "price_basis": basis["basis"],
             },
         }
+    if isinstance(terms, BeachSupplyTerms):
+        basis = price_basis(kind, terms)
+        dcq = mwh_per_day(float(terms.dcq), terms.quantity_unit)
+        tolerance = float(terms.tolerance_pct)
+        price = basis.get("price_mwh", basis.get("differential_mwh", 0.0))
+        return {
+            # The gas day reads this as producer gas landed at a beach terminal.
+            "resource_type": "BEACH_DELIVERY",
+            # Placed at the hub it enters (the boundary check and the gas day resolve it);
+            # the entry point itself is in the terms and the notes.
+            "delivery_point_name": terms.hub,
+            "gas_year": period_label(terms.period_start, terms.period_end),
+            "delivery_quantity_mwh_per_day": round(dcq, 6),
+            "contract_price_gbp_mwh": round(price, 6),
+            "contract_price_currency": basis["currency"],
+            "settlement_frequency": "monthly",
+            "upstream_payment_lag_days": terms.payment_lag_days,
+            "screen_sale_cash_lag_days": 1,
+            "delivery_tolerance_pct": tolerance,
+            "nomination_tolerance_pct": tolerance,
+            "annual_financing_rate_pct": float(terms.financing_rate_pct),
+            "allowed_exit_points": [terms.hub],
+            "eligible_sale_modes": ["LOCAL_MARKET_SALE"],
+            "notes_fields": {
+                "counterparty": terms.seller_name,
+                "index_basis": (
+                    terms.price_terms.index.words() if basis["basis"] == "index" else "fixed"
+                ),
+                "price_basis": basis["basis"],
+                "entry_point": f"{terms.entry_point.name} ({terms.entry_point.key})",
+            },
+        }
     if isinstance(terms, LngMspaTerms):
         end = terms.term_end
         return {
@@ -1026,6 +1066,7 @@ def position_window(
             LngTerminalCapacityTerms,
             LngTermSpaTerms,
             HubTradeTerms,
+            BeachSupplyTerms,
         ),
     ):
         return terms.period_start, terms.period_end
@@ -1040,7 +1081,7 @@ def position_hub_text(kind: str | None, terms: _Terms | None, delivery_point: st
     if isinstance(terms, (LngCargoTerms, LngTermSpaTerms, LngTerminalCapacityTerms)):
         if terms.terminal_hub:
             return terms.terminal_hub
-    if isinstance(terms, (StorageCapacityTerms, HubTradeTerms)):
+    if isinstance(terms, (StorageCapacityTerms, HubTradeTerms, BeachSupplyTerms)):
         return terms.hub
     return delivery_point
 
@@ -1104,6 +1145,15 @@ def headline(kind: str | None, terms: _Terms | None) -> dict[str, Any] | None:
         }
     if isinstance(terms, SupplyGsaTerms) and terms.quantity is not None:
         return {"key": "dcq", "value": terms.quantity, "unit": terms.quantity_unit}
+    if isinstance(terms, BeachSupplyTerms):
+        return {
+            "key": "dcq",
+            "value": float(terms.dcq),
+            "min": float(terms.min_dcq()),
+            "max": float(terms.max_dcq()),
+            "unit": terms.quantity_unit,
+            "entry_point": terms.entry_point.name,
+        }
     if isinstance(terms, LngCargoTerms):
         first, last = terms.delivery_days()
         return {
