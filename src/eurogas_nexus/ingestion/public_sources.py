@@ -22,6 +22,28 @@ from eurogas_nexus.domain.ingestion.source_timezone import (
 from eurogas_nexus.domain.market.gas_day import EU_CAM_UTC_CALENDAR
 
 
+def entsog_connectionpoint_placeable(record: dict[str, Any]) -> bool:
+    """Whether an ENTSOG connectionpoint row is eligible for reference-node normalization.
+
+    Excludes rows the normalizer deliberately omits: missing key/label, ``isInvalid`` flags,
+    unplaced ``(0, 0)`` or null map coordinates, and retired trading points (e.g. PEG SUD).
+    """
+
+    point_key = str(record.get("pointKey") or "").strip()
+    point_label = str(record.get("pointLabel") or point_key).strip()
+    if not point_key or not point_label or _as_bool(record.get("isInvalid")):
+        return False
+    lon, lat = _entsog_map_to_lon_lat(record.get("tpMapX"), record.get("tpMapY"))
+    if lon is None or lat is None or _unplaced(record.get("tpMapX"), record.get("tpMapY")):
+        return False
+    if _entsog_node_type(record) == "hub":
+        from eurogas_nexus.reference_data.network_adjacency import RETIRED_TRADING_POINTS
+
+        if point_key in RETIRED_TRADING_POINTS:
+            return False
+    return True
+
+
 def entsog_reference_nodes_from_connectionpoints(payload: dict[str, Any]) -> list[dict[str, Any]]:
     """Normalize ENTSOG connection points into DB reference-node rows.
 

@@ -407,6 +407,12 @@ def row_energy_gwh(record: Any) -> tuple[float | None, bool]:
     return None, False
 
 
+_LANDED_SUPPLY_CACHE_TTL_SECONDS = 30.0
+_LANDED_SUPPLY_GUARD = __import__("threading").Lock()
+_LANDED_SUPPLY_CACHE: dict[tuple[str, date], tuple[float, PipelineSupply]] = {}
+_LANDED_SUPPLY_LOCKS: dict[tuple[str, date], Any] = {}
+
+
 def landed_supply(session, first: date, *, as_of: datetime | None = None) -> PipelineSupply:
     """Sum closed gas days of entry flow at the registry's points since ``first``.
 
@@ -422,6 +428,43 @@ def landed_supply(session, first: date, *, as_of: datetime | None = None) -> Pip
     ``incomplete_days``.
     """
 
+    import threading
+    import time as _time
+
+    dialect = session.get_bind().dialect.name
+    if dialect == "sqlite" or as_of is not None:
+        return _compute_landed_supply(session, first, as_of=as_of)
+
+    from eurogas_nexus.db.session import resolve_database_url
+
+    db_url = resolve_database_url() or str(session.get_bind().url)
+    cache_key = (db_url, first)
+    now_mono = _time.monotonic()
+    with _LANDED_SUPPLY_GUARD:
+        cached = _LANDED_SUPPLY_CACHE.get(cache_key)
+        if cached is not None and (now_mono - cached[0]) < _LANDED_SUPPLY_CACHE_TTL_SECONDS:
+            return cached[1]
+        key_lock = _LANDED_SUPPLY_LOCKS.setdefault(cache_key, threading.Lock())
+    with key_lock:
+        now_mono = _time.monotonic()
+        with _LANDED_SUPPLY_GUARD:
+            cached = _LANDED_SUPPLY_CACHE.get(cache_key)
+            if cached is not None and (now_mono - cached[0]) < _LANDED_SUPPLY_CACHE_TTL_SECONDS:
+                return cached[1]
+        result = _compute_landed_supply(session, first, as_of=as_of)
+        with _LANDED_SUPPLY_GUARD:
+            _LANDED_SUPPLY_CACHE[cache_key] = (_time.monotonic(), result)
+            if len(_LANDED_SUPPLY_CACHE) > 16:
+                evicted = next(iter(_LANDED_SUPPLY_CACHE))
+                _LANDED_SUPPLY_CACHE.pop(evicted, None)
+                if evicted != cache_key:
+                    _LANDED_SUPPLY_LOCKS.pop(evicted, None)
+        return result
+
+
+def _compute_landed_supply(
+    session, first: date, *, as_of: datetime | None = None
+) -> PipelineSupply:
     from sqlalchemy import or_
 
     from eurogas_nexus.application.identity_resolution import identity_clause
@@ -429,22 +472,47 @@ def landed_supply(session, first: date, *, as_of: datetime | None = None) -> Pip
 
     naive = session.get_bind().dialect.name == "sqlite"
     start = datetime.combine(first, datetime.min.time())
-    query = (
-        session.query(Flow)
-        .filter(identity_clause(session, Flow))
-        .filter(Flow.period_start_utc >= (start if naive else start.astimezone()))
-        .filter(Flow.direction.ilike("entry"))
-        .filter(
-            or_(
-                Flow.point_id.in_(sorted({point.point_id for point in LANDING_POINTS})),
-                *(Flow.point_name.ilike(f"%{name}%") for name in LEGACY_NAME_FRAGMENTS),
-            )
-        )
-    )
+    start_bound = start if naive else start.astimezone()
+    registry_ids = sorted({point.point_id for point in LANDING_POINTS})
+
+    # Fast indexed path for registry landing points (uses ix_flow_observations_point_period).
+    # Splitting legacy point_name ILIKE out of the OR prevents PostgreSQL from falling back
+    # to a full sequential scan across the entire flow_observations history table.
+    base_filters = [
+        identity_clause(session, Flow),
+        Flow.period_start_utc >= start_bound,
+        Flow.direction.ilike("entry"),
+    ]
     if as_of is not None:
         cutoff = as_of.replace(tzinfo=None) if naive else as_of
-        query = query.filter(Flow.observed_at_utc <= cutoff, Flow.period_end_utc <= cutoff)
-    records = query.all()
+        base_filters.extend([Flow.observed_at_utc <= cutoff, Flow.period_end_utc <= cutoff])
+
+    records = (
+        session.query(Flow)
+        .filter(*base_filters)
+        .filter(Flow.point_id.in_(registry_ids))
+        .all()
+    )
+    # Legacy pre-native volume-only rows (no original_value, non-null flow_mcm_d) outside
+    # the point-key registry: skip the ILIKE scan entirely when none exist.
+    has_legacy = (
+        session.query(Flow.observation_id)
+        .filter(*base_filters)
+        .filter(Flow.original_value.is_(None), Flow.flow_mcm_d.isnot(None))
+        .filter(~Flow.point_id.in_(registry_ids) | Flow.point_id.is_(None))
+        .limit(1)
+        .first()
+    )
+    if has_legacy is not None:
+        legacy_records = (
+            session.query(Flow)
+            .filter(*base_filters)
+            .filter(Flow.original_value.is_(None), Flow.flow_mcm_d.isnot(None))
+            .filter(~Flow.point_id.in_(registry_ids) | Flow.point_id.is_(None))
+            .filter(or_(*(Flow.point_name.ilike(f"%{name}%") for name in LEGACY_NAME_FRAGMENTS)))
+            .all()
+        )
+        records.extend(legacy_records)
     if as_of is not None:
         # A value revised after ``as_of`` is read as it was known then (its prior version).
         from eurogas_nexus.db.repositories.observation_revisions import versions_as_of

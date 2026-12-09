@@ -69,6 +69,180 @@ class CurveExposure:
 
 
 @dataclass(frozen=True)
+class OptionGreekExposure:
+    """Nonlinear option / storage convexity exposure at one hub and delivery month.
+
+    Used for delta-gamma quadratic Taylor revaluation inside full-curve FHS-VaR:
+    ``dV = delta_mwh * dP + 0.5 * gamma_mwh_per_unit * dP^2``.
+    """
+
+    hub: str
+    month: str
+    delta_mwh: float
+    gamma_mwh_per_unit: float = 0.0
+    currency: str | None = None
+
+    @property
+    def hub_upper(self) -> str:
+        return self.hub.upper()
+
+    @property
+    def resolved_currency(self) -> str:
+        return (self.currency or quote_currency(self.hub_upper)).upper()
+
+
+@dataclass(frozen=True)
+class VarBacktestResult:
+    """Kupiec (1995) POF + Christoffersen (1998) Independence & Conditional Coverage backtest."""
+
+    observations: int
+    exceptions: int
+    expected_exceptions: float
+    exception_rate: float
+    confidence: float
+    kupiec_lr_pof: float
+    kupiec_p_value: float
+    christoffersen_lr_ind: float
+    christoffersen_p_value: float
+    christoffersen_lr_cc: float
+    christoffersen_cc_p_value: float
+    basel_zone: str  # GREEN | YELLOW | RED
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "observations": self.observations,
+            "exceptions": self.exceptions,
+            "expected_exceptions": round(self.expected_exceptions, 2),
+            "exception_rate": round(self.exception_rate, 6),
+            "confidence": self.confidence,
+            "kupiec_lr_pof": round(self.kupiec_lr_pof, 4),
+            "kupiec_p_value": round(self.kupiec_p_value, 4),
+            "christoffersen_lr_ind": round(self.christoffersen_lr_ind, 4),
+            "christoffersen_p_value": round(self.christoffersen_p_value, 4),
+            "christoffersen_lr_cc": round(self.christoffersen_lr_cc, 4),
+            "christoffersen_cc_p_value": round(self.christoffersen_cc_p_value, 4),
+            "basel_zone": self.basel_zone,
+        }
+
+
+def _chi2_sf_df1(x: float) -> float:
+    """Exact survival function P(Chi2_1 >= x) = erfc(sqrt(x / 2))."""
+
+    if x <= 0.0:
+        return 1.0
+    return float(math.erfc(math.sqrt(x / 2.0)))
+
+
+def _chi2_sf_df2(x: float) -> float:
+    """Exact survival function P(Chi2_2 >= x) = exp(-x / 2)."""
+
+    if x <= 0.0:
+        return 1.0
+    return float(math.exp(-x / 2.0))
+
+
+def backtest_var_series(
+    realized_pnl: Sequence[float],
+    var_forecasts: Sequence[float],
+    *,
+    confidence: float = 0.99,
+) -> VarBacktestResult:
+    """Run Kupiec POF (1995) + Christoffersen (1998) Independence & Conditional Coverage tests.
+
+    An exception occurs on day ``t`` whenever ``realized_pnl[t] < -var_forecasts[t]``.
+    Basel traffic-light zone uses the standard 250-day 99% scaling (``<=4`` GREEN,
+    ``5..9`` YELLOW, ``>=10`` RED, scaled proportionally for other window lengths/levels).
+    """
+
+    if len(realized_pnl) != len(var_forecasts) or not realized_pnl:
+        raise ValueError("realized_pnl and var_forecasts must have equal non-zero length")
+    if not (0.5 < confidence < 1.0):
+        raise ValueError("confidence must lie strictly in (0.5, 1.0)")
+
+    n = len(realized_pnl)
+    p = 1.0 - confidence
+    hits = [
+        1 if float(pnl) < -float(var_f) else 0
+        for pnl, var_f in zip(realized_pnl, var_forecasts, strict=True)
+    ]
+    x = sum(hits)
+    rate = x / n
+
+    # Kupiec Proportion of Failures (LR_pof ~ Chi2(1))
+    eps = 1e-12
+    p_hat = min(max(rate, eps), 1.0 - eps)
+    ll_null = (n - x) * math.log(1.0 - p) + x * math.log(p)
+    ll_alt = (n - x) * math.log(1.0 - p_hat) + x * math.log(p_hat) if 0 < x < n else (
+        n * math.log(1.0 - p) if x == 0 else n * math.log(p)
+    )
+    if x == 0:
+        lr_pof = max(0.0, -2.0 * (n * math.log(1.0 - p)))
+    elif x == n:
+        lr_pof = max(0.0, -2.0 * (n * math.log(p)))
+    else:
+        lr_pof = max(0.0, -2.0 * (ll_null - ll_alt))
+
+    # Christoffersen Markov Independence (LR_ind ~ Chi2(1))
+    n00 = n01 = n10 = n11 = 0
+    for prev, curr in zip(hits, hits[1:], strict=False):
+        if prev == 0 and curr == 0:
+            n00 += 1
+        elif prev == 0 and curr == 1:
+            n01 += 1
+        elif prev == 1 and curr == 0:
+            n10 += 1
+        else:
+            n11 += 1
+    total_trans = n00 + n01 + n10 + n11
+    if total_trans == 0 or (n01 + n11) == 0 or (n00 + n10) == 0:
+        lr_ind = 0.0
+    else:
+        pi_all = (n01 + n11) / total_trans
+        pi0 = n01 / (n00 + n01) if (n00 + n01) > 0 else pi_all
+        pi1 = n11 / (n10 + n11) if (n10 + n11) > 0 else pi_all
+
+        def _term(cnt: int, prob: float) -> float:
+            return 0.0 if cnt == 0 else cnt * math.log(min(max(prob, eps), 1.0 - eps))
+
+        ll_ind_null = _term(n00 + n10, 1.0 - pi_all) + _term(n01 + n11, pi_all)
+        ll_ind_alt = (
+            _term(n00, 1.0 - pi0)
+            + _term(n01, pi0)
+            + _term(n10, 1.0 - pi1)
+            + _term(n11, pi1)
+        )
+        lr_ind = max(0.0, -2.0 * (ll_ind_null - ll_ind_alt))
+
+    lr_cc = lr_pof + lr_ind
+    expected = n * p
+    # Basel traffic light scaled to expected exceptions (250d/99%: <=4 green, <=9 yellow)
+    is_basel_250 = abs(confidence - 0.99) < 1e-6 and n == 250
+    green_cap = max(4.0, expected * 1.6) if is_basel_250 else expected * 1.6 + 1.0
+    yellow_cap = max(9.0, expected * 3.6) if is_basel_250 else expected * 3.0 + 2.0
+    if x <= green_cap:
+        zone = "GREEN"
+    elif x <= yellow_cap:
+        zone = "YELLOW"
+    else:
+        zone = "RED"
+
+    return VarBacktestResult(
+        observations=n,
+        exceptions=x,
+        expected_exceptions=expected,
+        exception_rate=rate,
+        confidence=confidence,
+        kupiec_lr_pof=lr_pof,
+        kupiec_p_value=_chi2_sf_df1(lr_pof),
+        christoffersen_lr_ind=lr_ind,
+        christoffersen_p_value=_chi2_sf_df1(lr_ind),
+        christoffersen_lr_cc=lr_cc,
+        christoffersen_cc_p_value=_chi2_sf_df2(lr_cc),
+        basel_zone=zone,
+    )
+
+
+@dataclass(frozen=True)
 class PcaFactorExposure:
     """One principal component of the forward curve and its portfolio sensitivity."""
 
@@ -118,6 +292,9 @@ class CurveVarResult:
     refusal: str | None = None
     stale_series: tuple[str, ...] = ()
     newest_close: date | None = None
+    #: Tenor exposures mapped onto an active front pillar when ``map_in_delivery_to_front=True``
+    #: (pairs of ``("HUB:YYYY-MM", "HUB:YYYY-MM")``). Empty when no mapping occurred.
+    mapped_pillars: tuple[tuple[str, str], ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -150,6 +327,9 @@ class CurveVarResult:
             "refusal": self.refusal,
             "stale_series": list(self.stale_series),
             "newest_close": None if self.newest_close is None else self.newest_close.isoformat(),
+            "mapped_pillars": [
+                {"from": source, "to": target} for source, target in self.mapped_pillars
+            ],
         }
 
 
@@ -288,6 +468,10 @@ def compute_full_curve_var(
     min_observations: int = DEFAULT_MIN_OBSERVATIONS,
     max_gap_days: int = DEFAULT_MAX_GAP_DAYS,
     as_of: date | None = None,
+    map_in_delivery_to_front: bool = False,
+    return_mode: str = "additive",
+    horizon_days: int = 1,
+    option_exposures: Sequence[OptionGreekExposure] = (),
 ) -> CurveVarResult:
     """Compute Full-Curve FHS-VaR, CVaR (ES 97.5%), Component ES and 3-factor PCA.
 
@@ -320,13 +504,27 @@ def compute_full_curve_var(
     day actually used.
     """
 
+    if return_mode not in {"additive", "log"}:
+        raise ValueError(f"return_mode must be 'additive' or 'log', got {return_mode!r}")
+    if horizon_days < 1:
+        raise ValueError("horizon_days must be >= 1")
     method = "fhs_full_curve_ewma" if ewma_lambda is not None else "hs_full_curve"
-    # Aggregate duplicate (hub, month) entries deterministically.
+    if return_mode == "log":
+        method = f"{method}_log"
+    if horizon_days > 1:
+        method = f"{method}_{horizon_days}d"
+    # Aggregate duplicate (hub, month) entries deterministically, folding option deltas + gammas.
     agg: dict[tuple[str, str], tuple[float, str]] = {}
+    gamma_by_key: dict[tuple[str, str], float] = {}
     for exp in exposures:
         key = (exp.hub_upper, exp.month)
         prev_mwh, _ = agg.get(key, (0.0, exp.resolved_currency))
         agg[key] = (prev_mwh + float(exp.mwh), exp.resolved_currency)
+    for opt in option_exposures:
+        key = (opt.hub_upper, opt.month)
+        prev_mwh, _ = agg.get(key, (0.0, opt.resolved_currency))
+        agg[key] = (prev_mwh + float(opt.delta_mwh), opt.resolved_currency)
+        gamma_by_key[key] = gamma_by_key.get(key, 0.0) + float(opt.gamma_mwh_per_unit)
 
     active = [
         (hub, month, mwh, ccy)
@@ -365,6 +563,74 @@ def compute_full_curve_var(
     normalized_fx_hist: dict[str, Mapping[date, float]] = {
         ccy.upper(): series for ccy, series in (daily_fx_by_currency or {}).items()
     }
+
+    as_of_month = None if as_of is None else f"{as_of.year:04d}-{as_of.month:02d}"
+    mapped_pillars: list[tuple[str, str]] = []
+    if map_in_delivery_to_front:
+        # Map in-delivery, missing, or stale-history tenors onto the nearest fresh active
+        # pillar on the same hub (standard institutional rolling-pillar mapping) so prompt
+        # physical books can still compute continuous VaR/CVaR instead of refusing wholesale.
+        hub_candidates: dict[str, list[str]] = {}
+        hub_newest_close: dict[str, date] = {}
+        for (h, m), series in normalized_closes.items():
+            if not series:
+                continue
+            if as_of_month is not None and m <= as_of_month:
+                continue
+            latest_day = max(series)
+            prev_newest = hub_newest_close.get(h)
+            if prev_newest is None or latest_day > prev_newest:
+                hub_newest_close[h] = latest_day
+        for (h, m), series in normalized_closes.items():
+            if not series:
+                continue
+            if as_of_month is not None and m <= as_of_month:
+                continue
+            newest_day = hub_newest_close.get(h)
+            if newest_day is not None and (newest_day - max(series)).days <= max_gap_days:
+                hub_candidates.setdefault(h, []).append(m)
+        for months in hub_candidates.values():
+            months.sort()
+
+        remapped: dict[tuple[str, str], tuple[float, str]] = {}
+        for hub, month, mwh, ccy in active:
+            series = normalized_closes.get((hub, month))
+            newest_day = hub_newest_close.get(hub)
+            is_in_delivery = as_of_month is not None and month <= as_of_month
+            is_stale = (
+                not series
+                or (newest_day is not None and (newest_day - max(series)).days > max_gap_days)
+            )
+            candidates = hub_candidates.get(hub)
+            target_month = month
+            if (is_in_delivery or is_stale) and candidates:
+                target_month = next((m for m in candidates if m >= month), candidates[0])
+                if target_month != month:
+                    mapped_pillars.append((f"{hub}:{month}", f"{hub}:{target_month}"))
+            prev_mwh, _ = remapped.get((hub, target_month), (0.0, ccy))
+            remapped[(hub, target_month)] = (prev_mwh + mwh, ccy)
+
+        active = [
+            (hub, month, mwh, ccy)
+            for (hub, month), (mwh, ccy) in sorted(remapped.items())
+            if abs(mwh) > 1e-9
+        ]
+        if not active:
+            return CurveVarResult(
+                var_95_1d=0.0,
+                var_99_1d=0.0,
+                cvar_975_1d=0.0,
+                cvar_95_1d=0.0,
+                observations=0,
+                method=method,
+                ewma_lambda=ewma_lambda,
+                fx_correlation_included=False,
+                reporting_currency=reporting_currency,
+                tenors_priced=0,
+                mapped_pillars=tuple(mapped_pillars),
+            )
+    mapped_pillars_tuple = tuple(mapped_pillars)
+
     target_ccy = (
         reporting_currency.upper()
         if reporting_currency
@@ -443,7 +709,6 @@ def compute_full_curve_var(
             {f"FX:{ccy}": max(normalized_fx_hist[ccy]) for ccy in fx_currencies_needed}
         )
     newest = max(last_close[f"{hub}:{month}"] for hub, month, _mwh, _ccy in active)
-    as_of_month = None if as_of is None else f"{as_of.year:04d}-{as_of.month:02d}"
     in_delivery = {
         f"{hub}:{month}"
         for hub, month, _mwh, _ccy in active
@@ -471,6 +736,7 @@ def compute_full_curve_var(
             refusal=CURVE_REFUSAL_STALE,
             stale_series=tuple(sorted(in_delivery | lagging)),
             newest_close=newest,
+            mapped_pillars=mapped_pillars_tuple,
         )
 
     price_moves_rows: list[list[float]] = []
@@ -503,7 +769,15 @@ def compute_full_curve_var(
             if mv is None:
                 skip = True
                 break
-            row_p.append(float(mv))
+            if return_mode == "log":
+                p_prev = float(series[prev_day])
+                p_curr = float(series[curr_day])
+                if p_prev <= 0.0 or p_curr <= 0.0:
+                    skip = True
+                    break
+                row_p.append(math.log(p_curr / p_prev))
+            else:
+                row_p.append(float(mv))
         if skip:
             continue
         price_moves_rows.append(row_p)
@@ -544,7 +818,22 @@ def compute_full_curve_var(
     else:
         scaled_price_moves = raw_price_moves
 
+    horizon_scale = math.sqrt(float(horizon_days))
+    if return_mode == "log":
+        # Convert filtered log returns into price moves at today's level:
+        # P_0 * (exp(r * sqrt(h)) - 1)
+        effective_price_moves = last_prices[None, :] * (
+            np.exp(scaled_price_moves * horizon_scale) - 1.0
+        )
+    else:
+        effective_price_moves = scaled_price_moves * horizon_scale
+
     q_vec = np.asarray([mwh for _hub, _month, mwh, _ccy in active], dtype=np.float64)
+    g_vec = np.asarray(
+        [gamma_by_key.get((hub, month), 0.0) for hub, month, _mwh, _ccy in active],
+        dtype=np.float64,
+    )
+    gamma_term = 0.5 * g_vec[None, :] * (effective_price_moves * effective_price_moves)
 
     if use_fx_history:
         raw_fx_moves = np.asarray(fx_moves_rows, dtype=np.float64)
@@ -552,16 +841,21 @@ def compute_full_curve_var(
             ewma_scale_matrix(raw_fx_moves, ewma_lambda)
             if ewma_lambda is not None
             else raw_fx_moves
-        )
-        # Joint revaluation: Q * ((P_0 + dP)*(FX_0 + dFX) - P_0*FX_0)
-        # = Q * (dP * FX_0 + P_0 * dFX + dP * dFX)
-        leg_pnl = q_vec[None, :] * (
-            scaled_price_moves * last_fx[None, :]
-            + last_prices[None, :] * scaled_fx_moves
-            + scaled_price_moves * scaled_fx_moves
+        ) * horizon_scale
+        # Joint revaluation: Q * ((P_0 + dP)*(FX_0 + dFX) - P_0*FX_0) + 0.5*Gamma*dP^2*FX_0
+        leg_pnl = (
+            q_vec[None, :]
+            * (
+                effective_price_moves * last_fx[None, :]
+                + last_prices[None, :] * scaled_fx_moves
+                + effective_price_moves * scaled_fx_moves
+            )
+            + gamma_term * last_fx[None, :]
         )
     else:
-        leg_pnl = scaled_price_moves * (q_vec * last_fx)[None, :]
+        leg_pnl = (
+            effective_price_moves * (q_vec * last_fx)[None, :] + gamma_term * last_fx[None, :]
+        )
 
     portfolio_pnl = np.sum(leg_pnl, axis=1)
     var_95, var_99, cvar_975, cvar_95, tail_mask = tail_risk_metrics(portfolio_pnl)
@@ -601,4 +895,5 @@ def compute_full_curve_var(
         closes_from=min(used_days),
         closes_to=latest_common,
         newest_close=newest,
+        mapped_pillars=mapped_pillars_tuple,
     )

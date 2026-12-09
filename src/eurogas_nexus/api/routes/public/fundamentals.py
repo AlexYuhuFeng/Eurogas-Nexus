@@ -512,6 +512,12 @@ def calculate_nwe_balance_scenario(payload: NweBalanceRequest, request: Request)
         ) from exc
 
 
+_NWE_BALANCE_CACHE_TTL_SECONDS = 30.0
+_NWE_BALANCE_CACHE_GUARD = __import__("threading").Lock()
+_NWE_BALANCE_CACHE: dict[tuple[Any, ...], tuple[float, dict[str, Any]]] = {}
+_NWE_BALANCE_CACHE_LOCKS: dict[tuple[Any, ...], Any] = {}
+
+
 @router.get("/api/market/nwe-balance")
 @warm_view(ViewSpec("market.nwe_balance", max_age_seconds=300, shared_by_scope=True), skip=not_json)
 def get_nwe_balance(
@@ -529,6 +535,117 @@ def get_nwe_balance(
     states its method per component on every day (see ``domain.fundamentals.balance``).
     """
 
+    import copy
+    import threading
+    import time as _time
+
+    from eurogas_nexus.db.session import resolve_database_url
+
+    db_url = resolve_database_url()
+    if format != "json" or db_url is None or db_url.startswith("sqlite"):
+        return _compute_nwe_balance(days=days, history_days=history_days, format=format)
+
+    cache_key = (db_url, int(days), int(history_days), datetime.now(UTC).date())
+    now_mono = _time.monotonic()
+    with _NWE_BALANCE_CACHE_GUARD:
+        cached = _NWE_BALANCE_CACHE.get(cache_key)
+        if cached is not None and (now_mono - cached[0]) < _NWE_BALANCE_CACHE_TTL_SECONDS:
+            return copy.deepcopy(cached[1])
+        lock = _NWE_BALANCE_CACHE_LOCKS.setdefault(cache_key, threading.Lock())
+    with lock:
+        now_mono = _time.monotonic()
+        with _NWE_BALANCE_CACHE_GUARD:
+            cached = _NWE_BALANCE_CACHE.get(cache_key)
+            if cached is not None and (now_mono - cached[0]) < _NWE_BALANCE_CACHE_TTL_SECONDS:
+                return copy.deepcopy(cached[1])
+        result = _compute_nwe_balance(days=days, history_days=history_days, format=format)
+        if isinstance(result, dict):
+            with _NWE_BALANCE_CACHE_GUARD:
+                _NWE_BALANCE_CACHE[cache_key] = (_time.monotonic(), copy.deepcopy(result))
+                if len(_NWE_BALANCE_CACHE) > 16:
+                    evicted = next(iter(_NWE_BALANCE_CACHE))
+                    _NWE_BALANCE_CACHE.pop(evicted, None)
+                    if evicted != cache_key:
+                        _NWE_BALANCE_CACHE_LOCKS.pop(evicted, None)
+        return result
+
+
+def _daily_storage_sums(
+    session, countries, first: date, *, as_of=None
+) -> tuple[dict[date, float], dict[date, float], dict[date, float], dict[date, float]]:
+    """Aggregate withdrawal/injection and inventory-scoped withdrawal/injection in 1 SQL pass."""
+
+    from sqlalchemy import and_, case, func, or_
+
+    from eurogas_nexus.application.identity_resolution import identity_clause
+    from eurogas_nexus.db.models.observation import StorageObservationRecord as Storage
+
+    day = _utc_date(session, Storage.period_start_utc)
+    in_scope = and_(Storage.working_capacity_twh.isnot(None), Storage.inventory_twh.isnot(None))
+    query = session.query(
+        day,
+        func.sum(Storage.withdrawal_twh_d),
+        func.sum(Storage.injection_twh_d),
+        func.sum(case((in_scope, Storage.withdrawal_twh_d), else_=None)),
+        func.sum(case((in_scope, Storage.injection_twh_d), else_=None)),
+        func.count(case((in_scope, 1), else_=None)),
+    ).filter(
+        Storage.period_start_utc >= _bound(session, first),
+        identity_clause(session, Storage),
+        Storage.country.in_(countries),
+    )
+    if as_of is not None:
+        query = query.filter(
+            Storage.observed_at_utc <= as_of,
+            Storage.period_end_utc <= as_of,
+            or_(Storage.revised_at_utc.is_(None), Storage.revised_at_utc <= as_of),
+        )
+    withdrawal: dict[date, float] = {}
+    injection: dict[date, float] = {}
+    scope_withdrawal: dict[date, float] = {}
+    scope_injection: dict[date, float] = {}
+    for value, w_sum, i_sum, sw_sum, si_sum, scope_cnt in query.group_by(day).all():
+        if value is None:
+            continue
+        day_key = value if isinstance(value, date) else date.fromisoformat(str(value))
+        withdrawal[day_key] = float(w_sum or 0.0)
+        injection[day_key] = float(i_sum or 0.0)
+        if scope_cnt:
+            scope_withdrawal[day_key] = float(sw_sum or 0.0)
+            scope_injection[day_key] = float(si_sum or 0.0)
+    if as_of is not None:
+        from eurogas_nexus.db.repositories.observation_revisions import versions_as_of
+
+        late = (
+            session.query(Storage)
+            .filter(
+                Storage.period_start_utc >= _bound(session, first),
+                identity_clause(session, Storage),
+                Storage.country.in_(countries),
+                Storage.observed_at_utc <= as_of,
+                Storage.period_end_utc <= as_of,
+                Storage.revised_at_utc > as_of,
+            )
+            .all()
+        )
+        for version in versions_as_of(session, late, as_of):
+            start = version.period_start_utc
+            start = start.replace(tzinfo=UTC) if start.tzinfo is None else start.astimezone(UTC)
+            day_key = start.date()
+            w_val = float(getattr(version, "withdrawal_twh_d", None) or 0.0)
+            i_val = float(getattr(version, "injection_twh_d", None) or 0.0)
+            withdrawal[day_key] = withdrawal.get(day_key, 0.0) + w_val
+            injection[day_key] = injection.get(day_key, 0.0) + i_val
+            if (
+                getattr(version, "working_capacity_twh", None) is not None
+                and getattr(version, "inventory_twh", None) is not None
+            ):
+                scope_withdrawal[day_key] = scope_withdrawal.get(day_key, 0.0) + w_val
+                scope_injection[day_key] = scope_injection.get(day_key, 0.0) + i_val
+    return withdrawal, injection, scope_withdrawal, scope_injection
+
+
+def _compute_nwe_balance(*, days: int, history_days: int, format: str):
     from sqlalchemy import or_
     from sqlalchemy.exc import SQLAlchemyError
 
@@ -571,21 +688,8 @@ def get_nwe_balance(
                 first,
                 as_of=cutoff,
             )
-            withdrawal = _daily_sum(
-                session,
-                StorageObservationRecord.withdrawal_twh_d,
-                StorageObservationRecord,
-                [StorageObservationRecord.country.in_(NWE_COUNTRIES)],
-                first,
-                as_of=cutoff,
-            )
-            injection = _daily_sum(
-                session,
-                StorageObservationRecord.injection_twh_d,
-                StorageObservationRecord,
-                [StorageObservationRecord.country.in_(NWE_COUNTRIES)],
-                first,
-                as_of=cutoff,
+            withdrawal, injection, scope_withdrawal, scope_injection = _daily_storage_sums(
+                session, NWE_COUNTRIES, first, as_of=cutoff
             )
             # The draw on the facilities whose stock and working capacity make the inventory
             # and fill below: the projection must take its draw from the same facilities.
@@ -594,22 +698,6 @@ def get_nwe_balance(
                 StorageObservationRecord.working_capacity_twh.isnot(None),
                 StorageObservationRecord.inventory_twh.isnot(None),
             ]
-            scope_withdrawal = _daily_sum(
-                session,
-                StorageObservationRecord.withdrawal_twh_d,
-                StorageObservationRecord,
-                inventory_scope,
-                first,
-                as_of=cutoff,
-            )
-            scope_injection = _daily_sum(
-                session,
-                StorageObservationRecord.injection_twh_d,
-                StorageObservationRecord,
-                inventory_scope,
-                first,
-                as_of=cutoff,
-            )
             complete_through, stalled_sources = _complete_through(
                 session,
                 (
@@ -858,4 +946,97 @@ def get_nwe_balance(
         },
         "runtime-postgresql",
         warnings,
+    )
+
+
+@router.post("/api/fundamentals/itp-reconcile")
+def post_itp_reconcile(body: dict[str, Any]) -> dict[str, Any]:
+    """Run bilateral cross-border ITP flow reconciliation, H/L-gas split & MAD anomaly checks."""
+
+    from collections import defaultdict
+
+    from eurogas_nexus.domain.fundamentals.itp_reconciliation import (
+        EdgeSpec,
+        GasQualityClass,
+        PointOperatorKey,
+        ReconciliationStrategy,
+        SupplyOriginCorridor,
+        UnclassifiedPointError,
+        reconcile_edge_flows,
+    )
+
+    try:
+        edges = [
+            EdgeSpec(
+                edge_id=str(e["edge_id"]),
+                display_name=str(e.get("display_name") or e["edge_id"]),
+                from_zone=str(e["from_zone"]),
+                to_zone=str(e["to_zone"]),
+                gas_quality=GasQualityClass(str(e.get("gas_quality", "H_GAS")).upper()),
+                corridor=SupplyOriginCorridor(str(e.get("corridor", "INTRA_EU")).upper()),
+                strategy=ReconciliationStrategy(str(e.get("strategy", "mean")).lower()),
+                channels=tuple(
+                    PointOperatorKey(
+                        point_key=str(c["point_key"]),
+                        operator_key=str(c["operator_key"]),
+                        direction_key=str(c["direction_key"]),
+                    )
+                    for c in e["channels"]
+                ),
+                primary_channel=(
+                    PointOperatorKey(
+                        point_key=str(e["primary_channel"]["point_key"]),
+                        operator_key=str(e["primary_channel"]["operator_key"]),
+                        direction_key=str(e["primary_channel"]["direction_key"]),
+                    )
+                    if e.get("primary_channel")
+                    else None
+                ),
+                max_discrepancy_pct=float(e.get("max_discrepancy_pct", 5.0)),
+            )
+            for e in body.get("edges", [])
+        ]
+        channel_series: dict[PointOperatorKey, dict[date, float]] = defaultdict(dict)
+        days: list[date] = []
+        for r in body.get("records", []):
+            key = PointOperatorKey(
+                point_key=str(r["point_key"]),
+                operator_key=str(r["operator_key"]),
+                direction_key=str(r["direction_key"]),
+            )
+            day = date.fromisoformat(str(r["gas_day"]))
+            channel_series[key][day] = float(r["value_gwh_d"])
+            days.append(day)
+        if not edges:
+            raise ValueError("edges must be a non-empty list of EdgeSpec definitions")
+        start_day = (
+            date.fromisoformat(str(body["start_day"]))
+            if body.get("start_day")
+            else (min(days) if days else date.today())
+        )
+        end_day = (
+            date.fromisoformat(str(body["end_day"]))
+            if body.get("end_day")
+            else (max(days) if days else start_day)
+        )
+        strict = bool(body.get("strict", False))
+        reconciled = reconcile_edge_flows(
+            channel_series,
+            edges,
+            start_day=start_day,
+            end_day=end_day,
+            strict=strict,
+        )
+    except (KeyError, ValueError, TypeError, UnclassifiedPointError) as exc:
+        raise HTTPException(
+            status_code=422, detail={"error_code": "itp_reconcile_invalid", "message": str(exc)}
+        ) from exc
+
+    return _env(
+        {
+            "rows": [row.as_dict() for row in reconciled],
+            "count": len(reconciled),
+        },
+        "itp-reconciliation",
+        [],
     )

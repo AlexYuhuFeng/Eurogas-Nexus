@@ -37,6 +37,7 @@ x-db-environment: &db-environment
   # (docs/operations/API_SERVING_AND_SHARED_CACHE.md, "Numerical threads"). The one setting: the
   # package derives the BLAS and OpenMP variables from it at import, so raising it raises them.
   EUROGAS_NEXUS_NUMERIC_THREADS: "1"
+  EUROGAS_NEXUS_TIMESCALE: ${EUROGAS_NEXUS_TIMESCALE:-off}
 
 # The schema owner: migrations and the backup marker only (docs/security/DATABASE_ROLES.md).
 x-migrate-environment: &migrate-environment
@@ -45,6 +46,7 @@ x-migrate-environment: &migrate-environment
   EUROGAS_NEXUS_API_PROFILE: release
   EUROGAS_NEXUS_VERSION: ${EUROGAS_NEXUS_VERSION}
   EUROGAS_NEXUS_LOG_FORMAT: json
+  EUROGAS_NEXUS_TIMESCALE: ${EUROGAS_NEXUS_TIMESCALE:-off}
 
 x-provider-environment: &provider-environment
   <<: *db-environment
@@ -70,6 +72,8 @@ x-runtime-environment: &runtime-environment
   FORWARDED_ALLOW_IPS: ${NEXUS_SUBNET_PREFIX:-172.30.58}.10
   # No scraper on a small desk: with no metrics token or network set, /metrics does not exist.
   PROMETHEUS_MULTIPROC_DIR: /run/eurogas-metrics
+  EUROGAS_NEXUS_AI_TIMEOUT_SECONDS: ${EUROGAS_NEXUS_AI_TIMEOUT_SECONDS:-}
+  EUROGAS_NEXUS_AI_DRAFT_TIMEOUT_SECONDS: ${EUROGAS_NEXUS_AI_DRAFT_TIMEOUT_SECONDS:-}
 
 x-logging: &default-logging
   driver: json-file

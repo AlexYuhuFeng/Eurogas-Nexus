@@ -168,6 +168,12 @@ def _lines(nwe: dict[str, Any], hdd_meta: dict[str, Any], storage: dict | None,
     return rows
 
 
+_FWD_BALANCE_CACHE_TTL_SECONDS = 30.0
+_FWD_BALANCE_CACHE_GUARD = __import__("threading").Lock()
+_FWD_BALANCE_CACHE: dict[tuple[Any, ...], tuple[float, dict[str, Any]]] = {}
+_FWD_BALANCE_CACHE_LOCKS: dict[tuple[Any, ...], Any] = {}
+
+
 def forward_balance_read(
     request: Request,
     *,
@@ -186,6 +192,98 @@ def forward_balance_read(
     or ``monthly``. ``summary`` (Today's headline) skips the daily backtest, so daily
     errors fall back to the fit's residual. Raises ``ValueError`` for a hub whose balance
     is not held."""
+
+    import copy
+    import threading
+    import time as _time
+
+    from eurogas_nexus.application.caller import caller_of
+    from eurogas_nexus.db.session import resolve_database_url
+
+    db_url = resolve_database_url() or ""
+    has_override = (
+        abs(float(temperature_shift_c)) > 1e-12
+        or norway_gwh_d is not None
+        or lng_gwh_d is not None
+        or outage_line is not None
+        or outage_gwh_d is not None
+        or outage_from is not None
+        or outage_to is not None
+    )
+    if not db_url.startswith("postgresql") or has_override:
+        return _compute_forward_balance_read(
+            request,
+            hub=hub,
+            period=period,
+            temperature_shift_c=temperature_shift_c,
+            norway_gwh_d=norway_gwh_d,
+            lng_gwh_d=lng_gwh_d,
+            outage_line=outage_line,
+            outage_gwh_d=outage_gwh_d,
+            outage_from=outage_from,
+            outage_to=outage_to,
+            summary=summary,
+        )
+
+    principal = caller_of(request).principal
+    cache_key = (
+        db_url,
+        getattr(principal, "auth_method", None),
+        tuple(sorted(str(s) for s in (getattr(principal, "data_scopes", ()) or ()))),
+        hub.strip().lower(),
+        period,
+        bool(summary),
+        datetime.now(UTC).date(),
+    )
+    now_mono = _time.monotonic()
+    with _FWD_BALANCE_CACHE_GUARD:
+        cached = _FWD_BALANCE_CACHE.get(cache_key)
+        if cached is not None and (now_mono - cached[0]) < _FWD_BALANCE_CACHE_TTL_SECONDS:
+            return copy.deepcopy(cached[1])
+        slot_lock = _FWD_BALANCE_CACHE_LOCKS.setdefault(cache_key, threading.Lock())
+    with slot_lock:
+        now_mono = _time.monotonic()
+        with _FWD_BALANCE_CACHE_GUARD:
+            cached = _FWD_BALANCE_CACHE.get(cache_key)
+            if cached is not None and (now_mono - cached[0]) < _FWD_BALANCE_CACHE_TTL_SECONDS:
+                return copy.deepcopy(cached[1])
+        result = _compute_forward_balance_read(
+            request,
+            hub=hub,
+            period=period,
+            temperature_shift_c=temperature_shift_c,
+            norway_gwh_d=norway_gwh_d,
+            lng_gwh_d=lng_gwh_d,
+            outage_line=outage_line,
+            outage_gwh_d=outage_gwh_d,
+            outage_from=outage_from,
+            outage_to=outage_to,
+            summary=summary,
+        )
+        with _FWD_BALANCE_CACHE_GUARD:
+            _FWD_BALANCE_CACHE[cache_key] = (_time.monotonic(), copy.deepcopy(result))
+            if len(_FWD_BALANCE_CACHE) > 24:
+                evicted = next(iter(_FWD_BALANCE_CACHE))
+                _FWD_BALANCE_CACHE.pop(evicted, None)
+                if evicted != cache_key:
+                    _FWD_BALANCE_CACHE_LOCKS.pop(evicted, None)
+        return result
+
+
+def _compute_forward_balance_read(
+    request: Request,
+    *,
+    hub: str = "nwe",
+    period: str = "all",
+    temperature_shift_c: float = 0.0,
+    norway_gwh_d: float | None = None,
+    lng_gwh_d: float | None = None,
+    outage_line: str | None = None,
+    outage_gwh_d: float | None = None,
+    outage_from: date | None = None,
+    outage_to: date | None = None,
+    summary: bool = False,
+) -> dict[str, Any]:
 
     from eurogas_nexus.api.routes.public.fundamentals import _env, _session_or_none, get_nwe_balance
     from eurogas_nexus.domain.fundamentals.storage_history import season_index

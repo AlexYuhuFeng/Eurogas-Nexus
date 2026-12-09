@@ -323,6 +323,20 @@ def run_downgrade(
             summary=summary,
         )
         try:
+            # Pre-check conditional downgrade refusal guards across the whole undo chain
+            # before running Alembic so autocommit non-blocking index drops in newer revisions
+            # never partially advance ``alembic_version`` prior to a conditional refusal.
+            from alembic.script import ScriptDirectory
+
+            script_dir = ScriptDirectory.from_config(config)
+            with engine.connect() as pre_conn:
+                for item in undo:
+                    rev_obj = script_dir.get_revision(item.revision)
+                    guard_fn = getattr(getattr(rev_obj, "module", None), "_refusal", None)
+                    if callable(guard_fn):
+                        guard_msg = guard_fn(pre_conn)
+                        if guard_msg:
+                            raise RuntimeError(guard_msg)
             command.downgrade(config, target)
         except Exception as exc:  # noqa: BLE001 - reported, audited, exit code 1
             reached = build_plan(engine, config).current

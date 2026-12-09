@@ -142,3 +142,55 @@ def test_map_places_by_gie_identity_or_lists_a_known_facility():
     assert known["21W0000000001253"]["identified_by"] == "name"
     assert [item["facility_name"] for item in after["unlocated_outages"]] == ["CUGS Mogilno"]
     assert RemitUmmRecord.__tablename__ == "remit_umm_messages"
+
+
+def test_gie_http_listing_getter_retries_transient_503_and_stops_on_403():
+    import httpx
+    import pytest
+
+    from eurogas_nexus.ingestion.gie_facilities import GieListingError, http_listing_getter
+
+    calls = {"count": 0}
+    sleeps: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise httpx.ConnectError("transient network drop", request=request)
+        if calls["count"] == 2:
+            return httpx.Response(503, headers={"Retry-After": "1"}, text="busy")
+        return httpx.Response(200, json={"EU": []})
+
+    getter = http_listing_getter(
+        "dummy-key",
+        backoff_seconds=0.5,
+        sleep=sleeps.append,
+        transport=httpx.MockTransport(handler),
+    )
+    try:
+        assert getter("storage") == {"EU": []}
+    finally:
+        getter.close()
+    assert calls["count"] == 3
+    assert sleeps == [0.5, 1.0]
+
+    denied_calls = {"count": 0}
+    denied_sleeps: list[float] = []
+
+    def denied_handler(_request: httpx.Request) -> httpx.Response:
+        denied_calls["count"] += 1
+        return httpx.Response(403, text="forbidden")
+
+    denied_getter = http_listing_getter(
+        "dummy-key",
+        sleep=denied_sleeps.append,
+        transport=httpx.MockTransport(denied_handler),
+    )
+    try:
+        with pytest.raises(GieListingError) as exc_info:
+            denied_getter("storage")
+    finally:
+        denied_getter.close()
+    assert exc_info.value.code == "gie_listing_http_status"
+    assert denied_calls["count"] == 1
+    assert denied_sleeps == []

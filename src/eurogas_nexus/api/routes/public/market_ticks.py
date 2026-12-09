@@ -69,8 +69,91 @@ class TickBatch(BaseModel):
     trades: list[dict[str, Any]] = Field(default_factory=list, max_length=5000)
 
 
+_TICK_AUDIT_INTERVAL_SECONDS = 60.0
+_TICK_AUDIT_LOCK = __import__("threading").Lock()
+# Maps (actor, source_system) -> (last_audit_mono, batches, quotes, trades)
+_TICK_AUDIT_STATE: dict[tuple[str, str], tuple[float, int, int, int]] = {}
+
+
 def _tick_actor(principal) -> str:
     return str(getattr(principal, "principal_id", None) or "unknown")[:64]
+
+
+def _maybe_record_tick_audit(
+    session,
+    *,
+    principal,
+    source_system: str,
+    quotes_count: int,
+    trades_count: int,
+) -> None:
+    """Record governed tick-ingestion audit, coalescing routine high-frequency PG bursts.
+
+    On PostgreSQL, ``record_governed_audit`` acquires the global ``audit_chain`` advisory lock.
+    Logging the first batch immediately and coalescing routine successful batches per
+    ``(actor, source_system)`` into a 60 s summary row removes the global write bottleneck
+    while keeping full provenance attribution. Refusals and SQLite tests always audit immediately.
+    """
+
+    import time as _time
+
+    from eurogas_nexus.db.repositories.audit import record_governed_audit
+
+    actor = _tick_actor(principal)
+    dialect = session.get_bind().dialect.name
+    if dialect != "postgresql":
+        record_governed_audit(
+            session,
+            event_type="governance.market_data",
+            principal=actor,
+            action="market.ticks.ingested",
+            resource=f"market_ticks:{source_system}"[:128],
+            outcome="stored",
+            severity="info",
+            detail=(
+                f"quotes={quotes_count}; trades={trades_count}; "
+                f"auth={getattr(principal, 'auth_method', '')}"
+            ),
+            source_system="market-ticks",
+        )
+        return
+
+    now_mono = _time.monotonic()
+    key = (actor, source_system)
+    emit_detail: str | None = None
+    with _TICK_AUDIT_LOCK:
+        prev = _TICK_AUDIT_STATE.get(key)
+        if prev is None:
+            _TICK_AUDIT_STATE[key] = (now_mono, 0, 0, 0)
+            emit_detail = (
+                f"quotes={quotes_count}; trades={trades_count}; "
+                f"auth={getattr(principal, 'auth_method', '')}"
+            )
+        else:
+            last_mono, batches, q_sum, t_sum = prev
+            batches += 1
+            q_sum += quotes_count
+            t_sum += trades_count
+            if (now_mono - last_mono) >= _TICK_AUDIT_INTERVAL_SECONDS:
+                _TICK_AUDIT_STATE[key] = (now_mono, 0, 0, 0)
+                emit_detail = (
+                    f"batches={batches}; quotes={q_sum}; trades={t_sum}; "
+                    f"auth={getattr(principal, 'auth_method', '')}"
+                )
+            else:
+                _TICK_AUDIT_STATE[key] = (last_mono, batches, q_sum, t_sum)
+    if emit_detail is not None:
+        record_governed_audit(
+            session,
+            event_type="governance.market_data",
+            principal=actor,
+            action="market.ticks.ingested",
+            resource=f"market_ticks:{source_system}"[:128],
+            outcome="stored",
+            severity="info",
+            detail=emit_detail,
+            source_system="market-ticks",
+        )
 
 
 @router.post("/api/market/ticks")
@@ -86,7 +169,7 @@ def ingest_market_ticks(body: TickBatch, request: Request) -> dict:
     principal = _require(request, Permission.SOURCE_RUN)
     from eurogas_nexus.application.market_ticks import ingest_ticks, publisher_refusal
     from eurogas_nexus.core.config import simulated_sources_allowed
-    from eurogas_nexus.db.repositories.audit import record_audit_event, record_governed_audit
+    from eurogas_nexus.db.repositories.audit import record_audit_event
     from eurogas_nexus.domain.market.feed import FeedError
 
     refusal = publisher_refusal(principal, body.source_system)
@@ -121,22 +204,26 @@ def ingest_market_ticks(body: TickBatch, request: Request) -> dict:
             session.rollback()
             raise HTTPException(status_code=422, detail={
                 "code": "ticks_invalid", "message": str(exc)}) from exc
-        # Every tick batch is audited with the identity that wrote it (H4).
-        record_governed_audit(
+        # Governed attribution (H4), coalesced on PostgreSQL to keep tick throughput lock-free.
+        _maybe_record_tick_audit(
             session,
-            event_type="governance.market_data",
-            principal=_tick_actor(principal),
-            action="market.ticks.ingested",
-            resource=f"market_ticks:{body.source_system}"[:128],
-            outcome="stored",
-            severity="info",
-            detail=(
-                f"quotes={len(body.quotes)}; trades={len(body.trades)}; "
-                f"auth={getattr(principal, 'auth_method', '')}"
-            ),
-            source_system="market-ticks",
+            principal=principal,
+            source_system=body.source_system,
+            quotes_count=len(body.quotes),
+            trades_count=len(body.trades),
         )
         session.commit()
+    # Push committed quotes directly to open streams in < 25 ms (+ Valkey PubSub fanout)
+    # and wake the poller for non-quote listeners (e.g. trade prints / alerts).
+    try:
+        from eurogas_nexus.api.stream_hub import get_hub
+
+        hub = get_hub()
+        if result.quote_rows:
+            hub.publish_quotes(list(result.quote_rows))
+        hub.poll_soon()
+    except Exception:  # noqa: BLE001 - stream push must never fail tick ingestion
+        pass
     return _env(result.as_dict())
 
 

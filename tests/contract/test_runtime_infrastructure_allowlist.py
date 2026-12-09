@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 #: Image name (registry, tag and digest stripped) -> the decision that admitted it.
 ALLOWED_IMAGES: dict[str, str] = {
     "postgres": "ADR Decision 2: PostgreSQL is runtime truth",
+    "timescale/timescaledb": "ADR Decision 39: TimescaleDB Community Edition (PG 16), optional",
     "eurogas-nexus-postgres-ha": "ADR Decision 41: primary and hot standby (PostgreSQL 16 image)",
     "chrislusf/seaweedfs": "ADR Decision 41: S3 test double for the backup drills (test only)",
     "valkey/valkey": "ADR Decision 40: shared cache (Valkey), optional",
@@ -68,6 +69,7 @@ PYTHON_INFRA_CLIENTS = re.compile(
 )
 ALLOWED_PYTHON_CLIENTS: dict[str, str] = {
     "pg8000": "ADR Decision 2: the PostgreSQL driver",
+    "psycopg": "ADR Decision 2: C-accelerated PostgreSQL driver (psycopg3) & native COPY",
     "sqlalchemy": "ADR Decision 2: the PostgreSQL access layer",
     "alembic": "ADR Decision 2: schema migrations",
     "valkey": "ADR Decision 40: shared cache client (optional)",

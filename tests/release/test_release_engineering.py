@@ -162,8 +162,9 @@ def test_release_workflow_has_tag_only_stable_and_least_privilege() -> None:
     assert jobs["publish-preview-rc"]["permissions"]["contents"] == "write"
     assert jobs["publish-stable"]["permissions"]["contents"] == "write"
     assert jobs["publish-stable"]["environment"] == "production"
-    for name in ("validate", "web", "desktop", "resolve", "assemble"):
+    for name in ("validate", "web", "resolve", "assemble"):
         assert "packages" not in jobs[name].get("permissions", {}), name
+    assert "desktop" not in jobs
 
 
 def test_release_actions_are_pinned_to_full_commit_shas() -> None:
@@ -184,21 +185,12 @@ def test_release_toolchains_and_locks_are_pinned() -> None:
     assert 'RUST_TOOLCHAIN: "1.94.0"' in text
     assert "rustup toolchain install stable" not in text
     assert "npm ci" in text
-    assert "cargo check --manifest-path src-tauri/Cargo.toml --locked" in text
     assert (ROOT / "rust-toolchain.toml").is_file()
 
 
-def test_no_tauri_updater_is_shipped() -> None:
-    tauri = json.loads((ROOT / "clients" / "desktop" / "src-tauri" / "tauri.conf.json").read_text())
-    cargo = (ROOT / "clients" / "desktop" / "src-tauri" / "Cargo.toml").read_text()
-    package = json.loads((ROOT / "clients" / "desktop" / "package.json").read_text())
-    assert "createUpdaterArtifacts" not in tauri.get("bundle", {})
-    assert "tauri-plugin-updater" not in cargo
-    assert "tauri-plugin-updater" not in json.dumps(package)
-    offline = json.loads(
-        (ROOT / "clients" / "desktop" / "src-tauri" / "tauri.offline.conf.json").read_text()
-    )
-    assert offline["bundle"]["windows"]["webviewInstallMode"]["type"] == "offlineInstaller"
+def test_no_tauri_desktop_is_shipped() -> None:
+    assert not (ROOT / "clients" / "desktop").exists()
+    assert not (ROOT / ".github" / "workflows" / "native-acceptance.yml").exists()
 
 
 # ---------------------------------------------------------------------------
@@ -273,13 +265,13 @@ def test_sbom_generator_produces_spdx_components(tmp_path: Path) -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    for component in ("python-runtime", "web-node", "desktop-node", "desktop-rust"):
+    for component in ("python-runtime", "web-node"):
         document = json.loads((tmp_path / f"eurogas-nexus-{component}.spdx.json").read_text())
         assert document["spdxVersion"] == "SPDX-2.3"
         assert document["packages"]
         assert document["relationships"]
     notices = (tmp_path / "THIRD_PARTY_NOTICES.md").read_text()
-    assert "@tauri-apps/cli" in notices
+    assert "react" in notices.lower()
 
 
 def test_stable_gate_fails_closed_on_external_gaps(tmp_path: Path) -> None:
@@ -346,14 +338,9 @@ def test_beta_publishes_a_prerelease_like_rc_with_both_linux_architectures() -> 
         if step.get("name") == "Publish immutable prerelease"
     )
     assert "--prerelease" in publish
-    # macOS is not built: a glob with no match would fail the release write.
+    # macOS and native desktop installers are not built.
     assert ".dmg" not in publish
-    matrix = jobs["desktop"]["strategy"]["matrix"]["include"]
-    labels = {entry["artifact_label"]: entry for entry in matrix}
-    assert set(labels) == {"windows-x64", "linux-x64", "linux-arm64"}
-    assert labels["linux-arm64"]["os"] == "ubuntu-24.04-arm"
-    assert labels["linux-arm64"]["bundle"] == "deb"
-    assert "if" not in jobs["desktop"] and "continue-on-error" not in jobs["desktop"]
+    assert "desktop" not in jobs
     image = next(
         step for step in jobs["runtime-image"]["steps"]
         if step.get("name") == "Build and publish candidate API image"
@@ -364,11 +351,6 @@ def test_beta_publishes_a_prerelease_like_rc_with_both_linux_architectures() -> 
         assert "continue-on-error" not in job
         for step in job.get("steps", []):
             assert "continue-on-error" not in step, step.get("name")
-    deb_step = next(
-        step for step in jobs["desktop"]["steps"]
-        if step.get("name") == "Debian version of a beta package"
-    )
-    assert "set_deb_version.py" in deb_step["run"]
 
 
 def _with_version(monkeypatch, version: str) -> None:
