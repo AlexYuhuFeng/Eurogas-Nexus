@@ -1,7 +1,9 @@
 # 服务器运行时部署包
 
-本目录是 `Server` 和 `Server` 使用的服务器运行时定义。正常实施应运行
-`Deploy-EurogasNexus.ps1`，不应手工修改或逐个启动 Compose 服务。
+本目录是 `Server` 角色使用的服务器运行时定义。Windows 服务器应运行
+`Deploy-EurogasNexus.ps1`；Linux 服务器则基于 `env.server.example` 准备 `.env` 后，使用
+Docker Compose 启动 `compose.yaml`（并按需叠加 `compose.scale.yaml` 与/或
+`compose.timescale.yaml`），避免绕过预检和受控升级流程手工逐个启动服务。
 
 服务包括 PostgreSQL 16、一次性配置预检、一次性 Alembic 迁移、一次性参考管网加载
 （`reference-seed`：随产品交付的西北欧管网包，无需联网；已有 ENTSOG 实时参考数据时跳过）、FastAPI、
@@ -62,6 +64,23 @@ API wheel 排除可执行市场模拟器；镜像只复制
 没有共享缓存时，预检会拒绝多于一个 API 进程。每个进程运行自己的实时更新轮询器；调度器和其他
 工作进程仍各为单个容器（调度器另持有数据库锁），数据库升级仍是下文的受控步骤。连接池容量计算、监控指标以及 Valkey 不可用时的行为见
 `docs/operations/API_SERVING_AND_SHARED_CACHE.md`。
+
+## 可选 TimescaleDB Community Edition
+
+默认使用纯 PostgreSQL 16（`EUROGAS_NEXUS_TIMESCALE=off`）。如需为 `raw_payload_archives`、
+`market_quotes`、`market_trades` 开启 TimescaleDB 社区版超表压缩，可叠加
+`compose.timescale.yaml`（可与 `compose.scale.yaml` 同时使用）：
+
+    docker compose -f compose.yaml -f compose.timescale.yaml --env-file .env up -d
+
+该覆盖文件会将 `postgres` 切换为 `timescale/timescaledb:latest-pg16` 并为 `config-check`、
+`migrate` 与 `api` 传入 `EUROGAS_NEXUS_TIMESCALE=require`。许可证与备份恢复要求见
+`docs/deployment/TIMESCALEDB.md`。
+
+## 外部数据源与模型凭据
+
+在该生产栈中，第三方凭据（GIE、EIA、ENTSO-E、LLM 密钥）通过 `Admin -> Data Sources` 存入由
+`EUROGAS_NEXUS_SECRET_KEY` 加密的数据库凭据库，而不是在 `compose.yaml` 中以明文环境变量注入。
 
 ## 升级与监控
 

@@ -31,6 +31,23 @@ from eurogas_nexus.security.permissions import (
 
 PRINCIPAL_HEADER = "X-Eurogas-Principal"
 _AUDIT_READ_PATHS = frozenset({"/api/audit", "/api/audit/verify"})
+# Deterministic risk/middle-office read/valuation endpoints that REVIEWER (e.g. demo.risk)
+# may access via fine-grained ``risk.limits.read`` + ``review.record`` without granting
+# paid LLM spend authority (``analysis.query``) or front-office write rights.
+_RISK_ANALYTICS_GOVERNED_PATHS = frozenset(
+    {
+        "/api/reports/portfolio",
+        "/api/research/cash-valuation",
+    }
+)
+# Risk-limit mutation prefixes where linear ROLE_RANK (ANALYST > REVIEWER) must NEVER
+# silently authorize front-office traders; enforced at the route gate itself.
+_RISK_LIMIT_MUTATION_PREFIXES = (
+    "/api/portfolio/credit-lines/",
+    "/api/portfolio/trader-mandates/",
+    "/api/portfolio/hedge-approvals/",
+)
+_RISK_LIMIT_MUTATION_EXACT = frozenset({"/api/opportunities/settings"})
 
 
 def _allows_audit_reader(request: Request, identity) -> bool:
@@ -44,6 +61,67 @@ def _allows_audit_reader(request: Request, identity) -> bool:
     from eurogas_nexus.security.authorization import authorize
 
     return authorize(identity, FinePermission.AUDIT_READ).allowed
+
+
+def _allows_capability_override(request: Request, identity, permission: Permission) -> bool:
+    """Evaluate non-linear fine-grained capabilities that intentionally bypass ROLE_RANK.
+
+    1. ``REVIEWER`` / Risk Manager with ``analysis.query`` may invoke governed analytical
+       reads/valuations (``/api/analysis/query``, ``/api/reports/portfolio``,
+       ``/api/research/cash-valuation``, ``/api/research/spreads/evaluate``).
+    2. Independent Valuation Control (IPV) principals granted ``PERM:valuation.mark.write``
+       may submit official marks via ``PUT /api/market/firm-marks`` without holding
+       front-office ``ANALYST`` or ``RESEARCHER``.
+    """
+
+    from eurogas_nexus.security.authorization import Permission as FinePermission
+    from eurogas_nexus.security.authorization import authorize
+
+    path = request.url.path
+    method = request.method.upper()
+    if permission is Permission.GOVERNED and path in _RISK_ANALYTICS_GOVERNED_PATHS:
+        return (
+            authorize(identity, FinePermission.ANALYSIS_QUERY).allowed
+            or (
+                authorize(identity, FinePermission.RISK_LIMITS_READ).allowed
+                and authorize(identity, FinePermission.REVIEW_RECORD).allowed
+            )
+        )
+    if (
+        permission is Permission.GOVERNED
+        and method == "PUT"
+        and path == "/api/market/firm-marks"
+    ):
+        return authorize(identity, FinePermission.VALUATION_MARK_WRITE).allowed
+    return False
+
+
+def _enforce_non_linear_review_gate(request: Request, identity) -> None:
+    """Block front-office ANALYST from passing risk-limit mutations via linear ROLE_RANK."""
+
+    method = request.method.upper()
+    path = request.url.path
+    if method != "PUT":
+        return
+    is_risk_limit_mutation = path in _RISK_LIMIT_MUTATION_EXACT or any(
+        path.startswith(prefix) for prefix in _RISK_LIMIT_MUTATION_PREFIXES
+    )
+    if not is_risk_limit_mutation:
+        return
+    # Legacy deployment token compatibility callers are governed inside route handlers.
+    if getattr(identity, "auth_method", None) == "legacy_public_token":
+        return
+    from eurogas_nexus.security.segregation import risk_function_refusal
+
+    refusal = risk_function_refusal(identity, what="Risk limits and thresholds")
+    if refusal is not None:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "error": "identity_role_forbidden",
+                **refusal,
+            },
+        )
 
 
 async def require_route_permission(request: Request) -> None:
@@ -82,7 +160,10 @@ async def require_route_permission(request: Request) -> None:
     identity = getattr(request.state, "identity", legacy_public_token_principal())
     required_role = role_for_permission(permission)
     allowed_by_role = role_allows(identity.role, required_role)
-    if not allowed_by_role and _allows_audit_reader(request, identity):
+    if not allowed_by_role and (
+        _allows_audit_reader(request, identity)
+        or _allows_capability_override(request, identity, permission)
+    ):
         allowed_by_role = True
     if not allowed_by_role:
         raise HTTPException(
@@ -96,6 +177,7 @@ async def require_route_permission(request: Request) -> None:
                 ),
             },
         )
+    _enforce_non_linear_review_gate(request, identity)
 
     if permission not in {Permission.OPERATOR, Permission.ADMIN}:
         return

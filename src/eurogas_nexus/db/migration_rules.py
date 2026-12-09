@@ -113,6 +113,33 @@ def create_index_nonblocking(
         # again, and CREATE INDEX CONCURRENTLY refuses to run inside one.
         autocommit = op.get_bind()
         _end_leftover_transaction(autocommit)
+        is_hypertable = False
+        has_ts = autocommit.execute(
+            sa.text("SELECT to_regclass('timescaledb_information.hypertables')")
+        ).scalar()
+        if has_ts is not None:
+            is_hypertable = (
+                autocommit.execute(
+                    sa.text(
+                        "SELECT 1 FROM timescaledb_information.hypertables "
+                        "WHERE hypertable_name = :table"
+                    ),
+                    {"table": table},
+                ).first()
+                is not None
+            )
+        if is_hypertable:
+            # PostgreSQL/TimescaleDB forbids CONCURRENTLY on parent hypertables; build per-chunk
+            # cleanly inside autocommit with IF NOT EXISTS.
+            op.create_index(
+                name,
+                table,
+                list(columns),
+                unique=unique,
+                if_not_exists=True,
+                **kwargs,
+            )
+            return
         invalid = autocommit.execute(
             sa.text(
                 "SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
@@ -142,8 +169,29 @@ def drop_index_nonblocking(name: str, table: str) -> None:
     if bind.dialect.name != "postgresql":
         op.drop_index(name, table_name=table)
         return
+    import sqlalchemy as sa
+
     with op.get_context().autocommit_block():
-        _end_leftover_transaction(op.get_bind())
+        autocommit = op.get_bind()
+        _end_leftover_transaction(autocommit)
+        is_hypertable = False
+        has_ts = autocommit.execute(
+            sa.text("SELECT to_regclass('timescaledb_information.hypertables')")
+        ).scalar()
+        if has_ts is not None:
+            is_hypertable = (
+                autocommit.execute(
+                    sa.text(
+                        "SELECT 1 FROM timescaledb_information.hypertables "
+                        "WHERE hypertable_name = :table"
+                    ),
+                    {"table": table},
+                ).first()
+                is not None
+            )
+        if is_hypertable:
+            op.drop_index(name, table_name=table, if_exists=True)
+            return
         op.drop_index(name, table_name=table, postgresql_concurrently=True, if_exists=True)
 
 

@@ -337,8 +337,10 @@ def authenticate_identity_bearer(
             status_code=403,
             message="Identity principal is not active.",
         )
-    key.last_used_at_utc = now
-    session.flush()
+    if key.last_used_at_utc is None or (now - _as_utc(key.last_used_at_utc)).total_seconds() >= 60:
+        key.last_used_at_utc = now
+        session.flush()
+        session.info["_identity_dirty"] = True
     return AuthenticatedPrincipal(
         principal_id=principal.principal_id,
         name=principal.name,

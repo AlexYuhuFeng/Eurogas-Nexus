@@ -85,3 +85,66 @@ def test_requests_name_the_public_host_and_carry_no_key() -> None:
         assert url.startswith("https://data.elexon.co.uk/bmrs/api/v1/")
         assert "key" not in url.lower()
     assert "to=2026-11-11T00%3A00Z" in urls["market_index"]
+
+
+def test_fetch_json_retries_transient_url_and_http_errors() -> None:
+    import io
+    import urllib.error
+    from email.message import Message
+
+    from eurogas_nexus.ingestion.elexon_insights import fetch_json
+
+    class _Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    attempts = {"count": 0}
+    sleeps: list[float] = []
+
+    def opener(request, timeout=None):
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            raise urllib.error.URLError("SSL: UNEXPECTED_EOF_WHILE_READING")
+        if attempts["count"] == 2:
+            headers = Message()
+            headers["Retry-After"] = "2"
+            raise urllib.error.HTTPError(
+                request.full_url, 503, "Service Unavailable", headers, None
+            )
+        return _Resp(b'{"data": []}')
+
+    payload = fetch_json(
+        "https://data.elexon.co.uk/bmrs/api/v1/datasets/FUELHH",
+        backoff_seconds=0.5,
+        sleep=sleeps.append,
+        opener=opener,
+    )
+    assert payload == {"data": []}
+    assert attempts["count"] == 3
+    assert sleeps == [0.5, 2.0]
+
+
+def test_fetch_json_does_not_retry_non_retryable_4xx() -> None:
+    import urllib.error
+    from email.message import Message
+
+    from eurogas_nexus.ingestion.elexon_insights import fetch_json
+
+    attempts = {"count": 0}
+    sleeps: list[float] = []
+
+    def opener(request, timeout=None):
+        attempts["count"] += 1
+        raise urllib.error.HTTPError(request.full_url, 404, "Not Found", Message(), None)
+
+    with pytest.raises(urllib.error.HTTPError):
+        fetch_json(
+            "https://data.elexon.co.uk/bmrs/api/v1/datasets/FUELHH",
+            sleep=sleeps.append,
+            opener=opener,
+        )
+    assert attempts["count"] == 1
+    assert sleeps == []

@@ -186,7 +186,7 @@ REQUIRED_TABLES: tuple[RequiredTable, ...] = (
     RequiredTable(name="regas_auction_cases", introduced_in="0101_regas_auction_cases"),
     RequiredTable(name="regas_auction_snapshots", introduced_in="0101_regas_auction_cases"),
     RequiredTable(name="publisher_consent_states", introduced_in="0102_publisher_consents"),
-    RequiredTable(name="etrm_bookings", introduced_in="0103_trade_booking_state"),
+    RequiredTable(name="etrm_bookings", introduced_in="0105_trade_booking_state"),
 )
 
 

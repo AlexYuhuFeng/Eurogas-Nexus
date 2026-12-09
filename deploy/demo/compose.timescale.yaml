@@ -1,0 +1,51 @@
+# Optional TimescaleDB Community Edition + Valkey overlay for the self-hosted demo stack.
+#
+#   docker compose -f compose.yaml -f compose.timescale.yaml up -d --build
+#
+# Replaces the plain postgres:16-alpine container with TimescaleDB Community Edition on
+# PostgreSQL 16, sets EUROGAS_NEXUS_TIMESCALE=require so migration 0093 converts
+# raw_payload_archives, market_quotes and market_trades into compressed hypertables
+# (or stops loudly if the extension cannot load), and adds a hardened Valkey 8 server
+# (BSD-3-Clause) for shared compressed warm-view payloads and sub-25 ms Pub/Sub fanout.
+#
+# Trade-offs, licence terms and restore requirements: docs/deployment/TIMESCALEDB.md (ADR 39).
+
+services:
+  postgres:
+    image: timescale/timescaledb:latest-pg16
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    user: "999:1000"
+    tmpfs:
+      - /data:size=16m
+    command:
+      - valkey-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 512mb
+      - --maxmemory-policy
+      - volatile-lru
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  demo:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    environment:
+      EUROGAS_NEXUS_TIMESCALE: ${EUROGAS_NEXUS_TIMESCALE:-require}
+      EUROGAS_NEXUS_TIMESCALE_COMPRESS_AFTER_QUOTES: ${EUROGAS_NEXUS_TIMESCALE_COMPRESS_AFTER_QUOTES:-1 day}
+      EUROGAS_NEXUS_SHARED_CACHE_URL: ${EUROGAS_NEXUS_SHARED_CACHE_URL:-valkey://valkey:6379/0}

@@ -109,8 +109,8 @@ def npm_scan(package_dir: str) -> dict:
 
 def rust_scan() -> dict:
     code, output = _run(
-        ["cargo", "audit", "--file", "src-tauri/Cargo.lock", "--json"],
-        cwd=ROOT / "clients" / "desktop",
+        ["cargo", "audit", "--file", "Cargo.lock", "--json"],
+        cwd=ROOT / "crates" / "eurogas-compute",
     )
     if code != 0 and ("No such file" in output or "not found" in output or "cargo-audit" in output):
         return {
@@ -187,8 +187,7 @@ def main(argv: list[str] | None = None) -> int:
     scans = {
         "python-runtime": python_scan(),
         "web-node": npm_scan("clients/web"),
-        "desktop-node": npm_scan("clients/desktop"),
-        "desktop-rust": rust_scan(),
+        "compute-rust": rust_scan(),
         "container": {
             "tool": "trivy",
             "status": "SCANNED_AT_DIGEST",

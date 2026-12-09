@@ -7092,6 +7092,8 @@
   "warning.mandate_instrument_not_allowed": "{{instrument}} is not an allowed instrument ({{ref}})",
   "warning.mandate_beyond_tenor": "Delivery to {{month}} is beyond {{months}} months ({{ref}})",
   "warning.mandate_net_over": "Net {{net}} MWh in {{at}} is over {{limit}} MWh",
+  "warning.mandate_var_over": "1d VaR 95% {{var}} is over mandate limit {{limit}}",
+  "warning.mandate_daily_loss_over": "Daily P&L {{pnl}} breaches stop-loss limit -{{limit}}",
   "warning.mandate_hedged_above": "{{at}} hedged {{pct}}%, above {{limit}}%",
   "warning.mandate_hedged_below": "{{at}} hedged {{pct}}%, below {{limit}}%",
   "warning.approval_hedged_over": "{{at}} hedged {{pct}}%, over the approved {{limit}}%",

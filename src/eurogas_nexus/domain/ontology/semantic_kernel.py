@@ -280,13 +280,19 @@ class GasYearRef:
 
     Attributes:
         year: Gas-year label = the calendar year in which it starts.
-        start_utc: Gas-year start (Oct 1, 05:00 UTC), aware.
-        end_utc: Gas-year end (next Oct 1, 05:00 UTC), aware.
+        start_utc: Gas-year start (Oct 1, 06:00 Europe/Berlin = 04:00 UTC in CEST), aware.
+        end_utc: Gas-year end (next Oct 1, 06:00 Europe/Berlin = 04:00 UTC in CEST), aware.
     """
 
     year: int
     start_utc: datetime
     end_utc: datetime
+
+    @staticmethod
+    def _oct_first_utc(year: int) -> datetime:
+        # EU CAM gas day starts at 06:00 CET/CEST (Europe/Berlin). On Oct 1 Central Europe
+        # is in CEST (UTC+2), so 06:00 local = 04:00 UTC.
+        return datetime(year, 10, 1, 6, 0, tzinfo=_EUROPE_ZONE).astimezone(UTC)
 
     @classmethod
     def containing(cls, instant: datetime) -> GasYearRef:
@@ -302,12 +308,12 @@ class GasYearRef:
         if instant.tzinfo is None:
             instant = instant.replace(tzinfo=UTC)
         year = instant.astimezone(_EUROPE_ZONE).year
-        start = datetime(year, 10, 1, 5, 0, tzinfo=UTC)
+        start = cls._oct_first_utc(year)
         if instant < start:
-            # 10 月 1 日 05:00 UTC 之前的时刻仍属于上一个气体年。
-            start = datetime(year - 1, 10, 1, 5, 0, tzinfo=UTC)
+            # 10 月 1 日 06:00 CEST (04:00 UTC) 之前的时刻仍属于上一个气体年。
             year -= 1
-        end = datetime(year + 1, 10, 1, 5, 0, tzinfo=UTC)
+            start = cls._oct_first_utc(year)
+        end = cls._oct_first_utc(year + 1)
         return cls(year=year, start_utc=start, end_utc=end)
 
 
@@ -459,16 +465,25 @@ def applicable_instrument(
         or the id is unknown.
     """
 
-    current = instrument_id
+    by_id = {instrument.instrument_id: instrument for instrument in KNOWN_REGULATORY_INSTRUMENTS}
+    current: str | None = instrument_id
     visited: set[str] = set()
-    while current in _INSTRUMENT_SUPERSEDED_BY and current not in visited:
-        # 防御环保护：替代链理论上无环，但解析器必须避免死循环。
+    effective: RegulatoryInstrumentRef | None = None
+    while current and current not in visited:
+        # 防御环保护：沿替代链推进时仅采纳在指定日期 ``on`` 已生效的版本，确保历史日期
+        # 查询仍能正确解析当日实际生效的旧版法规（例如 2020 年解析 REG-2009-715）。
         visited.add(current)
-        current = _INSTRUMENT_SUPERSEDED_BY[current]
-    for instrument in KNOWN_REGULATORY_INSTRUMENTS:
-        if instrument.instrument_id == current and instrument.effective_from <= on:
-            return instrument
-    return None
+        inst = by_id.get(current)
+        if inst is not None and inst.effective_from <= on:
+            effective = inst
+        next_id = _INSTRUMENT_SUPERSEDED_BY.get(current)
+        if next_id is None:
+            break
+        successor = by_id.get(next_id)
+        if successor is not None and successor.effective_from > on:
+            break
+        current = next_id
+    return effective
 
 
 # ---------------------------------------------------------------------------

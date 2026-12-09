@@ -52,10 +52,11 @@ DB_URL_ENV_VARS = (
 )
 
 
-#: Connections an API process uses beside its request threads: the live-update poller, the
-#: warm views' two background refreshes and the two identity threads (``api/stream_hub.py``,
-#: ``application/warm_views.py``, ``api/dependencies/identity.py``).
-API_BACKGROUND_CONNECTIONS = 5
+#: Connections an API process uses beside its request threads: the live-update poller (1),
+#: warm-view background refreshes (2), report availability probe (1), and identity threads (4)
+#: (``api/stream_hub.py``, ``application/warm_views.py``, ``api/routes/public/reports.py``,
+#: ``api/dependencies/identity.py``).
+API_BACKGROUND_CONNECTIONS = 8
 #: The statement timeout an API process applies when none is configured (milliseconds).
 API_STATEMENT_TIMEOUT_MS = 30_000
 

@@ -1,7 +1,0 @@
-{
-  "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "default",
-  "description": "Default desktop permissions for the shared Eurogas Nexus Web workspace.",
-  "windows": ["main"],
-  "permissions": ["core:default"]
-}

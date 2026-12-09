@@ -107,20 +107,51 @@ def surveillance_alerts(
     """Alerts for UMMs first published in ``[since, until)``, oldest first."""
 
     from eurogas_nexus.db.models import (
+        CapturedDealRecord,
         DecisionCaseDecisionRecord,
         DecisionCaseRecord,
         RemitUmmRecord,
         ScreenOrderObservationRecord,
     )
 
+    since, until = _aware(since), _aware(until)
     own = own_participants() if own is None else {item.casefold() for item in own}
     first: dict[str, RemitUmmRecord] = {}
-    for record in session.query(RemitUmmRecord).all():
+    for record in (
+        session.query(RemitUmmRecord)
+        .filter(RemitUmmRecord.published_at_utc < until)
+        .all()
+    ):
         held = first.get(record.message_id)
         if held is None or _aware(record.published_at_utc) < _aware(held.published_at_utc):
             first[record.message_id] = record
 
-    cases = {case.case_id: case for case in session.query(DecisionCaseRecord).all()}
+    window_umms = [
+        umm
+        for umm in sorted(first.values(), key=lambda item: _aware(item.published_at_utc))
+        if since <= _aware(umm.published_at_utc) < until
+    ]
+    if not window_umms:
+        return []
+
+    earliest_activity_at = min(
+        min(_aware(umm.event_start_utc), _aware(umm.published_at_utc) - OWN_LOOKBACK)
+        if (bool(own) and (umm.market_participant or "").casefold() in own)
+        else _aware(umm.published_at_utc) - MARKET_WINDOW
+        for umm in window_umms
+    )
+
+    cases = {
+        case.case_id: case
+        for case in (
+            session.query(DecisionCaseRecord)
+            .filter(
+                DecisionCaseRecord.created_at_utc >= earliest_activity_at,
+                DecisionCaseRecord.created_at_utc < until,
+            )
+            .all()
+        )
+    }
     activities: list[tuple[str, str, str, str, datetime]] = []
     for case in cases.values():
         activities.append(
@@ -132,7 +163,23 @@ def surveillance_alerts(
                 _aware(case.created_at_utc),
             )
         )
-    for decision in session.query(DecisionCaseDecisionRecord).all():
+    decision_rows = (
+        session.query(DecisionCaseDecisionRecord)
+        .filter(
+            DecisionCaseDecisionRecord.recorded_at_utc >= earliest_activity_at,
+            DecisionCaseDecisionRecord.recorded_at_utc < until,
+        )
+        .all()
+    )
+    missing_case_ids = {d.case_id for d in decision_rows if d.case_id not in cases}
+    if missing_case_ids:
+        for case in (
+            session.query(DecisionCaseRecord)
+            .filter(DecisionCaseRecord.case_id.in_(missing_case_ids))
+            .all()
+        ):
+            cases[case.case_id] = case
+    for decision in decision_rows:
         case = cases.get(decision.case_id)
         activities.append(
             (
@@ -143,7 +190,14 @@ def surveillance_alerts(
                 _aware(decision.recorded_at_utc),
             )
         )
-    for trade in session.query(ScreenOrderObservationRecord).all():
+    for trade in (
+        session.query(ScreenOrderObservationRecord)
+        .filter(
+            ScreenOrderObservationRecord.observed_at_utc >= earliest_activity_at,
+            ScreenOrderObservationRecord.observed_at_utc < until,
+        )
+        .all()
+    ):
         activities.append(
             (
                 "trade",
@@ -151,6 +205,26 @@ def surveillance_alerts(
                 trade.account_label,
                 trade.hub.upper(),
                 _aware(trade.observed_at_utc),
+            )
+        )
+    for deal in (
+        session.query(CapturedDealRecord)
+        .filter(
+            CapturedDealRecord.superseded_at_utc.is_(None),
+            CapturedDealRecord.status == "live",
+            CapturedDealRecord.trade_time_utc.isnot(None),
+            CapturedDealRecord.trade_time_utc >= earliest_activity_at,
+            CapturedDealRecord.trade_time_utc < until,
+        )
+        .all()
+    ):
+        activities.append(
+            (
+                "captured_deal",
+                deal.deal_key,
+                deal.trader,
+                (deal.hub or "").upper(),
+                _aware(deal.trade_time_utc),
             )
         )
 
@@ -179,11 +253,8 @@ def surveillance_alerts(
             )
         )
 
-    since, until = _aware(since), _aware(until)
-    for umm in sorted(first.values(), key=lambda item: _aware(item.published_at_utc)):
+    for umm in window_umms:
         published = _aware(umm.published_at_utc)
-        if not (since <= published < until):
-            continue
         start = _aware(umm.event_start_utc)
         is_own = bool(own) and (umm.market_participant or "").casefold() in own
         hubs = hubs_for_zone(umm.balancing_zone)
