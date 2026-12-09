@@ -879,7 +879,10 @@ def load_tariff_rows(
         with _TARIFF_CACHE_GUARD:
             _TARIFF_CACHE[cache_key] = (_time.monotonic(), [dict(row) for row in rows])
             if len(_TARIFF_CACHE) > 16:
-                _TARIFF_CACHE.pop(next(iter(_TARIFF_CACHE)))
+                evicted = next(iter(_TARIFF_CACHE))
+                _TARIFF_CACHE.pop(evicted, None)
+                if evicted != cache_key:
+                    _TARIFF_CACHE_LOCKS.pop(evicted, None)
         return rows
 
 

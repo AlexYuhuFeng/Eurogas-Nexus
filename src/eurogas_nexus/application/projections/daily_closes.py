@@ -244,7 +244,10 @@ def _daily_rows_cached(
         with _DAILY_ROWS_GUARD:
             _DAILY_ROWS_CACHE[cache_key] = (_time.monotonic(), list(rows))
             if len(_DAILY_ROWS_CACHE) > 24:
-                _DAILY_ROWS_CACHE.pop(next(iter(_DAILY_ROWS_CACHE)))
+                evicted = next(iter(_DAILY_ROWS_CACHE))
+                _DAILY_ROWS_CACHE.pop(evicted, None)
+                if evicted != cache_key:
+                    _DAILY_ROWS_LOCKS.pop(evicted, None)
         return rows
 
 

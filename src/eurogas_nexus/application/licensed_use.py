@@ -84,14 +84,14 @@ def flush_licensed_use_buffer() -> int:
         total = 0
         with get_session_factory()() as session:
             for (principal_id, surface, _day_iso), (fams, ts, count) in pending:
-                for _ in range(count):
-                    total += record_licensed_use(
-                        session,
-                        principal_id=principal_id,
-                        families=fams,
-                        surface=surface,
-                        now_utc=ts,
-                    )
+                total += record_licensed_use(
+                    session,
+                    principal_id=principal_id,
+                    families=fams,
+                    surface=surface,
+                    now_utc=ts,
+                    increment=count,
+                )
             session.commit()
         return total
     except Exception as exc:  # noqa: BLE001

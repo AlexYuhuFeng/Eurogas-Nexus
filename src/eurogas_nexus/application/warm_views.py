@@ -78,6 +78,7 @@ REFRESHING = "refreshing"
 COMPUTE_ONLY_PATHS = (
     "/api/auth/",
     "/api/dev/auth/",
+    "/api/market/ticks",
     "/evaluate",
     "/ask",
     "/explain",
@@ -103,9 +104,9 @@ class ViewSpec:
     #: A result older than this is refreshed (served meanwhile, marked ``refreshing``).
     max_age_seconds: float = 60.0
     #: A result older than this is never served; the read computes and waits.
-    max_stale_seconds: float = 600.0
+    max_stale_seconds: float = 3600.0
     #: Refresh in the background while the entry was read within this long.
-    keep_warm_seconds: float = 900.0
+    keep_warm_seconds: float = 3600.0
     #: One result for every reader with the same scope (roles, data scopes, job functions,
     #: office...; not the person's id, name or e-mail). Only for a read whose answer does
     #: not depend on who reads it beyond that scope: no per-reader state (alert read marks,

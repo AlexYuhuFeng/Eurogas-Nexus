@@ -563,8 +563,86 @@ def get_nwe_balance(
             with _NWE_BALANCE_CACHE_GUARD:
                 _NWE_BALANCE_CACHE[cache_key] = (_time.monotonic(), copy.deepcopy(result))
                 if len(_NWE_BALANCE_CACHE) > 16:
-                    _NWE_BALANCE_CACHE.pop(next(iter(_NWE_BALANCE_CACHE)))
+                    evicted = next(iter(_NWE_BALANCE_CACHE))
+                    _NWE_BALANCE_CACHE.pop(evicted, None)
+                    if evicted != cache_key:
+                        _NWE_BALANCE_CACHE_LOCKS.pop(evicted, None)
         return result
+
+
+def _daily_storage_sums(
+    session, countries, first: date, *, as_of=None
+) -> tuple[dict[date, float], dict[date, float], dict[date, float], dict[date, float]]:
+    """Aggregate withdrawal/injection and inventory-scoped withdrawal/injection in 1 SQL pass."""
+
+    from sqlalchemy import and_, case, func, or_
+
+    from eurogas_nexus.application.identity_resolution import identity_clause
+    from eurogas_nexus.db.models.observation import StorageObservationRecord as Storage
+
+    day = _utc_date(session, Storage.period_start_utc)
+    in_scope = and_(Storage.working_capacity_twh.isnot(None), Storage.inventory_twh.isnot(None))
+    query = session.query(
+        day,
+        func.sum(Storage.withdrawal_twh_d),
+        func.sum(Storage.injection_twh_d),
+        func.sum(case((in_scope, Storage.withdrawal_twh_d), else_=None)),
+        func.sum(case((in_scope, Storage.injection_twh_d), else_=None)),
+        func.count(case((in_scope, 1), else_=None)),
+    ).filter(
+        Storage.period_start_utc >= _bound(session, first),
+        identity_clause(session, Storage),
+        Storage.country.in_(countries),
+    )
+    if as_of is not None:
+        query = query.filter(
+            Storage.observed_at_utc <= as_of,
+            Storage.period_end_utc <= as_of,
+            or_(Storage.revised_at_utc.is_(None), Storage.revised_at_utc <= as_of),
+        )
+    withdrawal: dict[date, float] = {}
+    injection: dict[date, float] = {}
+    scope_withdrawal: dict[date, float] = {}
+    scope_injection: dict[date, float] = {}
+    for value, w_sum, i_sum, sw_sum, si_sum, scope_cnt in query.group_by(day).all():
+        if value is None:
+            continue
+        day_key = value if isinstance(value, date) else date.fromisoformat(str(value))
+        withdrawal[day_key] = float(w_sum or 0.0)
+        injection[day_key] = float(i_sum or 0.0)
+        if scope_cnt:
+            scope_withdrawal[day_key] = float(sw_sum or 0.0)
+            scope_injection[day_key] = float(si_sum or 0.0)
+    if as_of is not None:
+        from eurogas_nexus.db.repositories.observation_revisions import versions_as_of
+
+        late = (
+            session.query(Storage)
+            .filter(
+                Storage.period_start_utc >= _bound(session, first),
+                identity_clause(session, Storage),
+                Storage.country.in_(countries),
+                Storage.observed_at_utc <= as_of,
+                Storage.period_end_utc <= as_of,
+                Storage.revised_at_utc > as_of,
+            )
+            .all()
+        )
+        for version in versions_as_of(session, late, as_of):
+            start = version.period_start_utc
+            start = start.replace(tzinfo=UTC) if start.tzinfo is None else start.astimezone(UTC)
+            day_key = start.date()
+            w_val = float(getattr(version, "withdrawal_twh_d", None) or 0.0)
+            i_val = float(getattr(version, "injection_twh_d", None) or 0.0)
+            withdrawal[day_key] = withdrawal.get(day_key, 0.0) + w_val
+            injection[day_key] = injection.get(day_key, 0.0) + i_val
+            if (
+                getattr(version, "working_capacity_twh", None) is not None
+                and getattr(version, "inventory_twh", None) is not None
+            ):
+                scope_withdrawal[day_key] = scope_withdrawal.get(day_key, 0.0) + w_val
+                scope_injection[day_key] = scope_injection.get(day_key, 0.0) + i_val
+    return withdrawal, injection, scope_withdrawal, scope_injection
 
 
 def _compute_nwe_balance(*, days: int, history_days: int, format: str):
@@ -610,21 +688,8 @@ def _compute_nwe_balance(*, days: int, history_days: int, format: str):
                 first,
                 as_of=cutoff,
             )
-            withdrawal = _daily_sum(
-                session,
-                StorageObservationRecord.withdrawal_twh_d,
-                StorageObservationRecord,
-                [StorageObservationRecord.country.in_(NWE_COUNTRIES)],
-                first,
-                as_of=cutoff,
-            )
-            injection = _daily_sum(
-                session,
-                StorageObservationRecord.injection_twh_d,
-                StorageObservationRecord,
-                [StorageObservationRecord.country.in_(NWE_COUNTRIES)],
-                first,
-                as_of=cutoff,
+            withdrawal, injection, scope_withdrawal, scope_injection = _daily_storage_sums(
+                session, NWE_COUNTRIES, first, as_of=cutoff
             )
             # The draw on the facilities whose stock and working capacity make the inventory
             # and fill below: the projection must take its draw from the same facilities.
@@ -633,22 +698,6 @@ def _compute_nwe_balance(*, days: int, history_days: int, format: str):
                 StorageObservationRecord.working_capacity_twh.isnot(None),
                 StorageObservationRecord.inventory_twh.isnot(None),
             ]
-            scope_withdrawal = _daily_sum(
-                session,
-                StorageObservationRecord.withdrawal_twh_d,
-                StorageObservationRecord,
-                inventory_scope,
-                first,
-                as_of=cutoff,
-            )
-            scope_injection = _daily_sum(
-                session,
-                StorageObservationRecord.injection_twh_d,
-                StorageObservationRecord,
-                inventory_scope,
-                first,
-                as_of=cutoff,
-            )
             complete_through, stalled_sources = _complete_through(
                 session,
                 (

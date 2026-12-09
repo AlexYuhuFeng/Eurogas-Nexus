@@ -162,7 +162,7 @@ def _probe_pool():
         if _PROBE_POOL is None:
             from concurrent.futures import ThreadPoolExecutor
 
-            _PROBE_POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="report-probe")
+            _PROBE_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="report-probe")
         return _PROBE_POOL
 
 
@@ -178,12 +178,17 @@ def _read_availability(principal, language: str):
 def _availability_within_budget(principal, language: str):
     """The probe's answer, or raise ``TimeoutError`` once the budget passed (it goes on).
 
-    One probe per caller and language at a time: a second open while one runs waits on it."""
+    One probe per scope (role, data scopes) and language at a time: a second open while one
+    runs waits on it instead of launching redundant dry-runs."""
 
     import contextvars
     from concurrent.futures import TimeoutError as FutureTimeout
 
-    key = (getattr(principal, "principal_id", None), language)
+    key = (
+        getattr(principal, "role", ""),
+        tuple(sorted(getattr(principal, "data_scopes", ()) or ())),
+        language,
+    )
     with _PROBE_LOCK:
         future = _PROBES.get(key)
         if future is None or future.done():
@@ -202,7 +207,7 @@ def _availability_within_budget(principal, language: str):
 
 
 @router.get("/api/reports/catalogue")
-@warm_view(ViewSpec("reports.catalogue", max_age_seconds=120))
+@warm_view(ViewSpec("reports.catalogue", max_age_seconds=300, shared_by_scope=True))
 def get_report_catalogue(request: Request, language: str = "en") -> dict:
     """The report kinds and the sections a report is assembled from.
 

@@ -41,8 +41,10 @@ def _principal_key(principal_id: str) -> str:
 
 
 def note_session_revoked(session_hash: str) -> None:
+    from eurogas_nexus.api.dependencies.identity import invalidate_session_auth_cache
     from eurogas_nexus.core.shared_cache import SharedCacheUnavailable, shared_cache
 
+    invalidate_session_auth_cache(session_hash=session_hash)
     try:
         shared_cache().set(_session_key(session_hash), b"1", ttl_seconds=NOTE_TTL_SECONDS)
     except SharedCacheUnavailable:
@@ -50,8 +52,10 @@ def note_session_revoked(session_hash: str) -> None:
 
 
 def note_principal_revoked(principal_id: str, at: datetime | None = None) -> None:
+    from eurogas_nexus.api.dependencies.identity import invalidate_session_auth_cache
     from eurogas_nexus.core.shared_cache import SharedCacheUnavailable, shared_cache
 
+    invalidate_session_auth_cache(principal_id=principal_id)
     stamp = (at or datetime.now(UTC)).astimezone(UTC).isoformat()
     try:
         shared_cache().set(

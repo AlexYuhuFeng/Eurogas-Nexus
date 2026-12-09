@@ -165,7 +165,10 @@ def _load(session, principal, codes: Iterable[str], since: datetime) -> dict[str
         with _STORAGE_LOAD_GUARD:
             _STORAGE_LOAD_CACHE[cache_key] = (_time.monotonic(), dict(entities))
             if len(_STORAGE_LOAD_CACHE) > 24:
-                _STORAGE_LOAD_CACHE.pop(next(iter(_STORAGE_LOAD_CACHE)))
+                evicted = next(iter(_STORAGE_LOAD_CACHE))
+                _STORAGE_LOAD_CACHE.pop(evicted, None)
+                if evicted != cache_key:
+                    _STORAGE_LOAD_LOCKS.pop(evicted, None)
         return entities
 
 

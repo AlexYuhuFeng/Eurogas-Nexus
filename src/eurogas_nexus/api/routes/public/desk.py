@@ -283,7 +283,11 @@ def get_gas_day_reconciliation(
 # Measured 1.1-1.6 s a read on the demo desk before the read stopped resolving marks it never
 # uses (2026-12-03). Kept warm like deal P&L: a captured deal makes it unservable
 # (``follows_deals``), and a recorded status (a write) makes the writer's view due first.
-@warm_view(ViewSpec("desk.operations_timeline", max_age_seconds=60, follows_deals=True))
+@warm_view(
+    ViewSpec(
+        "desk.operations_timeline", max_age_seconds=60, shared_by_scope=True, follows_deals=True
+    )
+)
 def get_operations_timeline(
     request: Request,
     days: int = Query(default=8, ge=2, le=14),

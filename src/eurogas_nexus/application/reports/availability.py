@@ -21,15 +21,17 @@ from __future__ import annotations
 
 import threading
 import time
+from collections import OrderedDict
 from datetime import UTC, datetime
 from typing import Any
 
 from eurogas_nexus.application.caller import Caller
 
 #: Seconds a caller's probe stands before it is read again.
-TTL_SECONDS = 120.0
+TTL_SECONDS = 300.0
 MAX_PERIOD_DAYS = 400
-_CACHE: dict[tuple, tuple[float, dict[str, Any]]] = {}
+MAX_AVAILABILITY_CACHE = 64
+_CACHE: OrderedDict[tuple, tuple[float, dict[str, Any]]] = OrderedDict()
 _CACHE_GUARD = threading.Lock()
 _INFLIGHT: dict[tuple, threading.Lock] = {}
 
@@ -65,6 +67,7 @@ def probe_sections(session, caller: Caller, now: datetime,
     """Each section's state for today's daily scope: ``ok`` or ``not_held`` with the reason
     the report would print, or ``unavailable`` when the read failed."""
 
+    from eurogas_nexus.application.position_inputs import shared_position_snapshot
     from eurogas_nexus.application.projections.daily_closes import shared_daily_rows
     from eurogas_nexus.application.reports.catalogue import SECTIONS, validate_plan
     from eurogas_nexus.application.reports.engine import book_scope_of
@@ -76,7 +79,7 @@ def probe_sections(session, caller: Caller, now: datetime,
     ctx = Ctx(session=session, caller=caller, now=now, plan=plan, balance_reader=balance_reader)
     # Prices, the book, its limits and the balance each read the caller's closes: one read
     # of them for the whole probe (five identical reads of ~35k rows before, 2026-11-26).
-    with book_scope_of(caller), shared_daily_rows():
+    with book_scope_of(caller), shared_daily_rows(), shared_position_snapshot():
         for key in keys:
             try:
                 built = BUILDERS[key](ctx)
@@ -122,6 +125,7 @@ def _availability(session, caller, now, ai, balance_reader) -> dict[str, Any]:
     with _CACHE_GUARD:
         hit = _CACHE.get(key)
         if hit and time.monotonic() - hit[0] < TTL_SECONDS:
+            _CACHE.move_to_end(key)
             sections = hit[1]
             slot_lock = None
         else:
@@ -136,6 +140,11 @@ def _availability(session, caller, now, ai, balance_reader) -> dict[str, Any]:
                 sections = probe_sections(session, caller, now, balance_reader)
                 with _CACHE_GUARD:
                     _CACHE[key] = (time.monotonic(), sections)
+                    _CACHE.move_to_end(key)
+                    while len(_CACHE) > MAX_AVAILABILITY_CACHE:
+                        evicted, _ = _CACHE.popitem(last=False)
+                        if evicted != key:
+                            _INFLIGHT.pop(evicted, None)
     sections = {k: {**v, "reason": omitted_reason(v["reason"]) if v.get("reason") else None}
                 for k, v in sections.items()}
     may, why = _role_ok(principal)

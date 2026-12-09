@@ -68,8 +68,39 @@ IDENTITY_EXEMPT_PREFIXES = CREDENTIAL_EXEMPT_PREFIXES
 #: Threads that resolve credentials at once, beside the request threads (``db/session.py``
 #: counts their connections). Their own limit: a sign-in, a session check or a live stream's
 #: opening never queues behind request threads busy with a long computation.
-IDENTITY_THREADS = 8
+IDENTITY_THREADS = 4
 _IDENTITY_LIMITERS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+# Short in-process PostgreSQL session-authentication cache (10 s TTL).
+# Eliminates 2 redundant SQL queries per authenticated GET while staying fail-closed on
+# logout / principal revocation (explicitly invalidated via ``invalidate_session_auth_cache``
+# and skipped on SQLite unit/API tests).
+_SESSION_AUTH_CACHE_TTL_SECONDS = 10.0
+_SESSION_AUTH_CACHE_MAX = 256
+_SESSION_AUTH_CACHE_LOCK = __import__("threading").Lock()
+# Maps (db_url, token_hash) -> (cached_mono, principal, expires_at_utc, last_seen_at_utc)
+_SESSION_AUTH_CACHE: dict[
+    tuple[str, str], tuple[float, AuthenticatedPrincipal, object, object]
+] = {}
+
+
+def invalidate_session_auth_cache(
+    *, session_hash: str | None = None, principal_id: str | None = None
+) -> None:
+    """Evict cached session-authentication entries on logout or principal revocation."""
+
+    with _SESSION_AUTH_CACHE_LOCK:
+        if session_hash is None and principal_id is None:
+            _SESSION_AUTH_CACHE.clear()
+            return
+        to_drop = [
+            key
+            for key, value in _SESSION_AUTH_CACHE.items()
+            if (session_hash is not None and key[1] == session_hash)
+            or (principal_id is not None and value[1].principal_id == principal_id)
+        ]
+        for key in to_drop:
+            _SESSION_AUTH_CACHE.pop(key, None)
 
 
 async def run_in_threadpool(function, *args):
@@ -277,6 +308,41 @@ def _authenticate_identity_key(bearer: str) -> AuthenticatedPrincipal:
 def _authenticate_session_cookie(request: Request, token: str) -> AuthenticatedPrincipal:
     if not _db_is_configured():
         raise HTTPException(status_code=503, detail={"error": "identity_store_not_configured"})
+    import time as _time
+    from datetime import UTC, datetime
+
+    from eurogas_nexus.db.repositories.security import hash_session_token
+    from eurogas_nexus.db.session import resolve_database_url
+    from eurogas_nexus.domain.dataops.contracts import as_utc
+
+    db_url = resolve_database_url() or ""
+    token_hash = hash_session_token(token)
+    cacheable = db_url.startswith("postgresql")
+    if cacheable:
+        cache_key = (db_url, token_hash)
+        now_mono = _time.monotonic()
+        with _SESSION_AUTH_CACHE_LOCK:
+            cached = _SESSION_AUTH_CACHE.get(cache_key)
+        if cached is not None and (now_mono - cached[0]) < _SESSION_AUTH_CACHE_TTL_SECONDS:
+            cached_principal, cached_expires, cached_last_seen = cached[1], cached[2], cached[3]
+            now_utc = datetime.now(UTC)
+            if (
+                as_utc(cached_expires) > now_utc
+                and (now_utc - as_utc(cached_last_seen)).total_seconds() < 55
+            ):
+                # Honor cross-worker revocation notes from shared cache when configured.
+                from eurogas_nexus.security.session_revocation import revoked_streams
+
+                flags = revoked_streams(
+                    [(token_hash, cached_principal.principal_id, cached_last_seen)]
+                )
+                if flags == [False]:
+                    request.state.session_token_hash = token_hash
+                    return cached_principal
+                invalidate_session_auth_cache(
+                    session_hash=token_hash, principal_id=cached_principal.principal_id
+                )
+
     try:
         from eurogas_nexus.db.models import IdentityPrincipalRecord
         from eurogas_nexus.db.repositories.security import (
@@ -332,8 +398,22 @@ def _authenticate_session_cookie(request: Request, token: str) -> AuthenticatedP
                 job_functions=tuple(principal.job_functions or ()),
                 office=principal.office,
             )
+            expires_at = session_row.expires_at_utc
+            last_seen_at = session_row.last_seen_at_utc
+            client_type = session_row.client_type
+            revoked_at = session_row.revoked_at_utc
             if session.info.pop("_identity_dirty", False) or session.dirty:
                 session.commit()
+            if cacheable and client_type != "mfa_enrolment" and revoked_at is None:
+                with _SESSION_AUTH_CACHE_LOCK:
+                    _SESSION_AUTH_CACHE[(db_url, token_hash)] = (
+                        _time.monotonic(),
+                        resolved,
+                        expires_at,
+                        last_seen_at,
+                    )
+                    if len(_SESSION_AUTH_CACHE) > _SESSION_AUTH_CACHE_MAX:
+                        _SESSION_AUTH_CACHE.pop(next(iter(_SESSION_AUTH_CACHE)), None)
     except HTTPException:
         raise
     except _sqlalchemy_error_type() as exc:

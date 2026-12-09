@@ -162,8 +162,12 @@ def get_live_summary(
 
 
 @router.get("/api/portfolio/position-ladder")
-@warm_view(ViewSpec("portfolio.position_ladder", max_age_seconds=60, follows_deals=True),
-           skip=not_json)
+@warm_view(
+    ViewSpec(
+        "portfolio.position_ladder", max_age_seconds=60, shared_by_scope=True, follows_deals=True
+    ),
+    skip=not_json,
+)
 def get_position_ladder(
     request: Request,
     months: int = Query(12, ge=1, le=36),
