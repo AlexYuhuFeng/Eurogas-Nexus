@@ -231,6 +231,14 @@ def _store_latest_quotes(session, points: list[PricePoint], *, family: str, publ
             "live": False,
             "previous_day": previous[1] if previous else None,
         }
+        if row is not None and _aware(row.observed_at_utc) != observed:
+            # ``market_quotes`` is a TimescaleDB hypertable partitioned by ``observed_at_utc``.
+            # Moving an existing quote row across a day/chunk boundary via in-place UPDATE raises
+            # PostgreSQL 23514 check_violation on the source chunk; delete+insert lets TimescaleDB
+            # route the updated latest quote into the destination chunk atomically in this tx.
+            session.delete(row)
+            session.flush()
+            row = None
         if row is None:
             row = MarketQuoteRecord(quote_id=quote_id)
             session.add(row)

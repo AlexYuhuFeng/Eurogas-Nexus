@@ -1,8 +1,11 @@
-# Eurogas Nexus TEST/DEMO SERVER on one machine - NOT the customer runtime.
+# Eurogas Nexus EVALUATION & SOAK-TEST SANDBOX on one machine - NOT the customer runtime.
 #
-# The customer runtime is deploy/runtime/compose.yaml (published, digest-pinned API image,
-# no demo data). This stack builds the root Dockerfile (demo image: API and web client on
-# one port, simulated demo desk, tester sign-in) and runs it with PostgreSQL 16.
+# Industrial isolation standard:
+# - Customer production runtime is deploy/runtime/compose.yaml (plus deploy/runtime/compose.scale.yaml
+#   for Valkey-backed multi-worker horizontal scaling): published, digest-pinned API image,
+#   zero demo accounts, zero /api/dev/auth/login, zero simulated DEMO_Sim/EEX_Sim ticks.
+# - This compose stack builds the root Dockerfile strictly as an evaluation / 77-hour soak
+#   sandbox with PostgreSQL 16 (and optional compose.timescale.yaml TimescaleDB CE overlay).
 #
 #   cd deploy/demo && cp .env.example .env    # then fill the three secrets
 #   docker compose up -d --build
@@ -81,7 +84,18 @@ services:
       # Live streams per account (one per browser tab). Testers share accounts, so the demo
       # allows 40 where the product default is 8 (one person's tabs). SELF_HOSTED_DEMO.md.
       EUROGAS_NEXUS_MAX_STREAMS_PER_PRINCIPAL: ${EUROGAS_NEXUS_MAX_STREAMS_PER_PRINCIPAL:-40}
+      # Self-hosted Postgres allows 100 connections; 12+8 yields 12 API threads (12+8-8=12,
+      # enough for 8+ concurrent desk users plus health & tick pushes without queuing).
+      EUROGAS_NEXUS_DB_POOL_SIZE: ${EUROGAS_NEXUS_DB_POOL_SIZE:-12}
+      EUROGAS_NEXUS_DB_MAX_OVERFLOW: ${EUROGAS_NEXUS_DB_MAX_OVERFLOW:-8}
+      EUROGAS_NEXUS_TIMESCALE: ${EUROGAS_NEXUS_TIMESCALE:-off}
       EUROGAS_NEXUS_LLM_API_KEY: ${EUROGAS_NEXUS_LLM_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      EUROGAS_NEXUS_LLM_BASE_URL: ${EUROGAS_NEXUS_LLM_BASE_URL:-}
+      EUROGAS_NEXUS_LLM_MODEL: ${EUROGAS_NEXUS_LLM_MODEL:-}
+      EUROGAS_NEXUS_LLM_PROVIDER_NAME: ${EUROGAS_NEXUS_LLM_PROVIDER_NAME:-}
+      EUROGAS_NEXUS_AI_TIMEOUT_SECONDS: ${EUROGAS_NEXUS_AI_TIMEOUT_SECONDS:-}
+      EUROGAS_NEXUS_AI_DRAFT_TIMEOUT_SECONDS: ${EUROGAS_NEXUS_AI_DRAFT_TIMEOUT_SECONDS:-}
       GIE_API_KEY: ${GIE_API_KEY:-}
       EIA_API_KEY: ${EIA_API_KEY:-}
       ENTSOE_SECURITY_TOKEN: ${ENTSOE_SECURITY_TOKEN:-}

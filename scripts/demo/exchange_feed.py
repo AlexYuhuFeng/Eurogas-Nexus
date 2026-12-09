@@ -771,6 +771,17 @@ def _status(session, at: datetime, since: datetime, counts: dict, note: str) -> 
     ))
 
 
+def _is_timescale_hypertable(session, table_name: str) -> bool:
+    if session.get_bind().dialect.name != "postgresql":
+        return False
+    try:
+        from eurogas_nexus.db.timescale import _hypertable_flags
+
+        return bool(_hypertable_flags(session.connection(), table_name)[0])
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _prune(session, now: datetime) -> dict:
     from eurogas_nexus.db.models import (
         GasDayNominationEventRecord,
@@ -781,14 +792,37 @@ def _prune(session, now: datetime) -> dict:
     )
 
     cutoff = now - RETENTION
+    older_than = f"{max(1, int(RETENTION.total_seconds() // 3600))} hours"
+    if _is_timescale_hypertable(session, "market_quotes"):
+        from eurogas_nexus.db.timescale import drop_expired_chunks
+
+        quotes_removed = drop_expired_chunks(session.connection(), "market_quotes", older_than)
+    else:
+        quotes_removed = (
+            session.query(MarketQuoteRecord)
+            .filter(
+                MarketQuoteRecord.source_system == FEED_SOURCE,
+                MarketQuoteRecord.source_reference == FEED_REFERENCE,
+                MarketQuoteRecord.observed_at_utc < cutoff,
+            )
+            .delete(synchronize_session=False)
+        )
+    if _is_timescale_hypertable(session, "market_trades"):
+        from eurogas_nexus.db.timescale import drop_expired_chunks
+
+        trades_removed = drop_expired_chunks(session.connection(), "market_trades", older_than)
+    else:
+        trades_removed = (
+            session.query(MarketTradeRecord)
+            .filter(
+                MarketTradeRecord.source_system == FEED_SOURCE,
+                MarketTradeRecord.traded_at_utc < cutoff,
+            )
+            .delete(synchronize_session=False)
+        )
     return {
-        "quotes": session.query(MarketQuoteRecord).filter(
-            MarketQuoteRecord.source_system == FEED_SOURCE,
-            MarketQuoteRecord.source_reference == FEED_REFERENCE,
-            MarketQuoteRecord.observed_at_utc < cutoff).delete(synchronize_session=False),
-        "trades": session.query(MarketTradeRecord).filter(
-            MarketTradeRecord.source_system == FEED_SOURCE,
-            MarketTradeRecord.traded_at_utc < cutoff).delete(synchronize_session=False),
+        "quotes": quotes_removed,
+        "trades": trades_removed,
         "runs": session.query(IngestionRunRecord).filter(
             IngestionRunRecord.source_id == FEED_SOURCE_ID,
             IngestionRunRecord.started_at_utc < cutoff).delete(synchronize_session=False),
@@ -820,6 +854,12 @@ def _thin(session, now: datetime, since: datetime | None) -> tuple[int, datetime
     from eurogas_nexus.db.models import MarketQuoteRecord as Q
 
     start = _bucket(since or now - RETENTION)
+    if _is_timescale_hypertable(session, "market_quotes"):
+        # Never run row-level DELETE into TimescaleDB chunks older than 23h that may already
+        # be compressed under a 1-day compression policy; older chunks are dropped in O(1).
+        uncompressed_floor = _bucket(now - timedelta(hours=23))
+        if start < uncompressed_floor:
+            start = uncompressed_floor
     until = _bucket(now - RAW_KEEP)
     if until <= start:
         return 0, start

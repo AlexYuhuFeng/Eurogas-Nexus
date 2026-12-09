@@ -246,69 +246,6 @@ def main(argv: list[str] | None = None) -> int:
             commit_sha=context["git_sha"],
         )
 
-    desktop_artifacts: list[Path] = []
-    if args.build_desktop:
-        _run(["npm", "ci"], cwd=ROOT / "clients" / "desktop")
-        _run(["npm", "run", "build", "--", "--bundles", "nsis"], cwd=ROOT / "clients" / "desktop")
-    windows_bundle = find_bundle(["clients/desktop/src-tauri/target/release/bundle/nsis/*.exe"])
-    if windows_bundle:
-        target = (
-            output
-            / f"Eurogas-Nexus-Client-{context['release_version'].lstrip('v')}-windows-x64-setup.exe"
-        )
-        shutil.copy2(windows_bundle, target)
-        desktop_artifacts.append(target)
-        step("package-windows", True, target.name)
-        write_evidence(
-            evidence / "desktop-packaging.json",
-            "desktop-packaging",
-            "PASS",
-            "NSIS installer packaged",
-            commit_sha=context["git_sha"],
-            artifacts_dir=output,
-            subject_artifacts=(target.name,),
-        )
-    else:
-        step("package-windows", False, "no NSIS bundle; run --build-desktop or build first")
-        write_evidence(
-            evidence / "desktop-packaging.json",
-            "desktop-packaging",
-            "PENDING_EXTERNAL",
-            "Windows packaging runs in GitHub CI",
-            commit_sha=context["git_sha"],
-        )
-
-    linux_x64 = find_bundle(
-        [
-            "clients/desktop/src-tauri/target/release/bundle/deb/*amd64*.deb",
-            "clients/desktop/src-tauri/target/release/bundle/deb/*_amd64.deb",
-        ]
-    )
-    linux_arm64 = find_bundle(
-        [
-            "clients/desktop/src-tauri/target/release/bundle/deb/*arm64*.deb",
-            "clients/desktop/src-tauri/target/release/bundle/deb/*_arm64.deb",
-        ]
-    )
-    if linux_x64:
-        target = (
-            output / f"Eurogas-Nexus-Client-{context['release_version'].lstrip('v')}-linux-x64.deb"
-        )
-        shutil.copy2(linux_x64, target)
-        desktop_artifacts.append(target)
-    if linux_arm64:
-        target = (
-            output
-            / f"Eurogas-Nexus-Client-{context['release_version'].lstrip('v')}-linux-arm64.deb"
-        )
-        shutil.copy2(linux_arm64, target)
-        desktop_artifacts.append(target)
-    step(
-        "linux-deb-available",
-        True,
-        f"x64={bool(linux_x64)} arm64={bool(linux_arm64)} (CI-only platforms)",
-    )
-
     image_digest = ""
     image_digest_error = ""
     try:

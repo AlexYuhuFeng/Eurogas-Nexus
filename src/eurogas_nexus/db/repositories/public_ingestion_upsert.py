@@ -35,7 +35,7 @@ Both helpers run inside the caller's transaction and never commit.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -263,11 +263,8 @@ def upsert_revision_safe_observation_rows(
     fields = _resolve_semantic_fields(table, semantic_fields)
     metadata_keys = tuple(dict.fromkeys(str(name) for name in semantic_metadata_keys))
 
+    keyed_rows: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
     seen_keys: set[tuple[Any, ...]] = set()
-    inserted = 0
-    unchanged = 0
-    updated = 0
-    revised = 0
     for row in rows:
         key = tuple(_key_value(row, name, table) for name in key_columns)
         if key in seen_keys:
@@ -276,8 +273,27 @@ def upsert_revision_safe_observation_rows(
                 "that is not a set of distinct observations."
             )
         seen_keys.add(key)
+        keyed_rows.append((key, row))
 
-        existing = _select_existing_for_update(session, table, key_columns, key)
+    prefetched: dict[tuple[Any, ...], dict[str, Any]] | None = None
+    if len(key_columns) == 1 and len(keyed_rows) > 1:
+        prefetched = _select_existing_batch_for_update(
+            session,
+            table,
+            key_columns[0],
+            [key[0] for key, _ in keyed_rows],
+        )
+
+    inserted = 0
+    unchanged = 0
+    updated = 0
+    revised = 0
+    for key, row in keyed_rows:
+        existing = (
+            prefetched.get(key)
+            if prefetched is not None
+            else _select_existing_for_update(session, table, key_columns, key)
+        )
         if existing is None:
             # ``ON CONFLICT DO NOTHING`` reports whether the row was actually
             # inserted. A conflict means a concurrent ingest committed the same
@@ -490,6 +506,48 @@ def _key_value(row: Mapping[str, Any], name: str, table: Any) -> Any:
     if name in row:
         return row[name]
     raise ValueError(f"{table.name} row is missing natural key column {name!r}")
+
+
+_PREFETCH_CHUNK_SIZE = 500
+
+
+def _select_existing_batch_for_update(
+    session: Session,
+    table: Any,
+    key_column_name: str,
+    keys: Sequence[Any],
+) -> dict[tuple[Any, ...], dict[str, Any]]:
+    """Pre-fetch existing rows in sorted-key chunks with ``FOR UPDATE`` row locks.
+
+    Ordering keys canonically before locking guarantees deadlock-free lock acquisition
+    across concurrent ingestors while reducing 10k-row steady-state catch-up from O(N)
+    SQL round-trips to O(N / chunk_size).
+    """
+
+    variable_limit = _safe_sqlite_variable_limit(session, table)
+    chunk_size = (
+        min(_PREFETCH_CHUNK_SIZE, max(1, variable_limit))
+        if variable_limit is not None
+        else _PREFETCH_CHUNK_SIZE
+    )
+    ordered_keys = sorted(keys)
+    column = table.columns[key_column_name]
+    prefetched: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for start in range(0, len(ordered_keys), chunk_size):
+        chunk = ordered_keys[start : start + chunk_size]
+        statement = select(table).where(column.in_(chunk)).order_by(column).with_for_update()
+        for found in session.execute(statement).mappings().all():
+            prefetched[(found[key_column_name],)] = dict(found)
+    return prefetched
+
+
+def _safe_sqlite_variable_limit(session: Session, table: Any) -> int | None:
+    if not callable(getattr(session, "get_bind", None)):
+        return None
+    try:
+        return _sqlite_variable_limit(session, table)
+    except Exception:
+        return None
 
 
 def _select_existing_for_update(

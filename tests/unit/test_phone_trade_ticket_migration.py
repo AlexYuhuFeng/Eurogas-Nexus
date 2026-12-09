@@ -1,4 +1,4 @@
-"""Migration 0104 on SQLite: a phone trade's call reference and the ETRM ticket fields."""
+"""Migration 0106 on SQLite: a phone trade's call reference and the ETRM ticket fields."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ ADDED = {"call_reference", "ticket_id", "ticket_made_at_utc", "ticket_made_by",
 
 def _load():
     spec = importlib.util.spec_from_file_location(
-        "tests.migration_0104", VERSIONS / "0104_phone_trade_ticket.py")
+        "tests.migration_0106", VERSIONS / "0106_phone_trade_ticket.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -27,7 +27,7 @@ def test_chain_up_down_and_model_match():
     from eurogas_nexus.release.constants import DB_SCHEMA_REVISION
 
     module = _load()
-    assert module.down_revision == "0103_trade_booking_state"
+    assert module.down_revision == "0105_trade_booking_state"
     assert DB_SCHEMA_REVISION == module.revision
     deals = CapturedDealRecord.__table__
     engine = create_engine("sqlite+pysqlite:///:memory:", future=True)

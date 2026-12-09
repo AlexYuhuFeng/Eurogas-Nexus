@@ -19,6 +19,7 @@ sentence is the deterministic template; a model may rephrase it later from the s
 
 from __future__ import annotations
 
+import threading
 import time
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -38,7 +39,9 @@ from eurogas_nexus.domain.valuation.quality import CLASS_LABEL, InputClass
 
 MAX_ITEMS = 25
 CACHE_SECONDS = 60
+_CACHE_LOCK = threading.Lock()
 _CACHE: dict[tuple, tuple[float, dict]] = {}
+_RANKED_CACHE: dict[tuple, tuple[float, list[Finding], int, list[str]]] = {}
 
 CREDIT_METHOD = (
     "Mark-to-market sensitivity, not a potential-future-exposure model: every remaining "
@@ -289,7 +292,7 @@ def discoveries(
     audience = audience_of(function)
     evaluation = latest_evaluation(session)
     bind = session.get_bind() if hasattr(session, "get_bind") else None
-    key = (
+    base_key = (
         # The store as well as the caller: one process can hold several stores (tests, tools).
         str(getattr(bind, "url", "")),
         getattr(principal, "principal_id", None),
@@ -299,29 +302,48 @@ def discoveries(
         tuple(sorted(str(scope) for scope in getattr(principal, "data_scopes", ()) or ())),
         current_scope(),
         audience,
-        language,
         limit,
         None if evaluation is None else evaluation.evaluation_id,
         moment.date(),
     )
-    cached = _CACHE.get(key)
-    if cached is not None and time.monotonic() - cached[0] < CACHE_SECONDS:
-        return cached[1]
-    findings: list[Finding] = []
-    warnings: list[str] = []
-    findings += opportunity_findings(session, principal, moment)
-    from eurogas_nexus.security.authorization import Permission, authorize
+    key = (*base_key, language, simulated_marked)
+    now_mono = time.monotonic()
+    with _CACHE_LOCK:
+        cached = _CACHE.get(key)
+        if cached is not None and now_mono - cached[0] < CACHE_SECONDS:
+            return cached[1]
+        ranked_cached = _RANKED_CACHE.get(base_key)
+        if ranked_cached is not None and now_mono - ranked_cached[0] < CACHE_SECONDS:
+            ranked, total_count, warnings = (
+                ranked_cached[1],
+                ranked_cached[2],
+                list(ranked_cached[3]),
+            )
+        else:
+            ranked = None
+            total_count = 0
+            warnings = []
+    if ranked is None:
+        findings: list[Finding] = []
+        warnings = []
+        findings += opportunity_findings(session, principal, moment)
+        from eurogas_nexus.security.authorization import Permission, authorize
 
-    if authorize(principal, Permission.PORTFOLIO_READ).allowed:
-        for source in (credit_findings, mandate_findings):
-            try:
-                findings += source(caller, moment.date())
-            except Exception as exc:  # noqa: BLE001 - one source failing hides only itself
-                warnings.append(
-                    f"{source.__name__.split('_')[0]} findings: not available "
-                    f"({type(exc).__name__})"
-                )
-    ranked = rank(_grouped(findings), audience)[: max(1, min(limit, MAX_ITEMS))]
+        if authorize(principal, Permission.PORTFOLIO_READ).allowed:
+            for source in (credit_findings, mandate_findings):
+                try:
+                    findings += source(caller, moment.date())
+                except Exception as exc:  # noqa: BLE001 - one source failing hides only itself
+                    warnings.append(
+                        f"{source.__name__.split('_')[0]} findings: not available "
+                        f"({type(exc).__name__})"
+                    )
+        ranked = rank(_grouped(findings), audience)[: max(1, min(limit, MAX_ITEMS))]
+        total_count = len(findings)
+        with _CACHE_LOCK:
+            _RANKED_CACHE[base_key] = (time.monotonic(), ranked, total_count, list(warnings))
+            if len(_RANKED_CACHE) > 256:
+                _RANKED_CACHE.clear()
     items = [
         {
             "finding_id": item.finding_id,
@@ -358,10 +380,11 @@ def discoveries(
         "language": "zh" if language.lower().startswith("zh") else "en",
         "as_of_utc": moment.isoformat(),
         "items": items,
-        "total": len(findings),
+        "total": total_count,
         "warnings": warnings,
     }
-    _CACHE[key] = (time.monotonic(), payload)
-    if len(_CACHE) > 512:
-        _CACHE.clear()
+    with _CACHE_LOCK:
+        _CACHE[key] = (time.monotonic(), payload)
+        if len(_CACHE) > 512:
+            _CACHE.clear()
     return payload

@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -353,7 +354,13 @@ class DatasetBuildResult:
             return []
 
         def observed_at(row: dict[str, Any]) -> datetime | None:
-            for key in ("observed_at", "available_at", "event_time_utc", "observed_at_utc"):
+            for key in (
+                "forecast_origin",
+                "observed_at",
+                "available_at",
+                "event_time_utc",
+                "observed_at_utc",
+            ):
                 value = row.get(key)
                 if isinstance(value, str):
                     try:
@@ -463,8 +470,53 @@ def _origins(spec: DatasetSpec) -> list[datetime]:
     return [current + (step * index) for index in range(origin_count)]
 
 
+class _RecordIndex:
+    """Pre-sorted per-series index for O(log N) point-in-time & target lookups."""
+
+    __slots__ = ("by_series", "ts_by_series", "forecasts")
+
+    def __init__(self, records: list[DatasetEvidenceRecord], *, allow_simulated: bool) -> None:
+        buckets: dict[str, list[tuple[datetime, DatasetEvidenceRecord]]] = {}
+        forecasts: list[DatasetEvidenceRecord] = []
+        for record in records:
+            if not allow_simulated and record.observation_kind is ObservationKind.SIMULATED:
+                continue
+            if record.observation_kind is ObservationKind.FORECAST:
+                forecasts.append(record)
+            else:
+                buckets.setdefault(record.series_id, []).append((_utc(record.observed_at), record))
+        self.by_series: dict[str, list[DatasetEvidenceRecord]] = {}
+        self.ts_by_series: dict[str, list[datetime]] = {}
+        for series_id, items in buckets.items():
+            items.sort(key=lambda pair: pair[0])
+            self.ts_by_series[series_id] = [pair[0] for pair in items]
+            self.by_series[series_id] = [pair[1] for pair in items]
+        self.forecasts = forecasts
+
+    def slice_up_to(self, series_id: str, cutoff_utc: datetime) -> list[DatasetEvidenceRecord]:
+        timestamps = self.ts_by_series.get(series_id)
+        if not timestamps:
+            return []
+        end = bisect_right(timestamps, cutoff_utc)
+        return self.by_series[series_id][:end]
+
+    def slice_window(
+        self, series_id: str, start_utc: datetime, end_utc: datetime
+    ) -> list[DatasetEvidenceRecord]:
+        timestamps = self.ts_by_series.get(series_id)
+        if not timestamps:
+            return []
+        lo = bisect_left(timestamps, start_utc)
+        hi = bisect_right(timestamps, end_utc)
+        return self.by_series[series_id][lo:hi]
+
+
 def _as_of_candidates(
-    records: list[DatasetEvidenceRecord], origin: datetime, *, spec: DatasetSpec
+    records: list[DatasetEvidenceRecord],
+    origin: datetime,
+    *,
+    spec: DatasetSpec,
+    index: _RecordIndex | None = None,
 ) -> dict[str, list[DatasetEvidenceRecord]]:
     """Group the point-in-time eligible records per series at one origin.
 
@@ -474,8 +526,31 @@ def _as_of_candidates(
     """
 
     grouped: dict[str, list[DatasetEvidenceRecord]] = {}
-    # A revised observation arrives as one record per version, all with the same
-    # observed_at; the version known at the origin is the latest one available by then.
+    origin_utc = _utc(origin)
+    if index is not None:
+        # O(log N) slice per series + O(1) dict dedup instead of O(N) scan + list.remove.
+        for series_id in index.by_series:
+            by_obs: dict[datetime, DatasetEvidenceRecord] = {}
+            unkeyed: list[DatasetEvidenceRecord] = []
+            for record in index.slice_up_to(series_id, origin_utc):
+                if not as_of_eligible(record, origin, policy=spec.point_in_time_policy)[0]:
+                    continue
+                if record.available_at:
+                    obs_ts = _utc(record.observed_at)
+                    known = by_obs.get(obs_ts)
+                    if known is None or _utc(record.available_at) > _utc(known.available_at):
+                        by_obs[obs_ts] = record
+                else:
+                    unkeyed.append(record)
+            items = list(by_obs.values()) + unkeyed
+            if items:
+                grouped[series_id] = items
+        for record in index.forecasts:
+            if as_of_eligible(record, origin, policy=spec.point_in_time_policy)[0]:
+                grouped.setdefault(record.series_id, []).append(record)
+        return grouped
+
+    # Legacy fallback when called directly without a pre-built index.
     latest_version: dict[tuple[str, datetime], DatasetEvidenceRecord] = {}
     for record in records:
         if not as_of_eligible(record, origin, policy=spec.point_in_time_policy)[0]:
@@ -530,6 +605,7 @@ def _select_series_values(
     *,
     spec: DatasetSpec,
     resampling_policy: ResamplingPolicy,
+    index: _RecordIndex | None = None,
 ) -> dict[str, DatasetEvidenceRecord | None]:
     """Resolve one value per series at ``origin`` under the resolved policy.
 
@@ -542,7 +618,9 @@ def _select_series_values(
     """
 
     selected: dict[str, DatasetEvidenceRecord | None] = {}
-    for series_id, candidates in _as_of_candidates(records, origin, spec=spec).items():
+    for series_id, candidates in _as_of_candidates(
+        records, origin, spec=spec, index=index
+    ).items():
         forecasts = [
             record
             for record in candidates
@@ -550,7 +628,13 @@ def _select_series_values(
             and spec.point_in_time_policy.allow_forecast_vintages
         ]
         if forecasts:
-            selected[series_id] = forecast_vintage_at(forecasts=forecasts, cutoff=origin)
+            horizon_end = origin + timedelta(hours=max(1, spec.horizon_hours))
+            selected[series_id] = forecast_vintage_at(
+                forecasts=forecasts,
+                cutoff=origin,
+                valid_start=origin,
+                valid_end=horizon_end,
+            )
             continue
         resampled = bounded_resample(
             [
@@ -666,6 +750,7 @@ def _compute_target_value(
     origin: datetime,
     *,
     allow_simulated: bool = False,
+    index: _RecordIndex | None = None,
 ) -> tuple[float | None, list[str], bool]:
     """Compute a realized target label strictly after origin + horizon.
 
@@ -680,37 +765,63 @@ def _compute_target_value(
         allowed_kinds.add(ObservationKind.SIMULATED)
     delta = _target_delta(target)
     threshold = _utc(origin) + delta
+    # Upper-bound lag window prevents a long holiday or missing gap from silently
+    # labelling a target with a price observed weeks or months in the future.
+    upper_bound = threshold + max(delta * 4, timedelta(days=7))
     series_ids = _target_series_ids(target)
-    candidates = [
-        record
-        for record in records
-        if record.series_id in series_ids
-        and record.observation_kind in allowed_kinds
-        and _utc(record.observed_at) >= threshold
-    ]
+    if index is not None:
+        candidates = [
+            record
+            for sid in series_ids
+            for record in index.slice_window(sid, threshold, upper_bound)
+            if record.observation_kind in allowed_kinds
+        ]
+    else:
+        candidates = [
+            record
+            for record in records
+            if record.series_id in series_ids
+            and record.observation_kind in allowed_kinds
+            and threshold <= _utc(record.observed_at) <= upper_bound
+        ]
     if not candidates:
         return None, [], False
+
+    def _latest_revision(items: list[DatasetEvidenceRecord]) -> DatasetEvidenceRecord:
+        epoch_min = datetime.min.replace(tzinfo=UTC)
+        return max(
+            items,
+            key=lambda item: (
+                _utc(item.available_at) if item.available_at is not None else epoch_min
+            ),
+        )
+
     if len(series_ids) == 2:
         left_series, right_series = series_ids
-        left = min(
-            (record for record in candidates if record.series_id == left_series),
-            key=lambda record: _utc(record.observed_at),
-            default=None,
-        )
-        right = min(
-            (record for record in candidates if record.series_id == right_series),
-            key=lambda record: _utc(record.observed_at),
-            default=None,
-        )
-        if left is None or right is None:
+        left_by_ts: dict[datetime, list[DatasetEvidenceRecord]] = {}
+        right_by_ts: dict[datetime, list[DatasetEvidenceRecord]] = {}
+        for record in candidates:
+            ts = _utc(record.observed_at)
+            if record.series_id == left_series:
+                left_by_ts.setdefault(ts, []).append(record)
+            elif record.series_id == right_series:
+                right_by_ts.setdefault(ts, []).append(record)
+        common_ts = sorted(set(left_by_ts) & set(right_by_ts))
+        if not common_ts:
             return None, [], False
+        matched_ts = common_ts[0]
+        left = _latest_revision(left_by_ts[matched_ts])
+        right = _latest_revision(right_by_ts[matched_ts])
         value = round(float(left.value) - float(right.value), 4)
         simulated = (
             left.observation_kind is ObservationKind.SIMULATED
             or right.observation_kind is ObservationKind.SIMULATED
         )
         return value, [left.source_reference, right.source_reference], simulated
-    selected = min(candidates, key=lambda record: _utc(record.observed_at))
+    earliest_ts = min(_utc(record.observed_at) for record in candidates)
+    selected = _latest_revision(
+        [record for record in candidates if _utc(record.observed_at) == earliest_ts]
+    )
     return (
         selected.value,
         [selected.source_reference],
@@ -787,6 +898,12 @@ def build_dataset(
     validator = LeakageValidator(mode=spec.point_in_time_policy.mode.value)
     computers = feature_computers or {}
 
+    # Pre-sort records by series and observed_at once so per-origin point-in-time
+    # selection and target labeling scale in O(log N) instead of O(N_origins * N_records).
+    record_index = _RecordIndex(
+        records, allow_simulated=spec.point_in_time_policy.allow_simulated
+    )
+
     # Point-in-time selections keyed by cutoff: a lag or rolling window at one origin reads
     # the cutoffs earlier origins already resolved.
     selections: dict[datetime, dict[str, DatasetEvidenceRecord | None]] = {}
@@ -794,7 +911,11 @@ def build_dataset(
     def select_at(cutoff: datetime) -> dict[str, DatasetEvidenceRecord | None]:
         if cutoff not in selections:
             selections[cutoff] = _select_series_values(
-                records, cutoff, spec=spec, resampling_policy=resampling_policy
+                records,
+                cutoff,
+                spec=spec,
+                resampling_policy=resampling_policy,
+                index=record_index,
             )
         return selections[cutoff]
 
@@ -836,16 +957,42 @@ def build_dataset(
                     if (record := chosen.get(series_id)) is not None
                 }
             )
+            contributing_records = [
+                record
+                for chosen in used
+                for series_id in feature.input_dependencies
+                if (record := chosen.get(series_id)) is not None
+            ]
+            contributing_available = [
+                _utc(record.available_at)
+                for record in contributing_records
+                if record.available_at is not None
+            ]
+            row_available_at = max(contributing_available) if contributing_available else origin
+            any_imputed = any(record.is_imputed for record in contributing_records)
+            if value is None:
+                row_quality = "MISSING"
+            elif any_imputed:
+                row_quality = next(
+                    (
+                        record.quality_state
+                        for record in contributing_records
+                        if record.is_imputed and record.quality_state
+                    ),
+                    "FORWARD_FILLED",
+                )
+            else:
+                row_quality = "OBSERVED"
             row = {
                 "forecast_origin": origin,
                 "feature_id": feature_id,
                 "value": value,
                 "unit": feature.output_unit,
                 "availability_class": feature.availability_class.value,
-                "is_observed": value is not None,
-                "is_imputed": False,
-                "quality_state": "OBSERVED" if value is not None else "MISSING",
-                "available_at": origin,
+                "is_observed": value is not None and not any_imputed,
+                "is_imputed": any_imputed,
+                "quality_state": row_quality,
+                "available_at": row_available_at,
                 "temporal_integrity": _weakest_integrity(
                     [
                         _feature_temporal_integrity(chosen, feature.input_dependencies)
@@ -862,6 +1009,7 @@ def build_dataset(
                 records,
                 origin,
                 allow_simulated=spec.point_in_time_policy.allow_simulated,
+                index=record_index,
             )
             rows.append(
                 {
@@ -946,6 +1094,18 @@ def _quality_report(
         "coverage": round(observed / total, 4) if total else 0.0,
         "build_blocked": False,
         "source_count": len({record.source_reference for record in records}),
+        "embargo_before": (
+            spec.split_policy.embargo_before.isoformat()
+            if getattr(spec, "split_policy", None) is not None
+            and getattr(spec.split_policy, "embargo_before", None) is not None
+            else None
+        ),
+        "gap_after_hours": (
+            spec.split_policy.gap_after.total_seconds() / 3600.0
+            if getattr(spec, "split_policy", None) is not None
+            and getattr(spec.split_policy, "gap_after", None) is not None
+            else None
+        ),
     }
 
 

@@ -52,6 +52,7 @@ from eurogas_nexus.api.routes.public.review import router as review_router
 from eurogas_nexus.api.routes.public.risk import router as risk_router
 from eurogas_nexus.api.routes.public.route_cost import router as route_cost_router
 from eurogas_nexus.api.routes.public.runtime import router as runtime_router
+from eurogas_nexus.api.routes.public.series_v1 import router as series_v1_router
 from eurogas_nexus.api.routes.public.setup import router as setup_router
 from eurogas_nexus.api.routes.public.source_operations import router as source_operations_router
 from eurogas_nexus.api.routes.public.sources import router as sources_router
@@ -117,6 +118,7 @@ def register_routes(
         app.include_router(news_router)
         app.include_router(portfolio_router)
         app.include_router(risk_router)
+        app.include_router(series_v1_router)
         app.include_router(change_requests_router)
         app.include_router(support_router)
         app.include_router(fundamentals_router)

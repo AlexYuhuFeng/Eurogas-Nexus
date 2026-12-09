@@ -227,6 +227,7 @@ def create_principal_session(
     and the same cookie contract (``SESSION_COOKIE``).
     """
 
+    now = as_utc(now_utc or datetime.now(UTC))
     token = secrets.token_urlsafe(32)
     create_session(
         session,
@@ -234,8 +235,9 @@ def create_principal_session(
         token=token,
         client_type=client_type,
         client_label=client_label,
-        now_utc=now_utc,
+        now_utc=now,
     )
+    principal.last_login_at_utc = now
     return LoginResult(
         principal_id=principal.principal_id,
         session_token=token,

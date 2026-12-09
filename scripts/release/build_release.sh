@@ -3,7 +3,6 @@ set -euo pipefail
 
 SKIP_TESTS=0
 INSTALL_DEPENDENCIES=0
-BUNDLE="deb"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -15,10 +14,6 @@ while [[ $# -gt 0 ]]; do
       INSTALL_DEPENDENCIES=1
       shift
       ;;
-    --bundle)
-      BUNDLE="$2"
-      shift 2
-      ;;
     *)
       echo "Unknown argument: $1" >&2
       exit 2
@@ -28,7 +23,6 @@ done
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WEB_DIR="${REPO_ROOT}/clients/web"
-DESKTOP_DIR="${REPO_ROOT}/clients/desktop"
 
 cd "${REPO_ROOT}"
 
@@ -53,16 +47,10 @@ fi
 if [[ "${INSTALL_DEPENDENCIES}" == "1" ]]; then
   step "Install Web dependencies"
   npm --prefix "${WEB_DIR}" ci
-
-  step "Install desktop dependencies"
-  npm --prefix "${DESKTOP_DIR}" ci
 fi
 
 step "Build Web client"
 npm --prefix "${WEB_DIR}" run build
-
-step "Build desktop bundle (${BUNDLE})"
-npm --prefix "${DESKTOP_DIR}" run build -- --bundles "${BUNDLE}"
 
 CONTEXT_FILE="${REPO_ROOT}/dist/releases/release-context.json"
 
@@ -81,7 +69,5 @@ else
   echo "Skipped: set API_IMAGE_DIGEST=sha256:<digest> (the Server operator bundle identity pins the published API image)."
 fi
 
-step "Release artifacts"
-find "${DESKTOP_DIR}/src-tauri/target/release/bundle" -type f \
-  \( -name "*.exe" -o -name "*.msi" -o -name "*.deb" -o -name "*.AppImage" -o -name "*.dmg" \) \
-  -print
+step "Web client release artifacts"
+ls -la "${WEB_DIR}/dist"
