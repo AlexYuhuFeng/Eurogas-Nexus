@@ -103,6 +103,17 @@ def invalidate_session_auth_cache(
             _SESSION_AUTH_CACHE.pop(key, None)
 
 
+def _on_revocation(session_hash: str | None, principal_id: str | None) -> None:
+    invalidate_session_auth_cache(session_hash=session_hash, principal_id=principal_id)
+
+
+from eurogas_nexus.security.session_revocation import (  # noqa: E402
+    register_revocation_listener as _register_revocation_listener,
+)
+
+_register_revocation_listener(_on_revocation)
+
+
 async def run_in_threadpool(function, *args):
     """Run a credential check in a thread, under the identity threads' own limit."""
 

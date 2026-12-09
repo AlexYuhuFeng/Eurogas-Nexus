@@ -246,7 +246,7 @@ def test_hourly_quote_bars_sql_fallback_and_entitlement(tmp_path) -> None:
     clear_cagg_detection_cache()
     engine = create_engine(f"sqlite+pysqlite:///{(tmp_path / 'bars.sqlite').as_posix()}")
     Base.metadata.create_all(engine)
-    now = datetime.now(UTC).replace(minute=10, second=0, microsecond=0)
+    now = (datetime.now(UTC) - timedelta(hours=1)).replace(minute=10, second=0, microsecond=0)
     with Session(engine) as session:
         session.add_all(
             [

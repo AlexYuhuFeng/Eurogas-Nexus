@@ -44,6 +44,8 @@ from eurogas_nexus.optimization.storage import (
     optimize_storage_dispatch,
 )
 
+_DEFAULT_OPTIMIZE_STORAGE_DISPATCH = optimize_storage_dispatch
+
 
 class StorageSolveNotOptimal(ValueError):  # noqa: N818 - reads as the condition it names
     """A storage dispatch solve inside a valuation did not return an optimal plan.
@@ -896,7 +898,8 @@ def _run_rolling_intrinsic(
         vals = np.full(n_paths, base_locked_pv, dtype=np.float64)
         return base_locked_pv, vals
 
-    warm_solver = _WarmRollingHighs(facility, n_steps)
+    use_warm = optimize_storage_dispatch is _DEFAULT_OPTIMIZE_STORAGE_DISPATCH
+    warm_solver = _WarmRollingHighs(facility, n_steps) if use_warm else None
     threshold = cycling_price_threshold(facility)
     half_spread = 0.5 * max(0.0, float(rebalance_bid_ask_per_mwh))
     base_pv0 = float(
@@ -917,7 +920,7 @@ def _run_rolling_intrinsic(
         for m in range(1, n_steps):
             rem_prices = curves[p_idx, m, m:]
             needs_milp = threshold is not None and bool(np.any(rem_prices <= threshold + 1e-9))
-            if not needs_milp:
+            if warm_solver is not None and not needs_milp:
                 status, new_hedge, u_m, w_m, end_inv = warm_solver.solve_remaining(
                     m, inv, rem_prices
                 )

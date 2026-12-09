@@ -222,6 +222,10 @@ DELIBERATE: dict[str, str] = {
     "/api/optimization/storage-extrinsic": (
         "Wave 11 Rolling Intrinsic + LSMC storage extrinsic valuation API; web panel later"
     ),
+    "/api/market/quotes/bars": (
+        "Tier 3 hourly intraday quote bars served from TimescaleDB market_quotes_1h_cagg "
+        "(with SQL fallback) for API/SDK charting and monitoring; web chart wiring later"
+    ),
 }
 
 
