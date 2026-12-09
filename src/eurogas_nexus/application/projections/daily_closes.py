@@ -211,13 +211,37 @@ def _daily_rows_cached(
     tenors: tuple[str, ...] | None,
     extra: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    """Single-flight 15 s cache over PostgreSQL so concurrent desk users share one curve scan."""
+    """Single-flight 15 s cache over PostgreSQL so concurrent desk users share one curve scan.
 
+    The cache holds rows before the deployment token's row check, and the check runs on every
+    call, hit or miss: whether a row may be read depends on the caller (one that presented
+    nothing does not read consented families), which the key does not carry, and each call
+    notes its own licensed reads. Other callers' rows are bounded in SQL by their data scopes,
+    which the key carries.
+    """
+
+    from eurogas_nexus.application.projections.market_reads import filter_entitled_rows
     from eurogas_nexus.db.session import resolve_database_url
 
     db_url = resolve_database_url()
     if db_url is None or db_url.startswith("sqlite"):
         return _daily_rows(who, date_from, date_to, tenors, **extra)
+    rows = _daily_rows_shared(db_url, who, principal, date_from, date_to, tenors, extra)
+    if getattr(principal, "auth_method", None) == "legacy_public_token":
+        return filter_entitled_rows(principal, rows, source_key="source_system")
+    return rows
+
+
+def _daily_rows_shared(
+    db_url: str,
+    who: Any,
+    principal: Any,
+    date_from: date | None,
+    date_to: date | None,
+    tenors: tuple[str, ...] | None,
+    extra: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """The single-flight read behind :func:`_daily_rows_cached`, before the token's row check."""
 
     cache_key = (
         db_url,
@@ -228,7 +252,9 @@ def _daily_rows_cached(
         tuple(sorted(t.lower() for t in (tenors or ()))),
         extra.get("delivery_months"),
     )
-    return _single_flight(cache_key, lambda: _daily_rows(who, date_from, date_to, tenors, **extra))
+    return _single_flight(
+        cache_key, lambda: _daily_rows(who, date_from, date_to, tenors, entitle=False, **extra)
+    )
 
 
 def _single_flight(cache_key: tuple[Any, ...], load: Callable[[], list[Any]]) -> list[Any]:
@@ -266,6 +292,8 @@ def _daily_rows(
     date_to: date | None = None,
     tenors: tuple[str, ...] | None = None,
     delivery_months: tuple[date, ...] | None = None,
+    *,
+    entitle: bool = True,
 ) -> list[dict[str, Any]]:
     """Entitled gas-price observations reduced to one close per series per trade date.
 
@@ -276,6 +304,8 @@ def _daily_rows(
     (marks, P&L, exposure) uses those, never ``price``.
 
     ``who`` is an API request or a :class:`~eurogas_nexus.application.caller.Caller`.
+    ``entitle=False`` leaves out the deployment token's row check, for the shared cache only,
+    which runs that check on every call.
 
     Raises:
         ObservationWindowTooLarge: above :data:`MAX_OBSERVATION_ROWS` rows.
@@ -311,7 +341,7 @@ def _daily_rows(
                     "simulated": simulated or _simulated_source(source),
                 }
             )
-    if not read.filter_rows:
+    if not read.filter_rows or not entitle:
         return rows
     return filter_entitled_rows(read.principal, rows, source_key="source_system")
 
@@ -393,6 +423,23 @@ def _curve_close_rows_cached(
     db_url = resolve_database_url()
     if db_url is None or db_url.startswith("sqlite"):
         return _curve_close_rows(who, date_from, date_to, delivery_months)
+    rows = _curve_close_rows_shared(db_url, who, principal, date_from, date_to, delivery_months)
+    if getattr(principal, "auth_method", None) == "legacy_public_token":
+        return _token_checked_curve_rows(principal, rows)
+    return rows
+
+
+def _curve_close_rows_shared(
+    db_url: str,
+    who: Any,
+    principal: Any,
+    date_from: date | None,
+    date_to: date | None,
+    delivery_months: tuple[date, ...],
+) -> list[tuple]:
+    """The single-flight read behind :func:`_curve_close_rows_cached`, before the token's row
+    check, which runs on every call as for :func:`daily_rows` (see :func:`_daily_rows_cached`)."""
+
     cache_key = (
         _CURVE_READ,
         db_url,
@@ -403,7 +450,8 @@ def _curve_close_rows_cached(
         delivery_months,
     )
     return _single_flight(
-        cache_key, lambda: _curve_close_rows(who, date_from, date_to, delivery_months)
+        cache_key,
+        lambda: _curve_close_rows(who, date_from, date_to, delivery_months, entitle=False),
     )
 
 
@@ -412,8 +460,11 @@ def _curve_close_rows(
     date_from: date | None,
     date_to: date | None,
     delivery_months: tuple[date, ...],
+    *,
+    entitle: bool = True,
 ) -> list[tuple]:
-    """:func:`curve_close_rows` without the composed-read sharing."""
+    """:func:`curve_close_rows` without the composed-read sharing; ``entitle=False`` leaves out
+    the deployment token's row check, for the shared cache only."""
 
     rows: list[tuple] = []
     append = rows.append
@@ -442,12 +493,18 @@ def _curve_close_rows(
                     simulated or _simulated_source(source),
                 )
             )
-    if not read.filter_rows:
+    if not read.filter_rows or not entitle:
         return rows
+    return _token_checked_curve_rows(read.principal, rows)
+
+
+def _token_checked_curve_rows(principal: Any, rows: list[tuple]) -> list[tuple]:
+    """The deployment token's row check on :func:`curve_close_rows` tuples:
+    ``filter_entitled_rows``' own per-row decision (and licensed-read note) for each row."""
+
     from eurogas_nexus.application.projections.market_reads import row_allowed
 
-    # ``filter_entitled_rows``' own per-row decision (and licensed-read note) for each row.
-    return [row for row in rows if row_allowed(read.principal, row[2])]
+    return [row for row in rows if row_allowed(principal, row[2])]
 
 
 def _simulated_source(source: str) -> bool:

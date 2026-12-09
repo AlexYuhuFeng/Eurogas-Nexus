@@ -343,9 +343,9 @@ def test_a_composed_read_answers_the_curve_read_once_and_apart(store, monkeypatc
     calls: list[tuple] = []
     original = daily_closes._curve_close_rows
 
-    def counting(*args):
+    def counting(*args, **kwargs):
         calls.append(args)
-        return original(*args)
+        return original(*args, **kwargs)
 
     monkeypatch.setattr(daily_closes, "_curve_close_rows", counting)
     caller = Caller(_PRINCIPALS["eex_only"])
@@ -368,9 +368,9 @@ def test_the_curve_read_shares_the_postgresql_single_flight_cache(store, monkeyp
     calls: list[tuple] = []
     original = daily_closes._curve_close_rows
 
-    def counting(*args):
+    def counting(*args, **kwargs):
         calls.append(args)
-        return original(*args)
+        return original(*args, **kwargs)
 
     monkeypatch.setattr(daily_closes, "_curve_close_rows", counting)
     caller = Caller(_PRINCIPALS["every_family"])
@@ -382,3 +382,30 @@ def test_the_curve_read_shares_the_postgresql_single_flight_cache(store, monkeyp
     assert len(calls) == (1 if postgres else 2)
     assert first and first == second
     assert dicts and all(isinstance(row, dict) for row in dicts)
+
+
+def test_the_shared_curve_read_checks_the_deployment_token_on_every_call(store, monkeypatch):
+    """As for ``daily_rows``: a caller that presented nothing never gets consented rows cached
+    for an identified one, and a cache hit notes the same licensed reads as the first read."""
+
+    daily_closes.clear_daily_rows_cache()
+    noted: list[str] = []
+    monkeypatch.setattr(usage, "note_licensed_read", noted.append)
+    identified = Caller(_PRINCIPALS["deployment_token"])
+    anonymous = Caller(_PRINCIPALS["deployment_token_anonymous"])
+    try:
+        first = daily_closes.curve_close_rows(identified, *_WINDOW, delivery_months=_MONTHS)
+        first_notes = sorted(noted)
+        noted.clear()
+        again = daily_closes.curve_close_rows(identified, *_WINDOW, delivery_months=_MONTHS)
+        assert first_notes and sorted(noted) == first_notes
+        assert again == first
+        assert "ICE_PUBLIC" in {row[2] for row in first}
+
+        after = daily_closes.curve_close_rows(anonymous, *_WINDOW, delivery_months=_MONTHS)
+        daily_closes.clear_daily_rows_cache()
+        cold = daily_closes.curve_close_rows(anonymous, *_WINDOW, delivery_months=_MONTHS)
+        assert "ICE_PUBLIC" not in {row[2] for row in after}
+        assert after == cold
+    finally:
+        daily_closes.clear_daily_rows_cache()
