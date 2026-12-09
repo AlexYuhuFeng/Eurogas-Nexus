@@ -210,13 +210,37 @@ def _daily_rows_cached(
     tenors: tuple[str, ...] | None,
     extra: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    """Single-flight 15 s cache over PostgreSQL so concurrent desk users share one curve scan."""
+    """Single-flight 15 s cache over PostgreSQL so concurrent desk users share one curve scan.
 
+    The cache holds rows before the deployment token's row check, and the check runs on every
+    call, hit or miss: whether a row may be read depends on the caller (one that presented
+    nothing does not read consented families), which the key does not carry, and each call
+    notes its own licensed reads. Other callers' rows are bounded in SQL by their data scopes,
+    which the key carries.
+    """
+
+    from eurogas_nexus.application.projections.market_reads import filter_entitled_rows
     from eurogas_nexus.db.session import resolve_database_url
 
     db_url = resolve_database_url()
     if db_url is None or db_url.startswith("sqlite"):
         return _daily_rows(who, date_from, date_to, tenors, **extra)
+    rows = _daily_rows_shared(db_url, who, principal, date_from, date_to, tenors, extra)
+    if getattr(principal, "auth_method", None) == "legacy_public_token":
+        return filter_entitled_rows(principal, rows, source_key="source_system")
+    return rows
+
+
+def _daily_rows_shared(
+    db_url: str,
+    who: Any,
+    principal: Any,
+    date_from: date | None,
+    date_to: date | None,
+    tenors: tuple[str, ...] | None,
+    extra: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """The single-flight read behind :func:`_daily_rows_cached`, before the token's row check."""
 
     cache_key = (
         db_url,
@@ -240,7 +264,7 @@ def _daily_rows_cached(
             cached = _DAILY_ROWS_CACHE.get(cache_key)
             if cached is not None and (now_mono - cached[0]) < _DAILY_ROWS_TTL_SECONDS:
                 return list(cached[1])
-        rows = _daily_rows(who, date_from, date_to, tenors, **extra)
+        rows = _daily_rows(who, date_from, date_to, tenors, entitle=False, **extra)
         with _DAILY_ROWS_GUARD:
             _DAILY_ROWS_CACHE[cache_key] = (_time.monotonic(), list(rows))
             if len(_DAILY_ROWS_CACHE) > 24:
@@ -257,6 +281,8 @@ def _daily_rows(
     date_to: date | None = None,
     tenors: tuple[str, ...] | None = None,
     delivery_months: tuple[date, ...] | None = None,
+    *,
+    entitle: bool = True,
 ) -> list[dict[str, Any]]:
     """Entitled gas-price observations reduced to one close per series per trade date.
 
@@ -267,6 +293,8 @@ def _daily_rows(
     (marks, P&L, exposure) uses those, never ``price``.
 
     ``who`` is an API request or a :class:`~eurogas_nexus.application.caller.Caller`.
+    ``entitle=False`` leaves out the deployment token's row check, for the shared cache only,
+    which runs that check on every call.
 
     Raises:
         ObservationWindowTooLarge: above :data:`MAX_OBSERVATION_ROWS` rows.
@@ -479,6 +507,6 @@ def _daily_rows(
                 }
             )
 
-    if allowed_sources is not None:
+    if allowed_sources is not None or not entitle:
         return rows
     return filter_entitled_rows(principal, rows, source_key="source_system")
