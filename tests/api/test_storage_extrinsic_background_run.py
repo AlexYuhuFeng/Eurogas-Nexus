@@ -386,11 +386,23 @@ def test_every_highs_model_of_a_run_asks_the_thread_setting(desk, monkeypatch):
         asked.append(1)
         return numeric_threads.DEFAULT_NUMERIC_THREADS
 
+    import highspy
+
+    built = []
+    real_highs = highspy.Highs
+
+    def counted_highs(*args, **kwargs):
+        built.append(1)
+        return real_highs(*args, **kwargs)
+
     monkeypatch.setattr(numeric_threads, "highs_threads", setting)
+    monkeypatch.setattr(highspy, "Highs", counted_highs)
     run_id = submit(clients["alice"], valuation(6, 8)).json()["data"]["run_id"]
     assert clients["alice"].get(f"{RUNS}/{run_id}").json()["data"]["status"] == "SUCCEEDED"
-    # Intrinsic, the rolling-intrinsic base solve, and one per path for each later period.
-    assert len(asked) == 2 + rolling_intrinsic_solves(6, 8)
+    # Every HiGHS model the run builds asks the setting once: the intrinsic solve, the
+    # rolling-intrinsic base solve, and the warm-started model the paths re-solve (one per
+    # path and period when the warm model is not in use).
+    assert built and len(asked) == len(built) >= 3
 
 
 _RUN_IN_A_WORKER = """
