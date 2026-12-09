@@ -1,4 +1,4 @@
-"""Migration 0105 on SQLite: the trade's booking state and the stored ETRM bookings."""
+"""Migration 0108 on SQLite: the trade's booking state and the stored ETRM bookings."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ VERSIONS = Path(__file__).resolve().parents[2] / "alembic" / "versions"
 
 def _load():
     spec = importlib.util.spec_from_file_location(
-        "tests.migration_0105", VERSIONS / "0105_trade_booking_state.py")
+        "tests.migration_0108", VERSIONS / "0108_trade_booking_state.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -24,7 +24,7 @@ def test_chain_up_down_and_model_match():
     from eurogas_nexus.db.models import CapturedDealRecord, EtrmBookingRecord
 
     module = _load()
-    assert module.down_revision == "0104_perf_tier1_indexes"
+    assert module.down_revision == "0107_contract_term_bank"
     deals = CapturedDealRecord.__table__
     added = {"booking_state", "etrm_booking_id", "booked_at_utc"}
     engine = create_engine("sqlite+pysqlite:///:memory:", future=True)

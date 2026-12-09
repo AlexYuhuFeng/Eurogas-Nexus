@@ -20,6 +20,11 @@ from eurogas_nexus.db.models.analysis import (
     AnalysisRunRecord,
     GeneratedReportRecord,
 )
+from eurogas_nexus.db.models.beach import (
+    BeachBenchmarkValueRecord,
+    BeachDailyQuantityRecord,
+)
+from eurogas_nexus.db.models.benchmark_methodology import BenchmarkMethodologyRecord
 from eurogas_nexus.db.models.books import TradingBookRecord
 from eurogas_nexus.db.models.capacity_bookings import CapacityBookingRecord
 from eurogas_nexus.db.models.certification import ProviderCertificationRecord
@@ -32,6 +37,7 @@ from eurogas_nexus.db.models.commercial_assumptions import (
     ValuationSnapshotInputRecord,
     ValuationSnapshotRecord,
 )
+from eurogas_nexus.db.models.contract_terms import ContractDocumentRecord, ContractTermRecord
 from eurogas_nexus.db.models.cost_observation import CostObservationRecord
 from eurogas_nexus.db.models.data_platform import AnalysisSnapshotRecord
 from eurogas_nexus.db.models.dataops import (
@@ -414,6 +420,11 @@ __all__ = [
     "LngTerminalTariffRecord",
     "TsoTariffEntryRecord",
     "TariffVersionRecord",
+    "BeachBenchmarkValueRecord",
+    "BeachDailyQuantityRecord",
+    "BenchmarkMethodologyRecord",
+    "ContractDocumentRecord",
+    "ContractTermRecord",
     "CapacityBookingRecord",
     "CapacityNoticeRecord",
     "OptionSettlementRecord",

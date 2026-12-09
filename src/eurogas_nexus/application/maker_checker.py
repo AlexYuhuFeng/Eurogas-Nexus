@@ -360,6 +360,32 @@ def _freight_kind() -> _Kind:
     return _Kind(route_snapshot, apply)
 
 
+def _methodology_kind() -> _Kind:
+    def snapshot(session: Any, series: str, names: list[str]) -> dict | None:
+        from eurogas_nexus.application.benchmark_methodology import methodology_snapshot
+
+        return methodology_snapshot(session, series, names)
+
+    def apply(session: Any, change: Any, approved_by: str, now: datetime) -> None:
+        from eurogas_nexus.application.benchmark_methodology import record_version
+
+        values = dict(change.payload["values"])
+        record_version(
+            session,
+            change.target_key,
+            values,
+            actor=change.proposed_by,
+            reason=change.reason,
+            notice_sha256=change.payload.get("notice_sha256"),
+            model_drafted=bool(change.payload.get("model_drafted")),
+            approved_by=approved_by,
+            change_id=change.change_id,
+            now=now,
+        )
+
+    return _Kind(snapshot, apply)
+
+
 def _kind(kind: str) -> _Kind:
     if kind in _ROW_RECORDS:
         return _row_kind(kind)
@@ -367,6 +393,8 @@ def _kind(kind: str) -> _Kind:
         return _firm_marks_kind()
     if kind == "freight_route":
         return _freight_kind()
+    if kind == "benchmark_methodology":
+        return _methodology_kind()
     raise KeyError(kind)
 
 

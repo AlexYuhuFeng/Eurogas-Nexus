@@ -9,15 +9,15 @@
 
 Expand-only. The downgrade drops the five columns only while no trade has a decision linked or
 a look-alike kept beside it: with any held it refuses, and going back means restoring a verified
-backup. Chained after ``0106_phone_trade_ticket``.
+backup. Chained after ``0109_phone_trade_ticket``.
 """
 
 import sqlalchemy as sa
 
 from alembic import op
 
-revision = "0107_trade_assignment"
-down_revision = "0106_phone_trade_ticket"
+revision = "0110_trade_assignment"
+down_revision = "0109_phone_trade_ticket"
 branch_labels = None
 depends_on = None
 # Reversibility, printed by the gated upgrade (scripts/ops/upgrade_database.py).
@@ -46,7 +46,7 @@ def downgrade() -> None:
         # Offline (``alembic downgrade --sql``) there is no database to count rows in: the
         # script says so, and the guard runs when the downgrade is applied to a live database.
         migration.impl.static_output(
-            "-- 0107_trade_assignment: the downgrade refuses on a live database while a trade "
+            "-- 0110_trade_assignment: the downgrade refuses on a live database while a trade "
             "has a decision linked or a look-alike kept beside it; this offline script cannot "
             "check that."
         )
@@ -71,7 +71,7 @@ def _refusal(bind) -> str | None:
     )).scalar()
     if held:
         return (
-            f"refusing to downgrade below 0107_trade_assignment: {held} trade version(s) have a "
+            f"refusing to downgrade below 0110_trade_assignment: {held} trade version(s) have a "
             "decision linked or a look-alike kept beside them (the earlier version would forget "
             "them); restore a verified backup taken before this revision instead"
         )
