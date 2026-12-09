@@ -141,6 +141,15 @@ _SCRIPT_COMMANDS = {
     ),
 }
 
+# Supplemental / optional public feed runners invoked when explicitly scheduled or triggered
+# outside the baseline customer-image scheduled source registry.
+_SUPPLEMENTAL_SCRIPT_COMMANDS = {
+    "src-gassco": ("ingest_gassco.py", "--commit", "--json"),
+    "src-ecmwf": ("ingest_ecmwf_forecasts.py", "--commit", "--json"),
+    "src-gie-facilities": ("ingest_gie_facilities.py", "--commit", "--json"),
+    "src-lng-tariffs": ("refresh_lng_terminal_tariffs.py", "--commit", "--json"),
+}
+
 
 #: ENTSOG persistence refusals: a row changed in a field a revision may not change, or a
 #: changed value not received after the stored one. A provider revision of a value is
@@ -221,7 +230,9 @@ def run_ingestor_attempt(
     def run(payload: dict, attempt: int) -> IngestionAttemptResult:
         source_id = str(payload.get("source_id") or "")
         source_args = _SOURCE_ARGS.get(source_id)
-        script_command = _SCRIPT_COMMANDS.get(source_id)
+        script_command = _SCRIPT_COMMANDS.get(source_id) or _SUPPLEMENTAL_SCRIPT_COMMANDS.get(
+            source_id
+        )
         if key_check is not None and key_check(source_id) is False:
             emit_event(
                 event="ingestion.attempt.blocked",
@@ -241,6 +252,26 @@ def run_ingestor_attempt(
                 ),
             )
         if not source_args and not script_command:
+            from datetime import timedelta
+
+            from eurogas_nexus.ingestion.enterprise_transport import DEFAULT_CONNECTOR_REGISTRY
+
+            plugin = DEFAULT_CONNECTOR_REGISTRY.get(source_id)
+            if plugin is not None:
+                now_utc = datetime.now(UTC)
+                res = DEFAULT_CONNECTOR_REGISTRY.dispatch(
+                    source_id,
+                    since_utc=now_utc - timedelta(days=1),
+                    until_utc=now_utc,
+                )
+                return IngestionAttemptResult(
+                    succeeded=res.ok,
+                    classification=None if res.ok else FailureCategory.BAD_RESPONSE,
+                    error_message="" if res.ok else f"plugin_connector_failed: {source_id}",
+                    rows_received=res.records_received,
+                    rows_accepted=res.records_normalized,
+                    rows_inserted=res.records_normalized,
+                )
             emit_event(
                 event="ingestion.attempt.unsupported",
                 level="error",
@@ -841,6 +872,7 @@ def _iteration(
                 runner=attempt_runner,
                 limit=run_limit,
                 now_utc=now_utc,
+                commit_per_step=True,
             )
             session.commit()
         # CP-13: ingestions that wrote rows mark their input class pending; a debounced

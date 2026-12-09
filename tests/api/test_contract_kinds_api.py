@@ -152,7 +152,7 @@ def test_refusals_name_the_problem(tmp_path, monkeypatch) -> None:
     client, headers, _url = _client(tmp_path, monkeypatch)
     cases = [
         ({"contract_kind": "SPOT"}, "contract_kind_unknown"),
-        ({"contract_kind": "HUB_TRADE"}, "contract_kind_not_authorable"),
+        ({"contract_kind": "HUB_TRADE", "kind_terms": {"bad": 1}}, "contract_kind_terms_invalid"),
         (
             {
                 "contract_kind": "UPSTREAM_TENDER",

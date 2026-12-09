@@ -75,7 +75,7 @@ OWASP ASVS 5.0, and DORA Art. 28–30) in
 - **S3 (low, customer IT):** gateway SSO trusts headers only with a 32+ character secret;
   the gateway must strip client-supplied identity headers (documented).
 - **S4 (low, product):** WebAuthn/hardware MFA keys, PostgreSQL RLS as a second isolation
-  layer, 90-day privileged API key lifetime cap, and external KMS/Vault integration remain
+  layer, and external KMS/Vault integration remain
   tracked post-beta improvements in [ASVS_CONTROL_MAPPING.md](../security/ASVS_CONTROL_MAPPING.md).
 
 ## 3. Data protection and residency

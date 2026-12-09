@@ -10,13 +10,27 @@ Usage:
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from eurogas_nexus.db.session import resolve_database_url
+
+
+def pg_dump_env(
+    database_url: str, environ: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    """Build subprocess environment for ``pg_dump`` without leaking passwords into argv."""
+
+    env = dict(os.environ if environ is None else environ)
+    parsed = urlparse(database_url)
+    if parsed.password is not None:
+        env["PGPASSWORD"] = unquote(parsed.password)
+    return env
 
 
 def pg_dump_args(database_url: str, output_path: Path) -> list[str]:
@@ -69,17 +83,41 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     print("Running: " + " ".join(command))
-    result = subprocess.run(command, check=False)
+    result = subprocess.run(command, env=pg_dump_env(database_url), check=False)
     if result.returncode != 0:
         print(f"pg_dump failed with exit code {result.returncode}")
         return 1
     print(f"Backup written: {output_path}")
     _record_marker(output_path)
-    print(
-        "Restore (see docs/operations/BACKUP_RESTORE.md): "
-        f"pg_restore --clean --if-exists --dbname=<target> {output_path.name}"
-    )
+    if _timescaledb_active(database_url):
+        print(
+            "Restore (TimescaleDB active — see docs/operations/BACKUP_RESTORE.md#timescaledb): "
+            "run `CREATE EXTENSION IF NOT EXISTS timescaledb; SELECT timescaledb_pre_restore();` "
+            f"before `pg_restore --no-owner --dbname=<target> {output_path.name}` and "
+            "`SELECT timescaledb_post_restore();` after."
+        )
+    else:
+        print(
+            "Restore (see docs/operations/BACKUP_RESTORE.md): "
+            f"pg_restore --clean --if-exists --dbname=<target> {output_path.name}"
+        )
     return 0
+
+
+def _timescaledb_active(database_url: str) -> bool:
+    """Best-effort check whether TimescaleDB hypertables are active on the backed-up DB."""
+
+    try:
+        from eurogas_nexus.db.session import get_engine
+        from eurogas_nexus.db.timescale import engine_state
+
+        engine = get_engine(database_url, one_off=True)
+        try:
+            return engine_state(engine) == "active"
+        finally:
+            engine.dispose()
+    except Exception:  # noqa: BLE001 - best-effort operator hint only
+        return False
 
 
 def _record_marker(output_path: Path) -> None:
