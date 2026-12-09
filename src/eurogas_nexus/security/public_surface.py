@@ -184,6 +184,7 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/market/observations",
         "/api/market/opportunities",
         "/api/market/quotes",
+        "/api/market/quotes/bars",
         # DATA-1: the monthly price strip, live or as known at an instant.
         "/api/market/prices",
         # DATA-1: what changed since a cursor (digests of market events, never values).

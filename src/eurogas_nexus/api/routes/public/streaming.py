@@ -160,20 +160,78 @@ class _RowStream:
         }
         self.last_heartbeat = datetime.now(UTC)
         self.started = False
+        self._push_lock = __import__("threading").Lock()
 
     def _cursor_of(self, row: dict) -> Cursor:
         return _row_cursor(row, self.ts_field, self.pk_field)
 
+    def push_quotes(self, rows: list[dict]) -> list[str]:
+        """Fast-path < 25 ms in-memory quote fanout (entitled + cursor-deduplicated)."""
+
+        if self.topic != "quotes" or not rows:
+            return []
+        from eurogas_nexus.application.projections.market_reads import filter_entitled_rows
+
+        with self._push_lock:
+            fresh: list[dict] = []
+            ordered = sorted(
+                rows,
+                key=lambda r: (
+                    _as_utc(r[self.ts_field])
+                    if isinstance(r.get(self.ts_field), datetime)
+                    else datetime.min.replace(tzinfo=UTC),
+                    str(r.get(self.pk_field) or ""),
+                ),
+            )
+            for row in ordered:
+                rc = self._cursor_of(row)
+                if rc is None:
+                    continue
+                if self.cursor is not None and rc <= self.cursor:
+                    continue
+                fresh.append(row)
+            if not fresh:
+                return []
+            guard = self.guard
+            if guard is None:
+                allowed = fresh
+            else:
+                principal = getattr(guard, "principal", None)
+                if principal is None:
+                    return []
+                allowed = filter_entitled_rows(principal, fresh, source_key="source_system")
+            out = [
+                _sse(
+                    row,
+                    event=self.topic,
+                    event_id=(
+                        _event_id(row.get(self.ts_field), row.get(self.pk_field))
+                        if self.standalone
+                        else None
+                    ),
+                )
+                for row in allowed
+            ]
+            for row in fresh:
+                self.cursor = self._cursor_of(row) or self.cursor
+            return out
+
     def want(self, reads) -> None:
         if isinstance(self.guard, StreamGuard):
             self.guard.want(reads)
-        reads.want(("rows", self.fetch), self.cursor)
+        with self._push_lock:
+            cursor = self.cursor
+        reads.want(("rows", self.fetch), cursor)
         for name, fetch_notices in self.notices:
-            cursor = self.notice_cursors[name]
+            ncursor = self.notice_cursors[name]
             for key in _reads_keys(fetch_notices):
-                reads.want(key, _notice_since(key, cursor, reads))
+                reads.want(key, _notice_since(key, ncursor, reads))
 
     def poll(self, reads) -> tuple[list[str], bool]:
+        with self._push_lock:
+            return self._poll_locked(reads)
+
+    def _poll_locked(self, reads) -> tuple[list[str], bool]:
         self.started = True
         out: list[str] = []
         rows: list[dict] = []
@@ -978,6 +1036,7 @@ class _LiveStream:
         self.jobs_since = start
         self.last_heartbeat = datetime.now(UTC)
         self.started = False
+        self._push_lock = __import__("threading").Lock()
         # With ``opportunities``, the opportunity engine's own events ride on this connection
         # too (what ``/api/stream/opportunities`` sends), from the stream's start (a resumed
         # stream from where it left off), filtered by the opportunity read rule of this
@@ -1002,12 +1061,74 @@ class _LiveStream:
     def event_id(self) -> str:
         return _live_event_id(min(self.cursors.values(), default=datetime.now(UTC)), self.outbox)
 
+    def push_quotes(self, rows: list[dict]) -> list[str]:
+        """Fast-path < 25 ms prices change push carrying compact quote deltas."""
+
+        if "prices" not in self.notice_topics or not rows:
+            return []
+        from eurogas_nexus.application.projections.market_reads import filter_entitled_rows
+
+        with self._push_lock:
+            current_cursor = self.cursors.get("prices")
+            fresh = []
+            latest_ts = current_cursor
+            for row in rows:
+                obs = row.get("observed_at_utc")
+                if not isinstance(obs, datetime):
+                    continue
+                obs_utc = _as_utc(obs)
+                if current_cursor is not None and obs_utc <= current_cursor:
+                    continue
+                fresh.append(row)
+                if latest_ts is None or obs_utc > latest_ts:
+                    latest_ts = obs_utc
+            if not fresh or latest_ts is None:
+                return []
+            principal = self._principal()
+            allowed = (
+                fresh
+                if principal is None
+                else filter_entitled_rows(principal, fresh, source_key="source_system")
+            )
+            self.cursors["prices"] = latest_ts
+            if not allowed:
+                return []
+            event_id = self.event_id()
+            deltas = [
+                {
+                    "quote_id": r.get("quote_id"),
+                    "hub": r.get("hub"),
+                    "product": r.get("product"),
+                    "bid_price": r.get("bid_price"),
+                    "ask_price": r.get("ask_price"),
+                    "last_price": r.get("last_price"),
+                    "currency": r.get("currency"),
+                    "source_system": r.get("source_system"),
+                    "observed_at_utc": r.get("observed_at_utc"),
+                }
+                for r in allowed[:50]
+            ]
+            return [
+                _sse(
+                    {
+                        "topic": "prices",
+                        "changed_at": latest_ts,
+                        "event_id": event_id,
+                        "quotes": deltas,
+                    },
+                    event="change",
+                    event_id=event_id,
+                )
+            ]
+
     def want(self, reads) -> None:
         from eurogas_nexus.application.live_topics import OUTBOX_TOPICS, want_topics
 
         if isinstance(self.guard, StreamGuard):
             self.guard.want(reads)
-        want_topics(reads, self.notice_topics, self.cursors)
+        with self._push_lock:
+            cursors_snapshot = dict(self.cursors)
+        want_topics(reads, self.notice_topics, cursors_snapshot)
         kinds = [kind for kind, topic in OUTBOX_TOPICS.items() if topic in self.notice_topics]
         if kinds:
             reads.want_outbox(self.outbox, kinds)
@@ -1017,6 +1138,10 @@ class _LiveStream:
             self.opportunities.want(reads)
 
     def poll(self, reads) -> tuple[list[str], bool]:
+        with self._push_lock:
+            return self._poll_locked(reads)
+
+    def _poll_locked(self, reads) -> tuple[list[str], bool]:
         from eurogas_nexus.application.live_topics import (
             job_events,
             outbox_changes,

@@ -213,12 +213,16 @@ def ingest_market_ticks(body: TickBatch, request: Request) -> dict:
             trades_count=len(body.trades),
         )
         session.commit()
-    # Immediately wake live quote streams across this worker and Valkey siblings.
+    # Push committed quotes directly to open streams in < 25 ms (+ Valkey PubSub fanout)
+    # and wake the poller for non-quote listeners (e.g. trade prints / alerts).
     try:
         from eurogas_nexus.api.stream_hub import get_hub
 
-        get_hub().poll_soon()
-    except Exception:  # noqa: BLE001 - stream wake must never fail tick ingestion
+        hub = get_hub()
+        if result.quote_rows:
+            hub.publish_quotes(list(result.quote_rows))
+        hub.poll_soon()
+    except Exception:  # noqa: BLE001 - stream push must never fail tick ingestion
         pass
     return _env(result.as_dict())
 

@@ -74,10 +74,13 @@ class HubStats:
     failed_polls: int = 0
     slow_consumers_ended: int = 0
     poll_seconds_total: float = 0.0
+    pushed_quotes: int = 0
 
 
 #: Valkey PubSub channel for cross-worker wake (prefixed ``egn:`` by shared_cache).
 STREAM_WAKE_CHANNEL = "stream:wake"
+#: Valkey PubSub channel for sub-25 ms cross-worker live quote fanout (prefixed ``egn:``).
+STREAM_QUOTES_CHANNEL = "stream:quotes"
 #: Backoff before re-subscribing to Valkey PubSub after a transient disconnect.
 PUBSUB_RECONNECT_SECONDS = 5.0
 
@@ -150,6 +153,74 @@ class StreamHub:
         if cache.shared and hasattr(cache, "publish"):
             cache.publish(STREAM_WAKE_CHANNEL, str(self._pid).encode())
 
+    def publish_quotes(
+        self, quote_rows: list[dict[str, Any]], *, broadcast: bool = True
+    ) -> int:
+        """Push committed quote rows directly to open streams in < 25 ms (zero DB poll lag).
+
+        Fans out in-memory to every subscribed quote/live stream (applying each stream's
+        entitlement guard and advancing its cursor so the next DB poll never duplicates rows).
+        When Valkey is configured and ``broadcast=True``, also publishes the batch on
+        ``egn:stream:quotes`` so sibling API workers deliver the same sub-25 ms push.
+        """
+
+        if not quote_rows:
+            return 0
+        if broadcast:
+            self._broadcast_quotes(quote_rows)
+        with self._lock:
+            subs = [sub for sub in self._subs if not sub.closed]
+        delivered = 0
+        for sub in subs:
+            pusher = getattr(sub.state, "push_quotes", None)
+            if not callable(pusher):
+                continue
+            try:
+                chunks = pusher(quote_rows)
+            except Exception:  # noqa: BLE001 - never break publisher on one bad subscriber
+                logger.debug("quote push failed for subscriber", exc_info=True)
+                continue
+            if not chunks:
+                continue
+            delivered += len(chunks)
+            try:
+                if sub.queue.qsize() >= MAX_PENDING_BATCHES:
+                    self.stats.slow_consumers_ended += 1
+                    self.unsubscribe(sub)
+                    sub.loop.call_soon_threadsafe(sub.queue.put_nowait, ([], True))
+                else:
+                    sub.loop.call_soon_threadsafe(sub.queue.put_nowait, (chunks, False))
+            except RuntimeError:
+                self.unsubscribe(sub)
+        if delivered:
+            self.stats.pushed_quotes += delivered
+        return delivered
+
+    def _broadcast_quotes(self, quote_rows: list[dict[str, Any]]) -> None:
+        import json
+        from datetime import datetime
+
+        from eurogas_nexus.core.shared_cache import shared_cache
+
+        cache = shared_cache()
+        if not (cache.shared and hasattr(cache, "publish")):
+            return
+
+        def _encode(val: Any) -> str:
+            if isinstance(val, datetime):
+                return val.isoformat()
+            return str(val)
+
+        try:
+            payload = json.dumps(
+                {"pid": self._pid, "quotes": quote_rows},
+                separators=(",", ":"),
+                default=_encode,
+            ).encode("utf-8")
+            cache.publish(STREAM_QUOTES_CHANNEL, payload)
+        except Exception:  # noqa: BLE001 - best-effort cross-worker fanout
+            return
+
     def unsubscribe(self, sub: Subscription) -> None:
         with self._lock:
             self._subs.discard(sub)
@@ -197,22 +268,52 @@ class StreamHub:
                     self._pubsub_thread.start()
 
     def _listen_wake(self) -> None:
-        """Listen for cross-worker Valkey wake tokens; polling stays authoritative on outage."""
-        from eurogas_nexus.core.shared_cache import shared_cache
+        """Listen for cross-worker Valkey wake and live-quote PubSub events."""
+        import json
+        from datetime import UTC, datetime
 
+        from eurogas_nexus.core.shared_cache import KEY_PREFIX, shared_cache
+
+        quotes_channel_bytes = (KEY_PREFIX + STREAM_QUOTES_CHANNEL).encode("utf-8")
         while True:
             cache = shared_cache()
             if not cache.shared or not hasattr(cache, "open_pubsub"):
                 return
             pubsub = None
             try:
-                pubsub = cache.open_pubsub(STREAM_WAKE_CHANNEL)
+                pubsub = cache.open_pubsub(STREAM_WAKE_CHANNEL, STREAM_QUOTES_CHANNEL)
                 while True:
                     message = pubsub.get_message(timeout=1.0)
-                    if message and message.get("type") == "message":
-                        data = message.get("data")
-                        if data != str(self._pid).encode():
+                    if not (message and message.get("type") == "message"):
+                        continue
+                    channel = message.get("channel")
+                    data = message.get("data")
+                    if channel == quotes_channel_bytes or channel == (
+                        KEY_PREFIX + STREAM_QUOTES_CHANNEL
+                    ):
+                        try:
+                            parsed = json.loads(
+                                data.decode("utf-8") if isinstance(data, bytes) else str(data)
+                            )
+                            if parsed.get("pid") == self._pid:
+                                continue
+                            rows = parsed.get("quotes") or []
+                            for row in rows:
+                                for field in ("observed_at_utc", "received_at_utc"):
+                                    raw = row.get(field)
+                                    if isinstance(raw, str):
+                                        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                                        row[field] = (
+                                            dt.replace(tzinfo=UTC)
+                                            if dt.tzinfo is None
+                                            else dt.astimezone(UTC)
+                                        )
+                            if rows:
+                                self.publish_quotes(rows, broadcast=False)
+                        except Exception:  # noqa: BLE001 - fall back to poll on malformed event
                             self.poll_soon(broadcast=False)
+                    elif data != str(self._pid).encode():
+                        self.poll_soon(broadcast=False)
             except Exception:  # noqa: BLE001 - best-effort wake only; polling stays authoritative
                 time.sleep(PUBSUB_RECONNECT_SECONDS)
             finally:

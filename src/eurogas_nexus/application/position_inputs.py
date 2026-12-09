@@ -28,6 +28,21 @@ _SHARED_POSITION_SNAPSHOT: ContextVar[dict[Any, Any] | None] = ContextVar(
     "shared_position_snapshot", default=None
 )
 
+# Materialized intraday book snapshot cache for PostgreSQL deployments (30 s TTL,
+# immediately invalidated on deal capture/write via ``invalidate_book_snapshot_cache``).
+# Bypassed on SQLite so unit/API tests always observe writes synchronously.
+_BOOK_SNAPSHOT_TTL_SECONDS = 30.0
+_BOOK_SNAPSHOT_MAX = 32
+_BOOK_SNAPSHOT_GUARD = __import__("threading").Lock()
+_BOOK_SNAPSHOT_CACHE: dict[tuple[Any, ...], tuple[float, tuple[Any, ...]]] = {}
+
+
+def invalidate_book_snapshot_cache() -> None:
+    """Clear the materialized intraday PostgreSQL book snapshot cache immediately."""
+
+    with _BOOK_SNAPSHOT_GUARD:
+        _BOOK_SNAPSHOT_CACHE.clear()
+
 
 @contextmanager
 def shared_position_snapshot():
@@ -946,21 +961,36 @@ def ladder_inputs(
     caller = caller_of(who)
     legs: list[PositionLeg] = []
     warnings: list[str] = []
+    import time as _time
+
     from eurogas_nexus.db.models.route_cost import UpstreamResourceContractRecord
-    from eurogas_nexus.db.session import get_session_factory
+    from eurogas_nexus.db.session import get_session_factory, resolve_database_url
 
     shared = _SHARED_POSITION_SNAPSHOT.get()
-    base_key = (
-        "base",
-        caller.principal_id,
-        tuple(sorted(str(s) for s in (getattr(caller.principal, "data_scopes", ()) or ()))),
-    )
+    scopes_key = tuple(sorted(str(s) for s in (getattr(caller.principal, "data_scopes", ()) or ())))
+    base_key = ("base", caller.principal_id, scopes_key)
     cap_key = ("captured", caller.principal_id, today, horizon_start)
+    db_url = resolve_database_url() or ""
+    use_pg_book_cache = db_url.startswith("postgresql")
+    pg_snap_key = (db_url, caller.principal_id, scopes_key, today, horizon_start)
+
+    pg_hit = None
+    if shared is None and use_pg_book_cache:
+        now_mono = _time.monotonic()
+        with _BOOK_SNAPSHOT_GUARD:
+            cached_snap = _BOOK_SNAPSHOT_CACHE.get(pg_snap_key)
+            if cached_snap is not None and (now_mono - cached_snap[0]) < _BOOK_SNAPSHOT_TTL_SECONDS:
+                pg_hit = cached_snap[1]
+
     if shared is not None and base_key in shared and cap_key in shared:
         contracts, books, order_books, identity, eur_rates, base_orders = shared[base_key]
         orders = list(base_orders)
         order_books = dict(order_books)
         captured = shared[cap_key]
+    elif pg_hit is not None:
+        contracts, books, base_order_books, identity, eur_rates, base_orders, captured = pg_hit
+        orders = list(base_orders)
+        order_books = dict(base_order_books)
     else:
         with get_session_factory()() as session:
             from eurogas_nexus.application.captured_position import captured_book
@@ -1007,6 +1037,23 @@ def ladder_inputs(
             if shared is not None:
                 session.expunge_all()
                 shared[cap_key] = captured
+            elif use_pg_book_cache:
+                session.expunge_all()
+                with _BOOK_SNAPSHOT_GUARD:
+                    _BOOK_SNAPSHOT_CACHE[pg_snap_key] = (
+                        _time.monotonic(),
+                        (
+                            contracts,
+                            books,
+                            dict(order_books),
+                            identity,
+                            eur_rates,
+                            list(orders),
+                            captured,
+                        ),
+                    )
+                    if len(_BOOK_SNAPSHOT_CACHE) > _BOOK_SNAPSHOT_MAX:
+                        _BOOK_SNAPSHOT_CACHE.pop(next(iter(_BOOK_SNAPSHOT_CACHE)), None)
     if captured.suppressed:
         orders = [o for o in orders if o.order_observation_id not in captured.suppressed]
     orders = [*orders, *captured.orders]

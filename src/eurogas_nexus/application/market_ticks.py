@@ -50,6 +50,7 @@ _SESSION_PRICE_FIELDS = ("open", "high", "low", "vwap", "settlement", "prior_set
 class TickBatchResult:
     quotes: int
     trades: int
+    quote_rows: tuple[dict[str, Any], ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
         return {"quotes": self.quotes, "trades": self.trades}
@@ -510,4 +511,4 @@ def ingest_ticks(
             if fresh_quotes:
                 session.execute(insert(MarketQuoteRecord), fresh_quotes)
     session.flush()
-    return TickBatchResult(len(quote_rows), len(trade_rows))
+    return TickBatchResult(len(quote_rows), len(trade_rows), tuple(quote_rows))
