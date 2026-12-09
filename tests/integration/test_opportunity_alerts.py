@@ -1,7 +1,7 @@
 """M7 (b): new-engine opportunities raise alerts, are withdrawn when no longer viable, are routed
 to their owner and notify once.
 
-See docs/engineering/Commercial-Intelligence-V3/15_LIVE_PIPELINE_AND_LATENCY_BUDGET.md.
+See the live-pipeline latency budget.
 """
 
 from __future__ import annotations

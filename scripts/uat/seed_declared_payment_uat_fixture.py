@@ -57,8 +57,7 @@ message). Configuration and target guards run before any write.
 
 Honest limits: seeded rows are synthetic evidence for visual inspection only.
 EN/ZH parity, desktop/mobile viewports and real-browser rendering remain
-separate, human-run gates - see
-``docs/uat/DECLARED_PAYMENT_VISUAL_ACCEPTANCE.md``.
+separate, human-run gates.
 """
 
 from __future__ import annotations
@@ -507,7 +506,7 @@ def _seed(engine: Engine, session_factory, database_name: str) -> int:
     )
     print(
         "Seeding is not UI acceptance: the EN/ZH and desktop/mobile real-browser checks remain"
-        " open - see docs/uat/DECLARED_PAYMENT_VISUAL_ACCEPTANCE.md."
+        " open (human-run)."
     )
     return EXIT_SEEDED
 

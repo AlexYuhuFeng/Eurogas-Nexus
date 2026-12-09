@@ -44,8 +44,8 @@ def test_an_index_priced_purchase_has_volume_but_no_flat_price_exposure():
     assert row.hedge_ratio is None  # nothing to hedge, not "0 % hedged"
     data = ladder_report([_indexed()], horizon_start=DEC, horizon_end=DEC_END).as_dict()
     assert data["rows"][0]["price_exposure_mwh"] == 0
-    assert data["totals"]["price_exposure_mwh"] == 0
-    assert data["totals"]["net_mwh"] == 31_000
+    assert data["rows"][0]["net_mwh"] == 31_000
+    assert data["totals"]["index_mwh"] == -31_000
 
 
 def test_selling_futures_against_an_indexed_purchase_is_an_open_short():

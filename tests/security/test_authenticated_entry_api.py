@@ -181,7 +181,7 @@ def test_dev_login_is_absent_from_non_development_profiles(
 
     response = client.post(
         DEV_LOGIN_PATH,
-        json={"username": "whoever", "password": "whatever"},
+        json={"username": "whoever", "password": "whatever"},  # secret-scan: allow
     )
 
     assert response.status_code == 404
@@ -215,7 +215,7 @@ def test_dev_login_is_disabled_when_credentials_are_unconfigured(env_db) -> None
 
     response = client.post(
         DEV_LOGIN_PATH,
-        json={"username": "whoever", "password": "whatever"},
+        json={"username": "whoever", "password": "whatever"},  # secret-scan: allow
     )
 
     assert response.status_code == 503

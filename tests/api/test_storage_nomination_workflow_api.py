@@ -41,6 +41,41 @@ def test_storage_dispatch_endpoint_returns_assessment() -> None:
     assert payload["meta"]["research_only"] is True
 
 
+def test_an_unsolved_storage_dispatch_has_no_objective(monkeypatch) -> None:
+    """Audit EN-13: a run stopped at the solver's time limit returns no objective and no
+    ending inventory (null), never 0 GBP, beside its status and warning."""
+
+    from eurogas_nexus.optimization import storage as storage_module
+
+    monkeypatch.setattr(storage_module, "STORAGE_TIME_LIMIT_SECONDS", 0.0)
+    prices = [-60 + (index * 37 % 59) for index in range(400)]
+    response = _client().post(
+        "/api/optimization/storage-dispatch",
+        json={
+            "facility": {
+                "initial_inventory_mwh": 2,
+                "minimum_inventory_mwh": 0,
+                "maximum_inventory_mwh": 8,
+                "maximum_injection_mwh": 2,
+                "maximum_withdrawal_mwh": 2,
+                "injection_efficiency": 0.5,
+                "withdrawal_efficiency": 0.5,
+            },
+            "periods": [
+                {"period_id": f"p{index:03d}", "market_price_gbp_mwh": price}
+                for index, price in enumerate(prices)
+            ],
+        },
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["status"] == "time_limit_reached"
+    assert "SOLVER_TIME_LIMIT_REACHED" in data["warnings"]
+    assert data["decisions"] == []
+    assert data["objective_value_gbp"] is None
+    assert data["terminal_inventory_mwh"] is None
+
+
 def test_nomination_window_endpoint_returns_assessment_only() -> None:
     response = _client().post(
         "/api/optimization/nomination-window",

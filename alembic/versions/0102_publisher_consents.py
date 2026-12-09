@@ -7,7 +7,10 @@
   ``site_refuses``), the count of failed checks in a row and the time before which the next
   check waits (back-off on errors, a publisher's ``Retry-After``).
 
-Expand-only; the downgrade drops the table and the two columns. It leaves the widened state
+Expand-only. The downgrade drops the table and the two columns only while no consent state is
+recorded: a withdrawal forgotten by a downgrade would let the product fetch a withdrawn
+publisher again, so with rows held it refuses and going back means restoring a verified
+backup. It leaves the widened state
 check in place (no row is rewritten in a migration); code of the earlier version never writes
 the three new states. Chained after ``0101_regas_auction_cases``.
 """
@@ -21,12 +24,13 @@ down_revision = "0101_regas_auction_cases"
 branch_labels = None
 depends_on = None
 # Reversibility, printed by the gated upgrade (scripts/ops/upgrade_database.py).
-reversibility = "reversible"
+reversibility = "conditional"
 reversibility_note = (
-    "The downgrade forgets which consents an administrator withdrew (the audit log keeps the "
-    "withdrawal) and the failure count of each watched publication; consented publications "
-    "would be fetched again after a downgrade, so withdraw them again or switch the watch off "
-    "(EUROGAS_NEXUS_PUBLICATION_WATCH=off) first."
+    "The downgrade refuses while any publisher consent withdrawal or restoration is recorded, "
+    "or a watched publication is stopped because consent was withdrawn or the site refuses: "
+    "going back would let the product fetch them again. Going back then means "
+    "restoring a verified backup taken before this revision. With no consent state recorded "
+    "the downgrade drops the table and forgets each watched publication's failure count."
 )
 
 _EARLIER_STATES = ("'current', 'needs_confirmation', 'unreachable', 'never_fetched', "
@@ -58,7 +62,45 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    migration = op.get_context()
+    if migration.as_sql:
+        # Offline (``alembic downgrade --sql``) there is no database to count rows in: the
+        # script says so, and the guard runs when the downgrade is applied to a live database.
+        migration.impl.static_output(
+            "-- 0102_publisher_consents: the downgrade refuses on a live database while consent "
+            "states or refusing publications are held; this offline script cannot check that."
+        )
+    else:
+        refusal = _refusal(op.get_bind())
+        if refusal:
+            raise RuntimeError(refusal)
     with op.batch_alter_table("watched_publications") as batch:
         batch.drop_column("next_check_at_utc")
         batch.drop_column("consecutive_failures")
     op.drop_table("publisher_consent_states")
+
+
+def _refusal(bind) -> str | None:
+    """Why the downgrade must not run on this database, or None."""
+
+    held = bind.execute(sa.text("SELECT count(*) FROM publisher_consent_states")).scalar()
+    if held:
+        return (
+            f"refusing to downgrade below 0102_publisher_consents: {held} publisher consent "
+            "state(s) are recorded (withdrawals would be forgotten and fetching resume); "
+            "restore a verified backup taken before this revision instead"
+        )
+    # A publication stopped because consent was withdrawn or the site refuses: the earlier
+    # version knows neither state and would fetch it again.
+    refusing = bind.execute(sa.text(
+        "SELECT count(*) FROM watched_publications "
+        "WHERE state IN ('consent_withdrawn', 'site_refuses')"
+    )).scalar()
+    if refusing:
+        return (
+            f"refusing to downgrade below 0102_publisher_consents: {refusing} watched "
+            "publication(s) are stopped because consent was withdrawn or the site refuses "
+            "(the earlier version would fetch them again); restore a verified backup taken "
+            "before this revision instead"
+        )
+    return None

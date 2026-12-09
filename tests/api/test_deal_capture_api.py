@@ -92,9 +92,10 @@ def test_repeated_exports_are_recognised_and_corrections_keep_history(desk):
     data = first.json()["data"]
     assert data["format"] == "ice_deal_report"  # recognised by its headers
     assert data["verified"] is False and "unverified" in data["provenance"]
-    assert data["counts"] == {"rows": 4, "new": 3, "amended": 0, "cancelled": 0,
-                              "duplicate": 0, "unreadable": 1}
-    assert data["problems"][0]["line"] == 4 and data["problems"][0]["code"] == "hub_unknown"
+    # Henry Hub is written by its name and sized in MMBtu: both are read (audit EN-12).
+    assert data["counts"] == {"rows": 4, "new": 4, "amended": 0, "cancelled": 0,
+                              "duplicate": 0, "unreadable": 0}
+    assert data["problems"] == []
 
     again = _import(client, who["trader.a"], "ice_deal_report_day1_rerun.csv").json()["data"]
     assert again["counts"] == {"rows": 4, "new": 1, "amended": 1, "cancelled": 1,
@@ -120,15 +121,18 @@ def test_repeated_exports_are_recognised_and_corrections_keep_history(desk):
     blotter = client.get("/api/desk/deals", params={"day": DAY.isoformat()},
                          headers=who["trader.a"]).json()["data"]
     by_key = {row["deal_key"]: row for row in blotter["deals"]}
-    assert set(by_key) == {"ICE:9100001", "ICE:9100002", "ICE:9100004", "ICE:9100005"}
+    assert set(by_key) == {"ICE:9100001", "ICE:9100002", "ICE:9100003", "ICE:9100004",
+                           "ICE:9100005"}
+    henry = by_key["ICE:9100003"]
+    assert (henry["hub"], henry["volume_unit"], henry["total_mwh"]) == ("HH", "MMBtu",
+                                                                        "2930.710702")
+    assert (henry["price"], henry["price_unit"]) == ("4.1", "USD/MMBtu")  # its native price
     assert by_key["ICE:9100002"]["versions"] == 2
     assert by_key["ICE:9100001"]["source"] == {"kind": "file",
                                                "file_name": "ice_deal_report_day1.csv",
                                                "line": 2}
     assert by_key["ICE:9100005"]["instrument"] == "option"
-    # The unread row is shown, not dropped, once (the rerun did not repeat it).
-    assert [p["line"] for p in blotter["unreadable"]] == [4]
-    assert blotter["unreadable"][0]["raw"].startswith("9100003")
+    assert blotter["unreadable"] == []
     ttf_dec = next(t for t in blotter["totals"] if t["hub"] == "TTF" and t["product"] == "Dec-26")
     assert ttf_dec["buy_mwh"] == "3720" and ttf_dec["net_mwh"] == "3720"
     assert ttf_dec["avg_buy_price"] == "31.25"
@@ -156,6 +160,11 @@ def test_eex_export_is_read_from_its_product_ids_and_unread_rows_are_reported(de
     assert data["counts"]["new"] == 2 and data["counts"]["unreadable"] == 2
     codes = sorted(p["code"] for p in data["problems"])
     assert codes == ["hub_unknown", "number_invalid"]
+    # The EEX export states no price unit: each deal says it was read as the hub's quote.
+    assert all(deal["notes"] == [{"code": "price_unit_assumed", "value": "EUR/MWh",
+                                  "text": "price unit not stated: read as EUR/MWh, the hub's "
+                                          "quote"}] for deal in data["deals"])
+    assert any("stated no price unit" in w for w in response.json()["meta"]["warnings"])
     rows = client.get("/api/desk/deals", params={"day": DAY.isoformat(), "venue": "EEX"},
                       headers=who["trader.a"]).json()["data"]["deals"]
     assert {(r["product"], r["total_mwh"]) for r in rows} == {("Dec-26", "7440"),
@@ -219,7 +228,7 @@ def test_etrm_sheet_follows_the_layout_file(desk, tmp_path, monkeypatch):
     assert lines[1].startswith("26/11/2026,")
     assert (",9100001,ICE,trader.a,desk-a,ICE,Buy,TTF,Dec-26,01/12/2026,31/12/2026,5.000,MW,"
             in lines[1])
-    assert len(lines) == 4  # header + three live deals
+    assert len(lines) == 5  # header + four live deals
     xlsx = client.get("/api/desk/deals/etrm-sheet", params={"day": DAY.isoformat()},
                       headers=who["trader.a"])
     assert xlsx.status_code == 200
@@ -261,6 +270,7 @@ def test_end_of_day_check_lists_every_difference_and_the_close_needs_each_acknow
     assert kinds == [
         ("missing_in_capture", "E-9"),
         ("missing_in_etrm", "BROKER:B-2611-02"),
+        ("missing_in_etrm", "ICE:9100003"),
         ("missing_in_etrm", "ICE:9100004"),
         ("volume", "BROKER:B-2611-01"),
     ]
@@ -273,7 +283,7 @@ def test_end_of_day_check_lists_every_difference_and_the_close_needs_each_acknow
         "day": DAY.isoformat(), "etrm_file_name": "etrm.csv", "etrm_csv": etrm.decode(),
         "acknowledgements": {data["differences"][0]["id"]: "ok"}}, headers=who["trader.a"])
     assert refused.status_code == 409
-    assert len(refused.json()["detail"]["missing"]) == 3
+    assert len(refused.json()["detail"]["missing"]) == 4
 
     acks = {d["id"]: f"seen: {d['kind']}" for d in data["differences"]}
     closed = client.post("/api/desk/deals/close", json={
@@ -285,17 +295,18 @@ def test_end_of_day_check_lists_every_difference_and_the_close_needs_each_acknow
     status = client.get("/api/desk/deals", params={"day": DAY.isoformat()},
                         headers=who["trader.a"]).json()["data"]["status"]
     assert status["closed"] is True and status["label"] is None
-    assert status["closes"][0]["differences"] == 4
+    assert status["closes"][0]["differences"] == 5
     with Session(engine) as session:
         events = [row for row in session.query(AuditEventRecord).all()
                   if row.action == "deals.day.close"]
         assert len(events) == 1 and events[0].principal == "trader.a"
-        assert "4 difference(s) acknowledged" in events[0].detail
+        assert "5 difference(s) acknowledged" in events[0].detail
 
 
 def test_daily_pack_in_both_languages_says_what_failed_at_the_top(desk):
     _engine, who, client = desk
     _import(client, who["head"], "ice_deal_report_day1.csv")
+    _import(client, who["head"], "eex_trades_day1.csv")  # two rows it cannot read
     for language, estimate, title in (("en", "Desk estimate, before ETRM close",
                                        "Daily management summary"),
                                       ("zh-CN", "交易台估算", "每日管理摘要")):
@@ -315,8 +326,8 @@ def test_daily_pack_in_both_languages_says_what_failed_at_the_top(desk):
             names = archive.read("xl/workbook.xml").decode()
             first = archive.read("xl/worksheets/sheet1.xml").decode()
         assert ("Volume traded today" in names) if language == "en" else ("成交量" in names)
-        assert ("1 row(s) of the exchange files could not be read" in first
-                if language == "en" else "1 行无法读取" in first)
+        assert ("2 row(s) of the exchange files could not be read" in first
+                if language == "en" else "2 行无法读取" in first)
     risk = client.get("/api/desk/deals/pack", params={
         "day": DAY.isoformat(), "kind": "risk", "language": "en", "format": "pdf"},
         headers=who["head"])
@@ -327,6 +338,18 @@ def test_daily_pack_in_both_languages_says_what_failed_at_the_top(desk):
         assert heading in text
     assert "no mandate recorded for this trader" in text
     assert "option: the mandate allows no options" not in text  # no option on day 1
+    # Every reason reads in full and in the pack's language (audit EN-10).
+    assert "no mark held for a delivery month" in text and "no_ma" not in text
+    assert "'ZZZM' is not a gas hub" in text and "Hub Period Reason" in text
+    zh = client.get("/api/desk/deals/pack", params={
+        "day": DAY.isoformat(), "kind": "risk", "language": "zh-CN", "format": "pdf"},
+        headers=who["head"])
+    zh_text = "".join(page.extract_text() for page in pypdf.PdfReader(
+        io.BytesIO(zh.content)).pages)
+    assert "交割月无标记价格" in zh_text and "no_mark" not in zh_text
+    assert "不是天然气枢纽：ZZZM" in zh_text and "is not a gas hub" not in zh_text
+    assert "决策支持" in zh_text and "Decision support" not in zh_text
+    assert "·" not in zh_text
     viewer = client.get("/api/desk/deals/pack", params={"kind": "risk"}, headers=who["viewer"])
     assert viewer.status_code == 403
 
@@ -428,7 +451,11 @@ def test_day_pnl_uses_the_ladder_marks_and_carries_values_from_close_to_close(de
     ttf = next(row for row in day1["by_trader_hub"] if row["hub"] == "TTF")
     # (32.00 - 31.25) x 3,720 = 2,790; the Cal-27 sale has no mark: listed, not counted.
     assert ttf["day"] == "2790" and ttf["mtd"] == "2790" and ttf["ytd"] == "2790"
-    assert {item["deal_key"] for item in day1["not_valued"]} == {"ICE:9100002", "ICE:9100004"}
+    not_valued = {item["deal_key"]: item for item in day1["not_valued"]}
+    assert set(not_valued) == {"ICE:9100002", "ICE:9100003", "ICE:9100004"}
+    # The Henry Hub deal is priced in USD and nothing marks HH: unvalued, never a EUR figure.
+    assert not_valued["ICE:9100003"]["reason"] == "no_mark"
+    assert all(row["hub"] != "HH" for row in day1["by_trader_hub"])
     etrm = ("trade_id,book_id,hub,side,delivery_start,delivery_end,quantity,quantity_unit,"
             "price,price_unit\n")
     row = "E-1,desk-a,TTF,BUY,2026-12-01,2026-12-31,5,MW,31.25,EUR/MWh\n"

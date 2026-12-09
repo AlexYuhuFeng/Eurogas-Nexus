@@ -1,6 +1,6 @@
 /**
  * Icon (UX R9): the one way to draw an icon. One licensed set, Lucide (ISC; the icons derived
- * from Feather are MIT; THIRD_PARTY_NOTICES.md and docs/legal/DEPENDENCY_LICENSE_REVIEW.md),
+ * from Feather are MIT; the release notices and docs/legal/DEPENDENCY_LICENSE_REVIEW.md),
  * drawn at the design system's sizes and stroke, always hidden from assistive technology: the
  * control or the text beside it carries the name (the UI constitution bans mystery icons).
  *

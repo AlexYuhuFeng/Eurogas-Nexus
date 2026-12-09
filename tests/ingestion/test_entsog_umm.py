@@ -163,7 +163,7 @@ def test_script_dry_run_commit_and_operator_quarantine(tmp_path, monkeypatch, ca
     monkeypatch.setenv("RUNTIME_STORE_DATABASE_URL", url)
     module = _script()
 
-    assert module.main(["--days", "7", "--json"], client=_client([])) == 0
+    assert module.main(["--days", "7", "--json"], client=_client([]), now=NOW) == 0
     dry = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     # NaTran's message has no version flagged latest in the feed: held back, not stored.
     assert dry["sources"]["entsog_umm"]["records"] == 6
@@ -173,7 +173,7 @@ def test_script_dry_run_commit_and_operator_quarantine(tmp_path, monkeypatch, ca
         ("25102721X-FR-A-A0A0A-S001", "latest_version_not_published")
     ]
 
-    assert module.main(["--days", "7", "--commit", "--json"], client=_client([])) == 0
+    assert module.main(["--days", "7", "--commit", "--json"], client=_client([]), now=NOW) == 0
     report = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert report["ok"] is True and report["sources"]["entsog_umm"]["inserted"] == 6
     assert report["citation"].startswith("ENTSOG TP [")
@@ -196,7 +196,7 @@ def test_script_dry_run_commit_and_operator_quarantine(tmp_path, monkeypatch, ca
                 created_at_utc=NOW,
             ))
         session.commit()
-    assert module.main(["--days", "7", "--json"], client=_client([])) == 0
+    assert module.main(["--days", "7", "--json"], client=_client([]), now=NOW) == 0
     held = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert {
         item["detail"] for item in held["quarantined"] if item["reason"] == "unresolved_operator"

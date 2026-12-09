@@ -43,15 +43,13 @@ Ontology reuse and boundary (no lossy conversion):
   deliberately *not* used for the arithmetic contract: their magnitude/rate
   fields are ``float``, which would be a lossy conversion for exact ``Decimal``
   cash arithmetic. Reconciling that boundary belongs to the later audited API
-  integration (see ``docs/architecture/CASH_VALUATION_CAPABILITY.md``).
+  integration.
 
-Compact sources and docs:
-- capability doc: ``docs/architecture/CASH_VALUATION_CAPABILITY.md``;
+Compact sources:
 - action mapping: ``ActionKind.COMPUTE_CASH_FLOW`` (ANALYTICAL) in
   ``domain/ontology/actions.py``;
 - peer research services: ``domain/research/netback.py`` and
-  ``domain/research/route_cost.py``;
-- ownership row: ``docs/architecture/MODULE_OWNERSHIP_MATRIX.md``.
+  ``domain/research/route_cost.py``.
 """
 
 from __future__ import annotations

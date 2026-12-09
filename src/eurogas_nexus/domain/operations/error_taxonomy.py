@@ -1,4 +1,4 @@
-"""Product error taxonomy (Architecture V2 08_DECISION_APPLICATION_AI.md section 6).
+"""Product error taxonomy.
 
 Architecture V2 requires every failure a user can meet to answer four questions -
 what happened, what it affects, the likely cause, and how to recover - through a

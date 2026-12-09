@@ -157,8 +157,7 @@ Hosts the build environment could not read on 2026-11-28 (the proxy answered 502
 refused): `www.gate.nl`, `gate.nl`, `www.rbp.eu`, `www.uniper.energy` (403),
 `gsaplatform.eu` (firewall page). Their findings are marked "not verified".
 
-E-mail-only or e-mail-first announcements (not read; see
-`docs/integration/DESK_MAILBOX_DESIGN.md`): Grain LNG slot bids (by e-mail on a Short Term
+E-mail-only or e-mail-first announcements (not read): Grain LNG slot bids (by e-mail on a Short Term
 Access Confirmation Notice), PRISMA's newsletter, and the operators' customer notices to
 registered shippers (Gate, Fluxys LNG, DET/Gasfin) that do not appear on a public page.
 
@@ -329,7 +328,7 @@ transmission network assembled by the SciGRID_gas project from open sources (its
 GSE, IGU, LKD, GB and NO inputs).
 
 **Terms, as checked on 2026-11-17.** The Zenodo record states the licence `cc-by-4.0`; the
-archive's `data/LICENSE` says the data was "collated in such a way, that it has a copyright,
+archive's own data/LICENSE file says the data was "collated in such a way, that it has a copyright,
 that does not restrict the project from making the data available to other users. Hence the
 following applies to this data set and the documentation" followed by the full text of
 Creative Commons Attribution 4.0 International. CC BY 4.0 permits commercial use, adaptation

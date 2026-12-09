@@ -23,6 +23,8 @@ withholding rule applies (``identity_clause``), as on every storage read.
 
 from __future__ import annotations
 
+import threading
+import time as _time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -117,15 +119,66 @@ def _members(region: str) -> list[str]:
     return list(EU_STORAGE_COUNTRIES)
 
 
-def _load(session, principal, codes: Iterable[str], since: datetime) -> dict[str, _Entity]:
-    """Rows per entity, provider rows winning over demo rows (never both in one entity)."""
+_STORAGE_LOAD_TTL_SECONDS = 30.0
+_STORAGE_LOAD_GUARD = threading.Lock()
+_STORAGE_LOAD_CACHE: dict[tuple[Any, ...], tuple[float, dict[str, _Entity]]] = {}
+_STORAGE_LOAD_LOCKS: dict[tuple[Any, ...], threading.Lock] = {}
 
+
+def _load(session, principal, codes: Iterable[str], since: datetime) -> dict[str, _Entity]:
+    """Rows per entity, provider rows winning over demo rows (never both in one entity).
+
+    On PostgreSQL, a 30 s single-flight cache keyed by entitlement scope prevents concurrent
+    multi-role desk reads (e.g. 8 users hitting ``/api/desk/today``) from repeating identical
+    23k-row ``pg8000`` scans under the GIL. SQLite always reads directly for test isolation.
+    """
+
+    dialect = session.get_bind().dialect.name
+    wanted = sorted({c.upper() for c in codes} | {c.lower() for c in codes})
+    if dialect == "sqlite":
+        return _load_uncached(session, principal, wanted, since, naive=True)
+
+    from eurogas_nexus.db.session import resolve_database_url
+
+    db_url = resolve_database_url() or str(session.get_bind().url)
+    cache_key = (
+        db_url,
+        getattr(principal, "auth_method", None),
+        tuple(sorted(str(s) for s in (getattr(principal, "data_scopes", ()) or ()))),
+        tuple(wanted),
+        since.date(),
+    )
+    now_mono = _time.monotonic()
+    with _STORAGE_LOAD_GUARD:
+        cached = _STORAGE_LOAD_CACHE.get(cache_key)
+        if cached is not None and (now_mono - cached[0]) < _STORAGE_LOAD_TTL_SECONDS:
+            return dict(cached[1])
+        key_lock = _STORAGE_LOAD_LOCKS.setdefault(cache_key, threading.Lock())
+
+    with key_lock:
+        now_mono = _time.monotonic()
+        with _STORAGE_LOAD_GUARD:
+            cached = _STORAGE_LOAD_CACHE.get(cache_key)
+            if cached is not None and (now_mono - cached[0]) < _STORAGE_LOAD_TTL_SECONDS:
+                return dict(cached[1])
+        entities = _load_uncached(session, principal, wanted, since, naive=False)
+        with _STORAGE_LOAD_GUARD:
+            _STORAGE_LOAD_CACHE[cache_key] = (_time.monotonic(), dict(entities))
+            if len(_STORAGE_LOAD_CACHE) > 24:
+                evicted = next(iter(_STORAGE_LOAD_CACHE))
+                _STORAGE_LOAD_CACHE.pop(evicted, None)
+                if evicted != cache_key:
+                    _STORAGE_LOAD_LOCKS.pop(evicted, None)
+        return entities
+
+
+def _load_uncached(
+    session, principal, wanted: list[str], since: datetime, *, naive: bool
+) -> dict[str, _Entity]:
     from eurogas_nexus.application.identity_resolution import identity_clause
     from eurogas_nexus.application.projections.market_reads import row_allowed
     from eurogas_nexus.db.models.observation import StorageObservationRecord as Storage
 
-    wanted = sorted({c.upper() for c in codes} | {c.lower() for c in codes})
-    naive = session.get_bind().dialect.name == "sqlite"
     rows = (
         session.query(
             Storage.period_start_utc,

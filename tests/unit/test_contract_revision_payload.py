@@ -1,7 +1,7 @@
 """Focused tests for the S1a immutable contract revision economic payload.
 
 These tests lock the foundation of
-``docs/engineering/CONTRACT_PAYMENT_INTEGRATION_PLAN.md`` section 3.1 without
+the contract payment integration plan without
 touching persistence: every captured field, display metadata separation, the
 canonical hash contract (key order, decimal ambient context), legacy float
 provenance, null-not-zero, malformed notes, non-finite/bool refusals, the

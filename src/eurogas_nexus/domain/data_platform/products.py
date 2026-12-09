@@ -1,10 +1,9 @@
 """Declared Data Product catalogue (Architecture V2 Wave 4).
 
 A Data Product is the *business-facing* data contract defined by
-``docs/engineering/Architecture-V2/07_DATA_PLATFORM.md`` section 2: it is
+the V2 data-platform design: it is
 independent of provider implementation, may combine several sources and derived
-calculations, and is what users consume - never a provider endpoint
-(``02_ARCHITECTURE_CONSTITUTION.md`` rules 11-14).
+calculations, and is what users consume - never a provider endpoint.
 
 This module is the single declaration of that catalogue. It is deliberately
 pure data plus pure functions:
@@ -18,7 +17,7 @@ pure data plus pure functions:
   (``domain.dataops.entitlement.derived_result_access``), never re-implemented
   here.
 
-Display rule (07_DATA_PLATFORM.md section 3): this catalogue carries the value
+Display rule: this catalogue carries the value
 *time basis*, the *as-of*, a *source/provenance summary*, *freshness*,
 *quality/confidence* and *entitlement limitations*. It must never carry API
 keys, secret values, scheduler internals or retry traces - those belong to the

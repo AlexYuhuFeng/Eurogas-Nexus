@@ -1,6 +1,6 @@
 """Governed captured-revision reads: bounded, scoped, verified and read-only.
 
-`docs/engineering/CONTRACT_PAYMENT_INTEGRATION_PLAN.md` section 11: the
+the contract payment integration plan: the
 captured revisions written by the governed contract write are now reachable
 through the existing route-cost contract family, without a new page and
 without a second write path:

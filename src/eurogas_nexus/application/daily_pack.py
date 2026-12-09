@@ -131,10 +131,11 @@ _TEXT: dict[str, tuple[str, str]] = {
     "eod.closed": ("Closed by {who} at {when}; {n} difference(s) listed and acknowledged.",
                    "由 {who} 于 {when} 日结；列出并确认 {n} 项差异。"),
     "overlay": ("Positions are the book plus {n} captured deal(s) not yet in the ETRM book; a "
-                "deal and its ETRM trade count once. Net in therms per day at NBP, MW at the "
-                "continental hubs.",
+                "deal and its ETRM trade count once. Net in therms per day at NBP, MMBtu per "
+                "day at Henry Hub, MW at the continental hubs.",
                 "头寸为账簿加上尚未进入 ETRM 账簿的 {n} 笔捕获交易；"
-                "同一笔交易与其 ETRM 记录只计一次。净额单位：NBP 为撇姆/日，欧陆枢纽为 MW。"),
+                "同一笔交易与其 ETRM 记录只计一次。净额单位：NBP 为色姆/日，Henry Hub 为 MMBtu/日，"
+                "欧陆枢纽为 MW。"),
     "pnl.method": ("P&L of captured deals at the position ladder's prices: (price - deal "
                    "price) x MWh per delivery month; the day is the change since the previous "
                    "close. Currencies are not added together.",
@@ -160,7 +161,56 @@ _TEXT: dict[str, tuple[str, str]] = {
     "no_limits": ("Limits are not shown: the person or service generating the pack may not "
                   "read them.", "未显示限额：生成本报告的人员或服务无权读取限额。"),
     "simulated": ("simulated", "模拟"),
+    "caveat": ("Decision support from Eurogas Nexus. Not the books and records of the firm.",
+               "Eurogas Nexus 决策支持，并非公司的账簿与记录。"),
+    # Why a deal has no value today (``deal_capture.deal_value``).
+    "reason.no_mark": ("no mark held for a delivery month", "交割月无标记价格"),
+    "reason.currency": ("priced in another currency than the hub's quotes",
+                        "计价币种与该枢纽报价币种不同"),
+    # Why a row of an exchange file was not read, by its code; the parser's own sentence is
+    # English, so the Chinese pack states the reason and the value it could not read.
+    "problem.hub_unknown": ("not a gas hub", "不是天然气枢纽"),
+    "problem.unit_unknown": ("volume unit not recognised", "数量单位无法识别"),
+    "problem.price_unit_invalid": ("price unit not recognised", "价格单位无法识别"),
+    "problem.number_invalid": ("not a number", "不是数字"),
+    "problem.date_invalid": ("not a date", "不是日期"),
+    "problem.time_invalid": ("not a time", "不是时间"),
+    "problem.side_invalid": ("neither buy nor sell", "既非买入也非卖出"),
+    "problem.flag_invalid": ("neither yes nor no", "既非是也非否"),
+    "problem.product_unknown": ("product not recognised", "产品无法识别"),
+    "problem.period_reversed": ("delivery ends before it starts", "交割结束早于开始"),
+    "problem.instrument_unknown": ("instrument not recognised", "工具类型无法识别"),
+    "problem.lot_size_missing": ("no lot size for the hub", "该枢纽无合约手数规格"),
+    "problem.value_missing": ("a required value is empty", "必填值为空"),
+    "problem.volume_not_positive": ("the volume is zero", "数量为零"),
+    "problem.held_elsewhere": ("trade id already captured in another book",
+                               "该成交编号已在其他账簿中捕获"),
+    "problem.book_not_in_scope": ("book not in your scope", "账簿不在您的权限范围内"),
+    "problem.columns_missing": ("the file lacks a column the layout needs",
+                                "文件缺少版式所需的列"),
+    "problem.column_count": ("more cells than the header has columns",
+                             "单元格数多于表头列数"),
+    "problem.file_empty": ("the file has no header row", "文件没有表头行"),
+    "problem.file_unreadable": ("not a delimited file", "不是分隔符文件"),
+    "problem.file_too_large": ("the file has more rows than are read", "文件行数超过读取上限"),
 }
+
+
+def reason_text(lang: str, code: str | None) -> str:
+    """A stated reason for a reason code, the code itself where none is written."""
+
+    key = f"reason.{code}"
+    return t(lang, key) if key in _TEXT else (code or "")
+
+
+def problem_text(lang: str, problem: dict[str, Any]) -> str:
+    """Why a row was not read: the parser's sentence in English, the code's reason in Chinese."""
+
+    key = f"problem.{problem.get('code')}"
+    if lang != "zh-CN" or key not in _TEXT:
+        return str(problem.get("message") or "")
+    value = problem.get("value")
+    return t(lang, key) + (f"：{value}" if value not in (None, "") else "")
 
 
 def t(lang: str, key: str, **params: Any) -> str:
@@ -374,7 +424,7 @@ def pack_data(session, caller, *, day: date, now: datetime | None = None) -> dic
         "mandate_flags": flags,
         "market": market,
         "problems": [{"file_name": p.file_name, "line": p.line, "code": p.reason_code,
-                      "message": p.message} for p in problems],
+                      "message": p.message, "value": p.raw_value} for p in problems],
         "eod": {"closed": status["closed"], "closes": status["closes"],
                 "differences": differences, "captured": len(records)},
     }
@@ -513,14 +563,15 @@ def _sections(data: dict[str, Any], kind: str, lang: str) -> list[dict[str, Any]
     sections.append({
         "key": "unreadable", "heading": t(lang, "section.unreadable"),
         "columns": [t(lang, "col.file"), t(lang, "col.line"), t(lang, "col.reason")],
-        "rows": [[p["file_name"], p["line"], p["message"]] for p in data["problems"]],
+        "rows": [[p["file_name"], p["line"], problem_text(lang, p)] for p in data["problems"]],
         "numeric": [False, True, False], "empty": t(lang, "empty"),
     })
     sections.append({
         "key": "not_valued", "heading": t(lang, "section.not_valued"),
         "columns": [t(lang, "col.deal"), t(lang, "col.hub"), t(lang, "col.period"),
                     t(lang, "col.reason")],
-        "rows": [[item["deal_key"], item["hub"], item["product"], item["reason"] or ""]
+        "rows": [[item["deal_key"], item["hub"], item["product"],
+                  reason_text(lang, item["reason"])]
                  for item in pnl["not_valued"]],
         "numeric": [False, False, False, False], "empty": t(lang, "empty"),
     })
@@ -559,7 +610,7 @@ def render(data: dict[str, Any], kind: str, lang: str) -> tuple[bytes, bytes, st
     generated = data["generated_at"].strftime("%Y-%m-%d %H:%M UTC")
     pdf = pdf_document(
         title=title, subtitle=f"{state} · {scope} · {generated}", sections=sections,
-        footer=state, banner=banner, cjk=lang == "zh-CN",
+        footer=state, banner=banner, cjk=lang == "zh-CN", caveat=t(lang, "caveat"),
     )
     sheets = []
     for section in sections:

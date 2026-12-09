@@ -2,7 +2,7 @@
 
 One backend, one database, several clients. Every client and integration goes through the
 backend API (`/api`); nothing but the backend reads or writes PostgreSQL. Decisions behind
-this shape are recorded in [ARCHITECTURE_DECISION_RECORD.md](ARCHITECTURE_DECISION_RECORD.md);
+this shape are listed in [DECISIONS.md](../DECISIONS.md);
 the multi-office topology is in [GLOBAL_DEPLOYMENT.md](GLOBAL_DEPLOYMENT.md).
 
 ```
@@ -21,30 +21,12 @@ the multi-office topology is in [GLOBAL_DEPLOYMENT.md](GLOBAL_DEPLOYMENT.md).
       EEX public file; licensed feeds through the customer's own entitlement
 ```
 
-## Backend packages (`src/eurogas_nexus`)
+## Backend packages
 
-| Package | Owns | Depends on |
-|---|---|---|
-| `core` | Settings, configuration contract, shared primitives | nothing in the product |
-| `domain` | Pure business logic. `domain/ontology` is the reference-data backbone: commodities, regions and markets with their currency, units, calendar and price sources (Decision 25). Also gas day and products, units, route costs, spreads, forward curve, research datasets and features, power fundamentals, portfolio ladder, settings rules | `core` |
-| `optimization` | Resource-pool, capacity and storage optimisation | `domain` |
-| `ingestion` | Parsers and transports for each source; no analysis | `domain`, `core` |
-| `db` | SQLAlchemy models and repositories | `domain`, `core` |
-| `application` | Services that compose domain logic with storage: projections, data operations, research registry, decision packs | `domain`, `db` |
-| `security` | Identity, RBAC permissions, data scopes, capabilities, OIDC | `core`, `db` |
-| `governance` | Audit and policy evaluation | `db` |
-| `api` | HTTP routes, dependencies, error envelope, route registration | everything above |
-| `llm` | Provider-neutral chat-completions adapter (advisory only) | `core` |
-| `mcp`, `cli` | Agent tools and command line, both as API consumers | `api` client side |
-| `streaming`, `runtime_store`, `data_quality`, `release` | Server-sent events, store wiring, quality checks, release identity | as named |
-
-Rules that keep this healthy (tested in `tests/contract`):
-
-- Domain code imports no web, database or network library.
-- Clients name no vendor endpoint; vendor hosts appear only in ingestion and the LLM adapter.
-- Every public route declares a permission, is pinned in the surface census, and is reached
-  by a client or the SDK.
-- Work mode and job function shape the interface only; roles and data scopes grant access.
+`src/eurogas_nexus` holds the backend: `domain` (pure business logic; `domain/ontology` is the
+reference-data backbone), `ingestion` (parsers and transports, no analysis), `db`,
+`application` (services that compose domain logic with storage), `security`, `api`, and the
+`mcp` and `cli` consumers. The layering rules are checked by the contract tests.
 
 ## Data flow
 

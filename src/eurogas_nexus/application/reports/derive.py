@@ -389,7 +389,7 @@ def derive_lng(result, ctx) -> None:
     if raw["state"] in {"late", "stale"}:
         score, reason = score * 0.7, reason + f"; reduced: data {raw['state']}"
     years = F.years_held(total, latest)
-    f = F.fact("lng", "lng", T("LNG send-out", "LNG 气化外输"), total[latest], "GWh/d",
+    f = F.fact("lng", "lng", T("LNG send-out", "LNG 外输"), total[latest], "GWh/d",
                day=F.iso(latest),
                state=raw["state"], simulated=sim, dod=dod, wow=wow, yoy=yoy, years=years,
                score=score, reason=reason, spark=F.spark_of(total, latest),
@@ -397,7 +397,7 @@ def derive_lng(result, ctx) -> None:
     clause = _compare_clause(f)
     f["sentence"] = T(f"LNG send-out across NW Europe was {number(total[latest], 'GWh/d')}"
                       f"{_sim(sim)} on {fday(latest)}",
-                      f"{fday(latest)}西北欧 LNG 气化外输量为{number(total[latest], 'GWh/d')}"
+                      f"{fday(latest)}西北欧 LNG 外输量为{number(total[latest], 'GWh/d')}"
                       f"{_sim(sim)}") + _then(clause) + _end()
     f["headline"] = T(f"LNG send-out {_move(dod, 'GWh/d')} at {number(total[latest], 'GWh/d')}",
                       f"LNG 外输{number(total[latest], 'GWh/d')}，日内{_move(dod, 'GWh/d')}")
@@ -433,8 +433,8 @@ def derive_lng(result, ctx) -> None:
         "fig.lng.country", "lng", "stacked_bar",
         title=(T(f"{country(top[0][0])} terminals led NW Europe send-out on {fday(latest)}",
                  f"{fday(latest)}{country(top[0][0])}终端领先西北欧外输") if top
-               else T("LNG send-out", "LNG 气化外输")),
-        subtitle=T("LNG send-out by country, GWh/d", "按国家的 LNG 气化外输，GWh/d"),
+               else T("LNG send-out", "LNG 外输")),
+        subtitle=T("LNG send-out by country, GWh/d", "按国家的 LNG 外输，GWh/d"),
         unit="GWh/d",
         series=[{"name": c, "points": [[F.iso(d), round(by_day[d].get(c, 0.0), 1)]
                                        for d in days_all]} for c in countries],
@@ -948,7 +948,7 @@ def derive_balance(result, ctx) -> None:
     else:
         rows.append({"item": T("Norwegian pipeline landings", "挪威管道到岸量"),
                      "value": avg["norway_gwh"]})
-    rows += [{"item": T("LNG send-out", "LNG 气化外输"), "value": avg["lng_gwh"]},
+    rows += [{"item": T("LNG send-out", "LNG 外输"), "value": avg["lng_gwh"]},
              {"item": T("Storage net withdrawal (injection negative)", "储气净提取（注入为负）"),
               "value": avg["storage_net_withdrawal_gwh"]},
              {"item": T("Supply call", "供应需求"), "value": avg["call_gwh"], "total": True}]

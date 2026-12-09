@@ -51,7 +51,7 @@
 | ENTSOG 网络、流量及容量 | 无需 API Key；需指定查询范围并完成来源认证 | [数据调度程序](../../scripts/ops/run_dataops_scheduler.py) |
 | GIE 储气及 LNG | GIE Key 及来源认证 | [供应商凭据](../deployment/PROVIDER_CREDENTIALS-CN.md) |
 | 英国央行、ECB €STR、纽约联储利率 | 公开接口 | [利率来源](../operations/INTEREST_RATES.md) |
-| ENTSO-E 电力、EIA Henry Hub | 对应供应商的令牌或 Key | [电力数据](../operations/POWER_DATA.md)、[市场数据来源](../operations/MARKET_DATA_SOURCING.md) |
+| ENTSO-E 电力、EIA Henry Hub | 对应供应商的令牌或 Key | [电力数据](../operations/POWER_DATA.md)、[市场数据来源](../legal/DATA_SOURCE_TERMS.md) |
 | 授权报价、结算价及汇率定盘价 | 获授权的数据连接或导入文件 | [行情接入](../operations/LIVE_PRICE_SOURCES.md)、[汇率定盘价](../operations/FX_FIXINGS.md) |
 | ECMWF 预测、National Gas 需求 | 对应数据集的采集配置 | [ECMWF](../data/ECMWF_FORECAST_OPERATIONS.md)、[National Gas](../data/NATIONAL_GAS_REST_OPERATIONS.md) |
 

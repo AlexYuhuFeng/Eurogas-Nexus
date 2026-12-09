@@ -63,15 +63,12 @@ Boundaries and refusals:
   or energy-basis declaration are refused; nothing is defaulted.
 - No trade execution, nomination or settlement authority is added.
 
-Compact sources and docs:
+Compact sources:
 - NPV/cash primitive: ``domain/research/lng_cash_valuation.py``;
 - explicit energy stages: ``domain/research/lng_energy_balance.py``;
-- capability note: ``docs/architecture/LNG_ECONOMICS_ONLY_CAPABILITY.md``;
 - regas readiness assessor (legacy path only): ``domain/route_cost/lng_regas.py``;
 - peer research services: ``domain/research/netback.py`` and
-  ``domain/research/route_cost.py``;
-- ownership row: ``docs/architecture/MODULE_OWNERSHIP_MATRIX.md``;
-- programme scope record: ``docs/engineering/ARCHITECTURE_V2_EXECUTION_STATE.md``.
+  ``domain/research/route_cost.py``.
 """
 
 from __future__ import annotations

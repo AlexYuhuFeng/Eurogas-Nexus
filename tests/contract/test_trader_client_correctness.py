@@ -235,18 +235,6 @@ def test_frontend_runtime_business_data_is_api_owned() -> None:
     assert not list(WEB.rglob("*mock*.json"))
 
 
-def test_route_overlay_is_compact_by_default_and_details_are_accessible() -> None:
-    overlay = _read(WEB / "components" / "ResourcePoolPathOverlay.tsx")
-    css = _read(WEB / "styles" / "app.css")
-
-    assert "useState(defaultOpen)" in overlay
-    assert "aria-expanded={detailsOpen}" in overlay
-    assert "detailsOpen && (" in overlay
-    assert 't("home.show_path_details")' in overlay
-    assert 't("home.hide_path_details")' in overlay
-    assert ".resource-path-detail-stack" in css
-
-
 def test_topbar_controls_and_source_credentials_have_accessible_names() -> None:
     topbar = _read(WEB / "components" / "WorkspaceTopBar.tsx")
     source_center = _read(WEB / "components" / "SourceCenter.tsx")

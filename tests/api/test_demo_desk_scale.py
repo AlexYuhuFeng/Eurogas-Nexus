@@ -84,7 +84,11 @@ def test_the_demo_desk_is_two_traders_book(desk):
 
     ladder = _ok(client.get("/api/portfolio/position-ladder"))
     totals = ladder["totals"]
-    assert abs(totals["net_mwh"]) <= 3_000_000  # at most a few TWh open
+    # At most a few TWh open across the whole book, counted gross (no net across hubs and
+    # months: audit EN-06), the bound the cross-row net was held to before.
+    gross_net = sum(abs(row["net_mwh"]) for row in ladder["rows"])
+    assert totals["gross_tenor_mwh"] <= 3_000_000
+    assert gross_net <= 3_000_000
     assert abs(totals["physical_mwh"]) <= 3_000_000
 
     # The designed credit stories survive the rescale.

@@ -296,7 +296,7 @@ def set_upstream_contract_lifecycle(
     if action == "retire":
         if row.retired_at_utc is not None:
             raise ContractLifecycleRefusal("contract_already_retired", 409)
-        # A master stays while a confirmation under it is active (CONTRACT_TYPES.md).
+        # A master stays while a confirmation under it is active.
         if (
             session.query(UpstreamResourceContractRecord.contract_id)
             .filter(
@@ -453,7 +453,7 @@ def _normalized_contract_values(data: Mapping[str, object]) -> dict[str, object]
     if "book_id" in data:
         values["book_id"] = _optional_string(data.get("book_id")) or None
     if "contract_kind" in data and data["contract_kind"] is not None:
-        # Kinds (CONTRACT_TYPES.md): present only when the caller states them; the route has
+        # Kinds: present only when the caller states them; the route has
         # validated the terms and derived the base columns already.
         values["contract_kind"] = str(data["contract_kind"])
         values["contract_kind_reviewed"] = bool(data.get("contract_kind_reviewed", True))

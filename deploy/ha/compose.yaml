@@ -1,6 +1,5 @@
 # Database tier of the pilot set: PostgreSQL 16 primary and hot standby with continuous
-# backup to S3-compatible object storage by pgBackRest (MIT). Decision record
-# docs/architecture/decisions/2026-11-26-standby-backup-object-storage-retention.md;
+# backup to S3-compatible object storage by pgBackRest (MIT). Decision: docs/DECISIONS.md (D41);
 # runbooks docs/operations/BACKUP_RESTORE.md and DISASTER_RECOVERY.md.
 #
 #   cp env.ha.example .env      # fill in every value; keep it out of version control

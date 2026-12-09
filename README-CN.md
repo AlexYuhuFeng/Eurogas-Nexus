@@ -91,15 +91,29 @@ flowchart LR
 
 ## 部署
 
-两种角色：**服务器**（PostgreSQL、API、HTTPS 网关、采集任务，运行于 Docker Compose）与
-**客户端**（Windows 或 Linux 桌面安装包，或浏览器）。
+两种角色：**服务器**（PostgreSQL 16、API、HTTPS 网关、采集任务，运行于 Docker Compose）与
+**客户端**（Windows 或 Linux 桌面安装包，或浏览器）。可选服务器扩展：**TimescaleDB Community Edition**
+压缩超表（`compose.timescale.yaml`，默认关闭，见 [TIMESCALEDB.md](docs/deployment/TIMESCALEDB.md)）与
+**Valkey** 多进程共享缓存（`compose.scale.yaml`）。
+
+### 部署形态选择
+
+| 适用场景 | 编排目录 | 数据库与可选叠加 | 说明 |
+| --- | --- | --- | --- |
+| **单机测试 / 演示服务器** | [deploy/demo](deploy/demo/compose.yaml)（[指南](docs/deployment/SELF_HOSTED_DEMO.md)） | PostgreSQL 16 + 可选 [compose.timescale.yaml](deploy/demo/compose.timescale.yaml) | 单端口 8080 集成 API 与 Web 前端，含演示台账与可选实时公开源/AI；非客户生产栈。 |
+| **小型交易台（单台 Linux 主机）** | [deploy/small-desk](deploy/small-desk/compose.yaml) | PostgreSQL 16 + Caddy | 由 `deploy/small-desk/nexus` 管理，`release` 模式、本地账号+MFA、无演示数据。 |
+| **标准生产服务器** | [deploy/runtime](deploy/runtime/README-CN.md) | PostgreSQL 16 + 可选 [compose.scale.yaml](deploy/runtime/compose.scale.yaml)（Valkey）+ [compose.timescale.yaml](deploy/runtime/compose.timescale.yaml) | 客户生产运行时栈，受控数据库升级与 Caddy HTTPS 网关。 |
+| **高可用数据库拓扑** | [deploy/ha](deploy/ha/compose.yaml) | 主备 PostgreSQL 16 | 支持自动故障转移。 |
+
+> **根目录 `docker-compose.yml` 说明**：根目录的 [docker-compose.yml](docker-compose.yml) 仅用于内部本地验收数据库验证（依赖预置外部卷），标准部署请使用上述 `deploy/` 目录下的对应编排。
 
 1. 服务器：按 [DEPLOYMENT_ROLES-CN.md](docs/deployment/DEPLOYMENT_ROLES-CN.md) 操作。Windows
    服务器使用 `Deploy-EurogasNexus.ps1 -Role Server`；Linux 服务器见
-   [deploy/runtime](deploy/runtime/README-CN.md)。配置来自 `deploy/runtime/env.server.example`，
+   [deploy/runtime](deploy/runtime/README-CN.md)（如需 TimescaleDB 或多进程 Valkey，可叠加
+   `-f compose.timescale.yaml` / `-f compose.scale.yaml`）。配置来自 `deploy/runtime/env.server.example`，
    启动时校验（`python scripts/ops/check_config.py --strict`）。
 2. 登录：在身份提供方配置 OIDC（[OIDC_ACCESS_TOKEN.md](docs/operations/OIDC_ACCESS_TOKEN.md)），
-   再分配角色与数据范围（[ROLES_AND_RESPONSIBILITIES.md](docs/product/ROLES_AND_RESPONSIBILITIES.md)）。
+   再分配角色与数据范围。
 3. 数据：填入 GIE 与 ENTSO-E 密钥，启用公开数据源的调度，接入或导入授权价格
    （[LIVE_PRICE_SOURCES.md](docs/operations/LIVE_PRICE_SOURCES.md)）。
 4. 客户端：安装桌面端并指向 `https://<server>/api`，或直接打开网页地址。
@@ -128,9 +142,7 @@ npm --prefix clients/web run build
 ```
 
 CI 另外运行 PostgreSQL 集成测试、中英文浏览器验收与无障碍检查、原生桌面构建、SDK 验收，以及许可证
-与漏洞审计。见 [Validation](docs/operations/VALIDATION.md)、
-[Release readiness](docs/release/RELEASE_READINESS.md) 与
-[CI and branch protection](docs/engineering/CI_AND_BRANCH_PROTECTION.md)（英文）。
+与漏洞审计。见 [CI and branch protection](docs/engineering/CI_AND_BRANCH_PROTECTION.md)（英文）。
 
 ## 版本与发布
 
@@ -142,16 +154,10 @@ CI 另外运行 PostgreSQL 集成测试、中英文浏览器验收与无障碍�
 ## 文档导航
 
 - [按角色的指南](docs/guides/README-CN.md)（英文）
-- [中文文档索引](docs/README-CN.md) · [Documentation index](docs/README.md)
 - [架构](docs/architecture/ARCHITECTURE.md) ·
-  [架构决策](docs/architecture/ARCHITECTURE_DECISION_RECORD.md) ·
-  [项目目录与归属](PROJECT_DIRECTORY.md)
-- [术语](docs/architecture/TERMINOLOGY-CN.md) ·
-  [API 合同演进政策](docs/architecture/API_CONTRACT_EVOLUTION_POLICY-CN.md)
-- [从交易公司视角的评估](docs/product/TRADING_HOUSE_ASSESSMENT.md)（英文）
+  [决策](docs/DECISIONS.md)（英文）
 - [数据来源条款](docs/legal/DATA_SOURCE_TERMS.md) ·
-  [依赖许可证](docs/legal/DEPENDENCY_LICENSE_REVIEW.md) ·
-  [第三方声明](THIRD_PARTY_NOTICES.md)
+  [依赖许可证](docs/legal/DEPENDENCY_LICENSE_REVIEW.md)
 
 ## 安全与许可
 

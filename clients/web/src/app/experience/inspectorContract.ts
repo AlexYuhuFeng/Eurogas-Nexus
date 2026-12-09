@@ -2,7 +2,7 @@
  * Canonical Inspector contract (Architecture V2 Wave 1).
  *
  * Architecture V2 section 6 of
- * `docs/engineering/Architecture-V2/04_PRODUCT_EXPERIENCE_ARCHITECTURE.md` requires one
+ * the product-experience rules (docs/product/UX_REFERENCE.md) requires one
  * Inspector for object detail instead of a new top-level page per object kind. The
  * W0-01 client inventory records the current alternatives - rails, drawers and
  * master-detail panes built per surface - as REFACTOR work.

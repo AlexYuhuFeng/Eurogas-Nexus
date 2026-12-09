@@ -27,7 +27,7 @@ The process prints one safe JSON object. It never prints credentials, response
 bodies, authenticated exception text or tracebacks. Refusal output is narrowed to
 the HTTP status and the backend's stable codes.
 
-Expected synthetic goldens (see ``docs/release/acceptance/24_ECONOMICS_WORKFLOW_ACCEPTANCE.md``):
+Expected synthetic goldens:
 
 * capacity: 23 h ``460.0000`` / ``4.0000``; 25 h ``500.0000`` / ``4.0000``;
   pence 24 h ``85.9848`` / ``0.7165``;

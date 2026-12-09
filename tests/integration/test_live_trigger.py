@@ -1,7 +1,7 @@
 """M7 (a): the listen worker is the default trigger; the drain has no event cap; the debounce
 is one minute.
 
-See docs/engineering/Commercial-Intelligence-V3/15_LIVE_PIPELINE_AND_LATENCY_BUDGET.md.
+See the live-pipeline latency budget.
 """
 
 from __future__ import annotations

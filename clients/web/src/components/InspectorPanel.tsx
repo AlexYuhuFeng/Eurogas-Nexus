@@ -39,7 +39,7 @@ export function InspectorPanel({
   onClose,
   onBack,
 }: InspectorPanelProps) {
-  // On a phone the detail is a full-screen Sheet with Back (docs/product/ADAPTIVE_CLIENT.md,
+  // On a phone the detail is a full-screen Sheet with Back (the adaptive-client rules,
   // slice A4): the Sheet primitive moves focus into it, keeps it there, closes on Escape and
   // returns focus to whatever opened it.
   const sheet = useShellLayout().widthClass === "compact";

@@ -1,5 +1,5 @@
 /**
- * Contract price terms (`price-terms/v1`, docs/product/CONTRACT_TYPES.md slice 2): the form a
+ * Contract price terms: the form a
  * supply agreement's price is edited in, and the request that saves it with the quantity as
  * written. The server validates the terms and prices them (`GET /api/contracts/{id}/price`);
  * this module only shapes the form and the request. Pure.

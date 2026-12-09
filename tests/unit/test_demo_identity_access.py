@@ -3,15 +3,14 @@
 The owner signed in as a demo trader and saw no data (2026-11-17). Access was not the cause
 (the reads timed out), but nothing held the demo identities to the documented matrix either.
 This test does: the identities the demo start-up creates (``TESTERS``, the ``test_*``
-accounts that copy them) are compared with the table in docs/deployment/SELF_HOSTED_DEMO.md
-and with what docs/product/ROLES_AND_RESPONSIBILITIES.md says each role and job function may
-do, through the server's own permission table.
+accounts that copy them) are compared with what each role and job function may do, through
+the server's own permission table. The operator's table in docs/deployment/SELF_HOSTED_DEMO.md
+is generated from ``TESTERS`` (tests/contract/test_generated_doc_tables.py).
 """
 
 from __future__ import annotations
 
 import importlib.util
-import re
 from pathlib import Path
 
 import pytest
@@ -24,8 +23,7 @@ from eurogas_nexus.security.authorization import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-DOC = (ROOT / "docs/deployment/SELF_HOSTED_DEMO.md").read_text(encoding="utf-8")
-EXAMPLE = (ROOT / "deploy/demo/.env.example").read_text(encoding="utf-8")
+EXAMPLE_PATH = ROOT / "deploy/demo/.env.example"
 
 
 def _start():
@@ -68,19 +66,9 @@ EXPECTED: dict[str, dict[str, bool]] = {
 }
 
 
-def _documented_rows() -> dict[str, list[str]]:
-    rows = {}
-    for match in re.finditer(r"^\| `([a-z.]+)` \| ([A-Z, ]+) \|", DOC, re.MULTILINE):
-        rows[match.group(1)] = [role.strip() for role in match.group(2).split(",")]
-    return rows
-
-
-def test_every_tester_is_in_the_documented_table_with_the_same_roles():
-    documented = _documented_rows()
-    created = {name: list(roles) for name, _d, _r, roles, _f, _o in START.TESTERS}
-    assert set(created) == set(documented) == set(EXPECTED)
-    for name, roles in created.items():
-        assert sorted(roles) == sorted(documented[name]), name
+def test_every_tester_has_an_expected_access_row():
+    created = {name for name, *_rest in START.TESTERS}
+    assert created == set(EXPECTED) == set(START.TESTER_SHOWS)
 
 
 @pytest.mark.parametrize("name", sorted(EXPECTED))
@@ -131,9 +119,9 @@ def test_every_demo_identity_reads_every_data_scope_of_the_demo():
     assert scope_from_data_scopes(START.TESTER_SCOPES["demo.risk"]).all_books
 
 
-def test_test_accounts_copy_a_documented_tester_and_only_test_admin_is_admin():
+def test_test_accounts_copy_a_tester_and_only_test_admin_is_admin():
     line = next(
-        row for row in EXAMPLE.splitlines()
+        row for row in EXAMPLE_PATH.read_text(encoding="utf-8").splitlines()
         if row.startswith("# EUROGAS_NEXUS_DEMO_TEST_ACCOUNTS=")
     )
     accounts = line.split("=", 1)[1].split(",")
@@ -148,4 +136,3 @@ def test_test_accounts_copy_a_documented_tester_and_only_test_admin_is_admin():
         assert spec.template in START.TESTER_BY_NAME, spec.username
         roles = START.TESTER_BY_NAME[spec.template][3]
         assert ("ADMIN" in roles) is (spec.username == "test_admin"), spec.username
-        assert f"| `{spec.username}` | `{spec.template}` |" in DOC, spec.username

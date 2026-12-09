@@ -28,6 +28,11 @@ key="$(set -a; . "$env_file" >/dev/null 2>&1; printf '%s' "${DEEPSEEK_API_KEY:-}
 model="${DEEPSEEK_MODEL:-deepseek-flash}"
 # Reasoning effort: max by default (owner, 2026-11-27); DEEPSEEK_EFFORT overrides it.
 
+# One implementer per working tree, and no push or merge from inside it (AGENTS rules 13, 14).
+# shellcheck source=scripts/dev/implementer_guard.sh
+. "$(dirname "${BASH_SOURCE[0]}")/implementer_guard.sh"
+implementer_take_lock "$top"
+
 cd "$workdir"
 # The DeepSeek agent is a separate tool run, not this session: it gets its own configuration
 # directory and none of the calling session's provider settings (a cloud session's host-managed
@@ -36,12 +41,12 @@ cd "$workdir"
 config_dir="${DEEPSEEK_CONFIG_DIR:-${TMPDIR:-/tmp}/deepseek-implementer-config}"
 mkdir -p "$config_dir"
 exec env -i \
-  HOME="$HOME" PATH="$PATH" LANG="${LANG:-C.UTF-8}" TERM="${TERM:-dumb}" \
+  PATH="$PATH" LANG="${LANG:-C.UTF-8}" TERM="${TERM:-dumb}" \
   HTTPS_PROXY="${HTTPS_PROXY:-}" https_proxy="${https_proxy:-${HTTPS_PROXY:-}}" \
-  NO_PROXY="${NO_PROXY:-}" no_proxy="${no_proxy:-${NO_PROXY:-}}" \
   NODE_EXTRA_CA_CERTS="${NODE_EXTRA_CA_CERTS:-}" SSL_CERT_FILE="${SSL_CERT_FILE:-}" \
   CLAUDE_CONFIG_DIR="$config_dir" \
   IS_SANDBOX=1 \
+  "${IMPLEMENTER_NO_PUSH_ENV[@]}" \
   ANTHROPIC_BASE_URL="https://api.deepseek.com/anthropic" \
   ANTHROPIC_API_KEY="$key" \
   ANTHROPIC_MODEL="$model" \
@@ -51,4 +56,5 @@ exec env -i \
     --max-turns "$max_turns" \
     --effort "${DEEPSEEK_EFFORT:-max}" \
     --dangerously-skip-permissions \
+    "${IMPLEMENTER_DENIED_TOOLS[@]}" \
     --output-format json

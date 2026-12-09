@@ -1,6 +1,6 @@
 """Immutable economic snapshot of one upstream resource contract revision.
 
-S1a of ``docs/engineering/CONTRACT_PAYMENT_INTEGRATION_PLAN.md`` (repository
+S1a of the contract payment integration plan (repository
 baseline ``1676b98``): the immutable economic payload a captured contract
 revision persists, plus a strict mapping from today's legacy contract payload.
 This module stays a pure domain contract — persistence is slice S1b
@@ -130,7 +130,7 @@ CONTRACT_REVISION_SCHEMA_VERSION_V3 = "upstream-contract-revision/v3"
 #: every v1-v3 revision keeps its bytes and hash.
 CONTRACT_REVISION_SCHEMA_VERSION_V4 = "upstream-contract-revision/v4"
 
-#: Schema version that records the contract kind (docs/product/CONTRACT_TYPES.md): v4 plus
+#: Schema version that records the contract kind: v4 plus
 #: ``contract_kind``, the validated ``kind_terms``, ``unmodelled_terms`` and the
 #: ``master_contract_id``; funding segments may be empty. Produced only for a row that has a
 #: kind other than ``SUPPLY_GSA`` or any of the other three, so every row written before

@@ -13,7 +13,7 @@
  *
  *     EUROGAS_UAT_PLAYWRIGHT_PATH=<playwright/index.js> node scripts/ui/build_map_glyphs.mjs
  *
- * The output is data: commit it with the font's licence (THIRD_PARTY_NOTICES.md covers Inter).
+ * The output is data: commit it with the font's licence (the release's THIRD_PARTY_NOTICES.md covers Inter).
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";

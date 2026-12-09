@@ -10,14 +10,15 @@ Three pieces the one position source (``application/captured_position``) reads:
 - **Exact volumes** (:func:`delivered_mwh`): the MWh a deal delivers inside a window of gas
   days, in :class:`~decimal.Decimal` from the deal's exact total (a MW deal by the hours of the
   gas days, so a clock-change day carries 23 or 25 hours; a daily or total quantity by days).
-- **Desk units** (:func:`desk_unit`): therms per day at NBP and MW at the continental hubs,
+- **Desk units** (:func:`desk_unit`): therms per day at NBP, MMBtu per day at Henry Hub and
+  MW at the continental hubs,
   with the MWh beside them.
 
 The trading calendar (:func:`load_trading_calendar`) says which weekdays an exchange is shut,
 from a hand-maintained file with its source.
 
 捕获交易在头寸中的计法：实物或金融（规则文件、可手工指定）、精确小数、
-交易台单位（NBP 撇姆/日，欧陆 MW）。
+交易台单位（NBP 色姆/日，欧陆 MW）。
 """
 
 from __future__ import annotations
@@ -203,11 +204,17 @@ def delivered_mwh(deal: Any, first: date, last: date) -> Decimal:
 
 
 def desk_unit(hub: str) -> str:
-    """The unit the desk reads a hub's position in: th/d at NBP, MW elsewhere."""
+    """The unit the desk reads a hub's position in: th/d at NBP, MMBtu/d at a hub quoted in
+    USD/MMBtu (Henry Hub), MW at the continental hubs."""
 
-    from eurogas_nexus.domain.ontology.markets import quote_currency
+    from eurogas_nexus.domain.ontology.markets import find_market, quote_currency
 
-    return "th/d" if quote_currency(hub) == "GBP" else "MW"
+    if quote_currency(hub) == "GBP":
+        return "th/d"
+    market = find_market(hub)
+    if market is not None and market.price_unit == "USD/MMBtu":
+        return "MMBtu/d"
+    return "MW"
 
 
 def in_desk_unit(hub: str, mwh: Decimal, first: date, last: date) -> Decimal:
@@ -215,9 +222,10 @@ def in_desk_unit(hub: str, mwh: Decimal, first: date, last: date) -> Decimal:
 
     from eurogas_nexus.domain.deals.parse import factor
 
-    if desk_unit(hub) == "th/d":
+    unit = desk_unit(hub)
+    if unit in ("th/d", "MMBtu/d"):
         days = Decimal((last - first).days + 1)
-        return (mwh / days / factor("th", "MWh")).quantize(Decimal(1))
+        return (mwh / days / factor(unit[:-2], "MWh")).quantize(Decimal(1))
     hours = window_hours(hub, first, last)
     return (mwh / hours).quantize(Decimal("0.001"))
 

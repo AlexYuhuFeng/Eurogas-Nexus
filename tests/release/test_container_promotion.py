@@ -34,7 +34,6 @@ import scripts.release.promote_image as promotion
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_PATH = ROOT / ".github" / "workflows" / "release.yml"
-PLAN_PATH = ROOT / "docs" / "release" / "CONTAINER_PROMOTION_PLAN.md"
 GATE_SCRIPT = "scripts/release/validate_stable_release.py"
 PROMOTE_SCRIPT = "scripts/release/promote_image.py"
 PROMOTE_JOBS = ("promote-image", "promote-image-stable")
@@ -1036,30 +1035,6 @@ def test_module_never_uses_a_shell() -> None:
     source = (ROOT / "scripts" / "release" / "promote_image.py").read_text(encoding="utf-8")
     assert "shell=True" not in source
     assert "os.system" not in source
-
-
-# ---------------------------------------------------------------------------
-# Documentation: implementation state without overclaiming registry acceptance
-# ---------------------------------------------------------------------------
-
-
-def test_plan_records_the_bounded_implementation_without_overclaiming() -> None:
-    text = PLAN_PATH.read_text(encoding="utf-8")
-    assert "## 9. Implementation state" in text
-    for phrase in (
-        "candidate-<run_id>-<attempt>",
-        "promote-image-stable",
-        "`scripts/release/promote_image.py`",
-        "eurogas-nexus-image-promotion",
-        "exclusive writer",
-        "has not been exercised against any registry",
-        "no false atomicity",
-        "`--raw`",
-        "MANIFEST_UNKNOWN",
-        'generic "not found"',
-        "the tag state is UNKNOWN",
-    ):
-        assert phrase in text, phrase
 
 
 def test_each_release_candidate_promotes_to_its_own_immutable_tag() -> None:

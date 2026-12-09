@@ -323,7 +323,7 @@ def test_the_api_generates_lists_and_serves_the_html(env):
                          for v in offer["sections"].values() if v["reason"])
 
 
-# =================================== house standard (REPORT_EDITORIAL_STANDARD.md)
+# =================================== house standard
 
 BOOK = re.compile(r"Our book|Net position|Rhinmark|Aldermoor|Nordvik|credit line|mandate", re.I)
 

@@ -1,7 +1,7 @@
 /**
  * Data Product catalogue reading model (Architecture V2 Wave 4, client half).
  *
- * `07_DATA_PLATFORM.md` section 3 declares a catalogue that says what a product *is* and how
+ * the V2 data-platform design declares a catalogue that says what a product *is* and how
  * much of it exists today, with the honesty rules stated as contract: a product whose required
  * source family the caller is not entitled to is reported `restricted` with **no provenance
  * block** - never omitted, never rendered as a measured zero - and a deployment without a

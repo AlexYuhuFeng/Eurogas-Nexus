@@ -30,14 +30,3 @@ configured Nexus origin. A customer-approved Teams Workflow can accept the
 payload in a lab. Verify channel routing, deduplication, authenticated link
 access and failure handling before connecting alerts. This tool sends no
 messages and owns no webhook secrets.
-
-For Trayport, the offline Joule draft (`TRAYPORT_ADAPTER.md`) remains on the
-`research/highs-storage-oracle` research branch until a connected handoff is
-scoped. The connected handoff depends on a customer-approved interface
-supporting an unsent ticket. Confirm capability and exact listing mapping with
-the project owner before sandbox testing. No vendor outreach is part of this
-pilot.
-
-Local focused validation: ETRM pilot lifecycle and Teams card checks,
-6 passed. Existing Excel and Joule proof points are documented in their
-respective handoffs.

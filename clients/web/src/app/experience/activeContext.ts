@@ -2,7 +2,7 @@
  * Active Context contract (Architecture V2 Wave 1).
  *
  * Architecture V2 section 3 of
- * `docs/engineering/Architecture-V2/03_TARGET_PLATFORM_ARCHITECTURE.md` makes Active
+ * the V2 platform design makes Active
  * Context first-class: one object that says which gas day, organisation, portfolio,
  * hub, resource, route, scenario, decision case and analysis snapshot the user is
  * working in. The W0-01 client inventory records that today those fields live in

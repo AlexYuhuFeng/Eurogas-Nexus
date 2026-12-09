@@ -1,7 +1,7 @@
 """Architecture V2 finding C8 - AI runs under the caller's own authority.
 
-``02_ARCHITECTURE_CONSTITUTION.md`` rule 22 and
-``08_DECISION_APPLICATION_AI.md`` section 4: AI inherits the invoking user's
+the architecture decisions (docs/DECISIONS.md) and
+the V2 decision and AI design: AI inherits the invoking user's
 authority, is re-authorised per call, and its runs are recorded as observable
 actions. Before this slice, ``POST /api/monitoring/alerts/{alert_id}/analysis``
 loaded the backend provider credential and returned model output composed from

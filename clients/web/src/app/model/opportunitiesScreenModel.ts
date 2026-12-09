@@ -90,9 +90,12 @@ export interface RegasRoom {
   kind: RegasRoomKind;
   /**
    * Price at target margin in the auction's quotation, as sent: the API's maximum bid, which
-   * includes the desk margin. The break-even slot price (zero margin) is not held by the API.
+   * includes the desk margin.
    */
   targetPrice: string | null;
+  /** Break-even slot price (zero margin) in the same quotation, as sent; null when the case's
+   * answer does not hold one (audit EN-16: the row says "not held" only then). */
+  breakEven: string | null;
   level: string | null;
   /** Room at the entered level (price at target margin − level), signed, as sent. */
   room: string | null;
@@ -112,15 +115,16 @@ export function regasUnit(answer: Pick<RegasAnswerDTO, "currency" | "quotation">
 export function regasRoom(answer: RegasAnswerDTO | null | undefined): RegasRoom | null {
   if (!answer) return null;
   const unit = regasUnit(answer);
-  if (!answer.computed || answer.state === "missing_inputs") return { kind: "not_valued", targetPrice: null, level: answer.level ?? null, room: null, unit };
+  const breakEven = answer.break_even_slot_quoted ?? null;
+  if (!answer.computed || answer.state === "missing_inputs") return { kind: "not_valued", targetPrice: null, breakEven: null, level: answer.level ?? null, room: null, unit };
   const targetPrice = answer.max_bid_quoted ?? null;
-  if (answer.state === "illustration") return { kind: "illustration", targetPrice, level: answer.level ?? null, room: null, unit };
+  if (answer.state === "illustration") return { kind: "illustration", targetPrice, breakEven, level: answer.level ?? null, room: null, unit };
   if (!answer.level || answer.headroom === null || answer.headroom === undefined || answer.state === "no_level") {
-    return { kind: "no_level", targetPrice, level: null, room: null, unit };
+    return { kind: "no_level", targetPrice, breakEven, level: null, room: null, unit };
   }
   const room = Number(answer.headroom);
   const kind: RegasRoomKind = !Number.isFinite(room) ? "no_level" : room < 0 ? "not_viable" : room === 0 ? "at_target" : "room";
-  return { kind, targetPrice, level: answer.level, room: answer.headroom, unit };
+  return { kind, targetPrice, breakEven, level: answer.level, room: answer.headroom, unit };
 }
 
 /** "+0.273" / "−0.040": a signed decimal as the desk writes it (a true minus sign). */
@@ -377,4 +381,13 @@ export function spreadInputStale(
   if (!row) return false;
   const contract = tenor === "da" ? "DA" : "M1";
   return [row.hub, row.reference].some((hub) => Boolean(cells[contract]?.[hub]?.stale));
+}
+
+/** The list's "All" button: the count only once the read has completed (audit EN-07). */
+export function oppListAllLabel(
+  t: (key: string, options?: Record<string, unknown>) => string,
+  total: number,
+  pending: boolean,
+): string {
+  return pending ? t("opp.list.all_pending") : t("opp.list.all", { count: total });
 }

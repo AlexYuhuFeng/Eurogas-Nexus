@@ -2,7 +2,7 @@
  * Decision-support markers of a response (Architecture V2 Wave 7/8 boundary).
  *
  * Every public response carries `research_only` and `human_review_required`. The first
- * is a **retained compatibility field** (`docs/architecture/TERMINOLOGY.md`), so the
+ * is a **retained compatibility field**, so the
  * wire keeps it while new application modules must not start depending on its name.
  *
  * This module is the single place that reads it. It has no imports on purpose: the API

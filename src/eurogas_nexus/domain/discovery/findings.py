@@ -1,8 +1,7 @@
 """Typed findings, the relevance table per job function, ranking and template phrasing.
 
 A finding is computed elsewhere (an opportunity evaluator, a limit calculation); here it is
-only ranked and phrased. The relevance table and the first sentences follow
-``docs/product/ROLE_FIRST_REDESIGN.md`` section 9.1. The template sentence is always
+only ranked and phrased. The template sentence is always
 available; a model may rephrase it only from the same facts and evidence (not done here).
 """
 

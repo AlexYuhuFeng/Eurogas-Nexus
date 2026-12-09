@@ -259,7 +259,7 @@ def _q(mwh: float, hub: str) -> str:
 def _qzh(mwh: float, hub: str) -> str:
     text = f"{abs(mwh):,.0f} MWh"
     if hub.upper() == "NBP":
-        text += f"（{abs(mwh) * THERM_PER_MWH:,.0f} 撒姆）"
+        text += f"（{abs(mwh) * THERM_PER_MWH:,.0f} 色姆）"
     return text
 
 
@@ -312,7 +312,7 @@ def _unit_factors(hours: float) -> list[tuple[float, str, str]]:
          "MWh/d 数量按 MW（每小时 MWh）填报，或相反"),
         (1000.0, "kWh read as MWh", "kWh 被当作 MWh"),
         (1000.0 / hours, "kWh/h read as MWh/d", "kWh/h 被当作 MWh/d"),
-        (THERM_PER_MWH, "therms read as MWh", "撒姆被当作 MWh"),
+        (THERM_PER_MWH, "therms read as MWh", "色姆被当作 MWh"),
         (1000.0 * hours, "MWh/d sent as kWh/h figures in a MWh field",
          "MWh/d 按 kWh/h 填入 MWh 字段"),
     ]

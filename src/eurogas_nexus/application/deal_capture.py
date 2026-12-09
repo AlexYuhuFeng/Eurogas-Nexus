@@ -171,6 +171,13 @@ class ImportOutcome:
         }
 
 
+def _read_note(code: str, value: str) -> dict[str, str]:
+    """What the reader assumed for a row, with its sentence (the client words it per language)."""
+
+    texts = {"price_unit_assumed": f"price unit not stated: read as {value}, the hub's quote"}
+    return {"code": code, "value": value, "text": texts.get(code, code)}
+
+
 def _hidden_version(session, key: str) -> int:
     """The highest version of ``key`` in any book (the caller learns only that it exists)."""
 
@@ -354,7 +361,8 @@ def import_file(
             continue
         counts[result] += 1
         outcome.deals.append({"deal_key": deal.deal_key, "line": deal.source_line,
-                              "outcome": result})
+                              "outcome": result, "notes": [_read_note(code, value)
+                                                           for code, value in deal.read_notes]})
     business_day = parsed.deals[0].trade_date if parsed.deals else now.date()
     for problem in problems:
         counts["unreadable"] += 1

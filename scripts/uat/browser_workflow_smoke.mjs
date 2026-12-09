@@ -277,7 +277,7 @@ const KNOWN_FUNCTIONAL_GAPS = {
  * Surface defects this run has measured and that are still open.
  *
  * Declared rather than ignored: each one is counted in `functionalGapCount`, printed in
- * `observations`, and stated in `docs/release/FUNCTIONAL_ACCEPTANCE_REPORT.md`, so the delivery
+ * `observations`, and stated in the functional acceptance, so the delivery
  * conversation starts from the measured state. A surface that is *not* listed here fails the run.
  */
 const KNOWN_SURFACE_DEFECTS = {
@@ -1564,7 +1564,7 @@ async function interactionChecks(page, failures) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${BASE}/?workspace=network`, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(350);
-  // Compact shell (docs/product/ADAPTIVE_CLIENT.md): one row, and the lines of work plus the
+  // Compact shell: one row, and the lines of work plus the
   // trading context in a drawer that starts closed, opens from the menu button, shows the context
   // controls, and closes on Escape with focus back on the button. The account menu stays on the
   // bar (#39).
@@ -1694,7 +1694,7 @@ async function interactionChecks(page, failures) {
  * The scoped read-to-render check proves the index rendered the terms its read returned; it cannot
  * prove the index is a control, and this surface's recorded 2026-09-19 finding was only ever a
  * statement about page copy. The two-pane walkthrough at b566459
- * (`docs/ux/POST_CR15_UI_AUDIT.md`) was a visual review with no executable assertion that a
+ * was a visual review with no executable assertion that a
  * selection changes the article. This clicks a term the article is *not* showing and holds the
  * result to the record, never to the copy:
  *
@@ -2220,7 +2220,7 @@ function registryRecovered(wanted) {
  * The Source Center's failure path: the registry read is refused by the harness itself, and the
  * surface must state that failure - with the store's own bounded retry, scoped to this surface -
  * instead of the false zero it used to render (`Total sources 0` beside `No active warnings`,
- * recorded in `docs/release/FUNCTIONAL_ACCEPTANCE_REPORT.md`, 2026-09-25 limits).
+ * recorded in the functional acceptance, 2026-09-25 limits).
  *
  * Exactly one read is refused: `GET /api/sources`, the read the surface's own lane performs
  * (`api.sources` in the client). The refusal is a real 503 the harness fulfils, so nothing about
@@ -2417,8 +2417,7 @@ function capacityBoardRecovered(wanted) {
  * The operating board's failure path: the capacity read is refused by the harness itself, and the
  * board must state which of its two required reads did not answer instead of presenting a joined
  * zero - the recorded defect being a board of `0 / 0` with the filter sentence "No operating
- * points match the current filters." while the capacity read had not answered
- * (`docs/release/FUNCTIONAL_ACCEPTANCE_REPORT.md`, 2026-09-27 capacity diagnosis).
+ * points match the current filters." while the capacity read had not answered.
  *
  * Exactly one read is refused: `GET /api/physical/capacity`, the read the surface's own lane
  * performs. The refusal is a real 503 the harness fulfils, so nothing about the application is
@@ -2828,7 +2827,7 @@ export async function runWorkflowSmoke() {
       // Leave the shared page in the language the later interactions assume.
       await setLanguage(page, "en");
 
-      // Contract kinds (docs/product/CONTRACT_TYPES.md): an LNG master and a cargo under it are
+      // Contract kinds: an LNG master and a cargo under it are
       // saved through the type-first form; each stays on screen as saved and the cargo is listed
       // under its master. A save that appears to lose the form is a failure.
       currentScope = "interaction/contract-kinds";

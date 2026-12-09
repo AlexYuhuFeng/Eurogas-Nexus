@@ -104,3 +104,57 @@ def test_only_the_coupling_auction_is_kept_when_a_zone_publishes_two():
     rows = parse_document(document)
     assert [row.value for row in rows] == [81.5, 81.5]
     assert len({row.observation_id for row in rows}) == 2  # two quarter-hours, no collision
+
+
+def test_fetch_document_retries_transient_failures_and_stops_on_401():
+    import io
+    import urllib.error
+    from email.message import Message
+
+    from eurogas_nexus.ingestion.entsoe_transparency import fetch_document
+
+    class _Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    calls = {"count": 0}
+    sleeps: list[float] = []
+
+    def transient_opener(request, timeout=None):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise urllib.error.URLError("transient EOF")
+        if calls["count"] == 2:
+            headers = Message()
+            headers["Retry-After"] = "3"
+            raise urllib.error.HTTPError(request.full_url, 429, "Too Many Requests", headers, None)
+        return _Resp(b"<ok/>")
+
+    body = fetch_document(
+        "https://web-api.tp.entsoe.eu/api?securityToken=SECRET",
+        backoff_seconds=0.25,
+        sleep=sleeps.append,
+        opener=transient_opener,
+    )
+    assert body == b"<ok/>"
+    assert calls["count"] == 3
+    assert sleeps == [0.25, 3.0]
+
+    auth_calls = {"count": 0}
+    auth_sleeps: list[float] = []
+
+    def auth_fail_opener(request, timeout=None):
+        auth_calls["count"] += 1
+        raise urllib.error.HTTPError(request.full_url, 401, "Unauthorized", Message(), None)
+
+    with pytest.raises(urllib.error.HTTPError):
+        fetch_document(
+            "https://web-api.tp.entsoe.eu/api?securityToken=SECRET",
+            sleep=auth_sleeps.append,
+            opener=auth_fail_opener,
+        )
+    assert auth_calls["count"] == 1
+    assert auth_sleeps == []

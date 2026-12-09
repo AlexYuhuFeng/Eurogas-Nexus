@@ -44,7 +44,8 @@ the target deployment.
    python scripts/ops/migration_preflight.py --json
    ```
 6. **Notify** – report to deployment owner without exposing secrets.
-7. **Post-incident** – update this runbook and the security acceptance evidence.
+7. **Post-incident** – update this runbook and re-run
+   `scripts/security/run_security_acceptance.py`.
 
 ## Backup/restore drill checklist
 

@@ -193,13 +193,14 @@ def build_today(
 
     from eurogas_nexus.application.limits_service import shared_limit_reads
     from eurogas_nexus.application.price_resolver import shared_price_book
+    from eurogas_nexus.application.projections.daily_closes import shared_daily_rows
 
     now = now or datetime.now(UTC)
     read = _Read()
     # P-08: one price per hub and month for every figure on the page, the book's marks and
     # the risk reads inside it (credit lines, mandates), loaded once.
     price_book = _price_book(session, caller, now, read)
-    with shared_price_book(price_book), shared_limit_reads():
+    with shared_price_book(price_book), shared_limit_reads(), shared_daily_rows():
         return _compose_today(session, caller, now, balance_reader, read, price_book)
 
 
@@ -379,8 +380,15 @@ def _prices(
     from eurogas_nexus.domain.portfolio.position_ladder import MAX_VAR_GAP_DAYS
 
     series: dict[tuple[str, str, str], dict[date, dict]] = {}
-    for row in daily_rows(caller, now.date() - timedelta(days=10), now.date()):
-        if row["tenor"] not in {"month-ahead", "day-ahead"} or not row.get("hub_resolved", True):
+    today = now.date()
+    price_floor = today - timedelta(days=10)
+    # Use the exact same window as ``_market`` so ``shared_daily_rows()`` serves both from 1 scan.
+    for row in daily_rows(caller, today - timedelta(days=MARKET_SERIES_DAYS + 15), today):
+        if (
+            row["day"] < price_floor
+            or row["tenor"] not in {"month-ahead", "day-ahead"}
+            or not row.get("hub_resolved", True)
+        ):
             continue
         series.setdefault((row["hub"], row["tenor"], row["source_system"]), {})[row["day"]] = row
     best: dict[str, tuple] = {}
@@ -559,7 +567,16 @@ def _tightest_limit(caller: Caller, now: datetime, read: _Read) -> dict[str, Any
         read.warnings.append(f"limits: not available ({exc.__class__.__name__})")
         return None
     visible = _limits_visibility(caller)
+    # Demo marks value a credit line only when some close was used (the caller may hold none);
+    # a breach of such a line carries the same flag as the largest use would.
+    credit_simulated = credit.marks_as_of is not None and any(
+        is_simulated_marks_warning(w) for w in credit.warnings
+    )
     candidates: list[tuple[float, str, dict]] = []
+    breached_rows: list[tuple[str, dict]] = []
+    # Each line or mandate in breach or expired, by its own name and reason: the desk line says
+    # a breach of the limit that has it, never beside another limit's percentage (audit EN-15).
+    breached: list[dict[str, Any]] = []
     counts = {"breach": 0, "watch": 0, "expired": 0, "shown": 0}
     for kind, result in (("credit", credit), ("mandate", mandates)):
         for row, books in zip(result.rows, result.books, strict=True):
@@ -568,23 +585,28 @@ def _tightest_limit(caller: Caller, now: datetime, read: _Read) -> dict[str, Any
             counts["shown"] += 1
             if row["status"] in counts:
                 counts[row["status"]] += 1
+            if row["status"] in ("breach", "expired"):
+                breached.append(_breached_limit(kind, row,
+                                                simulated=kind == "credit" and credit_simulated))
+                breached_rows.append((kind, row))
             if row.get("utilisation_pct") is not None:
                 candidates.append((float(row["utilisation_pct"]), kind, row))
     # The Limits page's count: a line or mandate in breach or expired (one rule, one source).
     counts["limits_breached"] = counts["breach"] + counts["expired"]
-    if not candidates:
+    if not candidates and breached_rows:
+        # Only limits without a measured use, one of them in breach (a mandate breached by
+        # its scope): the breach is still said, of that limit.
+        kind, row = breached_rows[0]
+        used = row.get("utilisation_pct")
+    elif not candidates:
         if counts["shown"]:
             return {"empty": empty("no_limit_usage", "No limit has a measured usage",
                                    "Open Limits")}
         return {"empty": empty("no_limits", "No credit lines or mandates you can see",
                                "Risk adds them under Limits")}
-    used, kind, row = max(candidates, key=lambda item: item[0])
-    # Demo marks value the line only when some close was used (the caller may hold none).
-    simulated = (
-        kind == "credit"
-        and credit.marks_as_of is not None
-        and any(is_simulated_marks_warning(w) for w in credit.warnings)
-    )
+    else:
+        used, kind, row = max(candidates, key=lambda item: item[0])
+    simulated = kind == "credit" and credit_simulated
     if kind == "credit":
         # The row's own marks date and state (QA-R-07): the limits page, this figure and the
         # marks_stale alert read one judgement of the same close.
@@ -630,7 +652,24 @@ def _tightest_limit(caller: Caller, now: datetime, read: _Read) -> dict[str, Any
         )
     read.add(item)
     item["counts"] = counts
+    item["breached"] = breached[:10]
     return item
+
+
+def _breached_limit(kind: str, row: dict[str, Any], *, simulated: bool = False) -> dict[str, Any]:
+    """A limit in breach or expired as the desk line names it: its name, status, its own
+    utilisation (none for a mandate breached by scope) and the breaches the engine declared."""
+
+    return {
+        "kind": kind,
+        "id": row.get("counterparty_id") if kind == "credit" else row.get("mandate_id"),
+        "name": row.get("counterparty") if kind == "credit" else row.get("name"),
+        "limit_kind": row.get("limit_kind", "credit_line" if kind == "credit" else "mandate"),
+        "status": row["status"],
+        "utilisation_pct": row.get("utilisation_pct"),
+        "breach_notes": list(row.get("breach_notes") or [])[:3],
+        "simulated": simulated,
+    }
 
 
 def _limits_visibility(caller: Caller | None = None) -> Callable[[tuple[str, ...]], bool]:

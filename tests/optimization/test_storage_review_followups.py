@@ -56,6 +56,10 @@ def test_a_milp_stopped_at_the_time_limit_says_so_and_names_the_milp(monkeypatch
     assert result.solver_backend == "highs_milp"
     assert result.warnings == ("SOLVER_TIME_LIMIT_REACHED",)
     assert result.decisions == ()
+    # No usable dispatch, so no objective and no ending inventory (audit EN-13): a 0 here
+    # read as a solved break-even.
+    assert result.objective_value_gbp is None
+    assert result.terminal_inventory_mwh is None
 
 
 def test_the_time_limit_status_maps_to_a_blocked_run() -> None:
@@ -126,8 +130,8 @@ def test_a_rolling_intrinsic_resolve_without_a_plan_is_a_named_error(monkeypatch
         if calls["n"] <= 2:  # the intrinsic solve and the rolling base solve
             return real(facility, periods, **kwargs)
         return StorageDispatchResult(
-            status="time_limit_reached", objective_value_gbp=0.0, decisions=(),
-            terminal_inventory_mwh=facility.initial_inventory_mwh,
+            status="time_limit_reached", objective_value_gbp=None, decisions=(),
+            terminal_inventory_mwh=None,
             warnings=("SOLVER_TIME_LIMIT_REACHED",),
         )
 

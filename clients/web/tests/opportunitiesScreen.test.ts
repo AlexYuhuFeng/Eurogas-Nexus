@@ -19,10 +19,11 @@ import {
 } from "../src/app/model/opportunitiesScreenModel.ts";
 import { caseSteps, CASE_WORDS } from "../src/app/model/regasCaseModel.ts";
 import { countdown, deskTimeZone, zonedClock } from "../src/components/ui/countdownModel.ts";
-import { deskLine } from "../src/app/model/deskLineModel.ts";
+import { deskLimitParts, deskLine } from "../src/app/model/deskLineModel.ts";
 import { liveIndicatorState } from "../src/components/ui/liveIndicatorModel.ts";
 import { quoteAge } from "../src/components/ui/countdownModel.ts";
-import { spreadInputStale } from "../src/app/model/opportunitiesScreenModel.ts";
+import { oppListAllLabel, spreadInputStale } from "../src/app/model/opportunitiesScreenModel.ts";
+import { fundamentalSections } from "../src/components/traderBoard/fundamentalSections.ts";
 import { tenorTitle } from "../src/app/model/tenorTerms.ts";
 
 const NOW = Date.parse("2026-12-03T11:22:00Z");
@@ -60,7 +61,16 @@ test("one ranked list: open items by the time left, then the rest; closed cases 
 
 test("a case's room is in neutral words; the API's maximum bid is the price at target margin", () => {
   const base = { computed: true, missing: [], missing_labels: [], simulated: false, illustration: null, hand_entered: [], defaults: [], grade: "A", currency: "EUR", quotation: "per_mwh", as_of_utc: at(0), max_bid_quoted: "1.250" } as const;
-  assert.deepEqual(regasRoom({ ...base, state: "room", level: "1.000", headroom: "0.250" } as never), { kind: "room", targetPrice: "1.250", level: "1.000", room: "0.250", unit: "EUR/MWh" });
+  assert.deepEqual(regasRoom({ ...base, state: "room", level: "1.000", headroom: "0.250" } as never), { kind: "room", targetPrice: "1.250", breakEven: null, level: "1.000", room: "0.250", unit: "EUR/MWh" });
+  // Audit EN-16: the break-even slot price travels with the row when the answer holds it.
+  const held = regasRoom({ ...base, state: "room", level: "0.400", headroom: "2.966", max_bid_quoted: "3.366", break_even_slot_quoted: "3.613" } as never);
+  assert.equal(held?.breakEven, "3.613");
+  for (const dict of [en, zh]) {
+    assert.match(dict["opp.regas.line_room_break_even"], /\{\{break_even\}\}/);
+    assert.doesNotMatch(dict["opp.regas.line_room_break_even"], /maximum bid|bid at most|not held|未持有/);
+  }
+  const screen = readFileSync(new URL("../src/components/opportunities/OpportunitiesScreen.tsx", import.meta.url), "utf8");
+  assert.match(screen, /room\.breakEven !== null\s*\?\s*t\("opp\.regas\.line_room_break_even"/);
   assert.equal(regasRoom({ ...base, state: "stop", level: "1.300", headroom: "-0.050" } as never)?.kind, "not_viable");
   assert.equal(regasRoom({ ...base, state: "at_limit", level: "1.250", headroom: "0" } as never)?.kind, "at_target");
   assert.equal(regasRoom({ ...base, state: "no_level", level: null, headroom: null } as never)?.kind, "no_level");
@@ -181,6 +191,46 @@ test("amendment 4: the desk line's P&L (an estimate), the largest mandate use or
   assert.deepEqual(deskLine(null, null), { pnl: [], mandate: null, position: null });
 });
 
+test("audit EN-15: a breach is said of the limit in breach, never beside another limit's percentage", () => {
+  const note = { code: "MANDATE_HUB_OUTSIDE", params: { hub: "NBP", ref: "deal-1" }, text: "NBP is outside the mandate (deal-1)" };
+  const watch = { name: "TTF desk trader", kind: "mandate", utilisation_pct: 93, status: "watch", simulated: false };
+  const keyFigures = (limit: Record<string, unknown>) => ({ rows: [{ key: "key_figures", tightest_limit: limit }] }) as never;
+  const counts = { breach: 1, watch: 1, expired: 0, shown: 2, limits_breached: 1 };
+  // The server names the breached mandate: the line shows it, its reason and no percentage.
+  const named = deskLine(keyFigures({ ...watch, counts, breached: [{ kind: "mandate", id: "DEMO-UK-1", name: "NBP desk trader", limit_kind: "mandate", status: "breach", utilisation_pct: null, breach_notes: [note] }] }), null).mandate;
+  assert.equal(named?.breach, true);
+  assert.equal(named?.name, "NBP desk trader");
+  assert.equal(named?.value, null);
+  assert.deepEqual(deskLimitParts(named), { pct: null, reason: { kind: "note", note }, count: null });
+  // An older server that only counts: the 93% stays a use, and the count is said on its own.
+  const counted = deskLine(keyFigures({ ...watch, counts }), null).mandate;
+  assert.equal(counted?.breach, false);
+  assert.equal(counted?.name, "TTF desk trader");
+  assert.deepEqual(deskLimitParts(counted), { pct: 93, reason: null, count: { key: "deskline.limits_in_breach", count: 1 } });
+  // The largest use is itself in breach: its own name, percentage and reason.
+  const own = deskLine(keyFigures({ ...watch, utilisation_pct: 104, status: "breach", counts: { ...counts, limits_breached: 2 }, breached: [{ kind: "mandate", id: "DEMO-NL-1", name: "TTF desk trader", status: "breach", utilisation_pct: 104, breach_notes: [] }, { kind: "mandate", id: "DEMO-UK-1", name: "NBP desk trader", status: "breach", utilisation_pct: null, breach_notes: [note] }] }), null).mandate;
+  assert.equal(own?.name, "TTF desk trader");
+  assert.deepEqual(deskLimitParts(own), { pct: 104, reason: null, count: { key: "deskline.breaches", count: 2 } });
+  for (const key of ["deskline.limits_in_breach_one", "deskline.limits_in_breach_other", "deskline.limit_expired"]) assert.ok(en[key] && zh[key], key);
+});
+
+test("review of EN-15: a breach keeps its simulated flag and its reasons are matched by id", () => {
+  const keyFigures = (limit: Record<string, unknown>) => ({ rows: [{ key: "key_figures", tightest_limit: limit }] }) as never;
+  const counts = { breach: 1, watch: 1, expired: 0, shown: 2, limits_breached: 1 };
+  const watch = { name: "TTF desk trader", kind: "mandate", utilisation_pct: 93, status: "watch", simulated: false, why: { subject: "mandate", id: "M-1" } };
+  const credit = { kind: "credit", id: "CP-1", name: "Example Energy", status: "breach", utilisation_pct: 120, breach_notes: [], simulated: true };
+  assert.equal(deskLine(keyFigures({ ...watch, counts, breached: [credit] }), null).mandate?.simulated, true);
+  // Two mandates of one display name: the shown one's reasons are its own, found by id.
+  const mine = { code: "MANDATE_TENOR", params: {} };
+  const theirs = { code: "MANDATE_HUB_OUTSIDE", params: {} };
+  const shown = { ...watch, status: "breach", why: { subject: "mandate", id: "M-2" } };
+  const breached = [
+    { kind: "mandate", id: "M-1", name: "TTF desk trader", status: "breach", utilisation_pct: null, breach_notes: [theirs] },
+    { kind: "mandate", id: "M-2", name: "TTF desk trader", status: "breach", utilisation_pct: 93, breach_notes: [mine] },
+  ];
+  assert.deepEqual(deskLine(keyFigures({ ...shown, counts, breached }), null).mandate?.reasons, [mine]);
+});
+
 test("amendment 7: tenor and term abbreviations explain themselves on hover", () => {
   assert.equal(tenorTitle("WDNW")?.key, "term.tenor.wdnw");
   assert.equal(tenorTitle("BOM")?.key, "term.tenor.bom");
@@ -224,4 +274,28 @@ test("amendment 3: no green Live while a shown source is delayed; a delayed cell
   assert.equal(spreadInputStale("TTF-NBP", rows, cells, "da"), false);
   assert.equal(spreadInputStale("TTF-NBP", rows, cells, "ma"), true);
   assert.equal(spreadInputStale("ZTP-NBP", rows, cells, "ma"), false);
+});
+
+
+test("the landing states a count or an empty list only after its read has completed (audit EN-07)", () => {
+  const t = (key: string, options?: Record<string, unknown>) => (options ? `${key}:${JSON.stringify(options)}` : key);
+  assert.equal(oppListAllLabel(t, 0, true), "opp.list.all_pending");
+  assert.equal(oppListAllLabel(t, 0, false), 'opp.list.all:{"count":0}');
+  const outages = (input: Parameters<typeof fundamentalSections>[0]) =>
+    fundamentalSections(input, t).find((section) => section.key === "outages")!.lines.map((line) => line.key);
+  assert.deepEqual(outages({ outages: null }), ["outage-unread"]);
+  assert.deepEqual(outages({}), ["outage-unread"]);
+  assert.deepEqual(outages({ outages: [] }), ["outage-none"]);
+});
+
+test("the landing's scrolling regions are named apart from their panels and no header is blank (audit EN-08)", () => {
+  const screen = readFileSync(new URL("../src/components/opportunities/OpportunitiesScreen.tsx", import.meta.url), "utf8");
+  const regions = [...screen.matchAll(/role="region"([^>]*)>/g)].map((match) => match[1]);
+  assert.ok(regions.length >= 2);
+  // A region labelled by its panel's heading is a second landmark of the same name (landmark-unique).
+  for (const attributes of regions) assert.match(attributes, /aria-label=\{t\("opp\.[a-z_.]+list_label"\)\}/);
+  const board = readFileSync(new URL("../src/components/traderBoard/TraderBoardPanels.tsx", import.meta.url), "utf8");
+  // A column header names its column, visibly or not (empty-table-header).
+  assert.doesNotMatch(board, /header: ""/);
+  assert.match(board, /id: "detail", header: <span className="ds-visually-hidden">\{t\("board\.fund\.detail"\)\}<\/span>/);
 });

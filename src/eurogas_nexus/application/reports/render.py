@@ -1,6 +1,6 @@
 """One self-contained HTML document from a report snapshot, laid out as a printed publication.
 
-The house standard is ``docs/product/REPORT_EDITORIAL_STANDARD.md``. In short:
+The house standard is the report house standard. In short:
 
 - **Print first.** A4 pages, 20 mm top and bottom and 18 mm side margins; running header from
   page 2 and a footer on every page (classification, page X of Y, disclaimer reference) as CSS
@@ -349,12 +349,12 @@ WORDS: dict[str, dict[str, str]] = {
 #: Section and group titles of the Chinese edition (keys as in the catalogue).
 TITLES_ZH = {
     "prices": "枢纽价格", "alerts": "预警", "pipeline_supply": "挪威管道到岸量",
-    "lng": "LNG 气化外输", "storage": "西北欧储气", "power_burn": "燃气发电",
+    "lng": "LNG 外输", "storage": "西北欧储气", "power_burn": "燃气发电",
     "outages": "停运", "balance": "西北欧平衡与展望", "situation_event": "事件",
     "book_position": "我方头寸", "book_pnl": "损益", "book_limits": "限额",
     "book_contracts": "合同",
     "pf_supply": "供应组合", "pf_trades": "交易与销售", "pf_pnl": "已实现与未实现",
-    "pf_outlook": "远期展望", "pf_lng": "LNG 船货与气化", "pf_strategies": "账簿运作方式",
+    "pf_outlook": "远期展望", "pf_lng": "LNG 船货与再气化", "pf_strategies": "账簿运作方式",
     "Prices": "价格", "Supply": "供应", "Storage": "储气", "Demand": "需求",
     "Infrastructure and outages": "基础设施与停运", "Balance": "平衡",
     "Balance and outlook": "平衡与展望", "What happened": "要闻", "Our book": "我方账簿",

@@ -284,8 +284,8 @@ export function evaluateReadToRender({ status, groups, evidence = [], source = n
  * 4.5 the product requires for its 10px label - but only because that run's seeded data happened
  * to place a candidate path. The overlay's legend and pills are data-dependent, so a later run
  * without a candidate could pass while rendering nothing to measure. This fixture makes the three
- * states deterministic: `mountRouteBadgeFixture` renders exactly the pill markup
- * `ResourcePoolPathOverlay` renders (`<em class="resource-route-state-pill {state}">label</em>`)
+ * states deterministic: `mountRouteBadgeFixture` renders the route-state pill markup
+ * (`<em class="resource-route-state-pill {state}">label</em>`)
  * with the labels the sweep read from the app's own `clients/web/src/i18n` files, inside the
  * displayed workspace page - so the production stylesheet and its theme tokens are the ones in
  * force - and `evaluateRouteBadgeContrast` holds the measured colours and boxes to the product's
@@ -650,8 +650,8 @@ export function collectVisibleElements(spec) {
  * What the Source Center's surface reports about a registry read the harness itself refused.
  *
  * `GET /api/sources` failing used to leave the surface rendering `Total sources 0` beside `No
- * active warnings` - the copy of a measured zero, produced by a read that never answered
- * (`docs/release/FUNCTIONAL_ACCEPTANCE_REPORT.md`, 2026-09-25 limits). The rule this holds the
+ * active warnings` - the copy of a measured zero, produced by a read that never answered.
+ * The rule this holds the
  * surface to is one-directional on purpose: while the read is refused, nothing that reads as a
  * measurement may be presented, so a KPI strip, a source row or the declared measured-empty marker
  * is a failure even when the value would look plausible. The failure must be stated in the surface

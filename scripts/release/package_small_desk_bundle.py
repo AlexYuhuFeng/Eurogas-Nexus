@@ -89,6 +89,12 @@ def build(
             raise SystemExit(f"{web_archive} is not a web client archive with index.html")
     elif web_dist is None or not (web_dist / "index.html").is_file():
         raise SystemExit(f"{web_dist} has no index.html: build the web client first")
+    missing = [doc for doc in DOCS if not (ROOT / doc).is_file()]
+    if missing:
+        raise SystemExit(
+            f"the small-desk bundle needs its cards and guides, missing: {', '.join(missing)}; "
+            "a desk without IT reads them, so the bundle is not built without them"
+        )
     target = out / f"eurogas-nexus-small-desk-{version}"
     if target.exists():
         shutil.rmtree(target)
@@ -104,8 +110,7 @@ def build(
     shutil.copy2(ROOT / "deploy/runtime/database_roles.sql", target / "deploy/database_roles.sql")
     (target / "docs").mkdir()
     for doc in DOCS:
-        if (ROOT / doc).is_file():
-            shutil.copy2(ROOT / doc, target / "docs" / Path(doc).name)
+        shutil.copy2(ROOT / doc, target / "docs" / Path(doc).name)
     if web_archive is not None:
         shutil.copyfile(web_archive, target / "web.tar.gz")
     else:

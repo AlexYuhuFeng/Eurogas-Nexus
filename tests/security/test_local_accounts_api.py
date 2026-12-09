@@ -486,13 +486,14 @@ def test_demo_account_never_signs_in_outside_the_demo_profile(store, monkeypatch
         create_app(Settings(api_profile="demo", environment="development")),
         base_url="https://testserver",
     )
-    signed = demo.post("/api/auth/login", json={"username": "test_trader", "password": "12345678"})
+    demo_login = {"username": "test_trader", "password": "12345678"}  # secret-scan: allow
+    signed = demo.post("/api/auth/login", json=demo_login)
     assert signed.status_code == 200
     assert signed.json()["data"]["password_change_required"] is False
     # The same database behind a customer runtime: refused like any wrong password.
     monkeypatch.setenv("EUROGAS_NEXUS_API_PROFILE", "release")
     refused = _client().post(
-        "/api/auth/login", json={"username": "test_trader", "password": "12345678"}
+        "/api/auth/login", json=demo_login
     )
     assert refused.status_code == 401
     assert refused.json()["detail"]["code"] == "invalid_credentials"

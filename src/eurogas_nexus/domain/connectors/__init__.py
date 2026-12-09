@@ -1,1 +1,1 @@
-"""Connector manifests: one declaration per provider (docs/product/CONNECTORS.md)."""
+"""Connector manifests: one declaration per provider."""

@@ -114,7 +114,7 @@ test("see an example: bundled, labelled as examples, never stored records", asyn
   for (const id of ids) assert.match(id, /^example-/);
   for (const row of EXAMPLE_CONTRACTS) assert.match(row.contract_name, /^Example /);
   const ladder = examplePositionLadder(now);
-  assert.equal(ladder.totals.net_mwh, ladder.rows.reduce((total, row) => total + row.net_mwh, 0));
+  assert.ok(!("net_mwh" in ladder.totals), "no net across hubs and months");
   assert.ok(ladder.rows.every((row) => row.month > "2026-11"));
   const kit = readFileSync(new URL("../src/components/ui/ExampleView.tsx", import.meta.url), "utf8");
   assert.match(kit, /inert/);

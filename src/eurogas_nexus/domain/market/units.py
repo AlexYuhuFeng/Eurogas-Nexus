@@ -13,7 +13,7 @@ basis for the UK therm used at NBP and for the MMBtu:
 - volume (m3, mcm) to energy needs a gross calorific value (kWh/m3) that differs by
   source and network, so it is a mandatory argument, never a default.
 
-本模块集中管理欧洲天然气常用能量与价格单位换算（€/MWh、便士/撒姆、美元/MMBtu）；
+本模块集中管理欧洲天然气常用能量与价格单位换算（€/MWh、便士/色姆、美元/MMBtu）；
 汇率与热值必须由调用方显式提供，模块不会自行假设。
 """
 

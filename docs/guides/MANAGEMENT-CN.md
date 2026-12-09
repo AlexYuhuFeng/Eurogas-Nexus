@@ -29,7 +29,7 @@
 - 经营影响与可选方案；
 - 责任人及下次检查时间。
 
-数据源故障交由数据运营人员处理。商业数据权限由业务负责人批准、IT 落实，分工见[角色与职责](../product/ROLES_AND_RESPONSIBILITIES.md)。
+数据源故障交由数据运营人员处理。商业数据权限由业务负责人批准、IT 落实，分工见[角色授权](../operations/IDENTITY_AUDIT_GOVERNANCE-CN.md)。
 
 ## 分享评审材料
 

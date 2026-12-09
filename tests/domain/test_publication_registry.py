@@ -31,14 +31,15 @@ from eurogas_nexus.domain.publications.xlsx import SpreadsheetError, clock_time,
 from tests.fixtures.publication_seed import FILE_2526, FILE_2627, calendar_xlsx, page_html
 
 ROOT = Path(__file__).resolve().parents[2]
-TERMS = (ROOT / "docs" / "legal" / "DATA_SOURCE_TERMS.md").read_text(encoding="utf-8")
+TERMS_PATH = ROOT / "docs" / "legal" / "DATA_SOURCE_TERMS.md"
 
 
 def test_every_publication_has_its_finding_in_the_legal_register():
     """No entry, no fetch: every id is in the register's dated section, with its verdict."""
 
-    assert f"## {TERMS_SECTION}" in TERMS
-    section = TERMS.split(f"## {TERMS_SECTION}", 1)[1].split("\n## ", 1)[0]
+    terms = TERMS_PATH.read_text(encoding="utf-8")
+    assert f"## {TERMS_SECTION}" in terms
+    section = terms.split(f"## {TERMS_SECTION}", 1)[1].split("\n## ", 1)[0]
     ids = [item.publication_id for item in WATCHED_PUBLICATIONS]
     assert len(ids) == len(set(ids))
     for item in WATCHED_PUBLICATIONS:

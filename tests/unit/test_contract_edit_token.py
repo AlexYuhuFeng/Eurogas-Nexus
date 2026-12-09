@@ -1,6 +1,6 @@
 """Stale-edit token contract for the mutable upstream-contract row.
 
-`docs/engineering/CONTRACT_PAYMENT_INTEGRATION_PLAN.md` section 13: the
+the contract payment integration plan: the
 governed contract write compares an opaque token of the whole persisted row
 before it captures, audits or mutates anything. These tests pin the token's
 own contract:

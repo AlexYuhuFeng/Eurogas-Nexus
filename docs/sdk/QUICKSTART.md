@@ -74,7 +74,7 @@ You see something like:
 ```text
 server 1.0.0-beta, profile development, status ok
 gas day 2026-11-24, front month Dec-26, hubs ['NBP', 'TTF', 'THE', 'PEG']
-note: Demo data: simulated figures, not market data.
+note: Source: simulated figures.
 sources: ['runtime-postgresql:desk-today']; warnings: [...]
 ```
 

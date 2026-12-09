@@ -1,7 +1,6 @@
 /**
- * UX R10 (research/16B): one source of truth for motion durations, radii and control heights.
- * tokens.css is it; MOTION_SYSTEM.md and the UI constitution quote it, and this test fails when
- * a quote drifts. It also holds the motion rules R10 set: exits accelerate in about three
+ * UX R10 (research/16B): tokens.css is the one source of truth for motion durations, radii and
+ * control heights. This test holds the motion rules R10 set: exits accelerate in about three
  * quarters of the entry, overlays have an exit, panels do not replay an entrance on a page
  * change (the page container fades once), and no converted stylesheet writes its own duration.
  */
@@ -13,7 +12,6 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.resolve(HERE, "../src");
-const ROOT = path.resolve(HERE, "../../..");
 const tokensCss = readFileSync(path.join(SRC, "styles/tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const root = tokensCss.slice(tokensCss.indexOf(":root {"), tokensCss.indexOf("\n}", tokensCss.indexOf(":root {")));
 const token = (name: string): string => {
@@ -22,33 +20,6 @@ const token = (name: string): string => {
   return m[1].trim();
 };
 const ms = (value: string): number => (value.endsWith("ms") ? Number.parseFloat(value) : Number.parseFloat(value) * 1000);
-
-const motionDoc = readFileSync(path.join(ROOT, "docs/clients/MOTION_SYSTEM.md"), "utf8");
-const constitution = readFileSync(path.join(ROOT, "docs/clients/PROFESSIONAL_UI_CONSTITUTION.md"), "utf8");
-
-test("MOTION_SYSTEM.md quotes every duration and easing token as tokens.css defines it", () => {
-  const names = ["fast", "base", "slow", "exit", "exit-slow", "flash", "map", "pulse", "loop"].map((n) => `--ds-duration-${n}`);
-  for (const name of names) {
-    const row = motionDoc.match(new RegExp(`\\| \`${name}\` \\| (\\d+)ms \\|`));
-    assert.ok(row, `${name} has a row in MOTION_SYSTEM.md`);
-    assert.equal(Number(row[1]), ms(token(name)), `${name} in MOTION_SYSTEM.md equals tokens.css`);
-  }
-  for (const name of ["--ds-ease-out", "--ds-ease-in", "--ds-ease-in-out"]) {
-    assert.ok(motionDoc.includes(`| \`${name}\` | \`${token(name)}\` |`), `${name} curve quoted in MOTION_SYSTEM.md`);
-  }
-});
-
-test("the constitution's radii, control heights and motion scale are the tokens", () => {
-  for (const name of ["--ds-radius-sm", "--ds-radius-md", "--ds-radius-pill", "--ds-control-sm", "--ds-control", "--ds-control-touch"]) {
-    assert.ok(constitution.includes(`\`${name}: ${token(name)}\``), `constitution quotes ${name}: ${token(name)}`);
-  }
-  const scale = ["fast", "base", "slow"].map((n) => ms(token(`--ds-duration-${n}`))).join("/");
-  assert.ok(constitution.includes(`0/${scale}ms`), `constitution quotes the 0/${scale}ms scale`);
-  const exits = ["exit", "exit-slow"].map((n) => ms(token(`--ds-duration-${n}`))).join("/");
-  assert.ok(constitution.includes(`${exits}ms`), `constitution quotes the ${exits}ms exits`);
-  // The retired values must not come back as rules.
-  assert.doesNotMatch(constitution, /--radius-panel: 6px|--control-prominent: 36px|0\/120\/180\/240ms/);
-});
 
 test("an exit accelerates and takes about three quarters of its entry", () => {
   assert.equal(token("--ds-ease-in"), "cubic-bezier(0.4, 0, 1, 1)");

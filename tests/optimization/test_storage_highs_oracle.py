@@ -78,6 +78,12 @@ def test_true_infeasibility() -> None:
     result, oracle = _assert_matches_oracle(facility, PERIODS)
     assert result.status == oracle.status == "infeasible"
     assert result.warnings == ("TERMINAL_INVENTORY_UNREACHABLE",)
+    # No plan, so no objective or ending inventory in either engine (audit EN-13).
+    dp = optimize_storage_dispatch(facility, PERIODS, solver="dp")
+    for unsolved in (result, dp):
+        assert unsolved.status == "infeasible"
+        assert unsolved.objective_value_gbp is None
+        assert unsolved.terminal_inventory_mwh is None
 
 
 def test_no_simultaneous_cycling_at_negative_price() -> None:

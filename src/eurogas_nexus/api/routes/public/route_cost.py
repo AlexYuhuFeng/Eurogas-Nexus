@@ -113,7 +113,7 @@ class UpstreamContractUpsertRequest(BaseModel):
     contract_name: str = Field(min_length=1, max_length=256)
     # The base columns. Required for a SUPPLY_GSA (today's shape); for a typed kind
     # (UPSTREAM_TENDER, LNG_MSPA, LNG_CARGO) the server derives them from ``kind_terms`` and
-    # any value sent is replaced (docs/product/CONTRACT_TYPES.md).
+    # any value sent is replaced.
     resource_type: SourceResourceType | None = None
     delivery_point_name: str | None = Field(default=None, min_length=1, max_length=256)
     gas_year: str | None = Field(default=None, min_length=1, max_length=16)
@@ -139,7 +139,7 @@ class UpstreamContractUpsertRequest(BaseModel):
     #: Funding segments (#14): [{lender, principal, annual_rate_pct, day_count}], the
     #: principal in the contract's currency. Omitted keeps the stored segments; [] clears.
     financing_tranches: list[dict[str, Any]] | None = Field(default=None, max_length=32)
-    #: Contract kind (CONTRACT_TYPES.md). Omitted keeps the stored kind (a new contract is a
+    #: Contract kind. Omitted keeps the stored kind (a new contract is a
     #: SUPPLY_GSA), so an older client never changes it. Stating it marks the kind reviewed.
     contract_kind: str | None = Field(default=None, max_length=32)
     #: The kind's typed terms; validated per kind (``domain/contracts/kinds.py``).

@@ -19,6 +19,7 @@ import json
 import math
 import re
 import sys
+import textwrap
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
@@ -163,6 +164,86 @@ _AMBIGUITY_ERRORS = (
     ForecastFieldRevisionConflictError,
     AmbiguousWeatherInputError,
 )
+
+
+def _keys(keys: frozenset[str], prefix: str = "") -> str:
+    """Sorted key names, wrapped under the help's value column."""
+
+    return textwrap.fill(
+        prefix + ", ".join(sorted(keys)),
+        width=96,
+        initial_indent=" " * 36,
+        subsequent_indent=" " * 36,
+        break_on_hyphens=False,
+    ).lstrip()
+
+
+_SOURCE_FORMATS = " or ".join(sorted(SUPPORTED_SOURCE_FORMATS))
+
+
+#: The request file's contract, printed by --help (the operator's reference for the file).
+REQUEST_HELP = f"""\
+request file ({REQUEST_SCHEMA})
+  One local UTF-8 JSON file of at most 1 MiB. The request hash comes from its content only,
+  so the same file gives the same hash; paths and modification times are not hashed.
+
+  root keys
+    schema                          exactly "{REQUEST_SCHEMA}"
+    model_policy                    complete frozen model policy; no timing, base, weight,
+                                    region or threshold default is invented
+    degree_day_policy               explicit degree-day bases, gap, coverage fraction and
+                                    method version
+    bridge_configs                  one explicit bridge per requested gas day; each inherits
+                                    the model's expected_feature_policy
+    point_bindings                  explicit point/series/entity/location/region bindings
+    provider_item_id                the National Gas source item
+    source_format                   {_SOURCE_FORMATS}; the two are not merged
+    target_gas_day_from, target_gas_day_to
+                                    inclusive calendar-date window
+    allow_provisional_targets       explicit boolean, never defaulted
+    regional_weighting_evidence_ref operator-declared provenance reference; not a review or
+                                    accuracy proof
+    target_revision_order_policy    optional: DERIVED_RECEIPT_ORDER (default) ranks target
+                                    revisions by receipt within each gas day;
+                                    DERIVED_REST_APPLICABILITY_ORDER_V1 (REST only) ranks
+                                    them by the provider's single applicability instant,
+                                    which must not be after receipt. A non-default policy is
+                                    bound into the request hash.
+    work_budget                     optional query bounds: {_keys(_BUDGET_OPTIONAL)}
+
+  nested keys (all required unless marked optional)
+    model_policy                    {_keys(_MODEL_REQUIRED)}
+    expected_feature_policy         {_keys(_FEATURE_REQUIRED)}
+    degree_day_policy               {_keys(_DEGREE_REQUIRED)}
+    bridge_configs[]                {_keys(_BRIDGE_REQUIRED)}
+                                    {_keys(_BRIDGE_OPTIONAL, "optional: ")}
+    point_bindings[]                {_keys(_BINDING_REQUIRED)}
+
+  Location weights are JSON strings read as exact decimals; they sum to exactly one and match
+  the point bindings. There is no default region, base, weight, timestamp, cutoff or threshold.
+
+  Refused before any database session opens: duplicate keys at any level, unknown fields,
+  missing policies, NaN or Infinity, naive or date-only timestamps where an instant is needed,
+  booleans used as counts, invalid enums, dates, decimals or selections,
+  validation_basis SYNTHETIC_NOT_REAL, an unknown revision-order policy or the REST policy with
+  another source_format, files over 1 MiB and non-UTF-8 files.
+
+database
+  RUNTIME_STORE_DATABASE_URL (PostgreSQL only). The command runs in a read-only transaction,
+  never commits, fetches nothing over the network and persists no model or prediction.
+
+output and exit status
+  One JSON object ({SUMMARY_SCHEMA}) on stdout; no traceback, raw provider
+  text, credential or database URL.
+  0  READY: an actual fitted research result (research only, not promoted)
+  1  a typed refusal: INSUFFICIENT_REAL_HISTORY, NUMPY_NOT_INSTALLED, SOURCE_AMBIGUITY,
+     SOURCE_REFUSED
+  2  REQUEST_INVALID, DATABASE_ERROR or INTERNAL_ERROR
+
+  NumPy is not installed by this command; without it the result is NUMPY_NOT_INSTALLED.
+  Regional weights, history and the declared validation basis are operator claims, not
+  reviewed inputs.
+"""
 
 
 class OperatorFailure(Exception):
@@ -652,6 +733,8 @@ def _parse_args(argv: Sequence[str] | None) -> str:
             "Run the read-only weather-demand research runtime for one explicit "
             "operator JSON request."
         ),
+        epilog=REQUEST_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         allow_abbrev=False,
     )
     parser.add_argument("--request-json", required=True, metavar="PATH")

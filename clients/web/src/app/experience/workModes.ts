@@ -1,17 +1,10 @@
 /**
- * Work-mode compositions (Architecture V2 Wave 1).
+ * Work-mode compositions.
  *
- * Architecture V2 section 9 of
- * `docs/engineering/Architecture-V2/04_PRODUCT_EXPERIENCE_ARCHITECTURE.md` describes
- * work modes: a multi-function user selects the mode they are working in, and the
- * mode changes *composition* - which domains and patterns are emphasised - never
- * authority.
- *
- * Wave 1 fixes the composition vocabulary and the canonical specification for each
- * mode. Binding a mode to a backend-delivered `ExperienceProfile` is Wave 2 work
- * (`06_IDENTITY_ACCESS_CONTROL_PLANE.md` section 9): until then this registry is a
- * design contract, not an access decision, and nothing here is consulted to allow or
- * deny anything.
+ * A multi-function user selects the mode they are working in, and the mode changes
+ * *composition* - which domains and patterns are emphasised - never authority (AGENTS
+ * rule 7). This registry is a design contract, not an access decision: nothing here is
+ * consulted to allow or deny anything.
  *
  * Functional assignments are not mutually exclusive personas: a person may be a
  * trader and a researcher at the same time, so modes are a view over one account,
@@ -39,8 +32,6 @@ export interface WorkModeComposition {
   readonly emphasis: readonly PrimaryWorkspaceId[];
   /** Pattern the mode opens with when the user has no more specific intent. */
   readonly defaultPattern: WorkspacePattern;
-  /** Canonical specification delivered by Wave 1. */
-  readonly canonicalSpec: string;
   /** One-line description of the user question the mode answers. */
   readonly question: string;
 }
@@ -51,7 +42,6 @@ export const workModes: readonly WorkModeComposition[] = [
     labelKey: "experience.mode.trading_analysis",
     emphasis: ["market", "portfolio", "decision"],
     defaultPattern: "MONITOR",
-    canonicalSpec: "docs/engineering/Architecture-V2/W1-05_CANONICAL_EXPERIENCE_SPECS.md",
     question: "Where should this gas day's resource go, and what does the physical system allow?",
   },
   {
@@ -59,7 +49,6 @@ export const workModes: readonly WorkModeComposition[] = [
     labelKey: "experience.mode.portfolio_oversight",
     emphasis: ["portfolio", "decision", "market"],
     defaultPattern: "ANALYSE",
-    canonicalSpec: "docs/engineering/Architecture-V2/W1-05_CANONICAL_EXPERIENCE_SPECS.md",
     question: "What is the portfolio exposed to, what is stale, and what needs a decision?",
   },
   {
@@ -67,7 +56,6 @@ export const workModes: readonly WorkModeComposition[] = [
     labelKey: "experience.mode.research",
     emphasis: ["strategy", "system"],
     defaultPattern: "ANALYSE",
-    canonicalSpec: "docs/engineering/Architecture-V2/W1-05_CANONICAL_EXPERIENCE_SPECS.md",
     question: "Does this hypothesis survive contact with point-in-time data and a backtest?",
   },
   {
@@ -75,7 +63,6 @@ export const workModes: readonly WorkModeComposition[] = [
     labelKey: "experience.mode.review",
     emphasis: ["decision", "strategy"],
     defaultPattern: "REVIEW",
-    canonicalSpec: "docs/engineering/Architecture-V2/W1-05_CANONICAL_EXPERIENCE_SPECS.md",
     question: "Is the evidence sufficient for a human to accept, reject or reopen this result?",
   },
   {
@@ -83,7 +70,6 @@ export const workModes: readonly WorkModeComposition[] = [
     labelKey: "experience.mode.administration",
     emphasis: ["system"],
     defaultPattern: "CONFIGURE",
-    canonicalSpec: "docs/engineering/Architecture-V2/W1-05_CANONICAL_EXPERIENCE_SPECS.md",
     question: "Are connections, access, entitlements and runtime healthy - without exposing commercial data?",
   },
 ];
@@ -103,7 +89,7 @@ export function modeEmphasizes(id: WorkModeId, primary: PrimaryWorkspaceId): boo
 /**
  * The rule the whole Wave 2 identity work depends on, stated once:
  * selecting a work mode cannot grant a capability, a scope or an entitlement.
- * `AUTONOMOUS_EXECUTION_POLICY.md` section 3 and the V2 Constitution rules 16-20
+ * The backend authorises every request (AGENTS.md rule 7); the V2 Constitution rules 16-20
  * keep backend enforcement authoritative; this constant exists so the property is
  * asserted in a focused test rather than only described in prose.
  */

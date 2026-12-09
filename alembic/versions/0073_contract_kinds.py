@@ -1,4 +1,4 @@
-"""Contract kinds: a discriminator and typed terms on the contract row (CONTRACT_TYPES.md).
+"""Contract kinds: a discriminator and typed terms on the contract row.
 
 Adds to ``upstream_resource_contracts``: ``contract_kind`` (every existing row becomes
 ``SUPPLY_GSA``, the shape it was entered in, so it keeps feeding the book unchanged),

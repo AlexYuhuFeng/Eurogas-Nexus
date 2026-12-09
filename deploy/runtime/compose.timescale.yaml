@@ -1,0 +1,28 @@
+# Optional TimescaleDB Community Edition overlay for the server runtime stack.
+#
+#   docker compose -f compose.yaml -f compose.timescale.yaml --env-file .env up -d
+#
+# Can be combined with compose.scale.yaml for multi-worker serving with Valkey:
+#
+#   docker compose -f compose.yaml -f compose.scale.yaml -f compose.timescale.yaml --env-file .env up -d
+#
+# Replaces postgres:16-alpine with TimescaleDB Community Edition on PostgreSQL 16 and sets
+# EUROGAS_NEXUS_TIMESCALE=require so the gated upgrade converts raw_payload_archives,
+# market_quotes and market_trades into compressed hypertables (and stops loudly if the
+# extension or Community Edition licence is missing).
+#
+# Trade-offs, licence terms and restore requirements: docs/deployment/TIMESCALEDB.md (ADR 39).
+
+services:
+  postgres:
+    image: timescale/timescaledb:latest-pg16
+
+  config-check:
+    environment: &timescale-environment
+      EUROGAS_NEXUS_TIMESCALE: ${EUROGAS_NEXUS_TIMESCALE:-require}
+
+  migrate:
+    environment: *timescale-environment
+
+  api:
+    environment: *timescale-environment

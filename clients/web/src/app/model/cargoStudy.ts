@@ -413,7 +413,7 @@ function desCurrencyAndUnit(priceUnit: string): { desCurrency: "EUR" | "GBP" | "
 }
 
 /**
- * A confirmed cargo (an LNG cargo confirmation under an MSPA, CONTRACT_TYPES.md) as the study's
+ * A confirmed cargo as the study's
  * inputs: term, size, arrival and pricing months and, for a Henry Hub formula, its slope and
  * constant. A Brent, hub or fixed formula fills what it can and leaves the HH terms as they
  * were, so nothing is priced on a formula the cargo does not have.

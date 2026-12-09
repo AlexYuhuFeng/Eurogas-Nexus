@@ -21,10 +21,11 @@ and the parser obeys the declaration:
   declares a zone this contract does not support is refused whole, because every instant in it
   would otherwise be mislabelled.
 
-Evidence and limits are in ``docs/data/SOURCE_TIMEZONE_CONTRACT.md``; the ENTSOG declaration is
-consistent with the gas-day calendar this repository froze in M0-P0 (06:00 CET / 06:00 CEST =
-05:00Z / 04:00Z), and the manual confirmation of the platform's default zone is an integration-time
-check recorded there rather than a claim made here.
+Each contract below carries its evidence. The ENTSOG declaration is consistent with the gas-day
+calendar this repository froze in M0-P0 (06:00 CET / 06:00 CEST = 05:00Z / 04:00Z); confirming the
+platform's default response zone is an integration-time check, not a claim made here. EEX
+publishes no verified zone for the NGP ``Timestamp Let`` column, so its rows stay pending and the
+machine's zone is never assumed (docs/DECISIONS.md, D20).
 """
 
 from __future__ import annotations
@@ -122,8 +123,8 @@ SOURCE_TIMEZONE_CONTRACTS: tuple[SourceTimezoneContract, ...] = (
             "ENTSOG Transparency Platform operational data publishes gas-day periods on the "
             "Central European clock (06:00 CET / 06:00 CEST), which is the convention this "
             "repository's frozen gas-day calendar EU-CAM-UTC-2025 encodes as 05:00Z / 04:00Z. "
-            "Manual confirmation of the platform's default response zone is recorded as an "
-            "integration-time check in docs/data/SOURCE_TIMEZONE_CONTRACT.md."
+            "Manual confirmation of the platform's default response zone is an "
+            "integration-time check."
         ),
     ),
     SourceTimezoneContract(
@@ -135,7 +136,7 @@ SOURCE_TIMEZONE_CONTRACTS: tuple[SourceTimezoneContract, ...] = (
         zone_key=None,
         supported_tokens=(("UTC", _UTC), ("Z", _UTC)),
         evidence=(
-            "docs/data/SOURCE_TIMEZONE_CONTRACT.md section 2: the AGSL/ALSI gas-day dates are "
+            "The AGSL/ALSI gas-day dates are "
             "handled by the CAM calendar; the `updatedAt` freshness stamp has no proven zone in "
             "this repository, so a value without an offset is refused."
         ),
@@ -151,7 +152,7 @@ SOURCE_TIMEZONE_CONTRACTS: tuple[SourceTimezoneContract, ...] = (
         zone_key=None,
         supported_tokens=(("UTC", _UTC), ("Z", _UTC)),
         evidence=(
-            "docs/data/EEX_NGP_SOURCE_CONTRACT.md section 4: no verified provider zone for the "
+            "docs/DECISIONS.md D20: no verified provider zone for the "
             "EEX TTF NGP `Timestamp Let` column; a value without an offset is refused until "
             "official EEX methodology evidence is recorded."
         ),

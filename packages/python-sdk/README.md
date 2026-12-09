@@ -198,8 +198,7 @@ keeps working; `error.response` is still there.
   server reports it as `1.0.0-beta`). Releases follow
   [Semantic Versioning](https://semver.org/); see [Release channels](../../docs/release/RELEASE_CHANNELS.md).
 - Use the SDK from the same release as the server. Mixed versions are not tested.
-- Changes to `/api` are governed by the
-  [API contract evolution policy](../../docs/architecture/API_CONTRACT_EVOLUTION_POLICY.md):
+- Changes to `/api` follow one rule:
   new endpoints and optional fields are added; a removal or rename is deprecated first, keeps
   working for at least one release, and is announced in `meta.warnings` on the affected
   response, in the policy's deprecation table and in the [Changelog](../../CHANGELOG.md).

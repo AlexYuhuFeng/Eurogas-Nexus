@@ -1,6 +1,7 @@
 """Load and validate the fixed reviewed Cargo license-choice records.
 
-This is a deliberately narrow, Cargo-only exception mechanism for RFC-0002.
+This is a deliberately narrow, Cargo-only exception mechanism; the election and its reasons are
+in ``docs/legal/CARGO_LICENSE_CHOICES.md``.
 It is not an SPDX ``OR`` parser and not a license-name allowlist: a record
 binds one exact ``(name, version, source)`` identity to the exact upstream
 declared expression, the Cargo.lock archive checksum, a flat ordered term list,

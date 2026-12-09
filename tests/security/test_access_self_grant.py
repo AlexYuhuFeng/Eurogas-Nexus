@@ -1,9 +1,9 @@
 """Separation-of-duties tests for entitlement grants (architecture finding C6b).
 
-``W0-03_ARCHITECTURE_RECONCILIATION.md`` recorded that the access surface could write
+the W0-03 reconciliation recorded that the access surface could write
 ``data_scopes`` for any principal, *including the administrator making the request*: the
 grantee could grant itself. Architecture V2 section 7 of
-``06_IDENTITY_ACCESS_CONTROL_PLANE.md`` is explicit that entitlement is granted and never
+the V2 identity and access design is explicit that entitlement is granted and never
 assumed, and a grant the grantee makes to itself is not a grant.
 
 These tests pin the control that closes the self-service half of that finding, and pin that

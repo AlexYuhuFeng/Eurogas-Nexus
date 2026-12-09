@@ -102,7 +102,7 @@ function useLadder(months: number, groupBy = "hub", reportingCurrency = "") {
 function SummaryStrip({ ladder, t }: { ladder: PositionLadderDTO; t: Translate }) {
   return (
     <div className="position-summary" data-position-summary="true">
-      <KeyFigure label={t("position.net")} value={mwh(netPosition(ladder.totals))} unit="MWh" />
+      {/* No net across hubs and delivery months: that is not a position; each row has its net. */}
       {/* The label already names the unit ("Physical (MWh)"). */}
       <KeyFigure label={t("position.physical")} value={mwh(ladder.totals.physical_mwh)} />
       <KeyFigure label={t("position.financial")} value={mwh(ladder.totals.financial_mwh)} />
@@ -121,9 +121,8 @@ function SummaryStrip({ ladder, t }: { ladder: PositionLadderDTO; t: Translate }
           </>
         }
       />
-      {/* Gross by month adds information only when months offset; equal to |net| it repeats it. */}
-      {ladder.totals.gross_tenor_mwh !== undefined &&
-        Math.abs(ladder.totals.gross_tenor_mwh) !== Math.abs(netPosition(ladder.totals)) && (
+      {/* Gross by month: the one figure across the rows, what a curve shock acts on. */}
+      {ladder.totals.gross_tenor_mwh !== undefined && (
         <KeyFigure
           label={t("position.gross_tenor")}
           value={mwh(ladder.totals.gross_tenor_mwh)}

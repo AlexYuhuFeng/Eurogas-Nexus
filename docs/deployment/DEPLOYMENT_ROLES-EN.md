@@ -60,8 +60,7 @@ Choose release assets by role:
 A desktop installation showing only the application executable and uninstaller
 is therefore a normal Client installation, not evidence that the database or
 backend has been installed. Release notes and asset names must make this
-boundary explicit; production hardening is tracked as `DEP-001` in
-`docs/release/RELEASE_READINESS.md`.
+boundary explicit.
 
 ## Installation entry point
 

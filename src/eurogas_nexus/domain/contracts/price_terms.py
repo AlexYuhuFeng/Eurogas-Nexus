@@ -1,4 +1,4 @@
-"""Contract price terms as a formula, not one number (docs/product/CONTRACT_TYPES.md, slice 2).
+"""Contract price terms as a formula, not one number.
 
 A desk prices gas as:
 

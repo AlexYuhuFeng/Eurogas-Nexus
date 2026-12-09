@@ -122,9 +122,7 @@ resolves the same basis and states it in `data.time_basis`
 - a master loaded with **local** market times (06:00 CET) rather than UTC clock
   times would be matched one to two hours away from the intended deadline by the
   engine as it stands. The read states the basis it assumed; it does not rewrite
-  a deployment's declaration. Recorded as an open question in
-  `docs/engineering/ARCHITECTURE_V2_EXECUTION_STATE.md` rather than changed
-  silently here.
+  a deployment's declaration. This is an open question, not changed silently here.
 
 Two further limits are stated because they are real: a 25-hour gas day can
 contain two occurrences of the same clock time and the read returns the first

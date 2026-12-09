@@ -405,3 +405,33 @@ def test_a_viewer_may_read_all_three(tmp_path, monkeypatch):
         "/api/market/normalise", json={"to_unit": "EUR/MWh", "values": [{"value": 1,
                                                                        "unit": "p/th"}]}
     ).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("value", "from_unit", "to_unit", "expected", "native_unit", "target_unit"),
+    [
+        (1.0, "GBP/th", "GBP/MWh", 34.12141633, "GBP/th", "GBP/MWh"),
+        (1.0, "GBP/th", "p/th", 100.0, "GBP/th", "p/th"),
+        (100.0, "p/th", "GBP/th", 1.0, "p/th", "GBP/th"),
+        (100.0, "GBp/th", "GBP/th", 1.0, "p/th", "GBP/th"),
+        (1.0, "GBP/th", "GBp/th", 100.0, "GBP/th", "p/th"),
+    ],
+)
+def test_normalise_keeps_pounds_and_pence_per_therm_apart(
+    tmp_path, monkeypatch, value, from_unit, to_unit, expected, native_unit, target_unit
+):
+    """£/th is a hundred p/th: 1 GBP/th = 34.12141633 GBP/MWh = 100 p/th (audit EN-01)."""
+
+    client = _client(tmp_path, monkeypatch, rows=_rates())
+    response = client.post(
+        "/api/market/normalise",
+        json={"to_unit": to_unit, "values": [{"value": value, "unit": from_unit}]},
+    )
+    assert response.status_code == 200, response.text
+    (result,) = response.json()["data"]["values"]
+    assert result["value"] == pytest.approx(expected, rel=1e-9)
+    assert result["unit"] == target_unit
+    assert result["native"] == {"value": value, "unit": native_unit}
+    assert result["normalisation"]["from_unit"] == native_unit
+    assert result["normalisation"]["to_unit"] == target_unit
+    assert result["normalisation"]["fx"] is None

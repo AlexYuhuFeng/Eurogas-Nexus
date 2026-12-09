@@ -1,5 +1,5 @@
 {
-  "_comment": "Fonts shipped inside the web client (and so the desktop bundle and the demo image). scripts/release/generate_sboms.py verifies each file's SHA-256 and reproduces the licence text in THIRD_PARTY_NOTICES.md; tests/release/test_bundled_fonts.py fails when a file here is not recorded. Data, not code.",
+  "_comment": "Fonts shipped inside the web client (and so the desktop bundle and the demo image). scripts/release/generate_sboms.py verifies each file's SHA-256 and reproduces the licence text in the release's THIRD_PARTY_NOTICES.md; tests/release/test_bundled_fonts.py fails when a file here is not recorded. Data, not code.",
   "fonts": [
     {
       "name": "Inter",

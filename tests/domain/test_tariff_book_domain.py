@@ -35,7 +35,6 @@ from eurogas_nexus.domain.tariffs.publishers import (
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests" / "fixtures" / "tariffs" / "cam_auction_calendar_2026_27.json"
-REGISTRY_DOC = ROOT / "docs" / "data" / "TARIFF_PUBLISHER_REGISTRY.md"
 READ = datetime(2026, 11, 24, 9, tzinfo=UTC)
 
 
@@ -204,14 +203,3 @@ def test_entsog_is_polled_hourly_in_publication_windows_and_six_hourly_otherwise
     assert poll.interval_minutes(date(2026, 3, 20)) == 60  # before the April tariff years
     assert poll.interval_minutes(date(2026, 8, 20)) == 360
     assert all(start <= end for start, end in PUBLICATION_SEASONS)
-
-
-def test_every_publisher_is_in_the_registry_document():
-    text = REGISTRY_DOC.read_text(encoding="utf-8")
-    table = text.split("## Publishers", 1)[1].split("\n## ", 1)[0]
-    documented = {
-        line.split("|")[1].strip().strip("`")
-        for line in table.splitlines()
-        if line.startswith("| `")
-    }
-    assert documented == {item.publisher_id for item in PUBLISHERS}

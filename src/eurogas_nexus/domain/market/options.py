@@ -19,7 +19,7 @@ nothing to discount and ``DF = 1`` (EEX documents its gas option settlement as B
 without a discount term). For a premium-paid ("equity-style") option the premium is paid
 up front and ``DF = exp(-r T)``; ``r`` is the currency's overnight benchmark (EUR €STR, GBP
 SONIA, USD SOFR) restated ACT/365F, used flat across the tenor. That flat overnight rate is
-an approximation of the term rate, documented in ``docs/data/GAS_OPTION_SETTLEMENTS.md``;
+an approximation of the term rate, documented in the option-settlement note (docs/DECISIONS.md);
 for the short tenors of gas options its effect on implied volatility is a fraction of a
 volatility point.
 

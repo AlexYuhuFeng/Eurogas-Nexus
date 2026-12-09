@@ -26,7 +26,7 @@ filled financial trades together.
 | Financial | Filled screen-trade quantities allocated over their delivery gas days; buys long, sells short |
 | Net / hedged | Net flat-price exposure (`price_exposure_mwh`) and the share of the physical price exposure offset by trades. A contract priced at a hub index keeps its volume in Physical, and its price exposure is on the index (`index_mwh`), so a contract on its own hub's index adds no exposure and needs no hedge; `net_mwh` stays the net volume |
 | Mark | Monthly hub curve price and its basis (quoted, derived from a quarter, season or year, balance of month), from one snapshot of quotes per hub (one as-of, settlements first, then the hub's main source, each quote within its tenor's staleness limit). A month no quote prices is not available and its leg-months are not valued; no day-ahead or other product fills it |
-| Summary | Physical/financial/net position, hedge measures, mark-to-market and historical price VaR |
+| Summary | Physical and financial volume and the gross tenor exposure (the sum of each hub and month's exposure, unsigned), hedge measures, mark-to-market and historical price VaR. No net is added across hubs or delivery months: the net is per hub and month in the rows |
 
 Contract prices retain their recorded currency. Position composition converts them to the
 hub currency with available ECB reference rates; a missing conversion is reported with

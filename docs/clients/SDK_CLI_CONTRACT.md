@@ -11,7 +11,7 @@ market/physical observations, portfolio, research, review and operational surfac
 the installation.
 
 The [SDK readme](../../packages/python-sdk/README.md) contains a native-flow example.
-The [function catalogue](../api/DATA_SCIENCE_FUNCTIONS.md) describes analytical surfaces.
+The function catalogue describes analytical surfaces.
 
 ## Connection and authentication
 
@@ -56,6 +56,6 @@ not successful ingestion or commercial-data coverage.
   integration report.
 - SDK tests live in `tests/sdk`; CLI tests live in `tests/cli`. Boundary tests check API use.
 
-The design specifications remain [SDK](SDK_CLIENT_DESIGN_SPEC.md) and
-[CLI](CLI_CLIENT_DESIGN_SPEC.md) references. Their earlier bootstrap milestones describe
+The design specifications remain SDK and
+CLI references. Their earlier bootstrap milestones describe
 historical scope, not the complete current method set.

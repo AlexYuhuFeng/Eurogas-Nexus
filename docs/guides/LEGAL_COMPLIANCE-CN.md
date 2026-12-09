@@ -28,7 +28,7 @@
 4. 与运营人员核对该环境实际采用的留存设置及公司要求。
 5. 抽查一份记录能否检索，并保存复核结果。
 
-进一步资料：[身份与单点登录](../operations/ENTERPRISE_SSO.md)、[角色与职责](../product/ROLES_AND_RESPONSIBILITIES.md)、[合规评估](../compliance/COMPLIANCE_AUDIT.md)。可配置的留存期限应与该环境的实际政策核对。
+进一步资料：[身份与单点登录](../operations/ENTERPRISE_SSO.md)、[角色授权](../operations/IDENTITY_AUDIT_GOVERNANCE-CN.md)、[合规评估](../compliance/COMPLIANCE_AUDIT.md)。可配置的留存期限应与该环境的实际政策核对。
 
 ## 检查 AI 辅助分析
 

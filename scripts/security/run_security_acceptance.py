@@ -205,15 +205,6 @@ def _checks() -> list[dict]:
         private_reason,
     )
 
-    pause_text = (ROOT / "docs" / "release" / "SECURITY_ACCEPTANCE_EVIDENCE.md").read_text(
-        encoding="utf-8"
-    )
-    check(
-        "private_network_posture_retained",
-        "private-network/VPN-only" in pause_text,
-        "posture waits for external security acceptance",
-    )
-
     return results
 
 

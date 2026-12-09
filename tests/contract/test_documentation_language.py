@@ -1,4 +1,4 @@
-"""Documentation language policy (docs/engineering/DOCUMENTATION_POLICY.md)."""
+"""Documentation language: canonical documents are English; Chinese companions are named -CN.md."""
 
 from __future__ import annotations
 
@@ -11,12 +11,8 @@ CJK = re.compile(r"[一-鿿]")
 
 #: Dated records keep their original language (with an English abstract on top).
 RECORDS = re.compile(r"^docs/release/acceptance/")
-#: Must shrink, never grow; mirrors the backlog table in DOCUMENTATION_POLICY.md.
-TRANSLATION_BACKLOG: set[str] = set()
-#: Terminology tables whose English/Chinese pairs are the content (policy exception 4).
-TERMINOLOGY_TABLES = {
-    "docs/engineering/zh-glossary.md",
-}
+#: Terminology tables whose English/Chinese pairs are the content.
+TERMINOLOGY_TABLES: set[str] = set()
 #: Above this share of CJK characters a canonical file is "mainly Chinese".
 THRESHOLD = 0.02
 
@@ -51,7 +47,6 @@ def test_canonical_documents_are_in_english():
         if not path.endswith("-CN.md")
         and not path.endswith("README-CN.md")
         and not RECORDS.match(path)
-        and path not in TRANSLATION_BACKLOG
         and path not in TERMINOLOGY_TABLES
         and _cjk_share(path) > THRESHOLD
     )
@@ -65,8 +60,21 @@ def test_records_carry_an_english_abstract():
             assert "English abstract" in head, path
 
 
-def test_the_backlog_only_names_files_that_still_need_translating():
-    policy = (ROOT / "docs/engineering/DOCUMENTATION_POLICY.md").read_text(encoding="utf-8")
-    for path in TRANSLATION_BACKLOG:
-        assert f"`{path}`" in policy
-        assert _cjk_share(path) > THRESHOLD, f"{path} is translated; remove it from the backlog"
+#: GBK-decoded UTF-8 shows up as these characters; none of them occurs in our Chinese text.
+MOJIBAKE_MARKERS = ("涓", "鍐", "鏁", "鐢", "鏃", "绠", "璺", "銆")
+
+
+def test_chinese_documents_are_readable_not_mojibake():
+    """A Chinese document saved through the wrong code page is unreadable to its reader."""
+    offenders = []
+    for path in _markdown_files():
+        if _cjk_share(path) <= THRESHOLD:
+            continue
+        text = (ROOT / path).read_text(encoding="utf-8")
+        if (
+            "\ufffd" in text
+            or any("\ue000" <= char <= "\uf8ff" for char in text)
+            or any(marker in text for marker in MOJIBAKE_MARKERS)
+        ):
+            offenders.append(path)
+    assert offenders == [], f"re-save these as UTF-8 (mojibake characters found): {offenders}"

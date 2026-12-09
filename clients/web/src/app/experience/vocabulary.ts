@@ -2,7 +2,7 @@
  * Architecture V2 Wave 1 vocabulary.
  *
  * Architecture V2 makes the Product Experience Architecture a first-class
- * domain (`docs/engineering/Architecture-V2/04_PRODUCT_EXPERIENCE_ARCHITECTURE.md`).
+ * domain.
  * That document defines one interaction language for every work mode: the same
  * shell, a small set of workspace patterns, a reusable panel taxonomy, one
  * Inspector for object detail, one action geography and one set of AI actions.
@@ -10,7 +10,7 @@
  * This module is the machine-readable form of that vocabulary. It contains
  * names, guards and translation keys only - no rendering, no behaviour and no
  * authority. Composition never grants a permission: the backend re-authorises
- * every call (V2 Constitution rules 16-20, 27; `06_IDENTITY_ACCESS_CONTROL_PLANE.md`).
+ * every call.
  */
 
 /** Persistent regions of the canonical shell. */

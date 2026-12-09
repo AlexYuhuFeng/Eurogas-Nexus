@@ -240,8 +240,6 @@ def test_primary_labels_are_i18n_backed_and_parity_aligned() -> None:
 MODE_NAVIGATION_TS = ROOT / "clients" / "web" / "src" / "app" / "navigation" / "modeNavigation.ts"
 
 
-UX_REFERENCE_MD = ROOT / "docs" / "product" / "UX_REFERENCE.md"
-
 
 def _const_array(text: str, name: str) -> list[str]:
     match = re.search(rf"export const {name} = \[([^\]]*)\]", text)
@@ -263,7 +261,7 @@ def _record_targets(text: str, name: str) -> dict[str, tuple[str, str | None]]:
 
 
 def test_three_areas_lead_secondary_pages_follow_and_decision_center_stays_dissolved() -> None:
-    """Web client design, revision 2 (docs/product/UX_REFERENCE.md, "Accepted visual concept").
+    """Web client design, revision 2.
 
     Three areas in the top bar (Opportunities, Operations, Book, on keys 1-3); Contracts and
     Analysis are secondary modes and Settings, Help and Administration utility pages; every
@@ -347,13 +345,6 @@ def test_three_areas_lead_secondary_pages_follow_and_decision_center_stays_disso
         for key in (f"nav.area.{mode}", f"nav.area.{mode}.description"):
             assert en[key].strip() and zh[key].strip() and en[key] != zh[key], key
 
-    # The product reference says the same thing.
-    reference = _read(UX_REFERENCE_MD)
-    assert "Three areas in the persistent top bar" in reference
-    assert "**Opportunities**,\n  **Operations** and **Book**" in reference
-    for page in ["Contracts", "Analysis", "Settings", "Help", "Administration"]:
-        assert f"**{page}**" in reference, page
-    assert "Decision Center stays dissolved" in reference
 
 
 def test_old_glossary_and_manual_routes_are_rehomed_not_deleted() -> None:

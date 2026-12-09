@@ -108,7 +108,7 @@ fresh records are distinct states. Check each one when commissioning a source.
 | ENTSOG flows, capacity and network | No API key; explicit query scope and source certification | [Scheduler](../../scripts/ops/run_dataops_scheduler.py) |
 | GIE storage/LNG | GIE key and source certification | [Provider credentials](../deployment/PROVIDER_CREDENTIALS.md) |
 | BoE, ECB €STR, New York Fed rates | Public endpoints | [Interest rates](../operations/INTEREST_RATES.md) |
-| ENTSO-E power / EIA Henry Hub | Provider token/key | [Power](../operations/POWER_DATA.md), [market-data sourcing](../operations/MARKET_DATA_SOURCING.md) |
+| ENTSO-E power / EIA Henry Hub | Provider token/key | [Power](../operations/POWER_DATA.md), [market-data sourcing](../legal/DATA_SOURCE_TERMS.md) |
 | Licensed quotes, settlements and FX fixings | Entitled feed or approved import | [Live prices](../operations/LIVE_PRICE_SOURCES.md), [FX fixings](../operations/FX_FIXINGS.md) |
 | ECMWF forecasts and National Gas demand | Dataset-specific ingestion setup | [ECMWF](../data/ECMWF_FORECAST_OPERATIONS.md), [National Gas](../data/NATIONAL_GAS_REST_OPERATIONS.md) |
 

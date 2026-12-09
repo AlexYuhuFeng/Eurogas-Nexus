@@ -460,7 +460,7 @@ export type PreferenceKey =
   // (app/time/valueFormat.ts, design basis G2): an ECB currency and MWh | th | MMBtu | GJ.
   | "reporting_currency"
   | "energy_unit"
-  // The situational strip (docs/product/ROLE_FIRST_REDESIGN.md §5): thresholds, focus hubs,
+  // The situational strip: thresholds, focus hubs,
   // the quiet line, and the items this person hid (personal only).
   | "strip_outage_gwh_d"
   | "strip_outage_share_pct"

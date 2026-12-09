@@ -817,3 +817,30 @@ def test_database_url_argument_is_rejected_without_provider_call(
     assert summary["error"]["code"] == "CLI_ARGUMENTS_INVALID"
     assert "supersecret" not in json.dumps(summary)
     assert calls == []
+
+
+def test_help_states_the_request_file_contract(capsys: pytest.CaptureFixture[str]) -> None:
+    """The request schema is documented where the operator runs the command: --help."""
+
+    with pytest.raises(SystemExit) as exited:
+        operator_cli._parse_args(["--help"])
+    assert exited.value.code == 0
+    shown = capsys.readouterr().out
+    assert operator_cli.REQUEST_SCHEMA in shown
+    keys = (
+        operator_cli._ROOT_REQUIRED
+        | operator_cli._ROOT_OPTIONAL
+        | operator_cli._MODEL_REQUIRED
+        | operator_cli._FEATURE_REQUIRED
+        | operator_cli._DEGREE_REQUIRED
+        | operator_cli._BRIDGE_REQUIRED
+        | operator_cli._BRIDGE_OPTIONAL
+        | operator_cli._BINDING_REQUIRED
+        | operator_cli._BUDGET_OPTIONAL
+    )
+    missing = sorted(key for key in keys if key not in shown)
+    assert not missing, f"--help does not name these request keys: {missing}"
+    for policy in ("DERIVED_RECEIPT_ORDER", "DERIVED_REST_APPLICABILITY_ORDER_V1"):
+        assert policy in shown
+    for status in ("READY", "REQUEST_INVALID", "NUMPY_NOT_INSTALLED"):
+        assert status in shown

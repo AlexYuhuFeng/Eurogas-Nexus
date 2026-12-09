@@ -77,7 +77,7 @@ _REVIEWED_DOMAIN_STR_ENUMS: set[str] = {
     # the terminal-reference contract's review, lookup, error and source-change
     # lifecycle states, not gas/energy semantics; their reviewed owner remains
     # domain/route_cost/lng_terminal_reference.py as
-    # docs/architecture/LNG_VOCABULARY_OWNERSHIP.md records. The semantic LNG
+    # the LNG vocabulary ownership decision records. The semantic LNG
     # vocabularies (LngEnergyStageKind, LngDownstreamChargeBasis, QuantityBasis
     # and FactParameter) are deliberately not listed here: they live in
     # domain/ontology/vocabulary.py.

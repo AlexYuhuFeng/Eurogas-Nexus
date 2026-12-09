@@ -28,7 +28,7 @@ or terminal to the LNG desk (``cargo``) and a nominated hub to scheduling (``nom
 notified by its consumer with the same dedupe and cooldown.
 
 The full table, with the routes still missing, is in
-``docs/engineering/Commercial-Intelligence-V3/15_LIVE_PIPELINE_AND_LATENCY_BUDGET.md``.
+the live-pipeline latency budget.
 """
 
 from __future__ import annotations

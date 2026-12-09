@@ -1,6 +1,6 @@
 """CODEX-1: the capability runtime controls the Codex agentisation review found missing.
 
-The review (``research/agentic-decision-architecture``, ``AGENTISATION_ARCHITECTURE_REVIEW.md``)
+The review
 found that the runtime skipped completion metadata on an early refusal, never set the output
 hash, did not check a result against its declared output schema, did not report a handler
 that overran its declared timeout, reported every result as ``VERIFIED`` and took a

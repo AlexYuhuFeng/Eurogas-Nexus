@@ -5,9 +5,8 @@ name: Weather model numerical acceptance (internal)
 # It installs the separately reviewed NumPy 2.3.5 wheel only into this isolated
 # CI environment. It does not make NumPy a customer/runtime dependency, ship a
 # wheel, approve redistribution, or claim provider accuracy or model promotion.
-# The native notice/source-offer obligations in
-# docs/engineering/NUMPY_RUNTIME_CLOSURE_20261029.md remain OPEN for customer
-# redistribution. The global dependency/licence audit is unchanged and does not
+# The native notice/source-offer obligations remain OPEN for customer
+# redistribution (tracked in GitHub issue #121). The global dependency/licence audit is unchanged and does not
 # audit this environment as a shipped-runtime set.
 on:
   workflow_call:

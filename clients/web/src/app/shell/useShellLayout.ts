@@ -1,5 +1,5 @@
 /**
- * The adaptive client's two layout axes (docs/product/ADAPTIVE_CLIENT.md, #40).
+ * The adaptive client's two layout axes.
  *
  * Width class comes from the window, not the device: a narrow desktop window is compact too.
  * Input comes from the primary pointer. Both are published on <html> as `data-width-class` and

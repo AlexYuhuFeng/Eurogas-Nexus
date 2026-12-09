@@ -26,14 +26,15 @@ from nexusctl.status import Finding  # noqa: E402
 
 NOW = datetime(2026, 11, 27, 9, 30, tzinfo=UTC)
 PEM = (
-    "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n"
+    "-----BEGIN PRIVATE KEY-----\n"  # secret-scan: allow
+    "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n"
     "-----END PRIVATE KEY-----"
 )
 JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZG1pbiIsImV4cCI6MTk5OTk5OTk5OX0.c2lnbmF0dXJlLXZhbHVl"
 FERNET = "gAAAAABnQ" + "x7Kp2" * 12 + "=="
 SCRYPT_SALT = base64.b64encode(os.urandom(16)).decode()
 SCRYPT_DIGEST = base64.b64encode(os.urandom(32)).decode()
-OTHER_PASSWORD = "Winter2026!Desk"  # an unknown password, in a URL
+OTHER_PASSWORD = "Winter2026!Desk"  # an unknown password, in a URL; secret-scan: allow
 PROVIDER_KEY = "Xq7Lm2Np9Rs4Tv6Wy8Za1Bc3De5Fg7Hj"
 
 
@@ -159,7 +160,7 @@ def test_nothing_is_written_when_a_secret_would_remain(installation, tmp_path, m
 @pytest.mark.parametrize(
     "line",
     [
-        "DATABASE_URL=postgresql://u:p4ssw0rd-long@h/db",
+        "DATABASE_URL=postgresql://u:p4ssw0rd-long@h/db",  # secret-scan: allow
         "password=hunter2hunter2",
         '"client_secret": "s3cr3t-value-123"',
         "Authorization: Basic dXNlcjpwYXNzd29yZA==",

@@ -2,7 +2,7 @@
  * The canonical experience shell contract (Architecture V2 Wave 1).
  *
  * The target shell is described in
- * `docs/engineering/Architecture-V2/04_PRODUCT_EXPERIENCE_ARCHITECTURE.md` sections 3
+ * the product-experience rules (docs/product/UX_REFERENCE.md)
  * and 8: a global context row, navigation, one primary workspace, one Inspector and
  * one activity/evidence row, shared by every work mode.
  *

@@ -150,6 +150,13 @@ runs you need to keep (a SQL read of `strategy_runs`, `backtest_*` and `strategy
 the upgrade, or the pre-upgrade backup) before running it. The identity groups the sharing
 feature used are identity infrastructure and stay.
 
+`0101_regas_auction_cases` and `0102_publisher_consents` are declared `conditional`: their
+downgrades drop the tables only while they are empty. Once a regas auction case or snapshot is
+recorded (decision evidence) or an administrator has withdrawn or restored a publisher's consent
+(a forgotten withdrawal would let fetching resume), the downgrade refuses and going back means
+restoring a verified backup taken before the update. A PDF or XLSX case report is evidence, not
+a restore.
+
 ## Going back
 
 - If every applied revision says `yes` (or `nothing to undo`), return the schema to the old

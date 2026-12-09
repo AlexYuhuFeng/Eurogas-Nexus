@@ -3,7 +3,8 @@
 The client bundles its interface face (``clients/web/src/styles/fonts.css``) so product text
 never depends on a device font's stylistic sets. The face reaches every artefact that carries the
 built client (web build, Tauri desktop bundle, demo image), so each file is recorded with its
-SHA-256 and licence, and the licence text is reproduced in ``THIRD_PARTY_NOTICES.md``.
+SHA-256 and licence, and the licence text is reproduced in the ``THIRD_PARTY_NOTICES.md`` that
+``scripts/release/generate_sboms.py`` writes for each release.
 """
 
 from __future__ import annotations
@@ -41,15 +42,6 @@ def test_the_stylesheet_loads_exactly_the_recorded_files() -> None:
         re.findall(r'url\("\.\./assets/fonts/([^"]+)"\)', FONTS_CSS.read_text("utf-8"))
     )
     assert referenced == recorded
-
-
-def test_the_checked_in_notices_carry_each_font_and_its_licence() -> None:
-    notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
-    assert "## Bundled fonts" in notices
-    for font in generate_sboms.collect_bundled_fonts():
-        for item in font["files"]:
-            assert item["sha256"] in notices
-        assert font["license_text"].splitlines()[0] in notices
 
 
 def _copy_fonts(tmp_path: Path) -> Path:

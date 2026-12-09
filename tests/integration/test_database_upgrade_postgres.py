@@ -293,3 +293,56 @@ def test_downgrade_refuses_to_cross_an_irreversible_revision(scratch_url) -> Non
             DB_SCHEMA_REVISION
         )
     engine.dispose()
+
+
+def test_downgrade_refuses_while_auction_evidence_or_consents_are_held(scratch_url) -> None:
+    """Audit EN-02: a downgrade below 0101/0102 never deletes recorded cases or withdrawals."""
+
+    from eurogas_nexus.application.database_upgrade import record_backup
+    from eurogas_nexus.release.constants import DB_SCHEMA_REVISION
+
+    assert _upgrade(scratch_url, operator="Ops Tester")[0] == 0
+    engine = create_engine(scratch_url, future=True)
+    now = datetime.now(UTC)
+    with Session(engine) as session:
+        record_backup(session, operator="Backup Bot", reference="pre-update", kind="pg_dump")
+        session.execute(
+            text(
+                "INSERT INTO publisher_consent_states (publisher_id, state, withdrawn_at_utc, "
+                "withdrawn_by, reason, updated_at_utc) VALUES "
+                "('pub-1', 'withdrawn', :now, 'admin', 'withdrawn in writing', :now)"
+            ),
+            {"now": now},
+        )
+        session.commit()
+    code, lines = _downgrade(scratch_url, "0100_watched_publications", operator="Undo")
+    assert code == 1, lines
+    assert any("0102_publisher_consents" in line and "verified backup" in line for line in lines)
+    with engine.begin() as connection:
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == (
+            DB_SCHEMA_REVISION
+        )
+        assert connection.execute(
+            text("SELECT count(*) FROM publisher_consent_states")
+        ).scalar() == 1
+        connection.execute(text("DELETE FROM publisher_consent_states"))
+        connection.execute(
+            text(
+                "INSERT INTO regas_auction_cases (case_id, book_id, title, terminal_id, "
+                "terminal_name, hub, counterparty_name, state, auction_closes_at_utc, inputs, "
+                "version, created_by, created_at_utc, updated_by, updated_at_utc) VALUES "
+                "('rc-1', 'book-a', 'Case', 't-1', 'Terminal', 'TTF', 'Owner', 'open', :now, "
+                "'{}', 1, 'trader', :now, 'trader', :now)"
+            ),
+            {"now": now},
+        )
+    code, lines = _downgrade(scratch_url, "0100_watched_publications", operator="Undo")
+    assert code == 1, lines
+    assert any("0101_regas_auction_cases" in line and "verified backup" in line for line in lines)
+    with engine.connect() as connection:
+        # One transaction: the 0102 step that could run was rolled back with the refusal.
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == (
+            DB_SCHEMA_REVISION
+        )
+        assert connection.execute(text("SELECT count(*) FROM regas_auction_cases")).scalar() == 1
+    engine.dispose()

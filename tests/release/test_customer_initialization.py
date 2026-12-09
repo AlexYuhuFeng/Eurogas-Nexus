@@ -18,6 +18,9 @@ import yaml
 from eurogas_nexus.core.config_contract import CONFIG_VARS
 from eurogas_nexus.core.preflight import check_environment
 
+#: A Fernet key generated for tests only; it protects nothing.
+TEST_FERNET_KEY = "1mDk0Q0m9K4pXc2rWb7tLzYvHsAeNfRgUjOiPlMnQ4E="  # secret-scan: allow
+
 ROOT = Path(__file__).resolve().parents[2]
 INSTALLER = ROOT / "scripts/install/windows/Install-EurogasNexusServerRuntime.ps1"
 WRAPPER = ROOT / "scripts/install/windows/Deploy-EurogasNexus.ps1"
@@ -147,7 +150,7 @@ def initialize_synthetic_runtime(tmp_path: Path, oidc: dict[str, str]) -> dict[s
     runtime.mkdir()
     existing = {
         "POSTGRES_PASSWORD": "test-only-postgres-secret",
-        "EUROGAS_NEXUS_SECRET_KEY": "1mDk0Q0m9K4pXc2rWb7tLzYvHsAeNfRgUjOiPlMnQ4E=",
+        "EUROGAS_NEXUS_SECRET_KEY": TEST_FERNET_KEY,
         "EUROGAS_NEXUS_PUBLIC_API_TOKEN": "test-only-public-token",
         "EUROGAS_NEXUS_INTERNAL_API_TOKEN": "test-only-internal-token",
         **oidc,

@@ -49,7 +49,7 @@ def _resolver(commit: bool):
         return IdentityResolver()
 
 
-def main(argv: list[str] | None = None, *, client=None) -> int:
+def main(argv: list[str] | None = None, *, client=None, now: datetime | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--days", type=int, default=7,
                         help="versions published in, or events running after, the last N days")
@@ -87,7 +87,7 @@ def main(argv: list[str] | None = None, *, client=None) -> int:
             print(json.dumps({"ok": False, "failures": [{"code": code}], "sources": {}}))
         return 1
 
-    now = datetime.now(UTC)
+    now = now or datetime.now(UTC)  # a test passes the instant its recorded page was read
     owned = client is None
     if owned:
         import httpx

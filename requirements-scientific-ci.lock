@@ -3,9 +3,9 @@
 #
 # Root approved NumPy 2.3.5 for isolated CI computation only, under RFC-0003
 # approved decoder/numerical experiments and the NumPy default-stack dependency
-# policy. The full texts reviewed in
-# docs/engineering/NUMPY_RUNTIME_CLOSURE_20261029.md remain the basis; native
-# notice/source-offer obligations for customer redistribution remain OPEN.
+# policy. The licence texts reviewed when it was approved remain the basis; native
+# notice/source-offer obligations for customer redistribution remain OPEN
+# (tracked in GitHub issue #121).
 #
 # Exact artifact, from .local-runtime/delivery-20261029-numpy/manifest.json:
 #   numpy-2.3.5-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl

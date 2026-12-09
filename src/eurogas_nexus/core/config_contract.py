@@ -196,6 +196,15 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
         default="true",
     ),
     ConfigVar(
+        name="EUROGAS_NEXUS_PG_DRIVER",
+        scope="OPERATOR",
+        purpose=(
+            "PostgreSQL SQLAlchemy driver override when DATABASE_URL omits a dialect driver "
+            "(pg8000 default, or psycopg for psycopg3 + native COPY bulk loading)."
+        ),
+        default="pg8000",
+    ),
+    ConfigVar(
         name="EUROGAS_NEXUS_TIMESCALE",
         scope="OPERATOR",
         purpose=(
@@ -209,6 +218,15 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
             "stop if it does not. See docs/deployment/TIMESCALEDB.md (ADR Decision 39).",
             "A conversion is not reversed by a downgrade.",
         ),
+    ),
+    ConfigVar(
+        name="EUROGAS_NEXUS_TIMESCALE_COMPRESS_AFTER_QUOTES",
+        scope="OPERATOR",
+        purpose=(
+            "Override the TimescaleDB columnstore compression delay interval on market_quotes "
+            "(for example '1 day' instead of the default '7 days')."
+        ),
+        default="7 days",
     ),
     ConfigVar(
         name="EUROGAS_NEXUS_DB_SSL_ROOT_CERT",
@@ -443,7 +461,7 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
             "fails closed rather than serving unauthenticated callers.",
         ),
     ),
-    # --- Security review 2026-11 (docs/security/SECURITY_REVIEW_REMEDIATION_2026-11.md) ---
+    # --- Security review 2026-11 ---
     ConfigVar(
         name="EUROGAS_NEXUS_AUDIT_RETENTION_DAYS",
         scope="OPERATOR",

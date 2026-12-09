@@ -18,7 +18,7 @@ version lives under [docs/release/notes](docs/release/notes).
   licensed end-of-day file you import (ICE Endex, EEX or CME; there is no free feed), with a
   clearly flagged simulated demo series. They can be read through an entitlement-gated API and
   as dataset-builder features. See
-  [docs/data/GAS_OPTION_SETTLEMENTS.md](docs/data/GAS_OPTION_SETTLEMENTS.md).
+  [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ### Removed
 
@@ -120,8 +120,8 @@ what the customer receives: [docs/release/DELIVERY_PACKAGE_1.0.0-beta.md](docs/r
   the address, so refresh, Back/Forward and shared links return to it; Ctrl+K lists every view.
 - **Phone layout** (#39, #40): below 720 px the top bar is one row (menu, search, alerts,
   data status, account) and a drawer holds the lines of work and the gas day, product and hub;
-  map layers sit in one Layers panel; admin forms are one column. See
-  `docs/product/ADAPTIVE_CLIENT.md`.
+  map layers sit in one Layers panel; admin forms are one column. The adaptive-client
+  page this entry cited has since been removed.
 - **macOS** builds (universal disk image) in the release and native-acceptance pipelines.
 
 - **Contract currency**: a supply contract's price is recorded in GBP, EUR or USD
@@ -235,7 +235,7 @@ what the customer receives: [docs/release/DELIVERY_PACKAGE_1.0.0-beta.md](docs/r
 - **Desk glossary**: 74 terms with unit, formula, worked example and where each appears.
 - **Branding**: one mark everywhere, a branded installer (English and Chinese), splash
   and sign-in screen.
-- **User manual** by role, and a [platform strategy](docs/product/PLATFORM_STRATEGY.md)
+- **User manual** by role, and a platform strategy
   for macOS, iPad, iPhone, Android and HarmonyOS.
 - Excel and PDF exports beside CSV on every report table.
 
@@ -374,8 +374,8 @@ Highlights:
 - Local identities, hashed API keys, role authorization, data scopes, and OIDC verification.
 - Server and Client-only deployment roles.
 
-See `docs/release/RELEASE_READINESS.md` for the current release status and
-production gaps.
+The release readiness record this entry cited (current status and production gaps) has
+since been removed.
 
 ## Ontology version changes
 

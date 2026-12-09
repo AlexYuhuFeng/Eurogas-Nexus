@@ -9,7 +9,7 @@
 # Fields: venue, venue_trade_id, leg_id, trade_date, trade_time, trader, counterparty,
 # cleared, hub, product, delivery_start, delivery_end, side, volume, volume_unit, price,
 # price_unit, physical, instrument, fees, fee_currency, status, book.
-# Volume units: MW, MWh/d, MWh, th/d, th, kWh/h, lots (lots need [lot_sizes]).
+# Volume units: MW, MWh/d, MWh, th/d, th, MMBtu/d, MMBtu, kWh/h, lots (lots need [lot_sizes]).
 # Price units: EUR/MWh, GBp/th (pence per therm), GBP/th, GBP/MWh.
 # Products: WD, DA, WE, BOM, Dec-26, Q1-27, Sum-27, Win-26, GY-27, Cal-27 (or delivery dates).
 

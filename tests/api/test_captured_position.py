@@ -118,8 +118,10 @@ def test_capture_then_etrm_load_then_close_counts_each_deal_once(desk):
     closed = _inputs()
     assert (_net(closed, "TTF"), _net(closed, "NBP")) == (TTF_NET, NBP_NET)
     by_key = {d["deal_key"]: d["counted_as"] for d in closed.captured.deals}
-    # The official record counts once the day is closed; the Cal-27 sale has no ETRM twin.
-    assert by_key == {"ICE:9100001": "etrm", "ICE:9100002": "etrm", "ICE:9100004": "captured"}
+    # The official record counts once the day is closed; the Cal-27 sale and the Henry Hub
+    # purchase have no ETRM twin.
+    assert by_key == {"ICE:9100001": "etrm", "ICE:9100002": "etrm", "ICE:9100003": "captured",
+                      "ICE:9100004": "captured"}
     assert closed.captured.suppressed == set()
     assert closed.estimate_label is None
 
@@ -244,9 +246,14 @@ def test_exact_rows_in_desk_units_and_unvalued_deals_listed(desk):
     # The Cal-27 TTF sale: 1 MW in every month, a 23-hour day in March included.
     assert rows[("TTF", "2027-03")]["net"] == "-1"
     assert rows[("TTF", "2027-03")]["net_mwh"] == "-743"
+    # Henry Hub, 10,000 MMBtu in January 2027, read since audit EN-12.
+    assert rows[("HH", "2027-01")]["net_mwh"] == "2930.711"
+    # In the desk's unit there, MMBtu per day (10,000 MMBtu over 31 days), never MW.
+    assert (rows[("HH", "2027-01")]["unit"], rows[("HH", "2027-01")]["net"]) == ("MMBtu/d",
+                                                                                  "323")
     # No marks held: every deal is listed as not valued, none counted as zero.
     assert {d["deal_key"] for d in block["not_valued"]} == {"ICE:9100001", "ICE:9100002",
-                                                             "ICE:9100004"}
+                                                             "ICE:9100003", "ICE:9100004"}
     assert block["label"] == "desk estimate, before ETRM close"
 
 
@@ -276,7 +283,9 @@ def test_the_daily_pack_reads_the_same_position_with_physical_and_financial(desk
     assert rows[("TTF", "Dec-26")]["net_desk"] == "5"
     assert rows[("TTF", "Dec-26")]["desk_unit"] == "MW"
     assert rows[("NBP", "Jan-27")]["net_desk"] == "-2000"
-    assert data["overlay_deals"] == 3
+    assert data["overlay_deals"] == 4  # the Henry Hub purchase is read since audit EN-12
+    assert (rows[("HH", "Jan-27")]["desk_unit"], rows[("HH", "Jan-27")]["net_desk"]) == (
+        "MMBtu/d", "323")
 
 
 def test_an_exchange_holiday_is_not_a_trading_day_without_deals(desk, tmp_path, monkeypatch):

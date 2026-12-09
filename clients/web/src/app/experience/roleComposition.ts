@@ -1,5 +1,5 @@
 /**
- * Role composition registry (role-first redesign, `docs/product/ROLE_FIRST_REDESIGN.md` §4).
+ * Role composition registry.
  *
  * One product, role-tuned defaults. The first declared job function picks a composition:
  *

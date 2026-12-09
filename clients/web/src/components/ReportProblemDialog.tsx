@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { api, type SupportReportDTO } from "@/api/client";
 import { resolveHostKind } from "@/app/host/hostCapabilities";
+import { clientUserAgent } from "@/app/host/platform";
 import { CLIENT_APPLICATION_VERSION } from "@/app/releaseMetadata";
 import {
   REPORT_CATEGORIES,
@@ -79,7 +80,7 @@ export function ReportProblemDialog({ t }: { t: Translate }) {
       language: document.documentElement.lang || "en",
       location: { pathname: window.location.pathname, search: window.location.search },
       viewport: { width: window.innerWidth, height: window.innerHeight, devicePixelRatio: window.devicePixelRatio },
-      userAgent: navigator.userAgent,
+      userAgent: clientUserAgent(),
       dataStatus: dataStatus ?? null,
       endpointErrorCodes: { ...(endpointErrorCodes ?? {}) } as Record<string, string>,
       composition,

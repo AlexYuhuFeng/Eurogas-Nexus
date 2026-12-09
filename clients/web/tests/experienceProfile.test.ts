@@ -126,5 +126,4 @@ test("composition helpers report the server's answer without widening it", () =>
     compositions.map((item) => item.id),
     ["trading-analysis", "research"],
   );
-  assert.equal(compositions[0]?.canonicalSpec.endsWith("W1-05_CANONICAL_EXPERIENCE_SPECS.md"), true);
 });

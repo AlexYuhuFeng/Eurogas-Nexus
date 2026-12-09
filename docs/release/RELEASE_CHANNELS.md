@@ -12,10 +12,8 @@ way, and all spellings come from one parser (`eurogas_nexus.release.versioning`)
 | Where | Spelling of the first 1.0.0 beta |
 | --- | --- |
 | `pyproject.toml` (PEP 440) | `1.0.0b1` |
-| Runtime (`APPLICATION_VERSION`, `/api/runtime/release`), npm, Cargo, Tauri | `1.0.0-beta.1` |
+| Runtime (`APPLICATION_VERSION`, `/api/runtime/release`), npm (`clients/web`) | `1.0.0-beta.1` |
 | What people read: About box, sign-in, `/api/health`, documents, CHANGELOG | `1.0.0-beta` |
-| Linux `.deb` control `Version` (`scripts/release/set_deb_version.py`) | `1.0.0~beta1`, which dpkg sorts before `1.0.0` |
-| Windows NSIS installer | `1.0.0-beta.1` (Tauri's NSIS bundle accepts a SemVer pre-release; an MSI would not, and none is built) |
 
 | Part | Raised when |
 | --- | --- |
@@ -35,7 +33,7 @@ way, and all spellings come from one parser (`eurogas_nexus.release.versioning`)
 The application reports `version`, `channel` and `commit` as separate fields
 (`GET /api/runtime/release`, client `releaseMetadata.ts`); nothing is derived from a file
 name. A preview is never labelled signed or commercial, a beta or an RC is never marked
-latest, and a stable client never consumes preview update metadata (`UPDATE_POLICY.md`).
+latest, and a stable client never consumes preview update metadata.
 
 A beta publishes exactly as an RC does (the same `publish-preview-rc` job, the same gates,
 x64 and arm64 Linux built). The two never mix: a beta version (`1.0.0b1`) releases only on

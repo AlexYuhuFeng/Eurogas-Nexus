@@ -16,7 +16,7 @@ import pytest
 
 from eurogas_nexus.core.preflight import check_environment
 
-VALID_SECRET_KEY = "1mDk0Q0m9K4pXc2rWb7tLzYvHsAeNfRgUjOiPlMnQ4E="
+VALID_SECRET_KEY = "1mDk0Q0m9K4pXc2rWb7tLzYvHsAeNfRgUjOiPlMnQ4E="  # secret-scan: allow
 
 DEV_BASE = {
     "EUROGAS_NEXUS_ENV": "development",

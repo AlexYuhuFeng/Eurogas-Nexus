@@ -15,7 +15,7 @@ export interface PrimaryWorkspace {
   pages: WorkspacePageId[];
   defaultPage: WorkspacePageId;
   /**
-   * Architecture V2 control-plane boundary (06_IDENTITY_ACCESS_CONTROL_PLANE.md
+   * Architecture V2 control-plane boundary (the V2 identity and access design
    * section 8): administration is a distinct product surface, not a business
    * workspace. The shell hides it for an identity without an administration
    * capability and refuses a deep link into it; the backend authorises every
@@ -53,7 +53,7 @@ export const primaryWorkspaces: PrimaryWorkspace[] = [
     commercial: true,
     labelKey: "nav.primary.strategy",
     descriptionKey: "nav.primary.strategy.description",
-    // Research (COMMERCIAL_PRODUCT_DESIGN_2.md D): the strategy laboratory, the data builder
+    // Research: the strategy laboratory, the data builder
     // and the assistant workspace were removed; Reports stays, and Spreads, Fundamentals and
     // Cargo & netback are tasks of this one page.
     pages: ["research"],

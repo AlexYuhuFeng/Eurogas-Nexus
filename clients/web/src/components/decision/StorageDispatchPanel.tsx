@@ -12,6 +12,7 @@ import {
   MAX_STORAGE_PERIODS,
   dispatchDecisionRows,
   emptyStorageDispatchDraft,
+  storageDispatchSolved,
   type StorageDispatchDraft,
   type StorageFacilityDraft,
   type StoragePeriodDraft,
@@ -118,6 +119,9 @@ export function StorageDispatchPanel({ t, assessment, record }: StorageDispatchP
   }
 
   const rows = dispatchDecisionRows(result?.decisions ?? null);
+  // Only a solved run has a value and an ending inventory: a run stopped at the time limit, or
+  // with no feasible schedule, shows its status and withholds both (never "0 GBP").
+  const solved = storageDispatchSolved(result);
 
   return (
     <>
@@ -240,7 +244,7 @@ export function StorageDispatchPanel({ t, assessment, record }: StorageDispatchP
         <section className="workspace-panel span-3 decision-dispatch-result">
           <PanelHeader
             title={t("decision.dispatch.result")}
-            meta={`${enumLabel(result.status, t)} · ${formatMoney(result.objective_value_gbp)}`}
+            meta={solved ? `${enumLabel(result.status, t)} · ${formatMoney(result.objective_value_gbp)}` : enumLabel(result.status, t)}
           />
           {manual.length > 0 && (
             <p className="muted" data-manual-inputs="true">
@@ -252,13 +256,13 @@ export function StorageDispatchPanel({ t, assessment, record }: StorageDispatchP
             items={[
               {
                 label: t("decision.assessment.objective"),
-                value: formatMoney(result.objective_value_gbp),
-                detail: t("decision.dispatch.objective_help"),
+                value: solved ? formatMoney(result.objective_value_gbp) : t("decision.dispatch.withheld"),
+                detail: solved ? t("decision.dispatch.objective_help") : t("decision.dispatch.withheld_help"),
               },
               {
                 label: t("decision.dispatch.terminal_inventory"),
-                value: formatQuantity(result.terminal_inventory_mwh),
-                detail: t("decision.dispatch.terminal_help"),
+                value: solved ? formatQuantity(result.terminal_inventory_mwh) : t("decision.dispatch.withheld"),
+                detail: solved ? t("decision.dispatch.terminal_help") : t("decision.dispatch.withheld_help"),
               },
               {
                 label: t("decision.assessment.run_record"),

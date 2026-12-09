@@ -58,4 +58,4 @@
 
 兼容性页面依据发布元数据、API 契约和最低客户端或服务器版本判断。出现阻断性不匹配时，使用交付方提供的配套版本处理。
 
-参阅[更新政策](../release/UPDATE_POLICY.md)、[部署说明](../deployment/DEPLOYMENT_ROLES-CN.md)、[回退流程](../operations/RELEASE_ROLLBACK.md)。
+参阅[决策记录：交付](../DECISIONS.md#delivery)、[部署说明](../deployment/DEPLOYMENT_ROLES-CN.md)、[回退流程](../operations/RELEASE_ROLLBACK.md)。

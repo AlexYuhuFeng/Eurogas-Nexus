@@ -2,7 +2,7 @@
  * Panel taxonomy (Architecture V2 Wave 1).
  *
  * Architecture V2 section 5 of
- * `docs/engineering/Architecture-V2/04_PRODUCT_EXPERIENCE_ARCHITECTURE.md` fixes a
+ * the product-experience rules (docs/product/UX_REFERENCE.md) fixes a
  * reusable panel vocabulary and asks every new capability to answer "which existing
  * pattern and panel does this belong to?" before inventing a surface.
  *

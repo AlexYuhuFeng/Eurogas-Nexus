@@ -41,7 +41,7 @@ and `inventory_outside_capacity`.
 Desks at trading houses and utilities build balances from components they can each
 defend and adjust, then overlay judgement; a single opaque model cannot be argued with
 on a morning call. The component structure also lets the point-in-time dataset builder
-(`docs/research/ML_READINESS.md`) train a statistical or machine-learning call model on
+(`docs/research/POINT_IN_TIME_DATASETS.md`) train a statistical or machine-learning call model on
 the same measured history and drop it in as the call method, with its backtest, when it
 beats the regression.
 

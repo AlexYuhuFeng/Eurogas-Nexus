@@ -13,7 +13,6 @@ import hashlib
 import json
 import os
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine
@@ -42,7 +41,6 @@ from eurogas_nexus.runtime_store.object_store import FilesystemObjectStore
 from tests.support.scratch_postgres import SCRATCH_PG_ENV, scratch_postgres_database
 
 NOW = datetime(2026, 11, 26, 3, 0, tzinfo=UTC)
-ROOT = Path(__file__).resolve().parents[2]
 
 
 _BACKENDS = ["sqlite"] + (["postgresql"] if os.environ.get(SCRATCH_PG_ENV) else [])
@@ -186,14 +184,6 @@ def test_regulated_classes_are_kept_and_have_a_seven_year_floor() -> None:
         assert retention.CLASSES_BY_NAME[name].action == retention.KEEP
     assert "market_observations" in retention.CLASSES_BY_NAME["settlements_curves_and_marks"].tables
     assert "audit_events" in retention.CLASSES_BY_NAME["audit_and_decisions"].tables
-
-
-def test_the_schedule_document_names_every_class_and_floor() -> None:
-    document = (ROOT / "docs/compliance/RETENTION_SCHEDULE.md").read_text(encoding="utf-8")
-    for data_class in retention.DATA_CLASSES:
-        assert f"`{data_class.name}`" in document, data_class.name
-        for table in data_class.tables:
-            assert f"`{table}`" in document, table
 
 
 def test_settings_can_raise_but_never_lower_a_floor(factory) -> None:

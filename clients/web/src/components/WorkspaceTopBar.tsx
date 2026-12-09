@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { usesMacShortcuts } from "@/app/host/platform";
 import { showsKeyboardHints, useShellLayout } from "@/app/shell/useShellLayout";
 import { needsCommercialWorkspaceReads } from "@/stores/workspaceReadScope";
 import {
@@ -200,7 +201,7 @@ export function WorkspaceTopBar({
     ? t(allModes.find((mode) => mode.id === activeMode)?.labelKey ?? "nav.area.opportunities")
     : t(activePrimaryWorkspace.labelKey);
 
-  // Compact width (docs/product/ADAPTIVE_CLIENT.md): one row - menu, search, alerts, status dot,
+  // Compact width: one row - menu, search, alerts, status dot,
   // account - and a drawer holding the lines of work and the trading context (#39, #40).
   const shellLayout = useShellLayout();
   const { widthClass } = shellLayout;
@@ -227,7 +228,7 @@ export function WorkspaceTopBar({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [drawerOpen]);
-  const shortcutLabel = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "") ? "⌘K" : "Ctrl K";
+  const shortcutLabel = usesMacShortcuts() ? "⌘K" : "Ctrl K";
   // A deployment valued on simulated prices: its static store's figures are not counted stale.
   // Each simulated figure carries its own source mark; the shell adds no badge for it.
   const simulatedDeployment = useApiStore((state) => state.runtimeRelease?.demo_marks === true) || deskToday.today?.simulated === true;

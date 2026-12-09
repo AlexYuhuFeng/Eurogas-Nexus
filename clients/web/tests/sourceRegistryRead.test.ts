@@ -5,7 +5,7 @@
  * CI and the acceptance report recorded the defect this covers: `GET /api/sources` failing in the
  * workspace batch left the surface holding no source and rendering "Total sources 0" beside the
  * catalog's "No active warnings" - the copy of a measured zero, produced by a read that never
- * answered (`docs/release/FUNCTIONAL_ACCEPTANCE_REPORT.md`, 2026-09-25 limits). The states are
+ * answered. The states are
  * pure (`app/model/sourceRegistryRead.ts`), so they are asserted directly, and the facts they
  * derive from are asserted through the actual store with answers the test settles by hand - the
  * same harness the projection and runtime-loader tests use.

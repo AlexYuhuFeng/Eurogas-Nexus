@@ -1,5 +1,5 @@
 /**
- * A contract's price (docs/product/CONTRACT_TYPES.md slice 2): the formula in words, the price
+ * A contract's price: the formula in words, the price
  * for a delivery month from the indices the firm holds (each input with its class, source and
  * window; an index not held is named), in the contract's own unit. A supply agreement's price
  * terms and quantity as written are edited here and saved with the stored row's edit token.

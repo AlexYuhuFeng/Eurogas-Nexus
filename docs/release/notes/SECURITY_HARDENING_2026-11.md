@@ -1,7 +1,6 @@
 # Security hardening (2026-11): what an installation notices
 
-For the customer's IT lead. These changes close the findings of the 2026-11 security review
-([remediation record](../../security/SECURITY_REVIEW_REMEDIATION_2026-11.md)). Read this before
+For the customer's IT lead. These changes close the findings of the 2026-11 security review. Read this before
 upgrading: several defaults are stricter, and a release server now refuses to start on some
 configurations it used to accept.
 

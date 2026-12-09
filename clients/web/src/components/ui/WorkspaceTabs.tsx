@@ -6,7 +6,7 @@ export interface WorkspaceTabItem<T extends string> {
   id: T;
   label: ReactNode;
   /** A shorter label shown at compact width (an abbreviation or one word); the full label
-      stays the tab's accessible name (docs/product/ADAPTIVE_CLIENT.md). */
+      stays the tab's accessible name. */
   shortLabel?: string;
   controls?: string;
 }

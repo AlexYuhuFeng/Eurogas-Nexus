@@ -1,4 +1,4 @@
-"""Connector plugins (docs/product/CONNECTORS.md, C2).
+"""Connector plugins.
 
 A plugin is an installed Python package that declares one or more connector manifests
 through the ``eurogas_nexus.connectors`` entry-point group::

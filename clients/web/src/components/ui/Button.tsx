@@ -8,7 +8,7 @@ import { Icon, type IconName } from "./Icon";
  * - `primary`   the page's commit (one per page; the WorkspaceHeader slot)
  * - `secondary` an ordinary action
  * - `quiet`     an action that should not compete with the content (Refresh, Desk brief)
- * - `danger`    the confirm step of a destructive action (quiet until then: see COMPONENTS.md)
+ * - `danger`    the confirm step of a destructive action
  *
  * `sm` is 28 px (tables, toolbars, panel headers); `md` is 32 px (forms). Disabled and loading
  * look disabled, never like a live grey button; loading also shows the busy ring (Spinner) in

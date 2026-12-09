@@ -263,12 +263,12 @@ class LadderResult:
                 for row in self.rows
             ],
             **totals_marks,
+            # No net here: a net across hubs and delivery months is not a position (audit
+            # EN-06). The net is per hub and month, in ``rows``.
             "totals": {
                 "physical_mwh": round(sum(r.physical_mwh for r in self.rows), 1),
                 "financial_mwh": round(sum(r.financial_mwh for r in self.rows), 1),
-                "net_mwh": round(sum(r.net_mwh for r in self.rows), 1),
                 "index_mwh": round(sum(r.index_mwh for r in self.rows), 1),
-                "price_exposure_mwh": round(sum(r.price_exposure_mwh for r in self.rows), 1),
                 # Gross tenor exposure (#53): what a curve shock acts on, so the price
                 # exposure. A hub-flat calendar spread has net 0 and gross 2x its size;
                 # neither is zero risk.
@@ -308,7 +308,8 @@ class LadderResult:
 #: What each quantity column of a ladder row (and of ``totals``) is: its unit and basis, so a
 #: reader labels it and never adds two columns of different bases. Every column is energy in
 #: MWh over the row's delivery month (the part of it inside the horizon): not MWh/d, not
-#: therms. The identities hold row by row and in the totals:
+#: therms. The identities hold row by row (``totals`` carries no net: hubs and delivery months
+#: are not netted against each other):
 #: ``net_mwh = physical_mwh + financial_mwh`` and
 #: ``price_exposure_mwh = physical_mwh + index_mwh + financial_mwh``. A screen that shows
 #: physical and financial beside a "net" shows ``net_mwh``; ``price_exposure_mwh`` is the

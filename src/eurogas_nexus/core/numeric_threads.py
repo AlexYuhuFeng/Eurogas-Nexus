@@ -7,7 +7,7 @@ task scheduler with one thread per core on its first solve. On the desk's one PC
 request threads, the scheduler, the market-event listener and PostgreSQL already share the
 cores, and the desk review of 2026-12-03 measured what that does: the same 519 x 90 SVD of the
 full-curve VaR took 3-4 ms single-threaded and 200-1,936 ms with 4 BLAS threads while other work
-ran (``docs/assessments/desk-review-2026-12-03/SERVER_REVIEW.md``, section 0). Nothing set a
+ran. Nothing set a
 limit. One setting now sets every limit:
 
 ``EUROGAS_NEXUS_NUMERIC_THREADS`` (default 1)

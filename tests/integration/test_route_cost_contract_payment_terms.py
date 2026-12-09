@@ -1,6 +1,6 @@
 """S2b declared payment-terms persistence on the governed contract write.
 
-`docs/engineering/CONTRACT_PAYMENT_INTEGRATION_PLAN.md` section 15: the
+the contract payment integration plan: the
 nullable ``payment_terms_json`` carrier is written and read with field
 presence semantics - omitted preserves, explicit null clears, a strict
 canonical ``contract-payment-terms/v1`` document is validated before any

@@ -1210,7 +1210,7 @@ def _marks_stale_candidate(rows: list[dict], books: list[tuple[str, ...]], now: 
         alert_type="marks_stale",
         severity="warning",
         title_en=f"Marks behind {count} {lines} date from {oldest}",
-        title_zh_cn=f"{count} 条授信额度所用估值价格日期为 {oldest}",
+        title_zh_cn=f"{count} 条信用额度所用估值价格日期为 {oldest}",
         message_en=(
             f"The exposure of {listed} is valued at closes older than one business day "
             f"(oldest {oldest}). Breach and watch figures on these lines are not current; "
@@ -1263,7 +1263,7 @@ def _credit_candidate(row: dict, books: tuple[str, ...], now: datetime):
         severity = "critical"
         exposure = money(net, currency)
         title_en = f"{name} credit line expired {row['valid_until']}, exposure {exposure}"
-        title_zh = f"{name} 授信已于 {row['valid_until']} 到期，敞口 {exposure}"
+        title_zh = f"{name} 信用额度已于 {row['valid_until']} 到期，敞口 {exposure}"
     elif status == "watch":
         severity = "warning"
         title_en = f"{name} credit at {used_text} of limit"

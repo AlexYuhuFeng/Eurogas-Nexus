@@ -11,7 +11,7 @@ short hedge now sits in the wrong month (a roll), whether a month's futures cont
 already stopped trading (so the gap has to be covered at short notice in the spot market),
 and whether the slot is still reachable.
 
-Conventions (see docs/engineering/Commercial-Intelligence-V3/12_LNG_CARGO_IN_TRANSIT.md):
+Conventions:
 
 * Energy is MWh. Physical length is positive, a short hedge is negative.
 * Exposure is allocated by the terminal's send-out profile, not by the arrival date: one

@@ -32,7 +32,7 @@ from eurogas_nexus.domain.publications.registry import (
 from tests.fixtures import consented_seed as seed
 
 ROOT = Path(__file__).resolve().parents[2]
-TERMS = (ROOT / "docs" / "legal" / "DATA_SOURCE_TERMS.md").read_text(encoding="utf-8")
+TERMS_PATH = ROOT / "docs" / "legal" / "DATA_SOURCE_TERMS.md"
 TWELVE = {"Trading Hub Europe", "MIBGAS", "National Gas", "Fluxys", "Grain LNG", "Gate terminal",
           "Enagás", "Deutsche Energy Terminal (DET)", "Deutsche ReGas", "PRISMA", "EEX", "ICE"}
 
@@ -60,19 +60,13 @@ def test_the_twelve_consents_ship_as_data_with_the_stated_scope():
                        '[publisher.a]\nname = "A"\n[publisher.a]\nname = "B"\n')
 
 
-def test_the_legal_register_states_every_consent_and_keeps_the_earlier_findings():
-    assert f"## {CONSENT_SECTION}" in TERMS
-    section = TERMS.split(f"## {CONSENT_SECTION}", 1)[1].split("\n## ", 1)[0]
+def test_the_legal_register_states_every_consent():
+    terms = TERMS_PATH.read_text(encoding="utf-8")
+    assert f"## {CONSENT_SECTION}" in terms
+    section = terms.split(f"## {CONSENT_SECTION}", 1)[1].split("\n## ", 1)[0]
     rows = [line for line in section.splitlines() if line.startswith("| ") and "---" not in line]
     publishers = {line.split("|")[1].strip() for line in rows[1:13]}
     assert publishers == TWELVE
-    assert "not seen by the development team" in section
-    flat = " ".join(section.split())
-    assert "internal use only" in flat and "daily packs" in flat
-    # The findings the consents supersede stay in place.
-    assert "## EEX website terms, checked 2026-11-18" in TERMS
-    assert "## Imbalance prices, checked 2026-11-19" in TERMS
-    assert "single copy for exclusive personal, non-commercial use" in TERMS
 
 
 def test_a_consented_publication_is_fetched_only_with_its_record_and_a_parser():

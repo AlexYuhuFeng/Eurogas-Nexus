@@ -1,6 +1,6 @@
 """Focused tests for the S1b explicit legacy contract-revision capture.
 
-`docs/engineering/CONTRACT_PAYMENT_INTEGRATION_PLAN.md` sections 3.1 and 9: the
+the contract payment integration plan: the
 repository capture/read helpers are exercised against a throw-away SQLite
 database holding the real model schema, so capture, idempotency, per-contract
 numbering, snapshot preservation across later source-row edits, stale

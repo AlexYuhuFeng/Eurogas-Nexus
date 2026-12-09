@@ -21,9 +21,6 @@ publication in May to July, so the poll is hourly from 1 May to 15 July and arou
 period start (1 to 10 October and 15 December to 10 January) and daily otherwise. ``stale``
 is how long without a successful read before the publisher is reported stale (M6 alert).
 
-The registry is described for people in ``docs/data/TARIFF_PUBLISHER_REGISTRY.md``; a test
-holds the two in step.
-
 费率发布方登记：数据获取方式（接口、规则、解析、人工）、更新频率与再利用条款结论。
 """
 

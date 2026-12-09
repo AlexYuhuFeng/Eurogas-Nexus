@@ -23,6 +23,9 @@ from eurogas_nexus.db.repositories import identity as identity_repository
 from eurogas_nexus.security import rate_limit as rate_limit_module
 from eurogas_nexus.security.cookie_policy import session_cookie_secure
 
+#: A Fernet key generated for tests only; it protects nothing.
+TEST_FERNET_KEY = "1mDk0Q0m9K4pXc2rWb7tLzYvHsAeNfRgUjOiPlMnQ4E="  # secret-scan: allow
+
 LOGIN = "/api/dev/auth/login"
 
 
@@ -106,7 +109,7 @@ def test_preflight_requires_a_strong_tester_password_and_refuses_release():
         "EUROGAS_NEXUS_ENV": "development",
         "EUROGAS_NEXUS_API_PROFILE": "demo",
         "EUROGAS_NEXUS_PUBLIC_API_TOKEN": "a-generated-token-for-this-test",
-        "EUROGAS_NEXUS_SECRET_KEY": "1mDk0Q0m9K4pXc2rWb7tLzYvHsAeNfRgUjOiPlMnQ4E=",
+        "EUROGAS_NEXUS_SECRET_KEY": TEST_FERNET_KEY,
         "RUNTIME_STORE_DATABASE_URL": "postgresql+pg8000://nexus:pw@db:5432/nexus",
         DEV_LOGIN_USERNAME_ENV: "tester",
     }

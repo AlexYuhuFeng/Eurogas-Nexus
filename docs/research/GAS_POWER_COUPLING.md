@@ -52,7 +52,7 @@ interconnectors.
   small moves in gas, coal and carbon.
 - **Training data:** register the drivers as declarative features (lags, rolling means,
   linear combinations) and build datasets with walk-forward folds; see
-  [ML_READINESS.md](ML_READINESS.md) and [FEATURE_REGISTRY.md](FEATURE_REGISTRY.md).
+  [point-in-time datasets](POINT_IN_TIME_DATASETS.md).
 
 ## Limits
 

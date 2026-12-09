@@ -1,4 +1,4 @@
-"""Unified Job contract (Architecture V2 08_DECISION_APPLICATION_AI.md section 5).
+"""Unified Job contract.
 
 Long-running work in this product comes from ingestion, dataset builds,
 optimisation, backtests, reporting and governed agent runs. Architecture V2 asks

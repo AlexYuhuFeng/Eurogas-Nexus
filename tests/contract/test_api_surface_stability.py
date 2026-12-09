@@ -1,14 +1,10 @@
 """Public API surface stability gate (S4.1 contract evolution policy).
 
 The stable unversioned `/api` surface is a product contract shared by Web, SDK,
-CLI, Desktop, and documentation. Adding or removing a public path is a
-breaking change for all five surfaces, so it must be declared here deliberately
-and mirrored in `docs/architecture/API_CONTRACT_EVOLUTION_POLICY.md`.
-
-Update process: edit `REVIEWED_PUBLIC_PATHS` in
-`src/eurogas_nexus/security/public_surface.py`, update the policy document, then
-run this test and `tests/contract/test_architecture_alignment.py` (which pins
-the documented route count) in the same change.
+CLI and Desktop. Adding or removing a public path is a breaking change for every
+surface, so it must be declared deliberately: `REVIEWED_PUBLIC_PATHS` in
+`src/eurogas_nexus/security/public_surface.py` is the reviewed list and the only
+record of the surface (no document restates it).
 """
 
 from apps.api.main import app
@@ -29,7 +25,7 @@ def test_public_api_surface_is_exactly_the_pinned_set() -> None:
     removed = sorted(PINNED_PUBLIC_PATHS - paths)
     assert added == [], (
         "Public paths added without contract declaration "
-        "(update PINNED_PUBLIC_PATHS and API_CONTRACT_EVOLUTION_POLICY): " + ", ".join(added)
+        "(review the path and add it to REVIEWED_PUBLIC_PATHS): " + ", ".join(added)
     )
     assert removed == [], "Public paths removed without contract declaration: " + ", ".join(removed)
 

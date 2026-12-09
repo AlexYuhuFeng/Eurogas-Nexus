@@ -131,7 +131,7 @@ def test_the_repository_declares_no_eex_ngp_provider_zone_yet() -> None:
 
     assert contract.declared_zone is None
     assert contract.evidence.strip()
-    assert "EEX_NGP_SOURCE_CONTRACT.md" in contract.evidence
+    assert "Timestamp Let" in contract.evidence
 
 
 def test_a_governed_zone_contract_enables_canonical_market_observations() -> None:

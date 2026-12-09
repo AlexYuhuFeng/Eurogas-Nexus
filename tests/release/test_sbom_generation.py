@@ -186,9 +186,21 @@ def test_pypi_canonicalization_matches_installed_packaging() -> None:
         assert generate_sboms.build_purl("pypi", name, "1.0") == f"pkg:pypi/{canonical}@1.0"
 
 
+def _enable_cargo_lock_input(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        generate_sboms,
+        "LOCK_INPUTS",
+        (
+            *generate_sboms.LOCK_INPUTS,
+            ("desktop-rust", "clients/desktop/src-tauri/Cargo.lock", "cargo"),
+        ),
+    )
+
+
 def test_cargo_lock_toml_reordered_keys_and_origin_provenance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _enable_cargo_lock_input(monkeypatch)
     root = minimal_tree(tmp_path)
     git_source = "git+https://example.invalid/org/dep?rev=deadbeef#deadbeefcafe"
     write_cargo_lock(
@@ -271,6 +283,7 @@ def test_cargo_origin_requires_exact_canonical_crates_io_sources() -> None:
 def test_cargo_lookalike_registry_sources_never_claim_crates_io(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _enable_cargo_lock_input(monkeypatch)
     root = minimal_tree(tmp_path)
     lookalike = "registry+https://mirror.invalid/crates.io-index"
     write_cargo_lock(
@@ -350,8 +363,9 @@ def test_cargo_lookalike_registry_sources_never_claim_crates_io(
     ],
 )
 def test_cargo_wrong_typed_or_malformed_source_and_checksum_refuse(
-    tmp_path: Path, entry: dict[str, Any]
+    tmp_path: Path, entry: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _enable_cargo_lock_input(monkeypatch)
     root = minimal_tree(tmp_path)
     write_cargo_lock(root / "clients/desktop/src-tauri/Cargo.lock", [entry])
 
@@ -376,30 +390,22 @@ def test_missing_lock_inputs_fail_closed_without_outputs(
     for relative in (
         "requirements-runtime.lock",
         "clients/web/package-lock.json",
-        "clients/desktop/package-lock.json",
-        "clients/desktop/src-tauri/Cargo.lock",
     ):
         assert relative in joined
     assert not output.exists()
 
 
-def test_malformed_and_empty_required_inputs_are_rejected(tmp_path: Path) -> None:
+def test_malformed_and_empty_required_inputs_are_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     bad_json = minimal_tree(tmp_path / "bad-json")
     (bad_json / "clients/web/package-lock.json").write_text("{not json", encoding="utf-8")
     with pytest.raises(generate_sboms.SbomInputError) as json_error:
         generate_sboms.collect_components(root=bad_json)
     assert "invalid JSON" in str(json_error.value)
 
-    bad_toml = minimal_tree(tmp_path / "bad-toml")
-    (bad_toml / "clients/desktop/src-tauri/Cargo.lock").write_text(
-        "[[package]\nname = ", encoding="utf-8"
-    )
-    with pytest.raises(generate_sboms.SbomInputError) as toml_error:
-        generate_sboms.collect_components(root=bad_toml)
-    assert "invalid TOML" in str(toml_error.value)
-
     zero_byte = minimal_tree(tmp_path / "zero-byte")
-    (zero_byte / "clients/desktop/package-lock.json").write_text("", encoding="utf-8")
+    (zero_byte / "clients/web/package-lock.json").write_text("", encoding="utf-8")
     with pytest.raises(generate_sboms.SbomInputError) as empty_error:
         generate_sboms.collect_components(root=zero_byte)
     assert "invalid JSON" in str(empty_error.value)
@@ -413,14 +419,6 @@ def test_malformed_and_empty_required_inputs_are_rejected(tmp_path: Path) -> Non
         generate_sboms.collect_components(root=no_npm_packages)
     assert "no third-party packages" in str(npm_error.value)
 
-    no_cargo_array = minimal_tree(tmp_path / "empty-cargo")
-    (no_cargo_array / "clients/desktop/src-tauri/Cargo.lock").write_text(
-        "version = 4\n", encoding="utf-8"
-    )
-    with pytest.raises(generate_sboms.SbomInputError) as cargo_error:
-        generate_sboms.collect_components(root=no_cargo_array)
-    assert "missing 'package' array" in str(cargo_error.value)
-
     no_python_packages = minimal_tree(tmp_path / "empty-python")
     (no_python_packages / "requirements-runtime.lock").write_text(
         "eurogas-nexus==0.5.0 \\\n    --hash=sha256:" + "0" * 64 + "\n", encoding="utf-8"
@@ -428,6 +426,23 @@ def test_malformed_and_empty_required_inputs_are_rejected(tmp_path: Path) -> Non
     with pytest.raises(generate_sboms.SbomInputError) as python_error:
         generate_sboms.collect_components(root=no_python_packages)
     assert "no third-party packages" in str(python_error.value)
+
+    _enable_cargo_lock_input(monkeypatch)
+    bad_toml = minimal_tree(tmp_path / "bad-toml")
+    (bad_toml / "clients/desktop/src-tauri/Cargo.lock").write_text(
+        "[[package]\nname = ", encoding="utf-8"
+    )
+    with pytest.raises(generate_sboms.SbomInputError) as toml_error:
+        generate_sboms.collect_components(root=bad_toml)
+    assert "invalid TOML" in str(toml_error.value)
+
+    no_cargo_array = minimal_tree(tmp_path / "empty-cargo")
+    (no_cargo_array / "clients/desktop/src-tauri/Cargo.lock").write_text(
+        "version = 4\n", encoding="utf-8"
+    )
+    with pytest.raises(generate_sboms.SbomInputError) as cargo_error:
+        generate_sboms.collect_components(root=no_cargo_array)
+    assert "missing 'package' array" in str(cargo_error.value)
 
     bad_identity = minimal_tree(tmp_path / "bad-identity")
     write_npm_lock(
@@ -685,8 +700,6 @@ def test_manifest_records_lock_hashes_and_inventory_scope(
     assert set(manifest["components"]) == {
         "python-runtime",
         "web-node",
-        "desktop-node",
-        "desktop-rust",
     }
     # No per-artifact mapping is claimed by this generator.
     assert manifest["artifacts"] == {}
@@ -695,8 +708,6 @@ def test_manifest_records_lock_hashes_and_inventory_scope(
     assert set(inputs) == {
         "requirements-runtime.lock",
         "clients/web/package-lock.json",
-        "clients/desktop/package-lock.json",
-        "clients/desktop/src-tauri/Cargo.lock",
     }
     for relative, item in inputs.items():
         payload = (root / relative).read_bytes()
@@ -724,8 +735,6 @@ def test_manifest_records_lock_hashes_and_inventory_scope(
 
     counts = manifest["component_packages"]
     assert counts["web-node"]["packages"] == len(DEFAULT_WEB_PACKAGES) - 1
-    assert counts["desktop-node"]["packages"] == len(DEFAULT_DESKTOP_PACKAGES) - 1
-    assert counts["desktop-rust"]["packages"] == len(DEFAULT_CARGO_ENTRIES)
     assert counts["python-runtime"]["packages"] == 1
 
 
@@ -740,7 +749,7 @@ def test_document_namespaces_are_unique_and_timestamps_are_spdx_utc(
     namespaces: list[str] = []
     for output in outputs:
         documents = sorted(output.glob("eurogas-nexus-*.spdx.json"))
-        assert len(documents) == 4
+        assert len(documents) == 2
         for path in documents:
             document = json.loads(path.read_text(encoding="utf-8"))
             assert document["spdxVersion"] == "SPDX-2.3"
@@ -755,7 +764,7 @@ def test_document_namespaces_are_unique_and_timestamps_are_spdx_utc(
             assert abs((datetime.now(UTC) - parsed).total_seconds()) < 300
             assert len(document["packages"]) == len(document["relationships"])
             assert document["relationships"]
-    assert len(namespaces) == len(set(namespaces)) == 8
+    assert len(namespaces) == len(set(namespaces)) == 4
 
 
 def test_release_manifest_consumer_mapping_is_unchanged(
@@ -792,8 +801,6 @@ def test_release_manifest_consumer_mapping_is_unchanged(
     assert {item["name"] for item in manifest["sbom_files"]} == {
         "eurogas-nexus-python-runtime.spdx.json",
         "eurogas-nexus-web-node.spdx.json",
-        "eurogas-nexus-desktop-node.spdx.json",
-        "eurogas-nexus-desktop-rust.spdx.json",
     }
     for item in manifest["sbom_files"]:
         payload = (output / item["name"]).read_bytes()
@@ -808,7 +815,7 @@ def test_notices_disclose_scope_and_unknown_licenses(
     assert generate(root, output, monkeypatch) == 0
 
     text = (output / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
-    assert "@tauri-apps/cli 2.8.4 (MIT)" in text
+    assert "left-pad 1.3.0 (WTFPL)" in text
     assert "requests 2.32.3 (NOASSERTION)" in text
     assert "unknown (`NOASSERTION`)" in text
     assert "not a legal review" in text
@@ -851,6 +858,7 @@ def reviewed_cargo_entries(records: list[dict[str, Any]]) -> list[dict[str, Any]
 def test_approved_records_keep_declared_set_concluded_and_emit_full_notices(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _enable_cargo_lock_input(monkeypatch)
     root = minimal_tree(tmp_path)
     payload = real_records_payload()
     write_reviewed_record_tree(root, payload)
@@ -914,6 +922,7 @@ def test_sbom_rejects_tampered_missing_proposed_and_stale_reviewed_evidence(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    _enable_cargo_lock_input(monkeypatch)
     tampered_root = minimal_tree(tmp_path / "tampered")
     payload = real_records_payload()
     write_reviewed_record_tree(tampered_root, payload)

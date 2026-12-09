@@ -5,7 +5,7 @@ import { api, type DealBlotterDTO, type DealRowDTO } from "@/api/client";
 import type { DealProblemDTO, DealTotalDTO, ManualDealInput } from "@/api/deals";
 import { readKey, useCachedRead } from "@/app/data/readCache";
 import { DEAL_LIVE_MS, DEAL_TOPICS, useLiveTopics } from "@/app/hooks/useLive";
-import { dealSourceText, positionKindText, shownDecimal, todayIso } from "@/app/model/dealCaptureModel";
+import { dealSourceText, importNoteLines, positionKindText, shownDecimal, todayIso } from "@/app/model/dealCaptureModel";
 import { Button, DataGrid, Field, FileDrop, Instant, PeriodPicker, Select, Skeleton, StatusBadge, type DataGridColumn } from "@/components/ui";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -70,7 +70,7 @@ export function DealBlotterPanel({ t, canWrite }: { t: Translate; canWrite: bool
       .importDeals(file, chosenBook, format || undefined)
       .then((response) => {
         const result = response.data;
-        setMessage(t("deals.imported", { file: file.name, format: result.format_title, ...result.counts }));
+        setMessage([t("deals.imported", { file: file.name, format: result.format_title, ...result.counts }), ...importNoteLines(result, t)].join(" "));
         read.refresh();
       })
       .catch(fail)

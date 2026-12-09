@@ -5,7 +5,7 @@ Pins the two declarations the Wave 4 surface rests on:
 1. every Data Product stays anchored in code that exists in this repository -
    declared source families are registered sources, every endpoint it names is a
    real served route, and every provenance table is a real mapped table;
-2. the Analysis Snapshot descriptor keeps the ``07_DATA_PLATFORM.md`` section 6
+2. the Analysis Snapshot descriptor keeps the V2 data-platform design's
    field list, has a forward-only migration and a registered model, and the new
    paths are declared in the permission registry.
 
@@ -41,7 +41,7 @@ from eurogas_nexus.security.permissions import Permission, permission_for_path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-#: The Data Products named by ``07_DATA_PLATFORM.md`` section 2. None may be
+#: The Data Products named by the V2 data-platform design. None may be
 #: dropped from the catalogue without an architecture decision.
 V2_NAMED_PRODUCTS = {
     "nbp-day-ahead-market-context",

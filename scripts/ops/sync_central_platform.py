@@ -7,7 +7,7 @@ platform's database and hands the rows to the same importer a file export would 
 validation, book checks, cancellations, licence families and provenance are identical.
 
 The platform side publishes a view per feed with the importer's column names (see
-docs/architecture/CENTRAL_DATA_PLATFORM.md). The connection is read-only and its URL is a
+docs/DECISIONS.md). The connection is read-only and its URL is a
 secret: ``EUROGAS_NEXUS_CENTRAL_PLATFORM_URL`` (a SQLAlchemy URL). It may point at the same
 PostgreSQL server as the runtime store (another schema) or a different one.
 

@@ -27,7 +27,7 @@
           "root-architecture-integration-reviewer"
         ],
         "approved_on": "2026-10-28",
-        "reference": "RFC-0002: Reviewed Cargo License Choices (accepted 2026-10-28; docs/engineering/RFC-0002-REVIEWED-CARGO-LICENSE-CHOICES.md)"
+        "reference": "docs/legal/CARGO_LICENSE_CHOICES.md (accepted 2026-10-28; docs/DECISIONS.md D16)"
       }
     },
     {
@@ -56,7 +56,7 @@
           "root-architecture-integration-reviewer"
         ],
         "approved_on": "2026-10-28",
-        "reference": "RFC-0002: Reviewed Cargo License Choices (accepted 2026-10-28; docs/engineering/RFC-0002-REVIEWED-CARGO-LICENSE-CHOICES.md)"
+        "reference": "docs/legal/CARGO_LICENSE_CHOICES.md (accepted 2026-10-28; docs/DECISIONS.md D16)"
       }
     }
   ]

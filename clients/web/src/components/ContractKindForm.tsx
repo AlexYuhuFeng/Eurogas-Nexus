@@ -1,5 +1,5 @@
 /**
- * Contract kinds, type first (docs/product/CONTRACT_TYPES.md): choose what kind of agreement
+ * Contract kinds, type first: choose what kind of agreement
  * this is, then fill only that kind's terms, grouped as the desk reads a contract. Parties,
  * points, terminals, ports, masters and indices are chosen from records the firm holds
  * (UX_REFERENCE rule 25); a value typed by hand is allowed only where a record may not exist

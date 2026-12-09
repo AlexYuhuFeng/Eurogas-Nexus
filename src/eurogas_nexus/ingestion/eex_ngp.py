@@ -21,7 +21,7 @@ What this module is — and deliberately is not:
   methodology in this repository. Unless the caller supplies an explicitly *evidenced* governed
   timezone contract, records keep the raw timestamp and are returned as
   ``pending_source_timezone``; the strict publication mapper refuses rather than stamping the host
-  machine's zone (the M1-P0 rule, ``docs/data/SOURCE_TIMEZONE_CONTRACT.md``).
+  machine's zone (the M1-P0 rule in ``eurogas_nexus.domain.ingestion.source_timezone``).
 - RFC0006 stage A adds a separate **receipt-bound** mapper:
   :func:`eex_ttf_ngp_receipt_observations` accepts a pending publication timezone and uses the
   explicit aware response receipt for availability, never the unverified provider clock as a first
@@ -45,7 +45,7 @@ What this module is — and deliberately is not:
   ``inf``.
 - EEX is registered as a licensed, entitlement-controlled source whose certification is
   unverified; this adapter neither certifies rights nor enables scheduled live ingestion.
-  Evidence and limits: ``docs/data/EEX_NGP_SOURCE_CONTRACT.md``.
+  EEX publishes no verified zone for ``Timestamp Let`` (docs/DECISIONS.md, D20).
 """
 
 from __future__ import annotations

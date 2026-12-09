@@ -14,6 +14,7 @@ from __future__ import annotations
 import functools
 import os
 import shutil
+import socket
 import uuid
 from pathlib import Path
 
@@ -121,6 +122,111 @@ def pytest_configure(config) -> None:  # type: ignore[no-untyped-def]
         "deferred_capabilities: serve the deferred capabilities' routes (design basis 2, I.3) "
         "for this test; they are off by default (EUROGAS_NEXUS_DEFERRED_CAPABILITIES).",
     )
+    config.addinivalue_line(
+        "markers",
+        "allow_network: this test may open connections beyond the loopback interface. No test in "
+        "CI should need it; a provider call is faked or served on 127.0.0.1.",
+    )
+
+
+class NetworkBlockedError(ConnectionRefusedError):
+    """A test tried to reach a host beyond the loopback interface."""
+
+
+class NameResolutionBlockedError(socket.gaierror):
+    """A test tried to resolve a host name other than localhost (what an offline machine shows)."""
+
+
+def _loopback(address: object) -> bool:
+    if not isinstance(address, tuple) or not address:
+        return True  # AF_UNIX paths and other non-IP families stay on the machine
+    host = address[0]
+    if isinstance(host, bytes):
+        host = host.decode("ascii", "replace")
+    if not isinstance(host, str):
+        return False
+    if host.lower() in {"localhost", "localhost.localdomain", ""}:
+        return True
+    import ipaddress
+
+    try:
+        ip = ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError:
+        return False  # a host name other than localhost needs DNS and the network
+    return ip.is_loopback or ip.is_unspecified
+
+
+@pytest.fixture(autouse=True)
+def _no_network_beyond_loopback(request, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Refuse every connection beyond 127.0.0.1/::1, and every name lookup beyond localhost,
+    unless the test is marked allow_network.
+
+    A test that reaches a public host depends on that host and on the network being there, and
+    can spend a key or leak data; it is refused with NetworkBlockedError, an OSError, so the
+    code under test sees what an offline machine would show.
+    """
+
+    if request.node.get_closest_marker("allow_network"):
+        return
+    original_connect = socket.socket.connect
+    original_connect_ex = socket.socket.connect_ex
+
+    def _refuse(address: object) -> None:
+        raise NetworkBlockedError(
+            f"tests may not connect beyond the loopback interface (tried {address!r}); fake the "
+            "provider or serve it on 127.0.0.1, or mark the test allow_network"
+        )
+
+    def guarded_connect(self, address):  # type: ignore[no-untyped-def]
+        if self.family in (socket.AF_INET, socket.AF_INET6) and not _loopback(address):
+            _refuse(address)
+        return original_connect(self, address)
+
+    def guarded_connect_ex(self, address):  # type: ignore[no-untyped-def]
+        if self.family in (socket.AF_INET, socket.AF_INET6) and not _loopback(address):
+            _refuse(address)
+        return original_connect_ex(self, address)
+
+    original_getaddrinfo = socket.getaddrinfo
+    original_gethostbyname = socket.gethostbyname
+
+    def _local_name(host: object) -> bool:
+        if host is None:
+            return True  # getaddrinfo(None, port): the wildcard address, for a server to bind
+        if isinstance(host, bytes):
+            host = host.decode("ascii", "replace")
+        if isinstance(host, str):
+            import ipaddress
+
+            try:
+                ipaddress.ip_address(host.split("%", 1)[0])
+            except ValueError:
+                pass
+            else:
+                return True  # a literal address needs no DNS; connect() decides whether it is local
+        return _loopback((host,))
+
+    def _refuse_name(host: object) -> None:
+        raise NameResolutionBlockedError(
+            socket.EAI_NONAME,
+            f"tests may not resolve host names beyond localhost (tried {host!r}); fake the "
+            "provider or serve it on 127.0.0.1, or mark the test allow_network",
+        )
+
+    def guarded_getaddrinfo(host, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if not _local_name(host):
+            _refuse_name(host)
+        return original_getaddrinfo(host, *args, **kwargs)
+
+    def guarded_gethostbyname(host):  # type: ignore[no-untyped-def]
+        if not _local_name(host):
+            _refuse_name(host)
+        return original_gethostbyname(host)
+
+    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", guarded_connect_ex)
+    monkeypatch.setattr(socket, "getaddrinfo", guarded_getaddrinfo)
+    monkeypatch.setattr(socket, "gethostbyname", guarded_gethostbyname)
 
 
 @pytest.fixture(autouse=True)

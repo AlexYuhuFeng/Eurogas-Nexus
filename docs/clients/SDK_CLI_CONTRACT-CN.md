@@ -8,7 +8,7 @@ Python SDK 随仓库发行包提供，源码位于 `packages/python-sdk/src/euro
 
 命令行入口为 `eurogas-nexus`，实现位于 `src/eurogas_nexus/cli/main.py`。使用与安装环境配套的 SDK 和命令帮助。
 
-[SDK 说明](../../packages/python-sdk/README.md)提供原始流量数据示例，[函数目录](../api/DATA_SCIENCE_FUNCTIONS.md)介绍分析接口。
+[SDK 说明](../../packages/python-sdk/README.md)提供原始流量数据示例，函数目录介绍分析接口。
 
 ## 配置地址和身份
 
@@ -49,4 +49,4 @@ eurogas-nexus --help
 - 记录服务版本、SDK 版本、请求及返回依据。
 - SDK 和命令行测试分别位于 `tests/sdk`、`tests/cli`；边界测试检查 API 调用关系。
 
-[SDK](SDK_CLIENT_DESIGN_SPEC.md)和[命令行](CLI_CLIENT_DESIGN_SPEC.md)设计文档用于专项参考。早期启动阶段记录说明当时范围，当前方法以配套发行版本为准。
+SDK和命令行设计文档用于专项参考。早期启动阶段记录说明当时范围，当前方法以配套发行版本为准。

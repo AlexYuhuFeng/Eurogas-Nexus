@@ -405,7 +405,7 @@ def react(session, record, *, now: datetime) -> dict[str, Any]:
             result["queued"] = _withdraw(
                 session, alert, role, record, moment,
                 reason=f"the cargo is no longer open in the firm's book ({status})",
-                reason_zh=f"货物已不在公司账簿中处于未结状态（{status}）",
+                reason_zh=f"船货已不在公司账簿中处于未结状态（{status}）",
             ) or result.get("queued", False)
             result["roles"][role] = "withdrawn"
         return result

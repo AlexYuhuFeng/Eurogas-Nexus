@@ -305,6 +305,18 @@ for _market in MARKETS:
             raise ValueError(f"duplicate market code or alias: {_key}")
         _BY_CODE[_key.upper()] = _market
 
+#: Display names (``Henry Hub``), case-folded, for intake that writes a hub by its name. A
+#: name two markets share is left out: an exact match or nothing, never a guess.
+_BY_NAME: dict[str, Market] = {}
+_SHARED_NAMES: set[str] = set()
+for _market in MARKETS:
+    _name = _market.name.strip().casefold()
+    if _name in _BY_NAME or _name in _SHARED_NAMES:
+        _BY_NAME.pop(_name, None)
+        _SHARED_NAMES.add(_name)
+    else:
+        _BY_NAME[_name] = _market
+
 
 class UnknownMarket(KeyError):
     """The code names no market in the reference model."""
@@ -321,6 +333,12 @@ def market(code: str) -> Market:
 
 def find_market(code: str) -> Market | None:
     return _BY_CODE.get((code or "").strip().upper())
+
+
+def find_market_by_name(name: str) -> Market | None:
+    """The market whose display name is exactly ``name`` (case aside), else None."""
+
+    return _BY_NAME.get((name or "").strip().casefold())
 
 
 def markets(

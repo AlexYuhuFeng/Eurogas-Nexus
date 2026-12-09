@@ -1,7 +1,7 @@
 """TAR-1 on PostgreSQL: a changed tariff is a new version and one event in the read's own
 transaction, and reaches the opportunity consumer; the time is measured.
 
-What is measured (criterion TAR1-4, row in 15_LIVE_PIPELINE_AND_LATENCY_BUDGET.md): from the
+What is measured: from the
 register row being written to the version and its ``tariff.changed`` event committed with it,
 and from that commit to the ``opportunities`` consumer having processed the delivery. The poll
 interval (hourly in the NC TAR publication weeks, daily otherwise) comes before this and is a
@@ -36,7 +36,7 @@ pytestmark = pytest.mark.skipif(
     reason="RUNTIME_STORE_DATABASE_URL not PostgreSQL; run via scripts/ci/run_postgres_ci.sh",
 )
 
-#: The budget this slice adds after a read (15_LIVE_PIPELINE_AND_LATENCY_BUDGET.md).
+#: The budget this slice adds after a read.
 WRITE_BUDGET_S = 2.0
 CONSUMER_BUDGET_S = 5.0
 

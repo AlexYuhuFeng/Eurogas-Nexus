@@ -68,4 +68,4 @@ provisioning, roles follow the person's directory groups at every sign-in. A job
 
 ![Access and identity](img/ad-03-access.png)
 
-Roles and responsibilities in full: [ROLES_AND_RESPONSIBILITIES.md](../../product/ROLES_AND_RESPONSIBILITIES.md).
+Roles and what each may do: [role authorization](../../operations/IDENTITY_AUDIT_GOVERNANCE.md#role-authorization) and [user access](../../operations/USER_ACCESS.md).

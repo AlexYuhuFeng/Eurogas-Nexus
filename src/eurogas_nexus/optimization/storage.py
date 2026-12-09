@@ -115,9 +115,11 @@ class StorageDispatchResult:
         status: Optimization status: ``optimal``, ``infeasible`` (no plan meets the
             constraints) or ``time_limit_reached`` (the HiGHS solve stopped at
             :data:`STORAGE_TIME_LIMIT_SECONDS`; no plan returned).
-        objective_value_gbp: Total objective value.
+        objective_value_gbp: Total objective value; ``None`` unless ``optimal``: a run with no
+            usable dispatch (infeasible, stopped at the time limit) has no objective, and a
+            placeholder 0 would read as a solved break-even (audit EN-13).
         decisions: Per-period decisions.
-        terminal_inventory_mwh: Ending inventory.
+        terminal_inventory_mwh: Ending inventory; ``None`` unless ``optimal``.
         warnings: Aggregated warnings.
         human_review_required: Always True.
         solver_backend: Engine that produced the solution: ``highs_lp``, ``highs_milp`` (some
@@ -128,9 +130,9 @@ class StorageDispatchResult:
     """
 
     status: OptimizationStatus
-    objective_value_gbp: float
+    objective_value_gbp: float | None
     decisions: tuple[StorageDecision, ...]
-    terminal_inventory_mwh: float
+    terminal_inventory_mwh: float | None
     warnings: tuple[str, ...] = ()
     human_review_required: bool = True
     solver_backend: str = "highs_lp"
@@ -261,9 +263,9 @@ def _solve_storage_highs(
         if target is not None and abs(target - facility.initial_inventory_mwh) > 1e-9:
             return StorageDispatchResult(
                 status="infeasible",
-                objective_value_gbp=0.0,
+                objective_value_gbp=None,
                 decisions=(),
-                terminal_inventory_mwh=facility.initial_inventory_mwh,
+                terminal_inventory_mwh=None,
                 warnings=("TERMINAL_INVENTORY_UNREACHABLE",),
                 solver_backend="highs_lp",
             )
@@ -460,9 +462,9 @@ def _solve_storage_highs(
             warning = f"SOLVER_STATUS_{model_status.name.removeprefix('k').upper()}"
         return StorageDispatchResult(
             status=status,
-            objective_value_gbp=0.0,
+            objective_value_gbp=None,
             decisions=(),
-            terminal_inventory_mwh=facility.initial_inventory_mwh,
+            terminal_inventory_mwh=None,
             warnings=(warning,),
             solver_backend=backend,
         )
@@ -584,9 +586,9 @@ def _solve_storage_dp(
     if not states:
         return StorageDispatchResult(
             status="infeasible",
-            objective_value_gbp=0.0,
+            objective_value_gbp=None,
             decisions=(),
-            terminal_inventory_mwh=facility.initial_inventory_mwh,
+            terminal_inventory_mwh=None,
             warnings=("NO_FEASIBLE_STORAGE_PATH",),
             solver_backend="grid_dp",
         )
@@ -596,9 +598,9 @@ def _solve_storage_dp(
         if target not in states:
             return StorageDispatchResult(
                 status="infeasible",
-                objective_value_gbp=0.0,
+                objective_value_gbp=None,
                 decisions=(),
-                terminal_inventory_mwh=facility.initial_inventory_mwh,
+                terminal_inventory_mwh=None,
                 warnings=("TERMINAL_INVENTORY_UNREACHABLE",),
                 solver_backend="grid_dp",
             )

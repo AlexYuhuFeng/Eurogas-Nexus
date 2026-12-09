@@ -1,5 +1,5 @@
 /**
- * Contract kinds, type first (docs/product/CONTRACT_TYPES.md): the form shows only a kind's
+ * Contract kinds, type first: the form shows only a kind's
  * terms, builds the typed request, reads stored terms back, and the list's headline; the cargo
  * study fills itself from a confirmed cargo; the page's wiring (cards, pickers, own save).
  */

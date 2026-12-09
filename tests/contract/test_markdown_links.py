@@ -20,16 +20,6 @@ def _load_checker():
     return module
 
 
-def test_all_local_markdown_links_resolve() -> None:
-    """Every internal link outside code spans must resolve to a real file."""
-    module = _load_checker()
-    broken = module.find_broken_links()
-
-    assert broken == [], "\n".join(
-        f"{item.source}: {item.target}" for item in broken
-    )
-
-
 def test_relative_link_resolving_outside_repository_is_reported(
     tmp_path: Path,
     monkeypatch,

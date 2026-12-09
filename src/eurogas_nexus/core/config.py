@@ -25,7 +25,7 @@ DEV_LOGIN_PASSWORD_ENV = "EUROGAS_NEXUS_DEV_LOGIN_PASSWORD"
 RESEARCH_ARTIFACT_ROOT_ENV = "EUROGAS_NEXUS_RESEARCH_ARTIFACT_ROOT"
 # Repository default for the CR-14 research artifact root. ``data/snapshots/``
 # already exists as a git-ignored generated-output directory (see .gitignore and
-# docs/policies/DATA_POLICY.md: local files may hold generated reports and
+# docs/DECISIONS.md: local files may hold generated reports and
 # snapshots). PostgreSQL remains the runtime source of truth for ingested data;
 # artifacts are derived research output, never a fallback source of business
 # data.

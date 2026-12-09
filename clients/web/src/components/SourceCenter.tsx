@@ -339,8 +339,8 @@ export function SourceCenter({
   const canReadBook = permissions.includes("portfolio.read");
   const inspector = useInspectorStore();
   const [activeView, setActiveView] = useUrlView<SourceViewId>("sources", "attention");
-  // On a phone the source detail is a full-screen sheet opened from the list, with Back
-  // (ADAPTIVE_CLIENT.md A4); wider screens keep the side-by-side detail panel.
+  // On a phone the source detail is a full-screen sheet opened from the list, with Back;
+  // wider screens keep the side-by-side detail panel.
   const compact = useShellLayout().widthClass === "compact";
   const [detailSheetOpen, setDetailSheetOpen] = useState(false);
   const sheetOpenerRef = useRef<HTMLElement | null>(null);

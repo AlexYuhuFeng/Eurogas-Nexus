@@ -5,21 +5,13 @@ from __future__ import annotations
 import json
 import re
 from datetime import date
-from pathlib import Path
 
 from eurogas_nexus.application.reports import directive, editor, findings
 from eurogas_nexus.application.reports.catalogue import validate_plan
 from eurogas_nexus.application.reports.facts import fact
 
-DOC = Path(__file__).resolve().parents[2] / "docs" / "product" / "REPORT_EDITORIAL_DIRECTIVE.md"
 
-
-def test_the_prompt_is_built_from_the_documents_rules():
-    text = DOC.read_text(encoding="utf-8")
-    block = text.split("<!-- directive:begin -->")[1].split("<!-- directive:end -->")[0]
-    written = [line.strip() for line in block.strip().split("\n\n")]
-    assert written == [f"**{name}.** {rule}" for name, rule in directive.RULES]
-    assert f"Version {directive.VERSION} " in text
+def test_the_prompt_is_built_from_the_rules():
     prompt = directive.system_prompt()
     for name, rule in directive.RULES:
         assert f"{name}. {rule}" in prompt

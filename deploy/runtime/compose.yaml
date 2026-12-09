@@ -22,6 +22,8 @@ x-db-environment: &db-environment
   EUROGAS_NEXUS_DB_FAILOVER_HOSTS: ${EUROGAS_NEXUS_DB_FAILOVER_HOSTS:-}
   # Wait for the database with backoff at start-up instead of failing (seconds).
   EUROGAS_NEXUS_DB_STARTUP_WAIT_SECONDS: ${EUROGAS_NEXUS_DB_STARTUP_WAIT_SECONDS:-60}
+  # Optional TimescaleDB Community Edition mode (off, auto, require); see compose.timescale.yaml.
+  EUROGAS_NEXUS_TIMESCALE: ${EUROGAS_NEXUS_TIMESCALE:-off}
 
 # Object storage for retention archives and offloaded raw pages (docs/compliance/
 # RETENTION_SCHEDULE.md): only the services that write or read them, the scheduler (the daily
@@ -48,6 +50,7 @@ x-migrate-environment: &migrate-environment
   EUROGAS_NEXUS_ENV: release
   EUROGAS_NEXUS_API_PROFILE: release
   EUROGAS_NEXUS_VERSION: ${EUROGAS_NEXUS_VERSION}
+  EUROGAS_NEXUS_TIMESCALE: ${EUROGAS_NEXUS_TIMESCALE:-off}
 
 x-provider-environment: &provider-environment
   <<: *db-environment
@@ -100,6 +103,8 @@ x-runtime-environment: &runtime-environment
   PROMETHEUS_MULTIPROC_DIR: /run/eurogas-metrics
   EUROGAS_NEXUS_LOG_FORMAT: ${EUROGAS_NEXUS_LOG_FORMAT:-json}
   EUROGAS_NEXUS_OTEL_ENABLED: ${EUROGAS_NEXUS_OTEL_ENABLED:-0}
+  EUROGAS_NEXUS_AI_TIMEOUT_SECONDS: ${EUROGAS_NEXUS_AI_TIMEOUT_SECONDS:-}
+  EUROGAS_NEXUS_AI_DRAFT_TIMEOUT_SECONDS: ${EUROGAS_NEXUS_AI_DRAFT_TIMEOUT_SECONDS:-}
 
 # One JSON log line per record (stderr); Docker rotates the files (5 x 20 MB per container).
 x-logging: &default-logging

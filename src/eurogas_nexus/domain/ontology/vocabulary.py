@@ -168,7 +168,7 @@ CAPACITY_PRODUCT_EXTENSIONS: frozenset[str] = frozenset({"WEEKLY"})
 # modules re-export these exact classes so existing imports, API/SDK contracts
 # and model-version strings remain unchanged. Reference-contract control codes
 # (review, lookup, error and source-change status) deliberately stay with the
-# terminal-reference contract; see docs/architecture/LNG_VOCABULARY_OWNERSHIP.md.
+# terminal-reference contract; see the LNG vocabulary ownership decision.
 
 
 class LngEnergyStageKind(StrEnum):

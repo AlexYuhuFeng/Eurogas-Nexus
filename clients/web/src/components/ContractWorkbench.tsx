@@ -208,7 +208,7 @@ interface ContractWorkbenchProps {
   contract: ContractDraft;
   /** Save to pool: the draft's own action, beside Import and New draft (UX_REFERENCE rule 26). */
   saveAction?: ReactNode;
-  /** Save a typed contract (CONTRACT_TYPES.md); absent, the kinds' form is read-only. */
+  /** Save a typed contract; absent, the kinds' form is read-only. */
   saveTypedContract?: (body: TypedContractInputDTO) => Promise<UpstreamContractDTO | null>;
   /** Close the open contract (clears the page's selection). */
   onCloseDetail?: () => void;
@@ -321,7 +321,7 @@ export function ContractWorkbench({
     ["settlement", t("contracts.settlement_cash")], ["restrictions", t("contracts.restrictions")],
   ];
 
-  // Contract kinds, type first (CONTRACT_TYPES.md): a new contract starts from the kind; a
+  // Contract kinds, type first: a new contract starts from the kind; a
   // stored typed one opens in its kind's form; a supply agreement keeps the editor below.
   const [kindChoice, setKindChoice] = useState<AuthorableKind | null>(null);
   const [typedEditing, setTypedEditing] = useState<UpstreamContractDTO | null>(null);

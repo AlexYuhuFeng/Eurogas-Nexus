@@ -24,4 +24,4 @@ Documentation for `eurogas_nexus_sdk` (packaged inside `eurogas-nexus` under `pa
 
 - [SDK Package README](../../packages/python-sdk/README.md)
 - [SDK and CLI Integration Contract](../clients/SDK_CLI_CONTRACT.md) ([中文](../clients/SDK_CLI_CONTRACT-CN.md))
-- [API Conventions](../api/API_CONVENTIONS.md)
+- API Conventions

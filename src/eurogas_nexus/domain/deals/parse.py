@@ -37,11 +37,12 @@ _SELL = {"sell", "s", "sold", "offer", "ask", "short", "sale", "verkauf", "v"}
 _TRUE = {"yes", "y", "true", "1", "cleared", "clr", "physical", "phys", "x"}
 _FALSE = {"no", "n", "false", "0", "bilateral", "otc", "financial", "fin", "cash", ""}
 #: Volume units a deal may state, and what one of them is.
-VOLUME_UNITS = ("MW", "MWh/d", "MWh", "th/d", "th", "kWh/h", "lots")
+VOLUME_UNITS = ("MW", "MWh/d", "MWh", "th/d", "th", "MMBtu/d", "MMBtu", "kWh/h", "lots")
 _UNIT_ALIASES = {
     "mw": "MW", "mwh/h": "MW", "mw/h": "MW", "mwh/d": "MWh/d", "mwh/day": "MWh/d",
     "mwh": "MWh", "th/d": "th/d", "therm/d": "th/d", "therms/day": "th/d", "th/day": "th/d",
     "thm/d": "th/d", "th": "th", "therm": "th", "therms": "th", "kwh/h": "kWh/h",
+    "mmbtu": "MMBtu", "mmbtu/d": "MMBtu/d", "mmbtu/day": "MMBtu/d",
     "lot": "lots", "lots": "lots", "contracts": "lots", "contract": "lots",
 }  # fmt: skip
 _PRICE_ALIASES = {
@@ -171,7 +172,8 @@ def parse_deal_file(
         expected = "; ".join(f"{name}: {' / '.join(fmt.columns.get(name, ()))}" for name in missing)
         result.problems.append(
             RowProblem(0, "columns_missing",
-                       f"the file has no column for {', '.join(missing)} (expected {expected})")
+                       f"the file has no column for {', '.join(missing)} (expected {expected})",
+                       value=", ".join(missing))
         )
         return result
     hook = HOOKS.get(fmt.adapter)
@@ -181,7 +183,7 @@ def parse_deal_file(
         if len(raw) > len(headers) and any(cell.strip() for cell in raw[len(headers):]):
             result.problems.append(RowProblem(
                 line, "column_count", f"{len(raw)} cells for {len(headers)} columns",
-                raw=text_row))
+                value=f"{len(raw)} / {len(headers)}", raw=text_row))
             continue
         cells = {name: (raw[i] if i < len(raw) else "") for i, name in enumerate(headers)}
         row = Row(line=line, cells=cells, headers=headers, overrides={}, fmt=fmt)
@@ -432,6 +434,8 @@ def factor(from_unit: str, to_unit: str) -> Decimal:
 
     if (from_unit, to_unit) == ("th", "MWh"):
         return Decimal(repr(BTU_JOULES)) * Decimal(100_000) / Decimal(3_600_000_000)
+    if (from_unit, to_unit) == ("MMBtu", "MWh"):
+        return Decimal(repr(BTU_JOULES)) * Decimal(1_000_000) / Decimal(3_600_000_000)
     return Decimal(repr(convert(1.0, from_unit, to_unit)))
 
 
@@ -456,6 +460,10 @@ def total_mwh(volume: Decimal, unit: str, period: Period) -> Decimal:
         return volume * period.gas_days * factor("th", "MWh")
     if unit == "th":
         return volume * factor("th", "MWh")
+    if unit == "MMBtu/d":
+        return volume * period.gas_days * factor("MMBtu", "MWh")
+    if unit == "MMBtu":
+        return volume * factor("MMBtu", "MWh")
     raise RowError("unit_unknown", f"volume unit {unit!r} is not supported", "volume_unit", unit)
 
 
@@ -481,6 +489,7 @@ def canonical_deal(row: Row, *, file_name: str | None, default_trader: str = "",
     """One canonical deal from one row; raises :class:`RowError` with the reason."""
 
     from eurogas_nexus.domain.ontology.boundary import check_boundary
+    from eurogas_nexus.domain.ontology.markets import find_market, find_market_by_name
 
     fmt = row.fmt
     trade_id = row.get("venue_trade_id")
@@ -497,7 +506,8 @@ def canonical_deal(row: Row, *, file_name: str | None, default_trader: str = "",
                            "trade_date", "")
         trade_day = instant.astimezone(ZoneInfo(fmt.timezone)).date()
     hub_text = row.get("hub")
-    checked = check_boundary(market=hub_text, gas_hub_required=True)
+    named = None if find_market(hub_text) else find_market_by_name(hub_text)
+    checked = check_boundary(market=named.code if named else hub_text, gas_hub_required=True)
     if checked.market is None or not checked.ok:
         raise RowError("hub_unknown", f"{hub_text!r} is not a gas hub", "hub", hub_text)
     market = checked.market
@@ -515,8 +525,12 @@ def canonical_deal(row: Row, *, file_name: str | None, default_trader: str = "",
     if volume == 0:
         raise RowError("volume_not_positive", "the volume is zero", "volume", row.get("volume"))
     total = total_mwh(volume, unit, period).quantize(Decimal("0.000001"))
-    default_unit = "GBp/th" if market.currency == "GBP" else f"{market.currency}/MWh"
-    price_unit = price_unit_of(row.get("price_unit") or default_unit, market.currency)
+    # The hub's own quote unit (GBp/th at NBP, USD/MMBtu at Henry Hub, EUR/MWh elsewhere).
+    default_unit = market.price_unit or f"{market.currency}/MWh"
+    stated_unit = row.get("price_unit")
+    price_unit = price_unit_of(stated_unit or default_unit, market.currency)
+    # A row without a price unit is read in the hub's quote unit, and says so (never silently).
+    read_notes = () if stated_unit else (("price_unit_assumed", price_unit),)
     price = number(row.get("price"), fmt, "price")
     counterparty = row.get("counterparty")[:160]
     cleared_text = row.get("cleared")
@@ -576,6 +590,7 @@ def canonical_deal(row: Row, *, file_name: str | None, default_trader: str = "",
         source_file=file_name,
         source_line=row.line if origin == "file" else None,
         entered_by_hand=entered_by_hand,
+        read_notes=read_notes,
     )
 
 

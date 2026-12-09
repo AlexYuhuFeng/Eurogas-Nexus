@@ -247,7 +247,7 @@ def main() -> int:
                     ("day_ahead_price", "day-ahead power price", "EUR/MWh"),
                 )
             ),
-            # Gas option settlements (docs/data/GAS_OPTION_SETTLEMENTS.md): the front-month
+            # Gas option settlements: the front-month
             # TTF option contract's smile metrics, one value per trade date. Licensed
             # (ICE_ENDEX / EEX / CME) or, in the demo, ICE_ENDEX_Sim (simulated).
             *(

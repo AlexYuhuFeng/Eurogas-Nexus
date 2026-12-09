@@ -4,8 +4,7 @@
     python scripts/capacity/measure_db.py --url sqlite:///store.db --json
     python scripts/capacity/measure_db.py --exact --top 25       # count(*) per table
 
-The figures feed the capacity model in
-docs/engineering/Commercial-Intelligence-V3/19_DATA_CAPACITY_AND_INFRASTRUCTURE.md: rows,
+The figures feed capacity decisions (D28 and D41 in docs/DECISIONS.md): rows,
 bytes on disk (heap, indexes and TOAST on PostgreSQL) and bytes per row, per table.
 
 Read-only by construction: on PostgreSQL every statement runs in a transaction set

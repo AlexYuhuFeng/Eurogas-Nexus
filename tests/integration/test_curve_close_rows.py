@@ -52,8 +52,8 @@ def _at(day: date, hour: int) -> datetime:
 # 05:00 UTC, Feb-27 from 06:00 UTC, Jan-27 with an inclusive end (the 31st), a quarter and a
 # day (neither is a month of the horizon, so the SQL leaves them out), and a month outside
 # the requested months (Mar-27). Units: EUR/MWh, pence per therm, a legacy per-MWh unit, and
-# one the read skips (USD/MMBtu). Metadata: hub stated, hub from the product, none, a
-# simulated flag, and an unresolved hub.
+# USD/MMBtu (in the read's unit list since main's indexed unit filter; HH is read in USD/MWh).
+# Metadata: hub stated, hub from the product, none, a simulated flag, and an unresolved hub.
 _SERIES = (
     ("TTF Jan-27", {"hub": "TTF", "tenor": "jan-27"}, "EUR/MWh", "EUR", 31.25,
      _at(date(2027, 1, 1), 5), _at(date(2027, 2, 1), 5)),
@@ -186,8 +186,11 @@ def store(request, tmp_path, monkeypatch):
         url = engine.url.render_as_string(hide_password=False)
         monkeypatch.setattr(db_session, "resolve_database_url", lambda *a, **k: url)
         monkeypatch.setattr(db_session, "get_session_factory", lambda *a, **k: factory)
+        # The PostgreSQL single-flight cache keys on the URL, which every test here shares.
+        daily_closes.clear_daily_rows_cache()
         yield engine
     finally:
+        daily_closes.clear_daily_rows_cache()
         next(backend, None)
 
 
@@ -221,13 +224,13 @@ def test_curve_rows_are_the_dict_rows_cut_to_the_curve_fields(store, who) -> Non
     assert ({"UNKNOWN_VENDOR", ""} <= sources) is token
     assert ("ICE_OCM" in sources) is (who in {"eex_and_ice", "every_family"} or token)
     assert ("ICE_PUBLIC" in sources) is (who != "deployment_token_anonymous")
-    assert {row[0] for row in narrow} == {"TTF", "THE", "NBP", "PEG", "XYZ"}
-    # Only the month windows of the requested months: no quarter, day, Mar-27 or HH row.
+    assert {row[0] for row in narrow} == {"TTF", "THE", "NBP", "PEG", "XYZ", "HH"}
+    # Only the month windows of the requested months: no quarter, day or Mar-27 row.
     windows = {(_naive(row[5]), _naive(row[6])) for row in narrow}
     assert windows == {
         (_naive(start), _naive(end))
         for product, _m, unit, _c, _p, start, end in _SERIES
-        if product.split()[1] in {"Jan-27", "Feb-27"} and unit != "USD/MMBtu"
+        if product.split()[1] in {"Jan-27", "Feb-27"}
     }
     # 81.40 p/th (ENTSOG, the first day) is 0.8140 GBP/th / 0.0293071 MWh/th GBP/MWh.
     (nbp,) = [row for row in narrow if row[0] == "NBP" and row[2] == "ENTSOG" and
@@ -263,7 +266,8 @@ def test_the_curve_read_runs_the_dict_reads_statement(store, who) -> None:
     (dict_sql, dict_params), (curve_sql, curve_params) = statements
     assert curve_sql == dict_sql
     assert repr(curve_params) == repr(dict_params)
-    assert (" IN " in curve_sql) is (who != "deployment_token")
+    # The entitled sources are pushed down as an IN (the unit filter is an IN for everyone).
+    assert ("market_observations.source_system IN " in curve_sql) is (who != "deployment_token")
 
 
 def test_the_deployment_token_notes_the_same_licensed_reads(store, monkeypatch) -> None:
@@ -282,8 +286,11 @@ def test_the_deployment_token_notes_the_same_licensed_reads(store, monkeypatch) 
 def test_the_curve_read_refuses_a_window_above_the_row_bound(store, monkeypatch) -> None:
     caller = Caller(_PRINCIPALS["every_family"])
     count = len(daily_closes.curve_close_rows(caller, *_WINDOW, delivery_months=_MONTHS))
+    # Each bound is checked by a read, not by the PostgreSQL cache's copy of an earlier one.
+    daily_closes.clear_daily_rows_cache()
     monkeypatch.setattr(daily_closes, "MAX_OBSERVATION_ROWS", count)
     assert len(daily_closes.curve_close_rows(caller, *_WINDOW, delivery_months=_MONTHS)) == count
+    daily_closes.clear_daily_rows_cache()
     monkeypatch.setattr(daily_closes, "MAX_OBSERVATION_ROWS", count - 1)
     with pytest.raises(daily_closes.ObservationWindowTooLarge):
         daily_closes.curve_close_rows(caller, *_WINDOW, delivery_months=_MONTHS)
@@ -351,3 +358,27 @@ def test_a_composed_read_answers_the_curve_read_once_and_apart(store, monkeypatc
     # The dict read of the same window is its own read, never the tuples.
     assert dicts and all(isinstance(row, dict) for row in dicts)
     assert daily_closes.curve_close_rows(caller, *_WINDOW, delivery_months=()) == []
+
+
+def test_the_curve_read_shares_the_postgresql_single_flight_cache(store, monkeypatch) -> None:
+    """On PostgreSQL a repeat of the curve read within the cache's life runs no second read,
+    as a ``daily_rows`` read does there; the dict read keeps its own key (never the tuples).
+    SQLite bypasses the cache, so every read runs."""
+
+    calls: list[tuple] = []
+    original = daily_closes._curve_close_rows
+
+    def counting(*args):
+        calls.append(args)
+        return original(*args)
+
+    monkeypatch.setattr(daily_closes, "_curve_close_rows", counting)
+    caller = Caller(_PRINCIPALS["every_family"])
+    first = daily_closes.curve_close_rows(caller, *_WINDOW, delivery_months=_MONTHS)
+    dicts = daily_closes.daily_rows(caller, *_WINDOW, delivery_months=_MONTHS)
+    second = daily_closes.curve_close_rows(caller, *_WINDOW, delivery_months=_MONTHS)
+
+    postgres = store.dialect.name == "postgresql"
+    assert len(calls) == (1 if postgres else 2)
+    assert first and first == second
+    assert dicts and all(isinstance(row, dict) for row in dicts)

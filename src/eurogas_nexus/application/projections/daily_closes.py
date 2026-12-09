@@ -6,7 +6,9 @@ applied for the caller (an API request or an explicit worker caller).
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+import threading
+import time as _time
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date
@@ -15,6 +17,22 @@ from typing import Any
 from eurogas_nexus.application.caller import caller_of
 from eurogas_nexus.application.projections.market_reads import filter_entitled_rows
 from eurogas_nexus.domain.ontology.identity import resolve_hub
+
+# Short single-flight cache for PostgreSQL deployments so concurrent desk endpoints
+# (/api/desk/today, /api/research/spreads/board) do not run 16 simultaneous 150k-row
+# scans over the single CPython GIL on cold boot. Bypassed on SQLite (unit tests).
+_DAILY_ROWS_TTL_SECONDS = 15.0
+_DAILY_ROWS_CACHE: dict[tuple[Any, ...], tuple[float, list[Any]]] = {}
+_DAILY_ROWS_LOCKS: dict[tuple[Any, ...], threading.Lock] = {}
+_DAILY_ROWS_GUARD = threading.Lock()
+
+
+def clear_daily_rows_cache() -> None:
+    """Clear the process-local ``daily_rows`` single-flight cache."""
+
+    with _DAILY_ROWS_GUARD:
+        _DAILY_ROWS_CACHE.clear()
+        _DAILY_ROWS_LOCKS.clear()
 
 
 class ObservationWindowTooLarge(ValueError):
@@ -165,23 +183,81 @@ def daily_rows(
     rows in a narrow shape, tuples instead of dicts (:func:`curve_close_rows`).
     """
 
+
     # Only a bounded curve read names delivery months; every other read calls as before.
     extra = {"delivery_months": tuple(delivery_months)} if delivery_months else {}
     shared = _SHARED_READS.get()
-    if shared is None:
-        return _daily_rows(who, date_from, date_to, tenors, **extra)
     principal = caller_of(who).principal
-    key = (
-        getattr(principal, "principal_id", None),
-        tuple(getattr(principal, "data_scopes", ()) or ()),
+    if shared is not None:
+        key = (
+            getattr(principal, "principal_id", None),
+            tuple(getattr(principal, "data_scopes", ()) or ()),
+            date_from,
+            date_to,
+            tenors,
+            extra.get("delivery_months"),
+        )
+        if key not in shared:
+            shared[key] = _daily_rows_cached(who, principal, date_from, date_to, tenors, extra)
+        return list(shared[key])
+    return _daily_rows_cached(who, principal, date_from, date_to, tenors, extra)
+
+
+def _daily_rows_cached(
+    who: Any,
+    principal: Any,
+    date_from: date | None,
+    date_to: date | None,
+    tenors: tuple[str, ...] | None,
+    extra: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Single-flight 15 s cache over PostgreSQL so concurrent desk users share one curve scan."""
+
+    from eurogas_nexus.db.session import resolve_database_url
+
+    db_url = resolve_database_url()
+    if db_url is None or db_url.startswith("sqlite"):
+        return _daily_rows(who, date_from, date_to, tenors, **extra)
+
+    cache_key = (
+        db_url,
+        getattr(principal, "auth_method", None),
+        tuple(sorted(str(s) for s in (getattr(principal, "data_scopes", ()) or ()))),
         date_from,
         date_to,
-        tenors,
+        tuple(sorted(t.lower() for t in (tenors or ()))),
         extra.get("delivery_months"),
     )
-    if key not in shared:
-        shared[key] = _daily_rows(who, date_from, date_to, tenors, **extra)
-    return list(shared[key])
+    return _single_flight(cache_key, lambda: _daily_rows(who, date_from, date_to, tenors, **extra))
+
+
+def _single_flight(cache_key: tuple[Any, ...], load: Callable[[], list[Any]]) -> list[Any]:
+    """``load()`` once per ``cache_key`` for :data:`_DAILY_ROWS_TTL_SECONDS`: concurrent
+    callers of one key wait for the first read and share its rows (PostgreSQL only; the
+    callers bypass it on SQLite). :func:`daily_rows` and :func:`curve_close_rows` use it."""
+
+    now_mono = _time.monotonic()
+    with _DAILY_ROWS_GUARD:
+        cached = _DAILY_ROWS_CACHE.get(cache_key)
+        if cached is not None and (now_mono - cached[0]) < _DAILY_ROWS_TTL_SECONDS:
+            return list(cached[1])
+        key_lock = _DAILY_ROWS_LOCKS.setdefault(cache_key, threading.Lock())
+
+    with key_lock:
+        now_mono = _time.monotonic()
+        with _DAILY_ROWS_GUARD:
+            cached = _DAILY_ROWS_CACHE.get(cache_key)
+            if cached is not None and (now_mono - cached[0]) < _DAILY_ROWS_TTL_SECONDS:
+                return list(cached[1])
+        rows = load()
+        with _DAILY_ROWS_GUARD:
+            _DAILY_ROWS_CACHE[cache_key] = (_time.monotonic(), list(rows))
+            if len(_DAILY_ROWS_CACHE) > 24:
+                evicted = next(iter(_DAILY_ROWS_CACHE))
+                _DAILY_ROWS_CACHE.pop(evicted, None)
+                if evicted != cache_key:
+                    _DAILY_ROWS_LOCKS.pop(evicted, None)
+        return rows
 
 
 def _daily_rows(
@@ -277,16 +353,17 @@ def curve_close_rows(
     licensing check for the deployment token; the rows are those, field for field, cut to
     what ``position_inputs.tenor_close_series`` needs. A heavy book reads some 57 000 closes
     here, and building a 15-key dict per row through the ORM was most of the position
-    ladder's time (2026-12-04: 620 of 1 010 ms on a 6-hub, 36-month fixture).
+    ladder's time (2026-12-04: 620 of 1 010 ms on a 6-hub, 36-month fixture). On PostgreSQL
+    it goes through the same single-flight cache as :func:`daily_rows` (its own key).
     """
 
     months = tuple(delivery_months)
     if not months:
         return []
     shared = _SHARED_READS.get()
-    if shared is None:
-        return _curve_close_rows(who, date_from, date_to, months)
     principal = caller_of(who).principal
+    if shared is None:
+        return _curve_close_rows_cached(who, principal, date_from, date_to, months)
     key = (
         _CURVE_READ,
         getattr(principal, "principal_id", None),
@@ -296,8 +373,38 @@ def curve_close_rows(
         months,
     )
     if key not in shared:
-        shared[key] = _curve_close_rows(who, date_from, date_to, months)
+        shared[key] = _curve_close_rows_cached(who, principal, date_from, date_to, months)
     return list(shared[key])
+
+
+def _curve_close_rows_cached(
+    who: Any,
+    principal: Any,
+    date_from: date | None,
+    date_to: date | None,
+    delivery_months: tuple[date, ...],
+) -> list[tuple]:
+    """:func:`curve_close_rows` through the PostgreSQL single-flight cache that
+    :func:`daily_rows` uses (:func:`_single_flight`), under its own key, with the same
+    caller and window parts as a ``daily_rows(delivery_months=...)`` read."""
+
+    from eurogas_nexus.db.session import resolve_database_url
+
+    db_url = resolve_database_url()
+    if db_url is None or db_url.startswith("sqlite"):
+        return _curve_close_rows(who, date_from, date_to, delivery_months)
+    cache_key = (
+        _CURVE_READ,
+        db_url,
+        getattr(principal, "auth_method", None),
+        tuple(sorted(str(s) for s in (getattr(principal, "data_scopes", ()) or ()))),
+        date_from,
+        date_to,
+        delivery_months,
+    )
+    return _single_flight(
+        cache_key, lambda: _curve_close_rows(who, date_from, date_to, delivery_months)
+    )
 
 
 def _curve_close_rows(
@@ -439,9 +546,13 @@ def _entitled_closes(
     Prices per unit of energy (MWh, therm), the caller's entitled sources pushed into SQL as
     an ``IN`` (PR #80; the deployment token keeps its row-level check, see :class:`_Read`),
     the trade-date window, the stated tenors and the delivery windows (see
-    :func:`daily_rows`), in time order, bounded at :data:`MAX_OBSERVATION_ROWS`. The rows
-    are streamed from a Core statement while the session is open: the ORM's per-row
-    entities and a full ``fetchall`` cost more than the SQL itself on a 57 000-row read.
+    :func:`daily_rows`), in time order, bounded at :data:`MAX_OBSERVATION_ROWS`. Units are
+    matched as an ``IN`` list, which the ``(source_system, unit, observed_at_utc)`` index
+    serves (migration 0103). On PostgreSQL the read keeps one close per source, product,
+    delivery window and UTC day (the last, ``DISTINCT ON``) and is put in time order after
+    the fetch by a stable sort; on SQLite every close comes in time order and is streamed.
+    Rows come from a Core statement: the ORM's per-row entities cost more than the SQL
+    itself on a 57 000-row read.
     """
 
     from datetime import UTC, datetime, time, timedelta
@@ -465,6 +576,28 @@ def _entitled_closes(
                 yield read
                 return
 
+        _energy_units = (
+            "EUR/MWh",
+            "GBP/MWh",
+            "USD/MWh",
+            "CAD/MWh",
+            "eur/mwh",
+            "gbp/mwh",
+            "usd/mwh",
+            "EUR/MWH",
+            "GBP/MWH",
+            "USD/MWH",
+            "MWh",
+            "GBp/th",
+            "p/th",
+            "P/TH",
+            "p/therm",
+            "GBp/therm",
+            "GBP/therm",
+            "USD/MMBtu",
+            "EUR/MWh/d",
+            "GBP/MWh/d",
+        )
         statement = select(
             MarketObservationRecord.product,
             MarketObservationRecord.price,
@@ -479,13 +612,7 @@ def _entitled_closes(
             cast(MarketObservationRecord.metadata_json, Text).label("metadata_text"),
             MarketObservationRecord.period_start_utc,
             MarketObservationRecord.period_end_utc,
-        ).where(
-            or_(
-                func.upper(MarketObservationRecord.unit).like("%MWH%"),
-                func.upper(MarketObservationRecord.unit).like("%/TH"),
-                func.upper(MarketObservationRecord.unit).like("%THERM%"),
-            )
-        )
+        ).where(MarketObservationRecord.unit.in_(_energy_units))
         if allowed_sources is not None:
             statement = statement.where(MarketObservationRecord.source_system.in_(allowed_sources))
         else:
@@ -529,10 +656,41 @@ def _entitled_closes(
                     )
                 )
             statement = statement.where(or_(*windows))
-        statement = statement.order_by(MarketObservationRecord.observed_at_utc).limit(
-            MAX_OBSERVATION_ROWS + 1
-        )
-        read.records = _bounded(session.connection().execute(statement))
+        if session.get_bind().dialect.name == "postgresql":
+            from sqlalchemy import literal_column
+
+            # Push daily-close deduplication into PostgreSQL so multiple intraday snapshots
+            # per (source, product, delivery period, UTC day) never cross the wire.
+            utc_day = func.date(
+                func.timezone(literal_column("'UTC'"), MarketObservationRecord.observed_at_utc)
+            )
+            statement = (
+                statement.distinct(
+                    MarketObservationRecord.source_system,
+                    MarketObservationRecord.product,
+                    MarketObservationRecord.period_start_utc,
+                    MarketObservationRecord.period_end_utc,
+                    utc_day,
+                )
+                .order_by(
+                    MarketObservationRecord.source_system,
+                    MarketObservationRecord.product,
+                    MarketObservationRecord.period_start_utc,
+                    MarketObservationRecord.period_end_utc,
+                    utc_day,
+                    MarketObservationRecord.observed_at_utc.desc(),
+                )
+                .limit(MAX_OBSERVATION_ROWS + 1)
+            )
+            records = list(_bounded(session.connection().execute(statement)))
+            # Time order; a stable sort, so rows at the same instant keep the order above.
+            records.sort(key=lambda record: record.observed_at_utc)
+            read.records = records
+        else:
+            statement = statement.order_by(MarketObservationRecord.observed_at_utc).limit(
+                MAX_OBSERVATION_ROWS + 1
+            )
+            read.records = _bounded(session.connection().execute(statement))
         yield read
 
 

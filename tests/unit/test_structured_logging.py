@@ -42,7 +42,8 @@ def test_secrets_are_redacted_from_message_and_fields() -> None:
     formatter = structured_logging.JsonFormatter("test")
     line = formatter.format(
         _record(
-            "connect postgresql+pg8000://nexus:hunter2secret@db:5432/x with Bearer abcdefghijkl",
+            "connect postgresql+pg8000://nexus:hunter2secret@db:5432/x"  # secret-scan: allow
+            " with Bearer abcdefghijkl",
             api_token="tok-should-not-appear",
             database_url="postgresql://u:p@h/db",
             count=3,

@@ -97,6 +97,15 @@ export function KeyFigure({
     stateLabel = t("stale.label");
     age = freshness.since !== null ? format(freshness.since)?.text ?? age : age;
   }
+  // A simulated figure says so beside the value itself (UX_REFERENCE: no simulated price that can
+  // be read as a market price), whether or not the caller passed its own mark.
+  const shownMarker =
+    marker ??
+    (state === "simulated" ? (
+      <span className="ds-cell-mark" data-state="simulated" title={t("today.simulated_long")}>
+        {t("today.simulated_short")}
+      </span>
+    ) : null);
   const hoverConverted = converted && convertedMode === "hover";
   const classes = ["key-figure", size === "lg" ? "key-figure-lg" : "", className].filter(Boolean).join(" ");
   return (
@@ -124,7 +133,7 @@ export function KeyFigure({
           value
         )}
         {unit ? <small className="metric-strip-unit key-figure-unit">{unit}</small> : null}
-        {marker}
+        {shownMarker}
       </strong>
       <ConvertedValue converted={converted ?? null} mode={convertedMode} id={convertedId} />
       {delta ? <small className={`key-figure-delta ${pnlClass(delta.value)}`.trim()}>{delta.text}</small> : null}

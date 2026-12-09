@@ -52,7 +52,7 @@ Output of [`01_first_call.py`](../../examples/sdk/01_first_call.py), abridged:
 ```text
 server 1.0.0-beta, profile development, status ok
 gas day 2026-11-24, front month Dec-26, hubs ['NBP', 'TTF', 'THE', 'PEG']
-note: Demo data: simulated figures, not market data.
+note: Source: simulated figures.
 sources: ['runtime-postgresql:desk-today']; warnings: ['contract demo-mspa-atlantic-cn07: an FOB cargo is not on a European hub until it is sold or discharged', ...]
 ```
 
@@ -329,7 +329,7 @@ The script also contains a `with_retries` helper with exponential back-off. See
 Each firm cargo at sea as one plan: its slot status, the last change to it in one line, and
 the energy per hub and delivery month against the hedges recorded for it. Decision support
 only; nothing is traded or nominated. See
-[LNG cargo in transit](../engineering/Commercial-Intelligence-V3/12_LNG_CARGO_IN_TRANSIT.md).
+LNG cargo in transit.
 
 ```python
 from eurogas_nexus_sdk.lng_cargo_plan import fetch_cargo_plan, fetch_cargo_plans, try_cargo_eta

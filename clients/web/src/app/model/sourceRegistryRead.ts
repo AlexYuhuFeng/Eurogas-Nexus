@@ -4,7 +4,7 @@
  * The surface renders a slice the workspace batch fills, and a slice cannot tell a failed read
  * from a measured zero: the batch clears `sources` when its read fails, so the strip's "Total
  * sources 0" and the catalog's "No active warnings" were statements about a read that had not
- * answered (recorded in `docs/release/FUNCTIONAL_ACCEPTANCE_REPORT.md`, 2026-09-25 limits).
+ * answered.
  *
  * Five states name what the surface actually knows - `unread`, `pending`, `failed`, a measured
  * `empty`, a measured `ready` - and two rules keep it honest:

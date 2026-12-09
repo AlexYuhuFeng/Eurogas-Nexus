@@ -1,6 +1,6 @@
 """Analysis Snapshot descriptor contract (Architecture V2 Wave 4).
 
-``docs/engineering/Architecture-V2/07_DATA_PLATFORM.md`` section 6 makes the
+the V2 data-platform design makes the
 Analysis Snapshot the reproducibility reference that scenario, optimisation,
 report and AI evidence cite: a descriptor naming the as-of instant,
 time basis, and the *versions* of every input the analysis was computed
@@ -35,7 +35,7 @@ from typing import Any
 #: reader must be able to consume an older version without a migration.
 ANALYSIS_SNAPSHOT_SCHEMA_VERSION = "analysis-snapshot.v1"
 
-#: The 07_DATA_PLATFORM.md section 6 fields, in canonical order. Every snapshot
+#: The V2 data-platform design's fields, in canonical order. Every snapshot
 #: records a state for each one, so "absent" is a declared fact rather than a
 #: missing key.
 DESCRIPTOR_FIELDS: tuple[str, ...] = (
@@ -59,7 +59,7 @@ CONTEXT_FIELDS: tuple[str, ...] = (
 )
 
 #: Active Context keys the backend accepts today. The Wave 1 contract
-#: (``W1-01_SHELL_AND_ACTIVE_CONTEXT_CONTRACT.md`` section 3) names these
+#: names these
 #: client-side; the backend stores the subset it can receive and refuses
 #: anything else rather than persisting arbitrary keys.
 ACTIVE_CONTEXT_KEYS: tuple[str, ...] = (

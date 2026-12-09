@@ -452,7 +452,7 @@ def _persist_analysis_run(
     """Persist the run, attributed to the identity it ran under.
 
     AI runs are observable actions rather than hidden reasoning (Architecture V2
-    ``08_DECISION_APPLICATION_AI.md`` section 4), so the acting principal is recorded
+    the V2 decision and AI design), so the acting principal is recorded
     with the prompt snapshot. The run record keeps its existing columns; the actor
     travels inside the snapshot because attribution is evidence about the call, not a
     new schema requirement.
