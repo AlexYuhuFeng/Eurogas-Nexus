@@ -297,9 +297,6 @@ class WarmViews:
         """A write went through this API: everything is due, the writer's own at once (its
         own entries and the entries it shares with readers of the same scope)."""
 
-        from eurogas_nexus.application.position_inputs import invalidate_book_snapshot_cache
-
-        invalidate_book_snapshot_cache()
         self._generations.bump(owner)
         if scope_owner:
             self._generations.bump(scope_owner)
