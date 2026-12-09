@@ -393,11 +393,40 @@ def _daily_rows(
                     )
                 )
             query = query.filter(or_(*windows))
-        records = (
-            query.order_by(MarketObservationRecord.observed_at_utc)
-            .limit(MAX_OBSERVATION_ROWS + 1)
-            .all()
-        )
+        if session.get_bind().dialect.name == "postgresql":
+            from sqlalchemy import literal_column
+
+            # Push daily-close deduplication into PostgreSQL so multiple intraday snapshots
+            # per (source, product, delivery period, UTC day) never cross the wire.
+            utc_day = func.date(
+                func.timezone(literal_column("'UTC'"), MarketObservationRecord.observed_at_utc)
+            )
+            records = (
+                query.distinct(
+                    MarketObservationRecord.source_system,
+                    MarketObservationRecord.product,
+                    MarketObservationRecord.period_start_utc,
+                    MarketObservationRecord.period_end_utc,
+                    utc_day,
+                )
+                .order_by(
+                    MarketObservationRecord.source_system,
+                    MarketObservationRecord.product,
+                    MarketObservationRecord.period_start_utc,
+                    MarketObservationRecord.period_end_utc,
+                    utc_day,
+                    MarketObservationRecord.observed_at_utc.desc(),
+                )
+                .limit(MAX_OBSERVATION_ROWS + 1)
+                .all()
+            )
+            records.sort(key=lambda r: r.observed_at_utc)
+        else:
+            records = (
+                query.order_by(MarketObservationRecord.observed_at_utc)
+                .limit(MAX_OBSERVATION_ROWS + 1)
+                .all()
+            )
         if len(records) > MAX_OBSERVATION_ROWS:
             raise ObservationWindowTooLarge(MAX_OBSERVATION_ROWS)
         rows = []

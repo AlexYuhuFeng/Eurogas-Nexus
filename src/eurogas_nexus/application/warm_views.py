@@ -49,9 +49,12 @@ position from before the deal.
 from __future__ import annotations
 
 import contextvars
+import hashlib
+import json
 import os
 import threading
 import time
+import zlib
 from collections import OrderedDict
 from collections.abc import Callable, Hashable
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -435,6 +438,34 @@ class WarmViews:
             # The request's context (its principal for alert visibility, its book scope): a
             # background refresh runs in a copy of it, so it reads as this reader did.
             context = contextvars.copy_context()
+            if spec.shared_by_scope and stamp is not None:
+                shared_hit = self._read_shared_payload(spec, full_key, stamp)
+                if shared_hit is not None:
+                    shared_result, shared_families, shared_computed_at = shared_hit
+                    for family in shared_families:
+                        note_licensed_read(family)
+                    restored_stamp: Stamp = (
+                        stamp[0],
+                        stamp[1],
+                        stamp[2],
+                        shared_computed_at,
+                        self._clock(),
+                        stamp[5],
+                    )
+                    entry = self._store(
+                        spec,
+                        owner,
+                        full_key,
+                        shared_result,
+                        shared_families,
+                        restored_stamp,
+                        compute,
+                        context,
+                        write_shared=False,
+                    )
+                    with self._lock:
+                        self.stats.hits += 1
+                    return self._decorate(entry, FRESH)
             result, families = _metered(compute)
             for family in families:
                 note_licensed_read(family)
@@ -442,6 +473,81 @@ class WarmViews:
                 return result
             entry = self._store(spec, owner, full_key, result, families, stamp, compute, context)
             return self._decorate(entry, FRESH)
+
+    def _shared_payload_key(self, full_key: Hashable, stamp: Stamp, spec: ViewSpec) -> str:
+        """Deterministic Valkey key for a shared_by_scope warm view at exact signal stamp."""
+
+        watermark, generation, owner_generation, _at, _mono, deals = stamp
+        fingerprint = repr(
+            (
+                full_key,
+                watermark,
+                generation[0],
+                owner_generation[0],
+                deals[0] if spec.follows_deals else 0,
+            )
+        )
+        return "wv:p:" + hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()[:32]
+
+    def _read_shared_payload(
+        self, spec: ViewSpec, full_key: Hashable, stamp: Stamp
+    ) -> tuple[dict[str, Any], set[str], datetime] | None:
+        """Load a zlib-compressed ``shared_by_scope`` warm view payload from Valkey."""
+
+        cache = self._generations._cache()
+        if not cache.shared:
+            return None
+        from eurogas_nexus.core.shared_cache import SharedCacheUnavailable
+
+        try:
+            raw = cache.get(self._shared_payload_key(full_key, stamp, spec))
+            if not raw:
+                return None
+            blob = json.loads(zlib.decompress(raw).decode("utf-8"))
+            value = blob.get("v")
+            if not _cacheable(value):
+                return None
+            families = set(blob.get("f") or ())
+            computed_at = datetime.fromisoformat(blob["t"])
+            return value, families, computed_at
+        except (SharedCacheUnavailable, Exception):  # noqa: BLE001 - fall back to compute
+            return None
+
+    def _write_shared_payload(
+        self,
+        spec: ViewSpec,
+        full_key: Hashable,
+        result: dict[str, Any],
+        families: set[str] | frozenset[str],
+        stamp: Stamp,
+    ) -> None:
+        """Persist a zlib-compressed ``shared_by_scope`` payload in Valkey with TTL."""
+
+        if not spec.shared_by_scope:
+            return
+        cache = self._generations._cache()
+        if not cache.shared:
+            return
+        from eurogas_nexus.core.shared_cache import SharedCacheUnavailable
+
+        try:
+            encoded = json.dumps(
+                {
+                    "v": result,
+                    "f": sorted(families),
+                    "t": stamp[3].isoformat(),
+                },
+                separators=(",", ":"),
+                default=str,
+            ).encode("utf-8")
+            compressed = zlib.compress(encoded, level=1)
+            # Cap single Valkey items at 2 MB compressed so large payloads never crowd RAM.
+            if len(compressed) > 2 * 1024 * 1024:
+                return
+            ttl = min(float(spec.max_stale_seconds), 1800.0)
+            cache.set(self._shared_payload_key(full_key, stamp, spec), compressed, ttl_seconds=ttl)
+        except (SharedCacheUnavailable, Exception):  # noqa: BLE001 - best-effort shared cache
+            return
 
     def _stamp(self, owner: str) -> Stamp | None:
         """The signals as they stand before a computation starts (a change during it wins);
@@ -454,7 +560,19 @@ class WarmViews:
         return (watermark, signals[0], signals[1][owner], self._wall_clock(), self._clock(),
                 signals[1][DEALS_OWNER])
 
-    def _store(self, spec, owner, full_key, result, families, stamp, compute, context) -> _Entry:
+    def _store(
+        self,
+        spec,
+        owner,
+        full_key,
+        result,
+        families,
+        stamp,
+        compute,
+        context,
+        *,
+        write_shared: bool = True,
+    ) -> _Entry:
         watermark, generation, owner_generation, computed_at, computed_mono, deals = stamp
         entry = _Entry(
             spec=spec, owner=owner, value=result, computed_at=computed_at,
@@ -468,6 +586,8 @@ class WarmViews:
             while len(self._entries) > self._max_entries:
                 dropped, _ = self._entries.popitem(last=False)
                 self._key_locks.pop(dropped, None)
+        if write_shared:
+            self._write_shared_payload(spec, full_key, result, families, stamp)
         return entry
 
     # ------------------------------------------------------------------ refreshes

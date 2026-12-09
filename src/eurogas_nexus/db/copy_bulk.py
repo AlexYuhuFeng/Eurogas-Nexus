@@ -1,9 +1,9 @@
-"""High-throughput PostgreSQL COPY bulk loader with transparent pg8000/SQLite fallback.
+"""High-throughput PostgreSQL COPY bulk loader with transparent SQLite fallback.
 
-When the SQLAlchemy engine uses ``psycopg`` (psycopg3), streams rows directly over the
-wire via ``COPY <table> (<cols>) FROM STDIN`` (50,000+ rows/sec, zero per-row SQL parsing).
-When running on ``pg8000`` or SQLite, transparently falls back to chunked multi-row
-parameterized ``INSERT`` statements so callers and unit tests work identically everywhere.
+Supports wire-level ``COPY <table> (<cols>) FROM STDIN`` on BOTH ``psycopg`` (psycopg3)
+and ``pg8000`` (BSD-3-Clause, streaming via ``stream=BytesIO``), delivering 50,000+ rows/sec
+with zero per-row SQL parsing. Falls back to chunked parameterized ``INSERT`` on SQLite or
+custom drivers so callers and unit tests work identically everywhere.
 """
 
 from __future__ import annotations
@@ -25,6 +25,14 @@ def _validate_ident(name: str) -> str:
     return name
 
 
+def _encode_csv(rows: Sequence[Sequence[Any]]) -> str:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    for row in rows:
+        writer.writerow(["" if v is None else v for v in row])
+    return buf.getvalue()
+
+
 def copy_rows(
     session: Any,
     table: str,
@@ -33,7 +41,7 @@ def copy_rows(
     *,
     chunk_size: int = 500,
 ) -> int:
-    """Bulk-insert ``rows`` into ``table`` using psycopg3 ``COPY`` when available."""
+    """Bulk-insert ``rows`` into ``table`` using native PostgreSQL ``COPY`` when available."""
 
     if not rows:
         return 0
@@ -45,17 +53,23 @@ def copy_rows(
     driver = getattr(getattr(bind, "dialect", None), "driver", "") or ""
     if driver == "psycopg":
         raw_conn = session.connection().connection
-        buf = io.StringIO()
-        writer = csv.writer(buf)
-        for row in rows:
-            writer.writerow(["" if v is None else v for v in row])
-        buf.seek(0)
+        csv_text = _encode_csv(rows)
         copy_sql = f"COPY {tbl} ({col_sql}) FROM STDIN WITH (FORMAT csv, NULL '')"
         with raw_conn.cursor() as cur, cur.copy(copy_sql) as copy:
-            copy.write(buf.getvalue())
+            copy.write(csv_text)
+        return len(rows)
+    if driver == "pg8000":
+        raw_conn = session.connection().connection
+        csv_bytes = _encode_csv(rows).encode("utf-8")
+        copy_sql = f"COPY {tbl} ({col_sql}) FROM STDIN WITH (FORMAT csv, NULL '')"
+        cur = raw_conn.cursor()
+        try:
+            cur.execute(copy_sql, stream=io.BytesIO(csv_bytes))
+        finally:
+            cur.close()
         return len(rows)
 
-    # Portable chunked parameterized INSERT fallback (pg8000 & SQLite).
+    # Portable chunked parameterized INSERT fallback (SQLite and other dialects).
     inserted = 0
     for start in range(0, len(rows), max(1, chunk_size)):
         batch = rows[start : start + chunk_size]

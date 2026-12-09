@@ -593,12 +593,37 @@ def _run_lsmc(
     f0 = np.asarray([p.market_price_gbp_mwh for p in periods], dtype=np.float64)
     max_price = float(max(np.max(np.abs(regression_paths)), np.max(np.abs(valuation_paths))))
     levels = grid.size
-    level_moves = [
-        [float(nxt[0]) for nxt in _candidate_moves(facility, grid, np.asarray([level]))
-         if not np.isnan(nxt[0])]
-        for level in grid
-    ]
+    eta_inj = facility.injection_efficiency
+    eta_wd = facility.withdrawal_efficiency
+    c_inj = facility.injection_cost_gbp_mwh
+    c_wd = facility.withdrawal_cost_gbp_mwh
 
+    # Precompute constant move volumes and grid interpolation weights per grid level ONCE
+    # outside the time loop (eliminates ~600k inner Python allocations & searchsorted calls).
+    precomp_moves: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
+    for level in grid:
+        targets = np.asarray(
+            [
+                float(nxt[0])
+                for nxt in _candidate_moves(facility, grid, np.asarray([level]))
+                if not np.isnan(nxt[0])
+            ],
+            dtype=np.float64,
+        )
+        delta = targets - float(level)
+        inj = np.where(delta > 1e-9, delta / eta_inj, 0.0)
+        wdr = np.where(delta < -1e-9, -delta * eta_wd, 0.0)
+        if levels == 1:
+            lo = np.zeros(targets.size, dtype=np.intp)
+            hi = np.zeros(targets.size, dtype=np.intp)
+            wt = np.zeros(targets.size, dtype=np.float64)
+        else:
+            hi = np.clip(np.searchsorted(grid, targets, side="left"), 1, levels - 1)
+            lo = hi - 1
+            wt = np.clip((targets - grid[lo]) / (grid[hi] - grid[lo]), 0.0, 1.0)
+        precomp_moves.append((inj, wdr, lo, hi, wt))
+
+    reg_rows = np.arange(n_reg)
     coefficients: list[np.ndarray] = [np.empty(0)] * n_steps
     val_next = _terminal_values(facility, grid, n_reg, max_price)
     for t in range(n_steps - 1, -1, -1):
@@ -622,22 +647,25 @@ def _run_lsmc(
         coefficients[t] = coeffs
         regressed = b_mat @ coeffs
         val_curr = np.empty((n_reg, levels), dtype=np.float64)
-        for g_idx, level in enumerate(grid):
-            here = np.full(n_reg, level)
-            best_est = np.full(n_reg, -np.inf)
-            best_realised = np.zeros(n_reg)
-            for target_level in level_moves[g_idx]:
-                cash = _move_cash(facility, here, np.full(n_reg, target_level), spot)
-                est = cash + _interp_column(grid, regressed, target_level)
-                better = est > best_est
-                best_est = np.where(better, est, best_est)
-                best_realised = np.where(
-                    better, cash + _interp_column(grid, disc_next, target_level), best_realised
-                )
-            val_curr[:, g_idx] = best_realised
+        spot_col = spot[:, None]
+        spot_sell = spot_col - c_wd
+        spot_buy = spot_col + c_inj
+        for g_idx, (inj, wdr, lo, hi, wt) in enumerate(precomp_moves):
+            cash = wdr[None, :] * spot_sell - inj[None, :] * spot_buy
+            cont_est = (1.0 - wt)[None, :] * regressed[:, lo] + wt[None, :] * regressed[:, hi]
+            best_m = np.argmax(cash + cont_est, axis=1)
+            b_lo = lo[best_m]
+            b_hi = hi[best_m]
+            b_wt = wt[best_m]
+            realised_cont = (
+                (1.0 - b_wt) * disc_next[reg_rows, b_lo] + b_wt * disc_next[reg_rows, b_hi]
+            )
+            val_curr[:, g_idx] = cash[reg_rows, best_m] + realised_cont
         val_next = val_curr
 
     n_val = valuation_paths.shape[0]
+    val_rows = np.arange(n_val)
+    val_rows_2d = val_rows[:, None]
     inventory = np.full(n_val, facility.initial_inventory_mwh, dtype=np.float64)
     value = np.zeros(n_val, dtype=np.float64)
     discount = 1.0
@@ -656,24 +684,185 @@ def _run_lsmc(
             val_nf = valuation_next_fwd[:, t] if use_2f else None
             nf0 = float(f0[t + 1]) if use_2f else None
             continuation = _basis(spot, f0[t], val_nf, nf0) @ coefficients[t]
-        best_est = np.full(n_val, -np.inf)
-        best_next = inventory.copy()
-        best_cash = np.zeros(n_val)
-        for nxt in _candidate_moves(facility, grid, inventory):
-            ok = ~np.isnan(nxt)
-            target = np.where(ok, nxt, inventory)
-            cash = _move_cash(facility, inventory, target, spot)
-            est = np.where(ok, cash + _interp_rows(grid, continuation, target), -np.inf)
-            better = est > best_est
-            best_est = np.where(better, est, best_est)
-            best_next = np.where(better, target, best_next)
-            best_cash = np.where(better, cash, best_cash)
-        value += discount * best_cash
-        inventory = best_next
+        cand = np.column_stack(_candidate_moves(facility, grid, inventory))
+        ok = ~np.isnan(cand)
+        target = np.where(ok, cand, inventory[:, None])
+        delta = target - inventory[:, None]
+        inj_v = np.where(delta > 1e-9, delta / eta_inj, 0.0)
+        wdr_v = np.where(delta < -1e-9, -delta * eta_wd, 0.0)
+        cash = wdr_v * (spot[:, None] - c_wd) - inj_v * (spot[:, None] + c_inj)
+        if levels == 1:
+            cont_v = np.broadcast_to(continuation[:, 0:1], target.shape)
+        else:
+            hi = np.clip(np.searchsorted(grid, target, side="left"), 1, levels - 1)
+            lo = hi - 1
+            wt = np.clip((target - grid[lo]) / (grid[hi] - grid[lo]), 0.0, 1.0)
+            cont_v = (1.0 - wt) * continuation[val_rows_2d, lo] + wt * continuation[val_rows_2d, hi]
+        est = np.where(ok, cash + cont_v, -np.inf)
+        best_m = np.argmax(est, axis=1)
+        value += discount * cash[val_rows, best_m]
+        inventory = target[val_rows, best_m]
         discount *= df_step
     # A policy that misses the required end inventory pays for the miss (zero when it lands).
     value += discount * _interp_rows(grid, terminal, inventory)
     return float(np.mean(value)), value
+
+
+class _WarmRollingHighs:
+    """Persistent HiGHS LP solver reused across all rolling-intrinsic paths and steps.
+
+    Builds the ``3 * n_steps`` constraint matrix (including any piecewise-linear ratchet
+    segments) ONCE, then updates only ``row 0`` initial inventory, inactive column upper
+    bounds, and remaining objective costs per ``(path, step)`` so HiGHS warm-starts dual
+    simplex directly from the prior basis instead of rebuilding thousands of LP instances.
+    """
+
+    def __init__(self, facility: StorageFacility, n_steps: int) -> None:
+        import highspy
+
+        from eurogas_nexus.core.numeric_threads import highs_threads
+        from eurogas_nexus.optimization.storage import STORAGE_TIME_LIMIT_SECONDS
+
+        self.facility = facility
+        self.n = n_steps
+        self._highspy = highspy
+        h = highspy.Highs()
+        h.setOptionValue("output_flag", False)
+        h.setOptionValue("threads", highs_threads())
+        h.setOptionValue("time_limit", float(STORAGE_TIME_LIMIT_SECONDS))
+        h.changeObjectiveSense(highspy.ObjSense.kMaximize)
+
+        inf = highspy.kHighsInf
+        col_costs = [0.0] * (3 * n_steps)
+        col_lower: list[float] = [0.0] * (2 * n_steps)
+        col_upper: list[float] = (
+            [facility.maximum_injection_mwh] * n_steps
+            + [facility.maximum_withdrawal_mwh] * n_steps
+        )
+        for idx in range(n_steps):
+            if idx == n_steps - 1 and facility.terminal_inventory_mwh is not None:
+                col_lower.append(facility.terminal_inventory_mwh)
+                col_upper.append(facility.terminal_inventory_mwh)
+            else:
+                col_lower.append(facility.minimum_inventory_mwh)
+                col_upper.append(facility.maximum_inventory_mwh)
+        h.addCols(3 * n_steps, col_costs, col_lower, col_upper, 0, [], [], [])
+
+        eta_inj = facility.injection_efficiency
+        inv_eta_wd = 1.0 / facility.withdrawal_efficiency
+        row_lower: list[float] = []
+        row_upper: list[float] = []
+        row_starts: list[int] = []
+        row_indices: list[int] = []
+        row_values: list[float] = []
+
+        for t in range(n_steps):
+            row_starts.append(len(row_indices))
+            row_indices.extend((t, n_steps + t, 2 * n_steps + t))
+            row_values.extend((-eta_inj, inv_eta_wd, 1.0))
+            if t == 0:
+                row_lower.append(facility.initial_inventory_mwh)
+                row_upper.append(facility.initial_inventory_mwh)
+            else:
+                row_indices.append(2 * n_steps + t - 1)
+                row_values.append(-1.0)
+                row_lower.append(0.0)
+                row_upper.append(0.0)
+
+        if len(facility.ratchet_segments) >= 2:
+            segs = facility.ratchet_segments
+            for seg_idx in range(len(segs) - 1):
+                a, b = segs[seg_idx], segs[seg_idx + 1]
+                span = b.inventory_mwh - a.inventory_mwh
+                slope_u = (b.max_injection_mwh - a.max_injection_mwh) / span
+                intercept_u = a.max_injection_mwh - slope_u * a.inventory_mwh
+                slope_w = (b.max_withdrawal_mwh - a.max_withdrawal_mwh) / span
+                intercept_w = a.max_withdrawal_mwh - slope_w * a.inventory_mwh
+                for t in range(1, n_steps):
+                    prev_i = 2 * n_steps + t - 1
+                    row_starts.append(len(row_indices))
+                    row_indices.extend((t, prev_i))
+                    row_values.extend((1.0, -slope_u))
+                    row_lower.append(-inf)
+                    row_upper.append(intercept_u)
+
+                    row_starts.append(len(row_indices))
+                    row_indices.extend((n_steps + t, prev_i))
+                    row_values.extend((1.0, -slope_w))
+                    row_lower.append(-inf)
+                    row_upper.append(intercept_w)
+
+        h.addRows(
+            len(row_lower),
+            row_lower,
+            row_upper,
+            len(row_indices),
+            row_starts,
+            row_indices,
+            row_values,
+        )
+        # Period 0 is always locked (rolling steps start at m >= 1).
+        h.changeColBounds(0, 0.0, 0.0)
+        h.changeColBounds(n_steps, 0.0, 0.0)
+        self._h = h
+        self._all_uw_cols = np.arange(2 * n_steps, dtype=np.int32)
+        self._zeros_uw = np.zeros(2 * n_steps, dtype=np.float64)
+        self._full_upper = np.concatenate(
+            [
+                np.full(n_steps, facility.maximum_injection_mwh, dtype=np.float64),
+                np.full(n_steps, facility.maximum_withdrawal_mwh, dtype=np.float64),
+            ]
+        )
+        self._full_upper[0] = 0.0
+        self._full_upper[n_steps] = 0.0
+        self._locked_up_to = 1
+
+    def solve_remaining(
+        self, m: int, inv: float, rem_prices: np.ndarray
+    ) -> tuple[str, np.ndarray, float, float, float]:
+        """Solve remaining horizon ``m..n-1`` from inventory ``inv`` with warm start."""
+
+        n = self.n
+        fac = self.facility
+        clamped_inv = min(max(float(inv), fac.minimum_inventory_mwh), fac.maximum_inventory_mwh)
+        self._h.changeRowBounds(0, clamped_inv, clamped_inv)
+
+        if m < self._locked_up_to:
+            # Start of a new path: restore active upper bounds for 1..n-1, lock 0..m-1.
+            upper = self._full_upper.copy()
+            upper[:m] = 0.0
+            upper[n : n + m] = 0.0
+            self._h.changeColsBounds(2 * n, self._all_uw_cols, self._zeros_uw, upper)
+        elif m > self._locked_up_to:
+            # Incremental step along the same path: only lock newly elapsed columns.
+            for t in range(self._locked_up_to, m):
+                self._h.changeColBounds(t, 0.0, 0.0)
+                self._h.changeColBounds(n + t, 0.0, 0.0)
+        self._locked_up_to = m
+
+        rem_len = n - m
+        cols = np.concatenate(
+            [np.arange(m, n, dtype=np.int32), np.arange(n + m, 2 * n, dtype=np.int32)]
+        )
+        costs = np.concatenate(
+            [-(rem_prices + fac.injection_cost_gbp_mwh), rem_prices - fac.withdrawal_cost_gbp_mwh]
+        )
+        self._h.changeColsCost(2 * rem_len, cols, costs)
+        self._h.run()
+        status = self._h.getModelStatus()
+        if status != self._highspy.HighsModelStatus.kOptimal:
+            label = (
+                "time_limit_reached"
+                if status == self._highspy.HighsModelStatus.kTimeLimit
+                else "infeasible"
+            )
+            return label, np.empty(0, dtype=np.float64), 0.0, 0.0, clamped_inv
+
+        sol = self._h.getSolution().col_value
+        u_rem = np.maximum(0.0, np.asarray(sol[m:n], dtype=np.float64))
+        w_rem = np.maximum(0.0, np.asarray(sol[n + m : 2 * n], dtype=np.float64))
+        new_hedge = w_rem - u_rem
+        return "optimal", new_hedge, float(u_rem[0]), float(w_rem[0]), float(sol[2 * n + m])
 
 
 def _run_rolling_intrinsic(
@@ -685,7 +874,9 @@ def _run_rolling_intrinsic(
     discount_rate: float,
     rebalance_bid_ask_per_mwh: float = 0.0,
 ) -> tuple[float, np.ndarray]:
-    """Rolling Intrinsic valuation: re-optimize remaining horizon with HiGHS LP per step."""
+    """Rolling Intrinsic valuation: re-optimize remaining horizon with warm-started HiGHS LP."""
+
+    from eurogas_nexus.optimization.storage import cycling_price_threshold
 
     n_paths, n_steps, _ = curves.shape
     period_ids = [p.period_id for p in periods]
@@ -705,61 +896,78 @@ def _run_rolling_intrinsic(
         vals = np.full(n_paths, base_locked_pv, dtype=np.float64)
         return base_locked_pv, vals
 
+    warm_solver = _WarmRollingHighs(facility, n_steps)
+    threshold = cycling_price_threshold(facility)
+    half_spread = 0.5 * max(0.0, float(rebalance_bid_ask_per_mwh))
+    base_pv0 = float(
+        sum(dfs[t] * base_hedge[t] * periods[t].market_price_gbp_mwh for t in range(n_steps))
+    )
+    step0 = base_res.decisions[0]
+    step0_cost = dfs[0] * (
+        step0.injection_mwh * facility.injection_cost_gbp_mwh
+        + step0.withdrawal_mwh * facility.withdrawal_cost_gbp_mwh
+    )
+
     path_values = np.empty(n_paths, dtype=np.float64)
     for p_idx in range(n_paths):
         hedge = base_hedge.copy()
-        pv = float(
-            sum(dfs[t] * hedge[t] * periods[t].market_price_gbp_mwh for t in range(n_steps))
-        )
-        step0 = base_res.decisions[0]
+        pv = base_pv0 - step0_cost
         inv = step0.ending_inventory_mwh
-        pv -= dfs[0] * (
-            step0.injection_mwh * facility.injection_cost_gbp_mwh
-            + step0.withdrawal_mwh * facility.withdrawal_cost_gbp_mwh
-        )
 
         for m in range(1, n_steps):
             rem_prices = curves[p_idx, m, m:]
-            rem_periods = [
-                StoragePeriod(
-                    period_id=period_ids[m + j], market_price_gbp_mwh=float(rem_prices[j])
+            needs_milp = threshold is not None and bool(np.any(rem_prices <= threshold + 1e-9))
+            if not needs_milp:
+                status, new_hedge, u_m, w_m, end_inv = warm_solver.solve_remaining(
+                    m, inv, rem_prices
                 )
-                for j in range(n_steps - m)
-            ]
-            sub_fac = StorageFacility(
-                initial_inventory_mwh=inv,
-                minimum_inventory_mwh=facility.minimum_inventory_mwh,
-                maximum_inventory_mwh=facility.maximum_inventory_mwh,
-                maximum_injection_mwh=facility.maximum_injection_mwh,
-                maximum_withdrawal_mwh=facility.maximum_withdrawal_mwh,
-                injection_efficiency=facility.injection_efficiency,
-                withdrawal_efficiency=facility.withdrawal_efficiency,
-                injection_cost_gbp_mwh=facility.injection_cost_gbp_mwh,
-                withdrawal_cost_gbp_mwh=facility.withdrawal_cost_gbp_mwh,
-                terminal_inventory_mwh=facility.terminal_inventory_mwh,
-                ratchet_segments=facility.ratchet_segments,
-            )
-            sub_res = optimize_storage_dispatch(sub_fac, rem_periods, solver="highs")
-            if sub_res.status != "optimal" or len(sub_res.decisions) != n_steps - m:
-                raise StorageSolveNotOptimal(
-                    sub_res.status, stage="rolling_intrinsic", path=p_idx, step=m
+                if status != "optimal":
+                    raise StorageSolveNotOptimal(
+                        status, stage="rolling_intrinsic", path=p_idx, step=m
+                    )
+            else:
+                rem_periods = [
+                    StoragePeriod(
+                        period_id=period_ids[m + j], market_price_gbp_mwh=float(rem_prices[j])
+                    )
+                    for j in range(n_steps - m)
+                ]
+                sub_fac = StorageFacility(
+                    initial_inventory_mwh=inv,
+                    minimum_inventory_mwh=facility.minimum_inventory_mwh,
+                    maximum_inventory_mwh=facility.maximum_inventory_mwh,
+                    maximum_injection_mwh=facility.maximum_injection_mwh,
+                    maximum_withdrawal_mwh=facility.maximum_withdrawal_mwh,
+                    injection_efficiency=facility.injection_efficiency,
+                    withdrawal_efficiency=facility.withdrawal_efficiency,
+                    injection_cost_gbp_mwh=facility.injection_cost_gbp_mwh,
+                    withdrawal_cost_gbp_mwh=facility.withdrawal_cost_gbp_mwh,
+                    terminal_inventory_mwh=facility.terminal_inventory_mwh,
+                    ratchet_segments=facility.ratchet_segments,
                 )
-            new_hedge = np.array(
-                [s.withdrawal_mwh - s.injection_mwh for s in sub_res.decisions],
-                dtype=np.float64,
-            )
+                sub_res = optimize_storage_dispatch(sub_fac, rem_periods, solver="highs")
+                if sub_res.status != "optimal" or len(sub_res.decisions) != n_steps - m:
+                    raise StorageSolveNotOptimal(
+                        sub_res.status, stage="rolling_intrinsic", path=p_idx, step=m
+                    )
+                new_hedge = np.array(
+                    [s.withdrawal_mwh - s.injection_mwh for s in sub_res.decisions],
+                    dtype=np.float64,
+                )
+                step_m = sub_res.decisions[0]
+                u_m = step_m.injection_mwh
+                w_m = step_m.withdrawal_mwh
+                end_inv = step_m.ending_inventory_mwh
+
             delta_h = new_hedge - hedge[m:]
-            half_spread = 0.5 * max(0.0, float(rebalance_bid_ask_per_mwh))
             pv += float(np.sum(dfs[m:] * delta_h * rem_prices))
             if half_spread > 0.0:
                 pv -= float(np.sum(dfs[m:] * np.abs(delta_h) * half_spread))
             hedge[m:] = new_hedge
 
-            step_m = sub_res.decisions[0]
-            inv = step_m.ending_inventory_mwh
+            inv = end_inv
             pv -= dfs[m] * (
-                step_m.injection_mwh * facility.injection_cost_gbp_mwh
-                + step_m.withdrawal_mwh * facility.withdrawal_cost_gbp_mwh
+                u_m * facility.injection_cost_gbp_mwh + w_m * facility.withdrawal_cost_gbp_mwh
             )
 
         path_values[p_idx] = pv

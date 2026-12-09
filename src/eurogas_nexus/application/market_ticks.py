@@ -297,41 +297,154 @@ def _mid(row: dict[str, Any]) -> float | None:
     return bid if bid is not None else ask
 
 
+_LAST_MID_LOCK = __import__("threading").Lock()
+# Maps (db_url, source_system, instrument_id, delivery_start_utc) -> (observed_at_utc, mid)
+_LAST_MID_CACHE: dict[tuple[str, str, str, datetime], tuple[datetime, float]] = {}
+_LAST_MID_CACHE_MAX = 4096
+
+
+def clear_last_mid_cache() -> None:
+    """Clear the process-local PostgreSQL last-mid jump-check cache."""
+
+    with _LAST_MID_LOCK:
+        _LAST_MID_CACHE.clear()
+
+
 def _check_jumps(session: Session, quote_rows: list[dict[str, Any]]) -> None:
     """Refuse a quote whose mid jumped implausibly from the last one for its instrument.
 
     The previous mid is the newest stored quote from the same source for the same instrument
-    and delivery, then each earlier quote of the batch in exchange-time order.
+    and delivery, then each earlier quote of the batch in exchange-time order. Uses a
+    process-local PostgreSQL last-mid cache + 1 batched ``DISTINCT ON`` query for cache misses,
+    eliminating N+1 queries per tick batch (bypassed on SQLite for unit-test isolation).
     """
 
     if not quote_rows:
         return
     from eurogas_nexus.db.models import MarketQuoteRecord
 
-    previous: dict[tuple[str, str], float | None] = {}
-    for row in sorted(quote_rows, key=lambda item: item["observed_at_utc"]):
-        key = (row["source_system"], row["instrument_id"])
-        if key not in previous:
-            stored = (
-                session.query(MarketQuoteRecord.bid_price, MarketQuoteRecord.ask_price)
-                .filter(
-                    MarketQuoteRecord.source_system == row["source_system"],
-                    MarketQuoteRecord.instrument_id == row["instrument_id"],
-                    MarketQuoteRecord.delivery_start_utc == row["delivery_start_utc"],
-                    MarketQuoteRecord.observed_at_utc <= row["observed_at_utc"],
+    dialect = session.get_bind().dialect.name
+    use_cache = dialect == "postgresql"
+    db_url = str(session.get_bind().url) if use_cache else ""
+
+    ordered = sorted(quote_rows, key=lambda item: item["observed_at_utc"])
+    # Collect the earliest observed_at_utc for each (source, instrument, delivery_start).
+    earliest: dict[tuple[str, str, datetime], datetime] = {}
+    for row in ordered:
+        k3 = (row["source_system"], row["instrument_id"], row["delivery_start_utc"])
+        if k3 not in earliest:
+            earliest[k3] = row["observed_at_utc"]
+
+    previous: dict[tuple[str, str, datetime], float | None] = {}
+    misses: list[tuple[str, str, datetime]] = []
+    if use_cache:
+        with _LAST_MID_LOCK:
+            for k3, first_obs in earliest.items():
+                cached = _LAST_MID_CACHE.get((db_url, *k3))
+                if cached is not None and cached[0] <= first_obs:
+                    previous[k3] = cached[1]
+                else:
+                    misses.append(k3)
+    else:
+        misses = list(earliest.keys())
+
+    if misses:
+        if dialect == "postgresql":
+            sources = sorted({k[0] for k in misses})
+            instruments = sorted({k[1] for k in misses})
+            deliveries = sorted({k[2] for k in misses})
+            max_obs = max(earliest[k] for k in misses)
+            stored_rows = (
+                session.query(
+                    MarketQuoteRecord.source_system,
+                    MarketQuoteRecord.instrument_id,
+                    MarketQuoteRecord.delivery_start_utc,
+                    MarketQuoteRecord.observed_at_utc,
+                    MarketQuoteRecord.bid_price,
+                    MarketQuoteRecord.ask_price,
                 )
-                .order_by(MarketQuoteRecord.observed_at_utc.desc())
-                .first()
+                .filter(
+                    MarketQuoteRecord.source_system.in_(sources),
+                    MarketQuoteRecord.instrument_id.in_(instruments),
+                    MarketQuoteRecord.delivery_start_utc.in_(deliveries),
+                    MarketQuoteRecord.observed_at_utc <= max_obs,
+                )
+                .distinct(
+                    MarketQuoteRecord.source_system,
+                    MarketQuoteRecord.instrument_id,
+                    MarketQuoteRecord.delivery_start_utc,
+                )
+                .order_by(
+                    MarketQuoteRecord.source_system,
+                    MarketQuoteRecord.instrument_id,
+                    MarketQuoteRecord.delivery_start_utc,
+                    MarketQuoteRecord.observed_at_utc.desc(),
+                )
+                .all()
             )
-            previous[key] = (
-                _mid({"bid_price": stored[0], "ask_price": stored[1]}) if stored else None
-            )
+            found_map = {
+                (r[0], r[1], r[2]): (r[3], _mid({"bid_price": r[4], "ask_price": r[5]}))
+                for r in stored_rows
+            }
+            for k3 in misses:
+                hit = found_map.get(k3)
+                if hit is not None and hit[0] <= earliest[k3]:
+                    previous[k3] = hit[1]
+                else:
+                    # Fallback if max_obs returned a newer row than earliest[k3].
+                    stored = (
+                        session.query(MarketQuoteRecord.bid_price, MarketQuoteRecord.ask_price)
+                        .filter(
+                            MarketQuoteRecord.source_system == k3[0],
+                            MarketQuoteRecord.instrument_id == k3[1],
+                            MarketQuoteRecord.delivery_start_utc == k3[2],
+                            MarketQuoteRecord.observed_at_utc <= earliest[k3],
+                        )
+                        .order_by(MarketQuoteRecord.observed_at_utc.desc())
+                        .first()
+                    )
+                    previous[k3] = (
+                        _mid({"bid_price": stored[0], "ask_price": stored[1]})
+                        if stored
+                        else None
+                    )
+        else:
+            for k3 in misses:
+                stored = (
+                    session.query(MarketQuoteRecord.bid_price, MarketQuoteRecord.ask_price)
+                    .filter(
+                        MarketQuoteRecord.source_system == k3[0],
+                        MarketQuoteRecord.instrument_id == k3[1],
+                        MarketQuoteRecord.delivery_start_utc == k3[2],
+                        MarketQuoteRecord.observed_at_utc <= earliest[k3],
+                    )
+                    .order_by(MarketQuoteRecord.observed_at_utc.desc())
+                    .first()
+                )
+                previous[k3] = (
+                    _mid({"bid_price": stored[0], "ask_price": stored[1]}) if stored else None
+                )
+
+    updated_mids: dict[tuple[str, str, datetime], tuple[datetime, float]] = {}
+    for row in ordered:
+        k3 = (row["source_system"], row["instrument_id"], row["delivery_start_utc"])
         mid = _mid(row)
         if mid is None:
             continue
         label = f"{row['hub']} {row['metadata_json']['product_label']}"
-        check_jump(mid, previous[key], label=label)
-        previous[key] = mid
+        check_jump(mid, previous.get(k3), label=label)
+        previous[k3] = mid
+        updated_mids[k3] = (row["observed_at_utc"], mid)
+
+    if use_cache and updated_mids:
+        with _LAST_MID_LOCK:
+            for k3, val in updated_mids.items():
+                ck = (db_url, *k3)
+                prev_cached = _LAST_MID_CACHE.get(ck)
+                if prev_cached is None or val[0] >= prev_cached[0]:
+                    _LAST_MID_CACHE[ck] = val
+            if len(_LAST_MID_CACHE) > _LAST_MID_CACHE_MAX:
+                _LAST_MID_CACHE.clear()
 
 
 def ingest_ticks(
@@ -361,31 +474,40 @@ def ingest_ticks(
     quote_rows = [quote_row(source_system, simulated, tick, received) for tick in quotes]
     trade_rows = [trade_row(source_system, simulated, item, received) for item in trades]
     _check_jumps(session, quote_rows)
-    if trade_rows:
-        ids = [row["trade_id"] for row in trade_rows]
-        min_traded = min(row["traded_at_utc"] for row in trade_rows) - timedelta(days=1)
-        held = {
-            value
-            for (value,) in session.query(MarketTradeRecord.trade_id).filter(
-                MarketTradeRecord.traded_at_utc >= min_traded,
-                MarketTradeRecord.trade_id.in_(ids),
-            )
-        }
-        fresh = [row for row in trade_rows if row["trade_id"] not in held]
-        if fresh:
-            session.execute(insert(MarketTradeRecord), fresh)
-    if quote_rows:
-        ids = [row["quote_id"] for row in quote_rows]
-        min_observed = min(row["observed_at_utc"] for row in quote_rows) - timedelta(days=1)
-        held = {
-            value
-            for (value,) in session.query(MarketQuoteRecord.quote_id).filter(
-                MarketQuoteRecord.observed_at_utc >= min_observed,
-                MarketQuoteRecord.quote_id.in_(ids),
-            )
-        }
-        fresh_quotes = [row for row in quote_rows if row["quote_id"] not in held]
-        if fresh_quotes:
-            session.execute(insert(MarketQuoteRecord), fresh_quotes)
+    dialect = session.get_bind().dialect.name
+    if dialect == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+        if trade_rows:
+            session.execute(pg_insert(MarketTradeRecord).on_conflict_do_nothing(), trade_rows)
+        if quote_rows:
+            session.execute(pg_insert(MarketQuoteRecord).on_conflict_do_nothing(), quote_rows)
+    else:
+        if trade_rows:
+            ids = [row["trade_id"] for row in trade_rows]
+            min_traded = min(row["traded_at_utc"] for row in trade_rows) - timedelta(days=1)
+            held = {
+                value
+                for (value,) in session.query(MarketTradeRecord.trade_id).filter(
+                    MarketTradeRecord.traded_at_utc >= min_traded,
+                    MarketTradeRecord.trade_id.in_(ids),
+                )
+            }
+            fresh = [row for row in trade_rows if row["trade_id"] not in held]
+            if fresh:
+                session.execute(insert(MarketTradeRecord), fresh)
+        if quote_rows:
+            ids = [row["quote_id"] for row in quote_rows]
+            min_observed = min(row["observed_at_utc"] for row in quote_rows) - timedelta(days=1)
+            held = {
+                value
+                for (value,) in session.query(MarketQuoteRecord.quote_id).filter(
+                    MarketQuoteRecord.observed_at_utc >= min_observed,
+                    MarketQuoteRecord.quote_id.in_(ids),
+                )
+            }
+            fresh_quotes = [row for row in quote_rows if row["quote_id"] not in held]
+            if fresh_quotes:
+                session.execute(insert(MarketQuoteRecord), fresh_quotes)
     session.flush()
     return TickBatchResult(len(quote_rows), len(trade_rows))
