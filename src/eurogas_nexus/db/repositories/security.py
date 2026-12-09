@@ -135,9 +135,11 @@ def touch_session(
     absolute_expiry = as_utc(row.created_at_utc) + session_absolute_ttl()
     if now >= absolute_expiry:
         row.revoked_at_utc = now
+        session.info["_identity_dirty"] = True
         return
     row.expires_at_utc = min(now + session_idle_ttl(), absolute_expiry)
     session.flush()
+    session.info["_identity_dirty"] = True
 
 
 def revoke_session_by_token(

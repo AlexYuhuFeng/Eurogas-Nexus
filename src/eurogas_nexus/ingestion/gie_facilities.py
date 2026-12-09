@@ -10,8 +10,11 @@ identity, not a position. GIE's terms: reuse with GIE credited (``docs/legal``).
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+import time
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 LISTING_URLS = {
@@ -110,7 +113,39 @@ def one_per_eic(facilities: Iterable[GieFacility]) -> tuple[list[GieFacility], l
     return list(chosen.values()), sorted(set(repeated))
 
 
-def http_listing_getter(api_key: str, *, timeout: float = 60.0):
+_RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+_MAX_FETCH_ATTEMPTS = 3
+_RETRY_BACKOFF_SECONDS = 1.0
+_MAX_RETRY_DELAY_SECONDS = 30.0
+
+
+def _retry_delay_seconds(headers: Any, attempt: int, backoff_seconds: float) -> float:
+    raw = (headers.get("retry-after") or "").strip() if headers is not None else ""
+    if raw.isdigit():
+        return min(float(raw), _MAX_RETRY_DELAY_SECONDS)
+    if raw:
+        try:
+            target = parsedate_to_datetime(raw)
+        except (TypeError, ValueError, IndexError):
+            target = None
+        if target is not None:
+            if target.tzinfo is None:
+                target = target.replace(tzinfo=UTC)
+            delta = (target - datetime.now(UTC)).total_seconds()
+            if delta > 0:
+                return min(delta, _MAX_RETRY_DELAY_SECONDS)
+    return min(backoff_seconds * (2 ** (attempt - 1)), _MAX_RETRY_DELAY_SECONDS)
+
+
+def http_listing_getter(
+    api_key: str,
+    *,
+    timeout: float = 60.0,
+    max_attempts: int = _MAX_FETCH_ATTEMPTS,
+    backoff_seconds: float = _RETRY_BACKOFF_SECONDS,
+    sleep: Callable[[float], None] = time.sleep,
+    transport: Any = None,
+):
     """A bounded reader for the two fixed listing URLs; the key goes only in ``x-key``."""
 
     import json
@@ -119,18 +154,34 @@ def http_listing_getter(api_key: str, *, timeout: float = 60.0):
 
     from eurogas_nexus.core.outbound_http import client_options
 
-    client = httpx.Client(
-        timeout=timeout, follow_redirects=False, trust_env=False,
+    client_kwargs: dict[str, Any] = {
+        "timeout": timeout,
+        "follow_redirects": False,
+        "trust_env": False,
         **client_options(LISTING_URLS["storage"]),
-    )
+    }
+    if transport is not None:
+        client_kwargs["transport"] = transport
+    client = httpx.Client(**client_kwargs)
+    attempts = max(1, max_attempts)
 
     def get(kind: str) -> Any:
-        try:
-            response = client.get(
-                LISTING_URLS[kind], headers={"x-key": api_key, "Accept": "application/json"}
-            )
-        except httpx.HTTPError:
-            raise GieListingError("gie_listing_unreachable", "no answer") from None
+        response: httpx.Response | None = None
+        for attempt in range(1, attempts + 1):
+            try:
+                response = client.get(
+                    LISTING_URLS[kind], headers={"x-key": api_key, "Accept": "application/json"}
+                )
+            except httpx.HTTPError:
+                if attempt < attempts:
+                    sleep(_retry_delay_seconds(None, attempt, backoff_seconds))
+                    continue
+                raise GieListingError("gie_listing_unreachable", "no answer") from None
+            if response.status_code in _RETRYABLE_STATUS_CODES and attempt < attempts:
+                sleep(_retry_delay_seconds(response.headers, attempt, backoff_seconds))
+                continue
+            break
+        assert response is not None
         if response.status_code != 200:
             raise GieListingError("gie_listing_http_status", f"HTTP {response.status_code}")
         if len(response.content) > MAX_LISTING_BYTES:

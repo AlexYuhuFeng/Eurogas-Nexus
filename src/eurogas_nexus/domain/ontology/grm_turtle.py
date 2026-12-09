@@ -117,7 +117,7 @@ def render_grm_ttl() -> str:
         lines.extend(
             [
                 f":{cls} a owl:Class ;",
-                "    rdfs:subClassOf saref:Commodity .",
+                "    rdfs:subClassOf owl:Thing .",
                 "",
             ]
         )

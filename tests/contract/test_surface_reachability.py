@@ -122,6 +122,10 @@ MACHINE_SURFACE: dict[str, str] = {
         "beach delivery's Operations read (SDK fetch_beach_operations); the Operations screen "
         "is the client session's package"
     ),
+    "/api/portfolio/pnl-explain": "institutional daily P&L attribution engine (SDK)",
+    "/api/portfolio/margin-stress": "clearinghouse IM/VM liquidity stress engine (SDK)",
+    "/api/fundamentals/itp-reconcile": "cross-border ITP entry/exit flow reconciliation (SDK)",
+    "/api/series/query": "unified strongly-typed bi-temporal time-series query API (SDK)",
 }
 
 #: The surface gap `W0-03` D8 records: engines a desk decision needs, reachable only from the SDK.
@@ -221,6 +225,10 @@ DELIBERATE: dict[str, str] = {
     ),
     "/api/optimization/storage-extrinsic": (
         "Wave 11 Rolling Intrinsic + LSMC storage extrinsic valuation API; web panel later"
+    ),
+    "/api/market/quotes/bars": (
+        "Tier 3 hourly intraday quote bars served from TimescaleDB market_quotes_1h_cagg "
+        "(with SQL fallback) for API/SDK charting and monitoring; web chart wiring later"
     ),
     # Beach-delivered gas: backend first; the desk's screens for it are client work.
     "/api/desk/beach/templates": (
