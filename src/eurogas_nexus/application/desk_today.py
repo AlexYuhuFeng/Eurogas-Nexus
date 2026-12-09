@@ -192,13 +192,14 @@ def build_today(
 
     from eurogas_nexus.application.limits_service import shared_limit_reads
     from eurogas_nexus.application.price_resolver import shared_price_book
+    from eurogas_nexus.application.projections.daily_closes import shared_daily_rows
 
     now = now or datetime.now(UTC)
     read = _Read()
     # P-08: one price per hub and month for every figure on the page, the book's marks and
     # the risk reads inside it (credit lines, mandates), loaded once.
     price_book = _price_book(session, caller, now, read)
-    with shared_price_book(price_book), shared_limit_reads():
+    with shared_price_book(price_book), shared_limit_reads(), shared_daily_rows():
         return _compose_today(session, caller, now, balance_reader, read, price_book)
 
 
@@ -378,8 +379,15 @@ def _prices(
     from eurogas_nexus.domain.portfolio.position_ladder import MAX_VAR_GAP_DAYS
 
     series: dict[tuple[str, str, str], dict[date, dict]] = {}
-    for row in daily_rows(caller, now.date() - timedelta(days=10), now.date()):
-        if row["tenor"] not in {"month-ahead", "day-ahead"} or not row.get("hub_resolved", True):
+    today = now.date()
+    price_floor = today - timedelta(days=10)
+    # Use the exact same window as ``_market`` so ``shared_daily_rows()`` serves both from 1 scan.
+    for row in daily_rows(caller, today - timedelta(days=MARKET_SERIES_DAYS + 15), today):
+        if (
+            row["day"] < price_floor
+            or row["tenor"] not in {"month-ahead", "day-ahead"}
+            or not row.get("hub_resolved", True)
+        ):
             continue
         series.setdefault((row["hub"], row["tenor"], row["source_system"]), {})[row["day"]] = row
     best: dict[str, tuple] = {}

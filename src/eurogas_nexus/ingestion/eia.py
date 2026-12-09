@@ -16,7 +16,11 @@ from datetime import UTC, date, datetime, time, timedelta
 from urllib.parse import urlencode
 
 EIA_API = "https://api.eia.gov/v2/natural-gas/pri/fut/data/"
+EIA_STORAGE_API = "https://api.eia.gov/v2/natural-gas/stor/wkly/data/"
+EIA_LNG_EXPORTS_API = "https://api.eia.gov/v2/natural-gas/move/expc/data/"
 HENRY_HUB_SPOT_SERIES = "RNGWHHD"
+WEEKLY_STORAGE_SERIES = "NW2_EPG0_SWO_R48_BCF"
+US_LNG_EXPORTS_SERIES = "N9133US2"
 MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
 
 
@@ -103,3 +107,80 @@ def parse_prices(payload: bytes | str, series: str = HENRY_HUB_SPOT_SERIES) -> l
         unit = str(row.get("units") or "$/MMBTU").upper().replace("$", "USD")
         prices.append(EiaPrice(series, day, value, "USD/MMBtu" if "MMBTU" in unit else unit))
     return prices
+
+
+@dataclass(frozen=True)
+class EiaFundamentalPoint:
+    """One EIA natural-gas fundamental point (weekly working gas storage or US LNG exports)."""
+
+    series: str
+    period: str  # YYYY-MM-DD (weekly storage) or YYYY-MM (monthly LNG exports)
+    value: float
+    unit: str
+
+
+def storage_request_url(
+    api_key: str, start: date, series: str = WEEKLY_STORAGE_SERIES
+) -> str:
+    """EIA v2 weekly Lower-48 working gas in underground storage (BCF)."""
+
+    query = urlencode(
+        [
+            ("api_key", api_key),
+            ("frequency", "weekly"),
+            ("data[0]", "value"),
+            ("facets[series][]", series),
+            ("start", start.isoformat()),
+            ("sort[0][column]", "period"),
+            ("sort[0][direction]", "asc"),
+            ("length", "1000"),
+        ]
+    )
+    return f"{EIA_STORAGE_API}?{query}"
+
+
+def lng_exports_request_url(
+    api_key: str, start: date, series: str = US_LNG_EXPORTS_SERIES
+) -> str:
+    """EIA v2 US liquefied natural gas exports (MMCF)."""
+
+    query = urlencode(
+        [
+            ("api_key", api_key),
+            ("frequency", "monthly"),
+            ("data[0]", "value"),
+            ("facets[series][]", series),
+            ("start", f"{start.year:04d}-{start.month:02d}"),
+            ("sort[0][column]", "period"),
+            ("sort[0][direction]", "asc"),
+            ("length", "1000"),
+        ]
+    )
+    return f"{EIA_LNG_EXPORTS_API}?{query}"
+
+
+def parse_fundamental_series(
+    payload: bytes | str,
+    *,
+    series: str,
+    default_unit: str = "BCF",
+) -> list[EiaFundamentalPoint]:
+    """Parse EIA v2 weekly storage or monthly LNG export rows."""
+
+    try:
+        document = json.loads(payload)
+        rows = document["response"]["data"]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise EiaParseError("not an EIA v2 fundamental response") from exc
+    out: list[EiaFundamentalPoint] = []
+    for row in rows:
+        if row.get("series") not in (None, series) or row.get("value") in (None, ""):
+            continue
+        try:
+            period = str(row["period"]).strip()
+            value = float(row["value"])
+        except (KeyError, ValueError) as exc:
+            raise EiaParseError(f"bad fundamental row {row!r}") from exc
+        unit = str(row.get("units") or default_unit).strip()
+        out.append(EiaFundamentalPoint(series=series, period=period, value=value, unit=unit))
+    return out

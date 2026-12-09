@@ -441,11 +441,72 @@ def conversion_statements(plan: HypertablePlan, facts: TableFacts) -> list[str]:
             f"timescaledb.compress_segmentby = '{', '.join(plan.segment_by)}', "
             f"timescaledb.compress_orderby = '{plan.order_by}')"
         )
+    compress_after = plan.compress_after
+    if plan.table == "market_quotes":
+        override = (os.environ.get("EUROGAS_NEXUS_TIMESCALE_COMPRESS_AFTER_QUOTES") or "").strip()
+        if override and _INTERVAL.match(override):
+            compress_after = override
     statements.append(
         f"SELECT add_compression_policy('{plan.table}'::regclass, "
-        f"INTERVAL '{plan.compress_after}', if_not_exists => true)"
+        f"INTERVAL '{compress_after}', if_not_exists => true)"
     )
     return statements
+
+
+def ensure_quotes_hourly_cagg(connection) -> bool:
+    """Create idempotent TimescaleDB 1-hour OHLCV continuous aggregate on ``market_quotes``.
+
+    Unlike observation tables (which carry bi-temporal revisions), ``market_quotes`` ticks
+    are append-only immutable prints, making an hourly OHLCV continuous aggregate 100%
+    safe and eliminating full-chunk scans for intraday chart reads.
+    """
+
+    if not _hypertable_flags(connection, "market_quotes")[0]:
+        return False
+    exists = _scalar(
+        connection,
+        "SELECT 1 FROM timescaledb_information.continuous_aggregates "
+        "WHERE view_schema = current_schema() AND view_name = 'market_quotes_1h_cagg'",
+    )
+    if exists:
+        return False
+    connection.execute(
+        text(
+            "CREATE MATERIALIZED VIEW IF NOT EXISTS market_quotes_1h_cagg "
+            "WITH (timescaledb.continuous) AS "
+            "SELECT time_bucket(INTERVAL '1 hour', observed_at_utc) AS bucket, "
+            "source_system, hub, product, "
+            "min(last_price) AS low_price, max(last_price) AS high_price, "
+            "avg(last_price) AS avg_price, count(*) AS tick_count "
+            "FROM market_quotes "
+            "WHERE last_price IS NOT NULL "
+            "GROUP BY bucket, source_system, hub, product "
+            "WITH NO DATA"
+        )
+    )
+    connection.execute(
+        text(
+            "SELECT add_continuous_aggregate_policy('market_quotes_1h_cagg', "
+            "start_offset => INTERVAL '7 days', end_offset => INTERVAL '1 hour', "
+            "schedule_interval => INTERVAL '1 hour', if_not_exists => true)"
+        )
+    )
+    return True
+
+
+def drop_expired_chunks(connection, table: str, older_than: str) -> int:
+    """Drop expired TimescaleDB chunks in O(1) without VACUUM bloat (returns chunks dropped)."""
+
+    if not _IDENTIFIER.match(table):
+        raise ValueError(f"Unsafe table identifier: {table!r}")
+    if not _INTERVAL.match(older_than):
+        raise ValueError(f"Unsafe interval: {older_than!r}")
+    if not _hypertable_flags(connection, table)[0]:
+        return 0
+    rows = connection.execute(
+        text(f"SELECT drop_chunks('{table}'::regclass, older_than => INTERVAL '{older_than}')")
+    ).fetchall()
+    return len(rows)
 
 
 def apply(connection, *, mode: Mode | None = None) -> ApplyReport:
@@ -507,6 +568,14 @@ def apply(connection, *, mode: Mode | None = None) -> ApplyReport:
         if plan.table not in report.already:
             report.converted.append(plan.table)
             logger.info("TimescaleDB: %s is a hypertable with compression", plan.table)
+    # Create idempotent 1-hour OHLCV continuous aggregate for immutable market_quotes ticks.
+    cagg_sp = connection.begin_nested()
+    try:
+        ensure_quotes_hourly_cagg(connection)
+        cagg_sp.commit()
+    except Exception as exc:  # noqa: BLE001 - optional enhancement, never blocks conversion
+        cagg_sp.rollback()
+        logger.warning("TimescaleDB: market_quotes_1h_cagg skipped (%s)", exc.__class__.__name__)
     for table, reason in SKIPPED_TABLES.items():
         report.skipped.setdefault(table, reason)
         logger.info("TimescaleDB: %s stays a plain table: %s", table, reason)

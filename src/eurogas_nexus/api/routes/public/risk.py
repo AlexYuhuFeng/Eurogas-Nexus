@@ -88,8 +88,12 @@ def _download(rows: list[dict], *, report: str, title: str, format: str, warning
 
 
 @router.get("/api/portfolio/credit-exposure")
-@warm_view(ViewSpec("portfolio.credit_exposure", max_age_seconds=60, follows_deals=True),
-           skip=not_json)
+@warm_view(
+    ViewSpec(
+        "portfolio.credit_exposure", max_age_seconds=60, shared_by_scope=True, follows_deals=True
+    ),
+    skip=not_json,
+)
 def get_credit_exposure(request: Request, format: str = Query("json", pattern=_FORMAT)):
     """Exposure to each counterparty with an approved credit line, against its limit.
 
@@ -110,8 +114,12 @@ def get_credit_exposure(request: Request, format: str = Query("json", pattern=_F
 
 
 @router.get("/api/portfolio/mandate-usage")
-@warm_view(ViewSpec("portfolio.mandate_usage", max_age_seconds=60, follows_deals=True),
-           skip=not_json)
+@warm_view(
+    ViewSpec(
+        "portfolio.mandate_usage", max_age_seconds=60, shared_by_scope=True, follows_deals=True
+    ),
+    skip=not_json,
+)
 def get_mandate_usage(request: Request, format: str = Query("json", pattern=_FORMAT)):
     """Each trader's open positions against their mandate: size, hubs, tenor and products.
 
@@ -936,8 +944,12 @@ def post_lng_cargo_bid(body: CargoBidBody, request: Request) -> dict:
 
 
 @router.get("/api/portfolio/daily-balance")
-@warm_view(ViewSpec("portfolio.daily_balance", max_age_seconds=60, follows_deals=True),
-           skip=not_json)
+@warm_view(
+    ViewSpec(
+        "portfolio.daily_balance", max_age_seconds=60, shared_by_scope=True, follows_deals=True
+    ),
+    skip=not_json,
+)
 def get_daily_balance(
     request: Request,
     hub: str = Query("NBP", min_length=2, max_length=16),

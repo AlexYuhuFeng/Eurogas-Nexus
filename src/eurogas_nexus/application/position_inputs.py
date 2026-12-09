@@ -13,6 +13,8 @@ Keeping it here, not inside one router, means the risk reads cannot drift from t
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -21,6 +23,47 @@ from eurogas_nexus.application.caller import caller_of
 from eurogas_nexus.core.config import demo_marks_allowed
 from eurogas_nexus.domain.ontology.identity import resolve_hub
 from eurogas_nexus.domain.ontology.markets import european_gas_hubs, quote_currency
+
+_SHARED_POSITION_SNAPSHOT: ContextVar[dict[Any, Any] | None] = ContextVar(
+    "shared_position_snapshot", default=None
+)
+
+# Materialized intraday book snapshot cache for PostgreSQL deployments (30 s TTL,
+# immediately invalidated on deal capture/write via ``invalidate_book_snapshot_cache``).
+# Bypassed on SQLite so unit/API tests always observe writes synchronously.
+_BOOK_SNAPSHOT_TTL_SECONDS = 30.0
+_BOOK_SNAPSHOT_MAX = 32
+_BOOK_SNAPSHOT_GUARD = __import__("threading").Lock()
+_BOOK_SNAPSHOT_CACHE: dict[tuple[Any, ...], tuple[float, tuple[Any, ...]]] = {}
+_BOOK_SNAPSHOT_LOCKS: dict[tuple[Any, ...], Any] = {}
+
+
+def invalidate_book_snapshot_cache() -> None:
+    """Clear the materialized intraday PostgreSQL book snapshot cache immediately."""
+
+    with _BOOK_SNAPSHOT_GUARD:
+        _BOOK_SNAPSHOT_CACHE.clear()
+        _BOOK_SNAPSHOT_LOCKS.clear()
+
+
+@contextmanager
+def shared_position_snapshot():
+    """Share immutable per-request contract/order/FX/identity snapshots across ``ladder_inputs``.
+
+    Composed reads such as ``/api/desk/today`` call ``ladder_inputs`` three times (book,
+    credit lines, mandates) on the same principal within one request; sharing the underlying
+    DB reads avoids tripling SQL/ORM hydration latency.
+    """
+
+    existing = _SHARED_POSITION_SNAPSHOT.get()
+    if existing is not None:
+        yield existing
+        return
+    token = _SHARED_POSITION_SNAPSHOT.set({})
+    try:
+        yield _SHARED_POSITION_SNAPSHOT.get()
+    finally:
+        _SHARED_POSITION_SNAPSHOT.reset(token)
 
 HUB_CODES = european_gas_hubs()
 HUB_CURRENCY = {code: quote_currency(code) for code in HUB_CODES}
@@ -930,34 +973,153 @@ def ladder_inputs(
     caller = caller_of(who)
     legs: list[PositionLeg] = []
     warnings: list[str] = []
+    import threading
+    import time as _time
+
     from eurogas_nexus.db.models.route_cost import UpstreamResourceContractRecord
-    from eurogas_nexus.db.session import get_session_factory
+    from eurogas_nexus.db.session import get_session_factory, resolve_database_url
 
-    with get_session_factory()() as session:
-        from eurogas_nexus.security.portfolio_scope import restrict
+    shared = _SHARED_POSITION_SNAPSHOT.get()
+    scopes_key = tuple(sorted(str(s) for s in (getattr(caller.principal, "data_scopes", ()) or ())))
+    base_key = ("base", caller.principal_id, scopes_key)
+    cap_key = ("captured", caller.principal_id, today, horizon_start)
+    db_url = resolve_database_url() or ""
+    use_pg_book_cache = db_url.startswith("postgresql")
+    # BookScope depends solely on data_scopes (not principal_id), so traders sharing a book
+    # scope share one materialized intraday book snapshot via single-flight locking.
+    pg_snap_key = (db_url, scopes_key, today, horizon_start)
 
-        contracts = (
-            restrict(
-                session.query(UpstreamResourceContractRecord),
-                UpstreamResourceContractRecord,
-                session,
+    pg_hit = None
+    if use_pg_book_cache and (shared is None or base_key not in shared or cap_key not in shared):
+        now_mono = _time.monotonic()
+        with _BOOK_SNAPSHOT_GUARD:
+            cached_snap = _BOOK_SNAPSHOT_CACHE.get(pg_snap_key)
+            if cached_snap is not None and (now_mono - cached_snap[0]) < _BOOK_SNAPSHOT_TTL_SECONDS:
+                pg_hit = cached_snap[1]
+
+    if shared is not None and base_key in shared and cap_key in shared:
+        contracts, books, order_books, identity, eur_rates, base_orders = shared[base_key]
+        orders = list(base_orders)
+        order_books = dict(order_books)
+        captured = shared[cap_key]
+    elif pg_hit is not None:
+        contracts, books, base_order_books, identity, eur_rates, base_orders, captured = pg_hit
+        orders = list(base_orders)
+        order_books = dict(base_order_books)
+        if shared is not None:
+            shared[base_key] = (
+                contracts,
+                books,
+                dict(base_order_books),
+                identity,
+                eur_rates,
+                list(base_orders),
             )
-            .filter(UpstreamResourceContractRecord.retired_at_utc.is_(None))
-            .all()
-        )
-        books = books_by_id(session)
-        order_books = book_of_order(session)
-        # ONT-02: the deployment's delivery-point mappings, loaded once for every contract.
-        from eurogas_nexus.application.identity_resolution import load_resolver
+            shared[cap_key] = captured
+    else:
+        snap_lock = None
+        if use_pg_book_cache:
+            with _BOOK_SNAPSHOT_GUARD:
+                snap_lock = _BOOK_SNAPSHOT_LOCKS.setdefault(pg_snap_key, threading.Lock())
+        lock_ctx = snap_lock if snap_lock is not None else __import__("contextlib").nullcontext()
+        with lock_ctx:
+            if snap_lock is not None:
+                now_mono = _time.monotonic()
+                with _BOOK_SNAPSHOT_GUARD:
+                    cached_snap = _BOOK_SNAPSHOT_CACHE.get(pg_snap_key)
+                    if (
+                        cached_snap is not None
+                        and (now_mono - cached_snap[0]) < _BOOK_SNAPSHOT_TTL_SECONDS
+                    ):
+                        pg_hit = cached_snap[1]
+            if pg_hit is not None:
+                (
+                    contracts,
+                    books,
+                    base_order_books,
+                    identity,
+                    eur_rates,
+                    base_orders,
+                    captured,
+                ) = pg_hit
+                orders = list(base_orders)
+                order_books = dict(base_order_books)
+                if shared is not None:
+                    shared[base_key] = (
+                        contracts,
+                        books,
+                        dict(base_order_books),
+                        identity,
+                        eur_rates,
+                        list(base_orders),
+                    )
+                    shared[cap_key] = captured
+            else:
+                with get_session_factory()() as session:
+                    from eurogas_nexus.application.captured_position import captured_book
 
-        identity = load_resolver(session)
-        eur_rates = ecb_rates(session)
-        orders = screen_orders(session, principal_id=caller.principal_id)
-        # Captured deals (the one position source for them): each deal and its ETRM trade
-        # count once, whatever order they arrived in (``captured_position``).
-        from eurogas_nexus.application.captured_position import captured_book
+                    if shared is not None and base_key in shared:
+                        contracts, books, base_order_books, identity, eur_rates, base_orders = (
+                            shared[base_key]
+                        )
+                        orders = list(base_orders)
+                        order_books = dict(base_order_books)
+                    else:
+                        from eurogas_nexus.application.identity_resolution import load_resolver
+                        from eurogas_nexus.security.portfolio_scope import restrict
 
-        captured = captured_book(session, today, horizon_start, orders, order_books)
+                        contracts = (
+                            restrict(
+                                session.query(UpstreamResourceContractRecord),
+                                UpstreamResourceContractRecord,
+                                session,
+                            )
+                            .filter(UpstreamResourceContractRecord.retired_at_utc.is_(None))
+                            .all()
+                        )
+                        books = books_by_id(session)
+                        order_books = book_of_order(session)
+                        # ONT-02: the deployment's delivery-point mappings, loaded once.
+                        identity = load_resolver(session)
+                        eur_rates = ecb_rates(session)
+                        orders = screen_orders(session, principal_id=caller.principal_id)
+                        if shared is not None:
+                            # Detach read-only snapshots safely by keeping values in memory.
+                            session.expunge_all()
+                            shared[base_key] = (
+                                contracts,
+                                books,
+                                dict(order_books),
+                                identity,
+                                eur_rates,
+                                list(orders),
+                            )
+                    # Captured deals (the one position source for them): each deal and its ETRM
+                    # trade count once, whatever order they arrived in (``captured_position``).
+                    captured = captured_book(session, today, horizon_start, orders, order_books)
+                    if shared is not None:
+                        session.expunge_all()
+                        shared[cap_key] = captured
+                    if use_pg_book_cache:
+                        session.expunge_all()
+                        with _BOOK_SNAPSHOT_GUARD:
+                            _BOOK_SNAPSHOT_CACHE[pg_snap_key] = (
+                                _time.monotonic(),
+                                (
+                                    contracts,
+                                    books,
+                                    dict(order_books),
+                                    identity,
+                                    eur_rates,
+                                    list(orders),
+                                    captured,
+                                ),
+                            )
+                            if len(_BOOK_SNAPSHOT_CACHE) > _BOOK_SNAPSHOT_MAX:
+                                evicted = next(iter(_BOOK_SNAPSHOT_CACHE))
+                                _BOOK_SNAPSHOT_CACHE.pop(evicted, None)
+                                if evicted != pg_snap_key:
+                                    _BOOK_SNAPSHOT_LOCKS.pop(evicted, None)
     if captured.suppressed:
         orders = [o for o in orders if o.order_observation_id not in captured.suppressed]
     orders = [*orders, *captured.orders]

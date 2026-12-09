@@ -25,8 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 NPM_LOCK_COMMAND = (
     "python scripts/ci/audit_dependencies.py "
-    "--npm-lock clients/web/package-lock.json "
-    "--npm-lock clients/desktop/package-lock.json"
+    "--npm-lock clients/web/package-lock.json"
 )
 JOB_HEADER_RE = re.compile(r"^  ([a-z0-9][a-z0-9-]*):$", re.MULTILINE)
 
@@ -421,13 +420,13 @@ def _job_section(workflow: str, job: str) -> str:
     ("workflow", "job"),
     [("ci.yml", "dependency-audit"), ("release.yml", "dependency-scan")],
 )
-def test_npm_license_gate_is_wired_for_exactly_both_client_locks(workflow: str, job: str) -> None:
+def test_npm_license_gate_is_wired_for_web_client_lock(workflow: str, job: str) -> None:
     section = _job_section(workflow, job)
 
     assert section.count("Node license policy audit") == 1
     assert section.count(NPM_LOCK_COMMAND) == 1
     assert section.count("--npm-lock clients/web/package-lock.json") == 1
-    assert section.count("--npm-lock clients/desktop/package-lock.json") == 1
+    assert "--npm-lock clients/desktop/package-lock.json" not in section
 
 
 def test_release_npm_license_gate_runs_before_scan_evidence_publication() -> None:

@@ -62,6 +62,11 @@ research = [
     "duckdb>=1.2,<2",
     "pyarrow>=22,<26",
 ]
+postgres = [
+    # High-throughput C/binary PostgreSQL 3 driver + native COPY support (optional glibc/Debian
+    # acceleration; Alpine runtime image keeps pure-Python pg8000 in requirements-runtime.lock).
+    "psycopg[binary]>=3.2,<4",
+]
 
 [project.scripts]
 eurogas-nexus = "eurogas_nexus.cli.main:main"

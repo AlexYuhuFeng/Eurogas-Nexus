@@ -84,16 +84,13 @@ def _client_sources() -> list[Path]:
     """
 
     files: list[Path] = []
-    for root in (WEB_SRC, WEB_TESTS, DESKTOP_TAURI / "src", DESKTOP_TAURI / "capabilities"):
-        files.extend(sorted(path for path in root.rglob("*") if path.is_file()))
+    for root in (WEB_SRC, WEB_TESTS):
+        if root.is_dir():
+            files.extend(sorted(path for path in root.rglob("*") if path.is_file()))
     for extra in (
         ROOT / "clients" / "web" / "index.html",
         ROOT / "clients" / "web" / "vite.config.ts",
         ROOT / "clients" / "web" / "package.json",
-        ROOT / "clients" / "desktop" / "package.json",
-        DESKTOP_TAURI / "tauri.conf.json",
-        DESKTOP_TAURI / "tauri.offline.conf.json",
-        DESKTOP_TAURI / "Cargo.toml",
     ):
         if extra.is_file():
             files.append(extra)
@@ -220,7 +217,6 @@ def test_client_dependencies_carry_no_vendor_integration() -> None:
     packages: list[str] = []
     manifests = (
         ROOT / "clients" / "web" / "package.json",
-        ROOT / "clients" / "desktop" / "package.json",
     )
     for manifest in manifests:
         payload = json.loads(manifest.read_text(encoding="utf-8"))
@@ -750,15 +746,10 @@ def _client_host_commands() -> set[str]:
     return discovered
 
 
-def test_tauri_commands_match_the_bounded_host_allowlist() -> None:
-    """FF6: the Tauri host declares and registers exactly the allowlisted commands."""
+def test_desktop_tauri_shell_is_retired() -> None:
+    """FF6: native Tauri desktop client is retired; EurogasNexus Core ships Web + API + SDK."""
 
-    declared = _tauri_declared_commands()
-    registered = _tauri_registered_commands()
-
-    assert declared, "no #[tauri::command] functions found in the Tauri host"
-    assert declared == set(HOST_COMMAND_ALLOWLIST)
-    assert registered == set(HOST_COMMAND_ALLOWLIST)
+    assert not (ROOT / "clients" / "desktop").exists()
 
 
 def test_web_client_invokes_only_allowlisted_host_commands() -> None:

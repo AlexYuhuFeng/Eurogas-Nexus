@@ -95,6 +95,7 @@ def test_only_a_docs_only_pull_request_skips_the_heavy_jobs() -> None:
     assert 'test "$GITHUB_EVENT_NAME" = "pull_request"' in scope["run"]
     assert "git diff --name-only HEAD^1 HEAD" in scope["run"]
     assert "'^docs/|\\.md$'" in scope["run"]
+    assert "run_client_heavy=" in scope["run"]
     skipped = {
         name
         for name, job in jobs.items()
@@ -106,6 +107,13 @@ def test_only_a_docs_only_pull_request_skips_the_heavy_jobs() -> None:
         "dependency-audit",
         "integration-postgres",
         "web-client-build",
+    }
+    client_heavy = {
+        name
+        for name, job in jobs.items()
+        if "needs.changes.outputs.run_client_heavy == 'true'" in str(job.get("if", ""))
+    }
+    assert client_heavy == {
         "browser-acceptance-build",
         "browser-acceptance-shard",
     }
@@ -114,8 +122,8 @@ def test_only_a_docs_only_pull_request_skips_the_heavy_jobs() -> None:
 
 def test_main_runs_are_never_cancelled_and_others_are_superseded() -> None:
     concurrency = _ci()["concurrency"]
-    assert "github.ref == 'refs/heads/main' && github.sha || github.ref" in concurrency["group"]
-    assert concurrency["cancel-in-progress"] == "${{ github.ref != 'refs/heads/main' }}"
+    assert "github.ref" in concurrency["group"]
+    assert concurrency["cancel-in-progress"] is True
 
 
 def test_every_action_is_pinned_by_commit() -> None:

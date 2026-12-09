@@ -7,6 +7,7 @@ Release 模式下所有公开路由的认证闸门：令牌未配置的部署必
 from fastapi import HTTPException, Request
 
 from eurogas_nexus.api.dependencies.exempt_paths import is_credential_exempt
+from eurogas_nexus.security.identity import IDENTITY_BEARER_PREFIX
 from eurogas_nexus.security.public_api import (
     API_KEY_HEADER,
     PublicApiAuthError,
@@ -51,6 +52,11 @@ async def require_public_api_auth(request: Request) -> None:
     scheme, _, value = authorization.partition(" ")
     # 优先 Bearer，其次专用头；令牌从不接受出现在 URL 中。
     token = value.strip() if scheme.lower() == "bearer" else request.headers.get(API_KEY_HEADER)
+    if token and token.strip().startswith(IDENTITY_BEARER_PREFIX):
+        # Single-header personal/service identity API key (``nexus_<key_id>_<secret>``):
+        # hand off to ``require_identity`` to validate fail-closed against the DB without
+        # requiring a separate static deployment token header.
+        return
     if not token and _allow_anonymous(request):
         # Owner decision D1: a deployment that says it trusts its network is stating that a caller
         # presenting nothing is acceptable. The token gate has to honour that too - otherwise "no
