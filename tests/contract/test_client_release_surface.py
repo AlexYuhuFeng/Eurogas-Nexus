@@ -214,11 +214,13 @@ def test_ci_builds_web_windows_and_linux_clients() -> None:
     }
     assert "react" in web_dependencies
 
-    # CI delegates the native build to the reviewed reusable workflow; the
-    # caller is unconditional and carries no inline matrix, env or steps.
+    # CI delegates the native build to the reviewed reusable workflow; path-gated on
+    # client/UAT/workflow changes (always on for manual workflow_dispatch) and carries no
+    # inline matrix, env or steps.
     desktop = jobs["desktop-client-build"]
     assert desktop["uses"] == "./.github/workflows/native-acceptance.yml"
-    assert "if" not in desktop
+    assert desktop["needs"] == "changes"
+    assert desktop["if"] == "needs.changes.outputs.run_client_heavy == 'true'"
     assert "strategy" not in desktop
     assert "env" not in desktop
     assert "secrets" not in desktop

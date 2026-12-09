@@ -1089,7 +1089,7 @@ def test_all_rust_setup_actions_supply_the_repository_toolchain_pin() -> None:
     ci = _workflow_payload("ci.yml")
     desktop = ci["jobs"]["desktop-client-build"]
     assert desktop.get("uses") == "./.github/workflows/native-acceptance.yml"
-    assert "if" not in desktop
+    assert desktop.get("if") == "needs.changes.outputs.run_client_heavy == 'true'"
     assert counts.get("ci.yml") == 2
     assert setup_jobs.get("ci.yml") == {"dependency-audit", "rust-compute-kernel"}
     assert counts.get("native-acceptance.yml") == 1

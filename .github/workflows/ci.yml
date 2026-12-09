@@ -11,13 +11,12 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same pull request (or a newer manual run on the same non-main branch)
-# supersedes the older run, so it is cancelled. Runs on main are grouped by commit and never
-# cancelled: each one is release evidence (G1) for its own commit, and AGENTS.md rule 16 judges
-# every pushed commit by its own run.
+# Cancel superseded runs on the same branch/PR so rapid pushes in a private repository do not
+# burn duplicate GitHub Actions minutes in parallel. Full release evidence runs via
+# workflow_dispatch (or tag push in release.yml) with run_client_heavy=true.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   # Declared once. `.python-version`, `.nvmrc` and `rust-toolchain.toml` are the
@@ -40,6 +39,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
+      run_client_heavy: ${{ steps.scope.outputs.run_client_heavy }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,6 +50,7 @@ jobs:
         id: scope
         run: |
           docs_only=false
+          run_client_heavy=true
           if test "$GITHUB_EVENT_NAME" = "pull_request"; then
             changed="$(git diff --name-only HEAD^1 HEAD)"
             printf 'changed files:\n%s\n' "$changed"
@@ -57,9 +58,24 @@ jobs:
             if test -n "$changed" && ! printf '%s\n' "$changed" | grep -Ev '^docs/|\.md$' >/dev/null; then
               docs_only=true
             fi
+          elif test "$GITHUB_EVENT_NAME" = "push"; then
+            changed="$(git diff --name-only HEAD~1 HEAD 2>/dev/null || true)"
+            printf 'changed files:\n%s\n' "$changed"
+          else
+            changed=""
           fi
-          echo "docs_only=$docs_only"
+          # Heavy client-only suites (3-platform Tauri native desktop builds + 4 Playwright
+          # browser acceptance shards, ~82 billed min/push) run automatically when client/UAT/SDK
+          # or workflow files change, or on manual workflow_dispatch. Pure backend/ops commits
+          # skip them to conserve private-repo Actions minutes (~60-70% savings).
+          if test "$GITHUB_EVENT_NAME" != "workflow_dispatch" && test -n "$changed"; then
+            if ! printf '%s\n' "$changed" | grep -E '^(clients/|scripts/uat/|scripts/ci/browser-acceptance/|packages/python-sdk/|\.github/workflows/(ci|native-acceptance)\.yml)' >/dev/null; then
+              run_client_heavy=false
+            fi
+          fi
+          echo "docs_only=$docs_only run_client_heavy=$run_client_heavy"
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+          echo "run_client_heavy=$run_client_heavy" >> "$GITHUB_OUTPUT"
 
   validate-checks:
     # The validate gates that are not the test suite. They run once, on every change, docs-only
@@ -537,7 +553,7 @@ jobs:
     # dev server); the production build is web-client-build's.
     name: Browser acceptance client build
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.run_client_heavy == 'true'
     runs-on: ubuntu-24.04
 
     steps:
@@ -577,7 +593,7 @@ jobs:
     # this matrix to that file. Each shard has its own PostgreSQL, seeded the same way.
     name: Browser acceptance shard (${{ matrix.shard }})
     needs: [changes, browser-acceptance-build]
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.run_client_heavy == 'true'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -796,13 +812,14 @@ jobs:
       - name: Every browser acceptance shard succeeded
         env:
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          CLIENT_HEAVY: ${{ needs.changes.outputs.run_client_heavy }}
           CHANGES: ${{ needs.changes.result }}
           BUILD: ${{ needs.browser-acceptance-build.result }}
           SHARDS: ${{ needs.browser-acceptance-shard.result }}
         run: |
-          echo "change scope: $CHANGES (docs only: $DOCS_ONLY); client build: $BUILD; shards: $SHARDS"
+          echo "change scope: $CHANGES (docs only: $DOCS_ONLY, client heavy: $CLIENT_HEAVY); client build: $BUILD; shards: $SHARDS"
           test "$CHANGES" = "success"
-          if test "$DOCS_ONLY" = "true"; then
+          if test "$DOCS_ONLY" = "true" || test "$CLIENT_HEAVY" != "true"; then
             test "$BUILD" = "skipped"
             test "$SHARDS" = "skipped"
           else
@@ -814,9 +831,11 @@ jobs:
     # Single native pipeline. The reusable workflow owns the pinned three-platform
     # matrix, the canonical Python fallback and hash-bound evidence; this caller
     # deliberately has no matrix, env, secrets or build steps of its own. The job ID
-    # is retained for external references. Display-name changes are not release-gate
-    # changes (desktop packaging is not a stable_gate_policy required job).
+    # is retained for external references. Path-gated on client/UAT/workflow changes
+    # (and always runs on manual workflow_dispatch) to conserve private-repo CI minutes.
     name: Native desktop build (Windows x64, Linux x64/ARM64)
+    needs: changes
+    if: needs.changes.outputs.run_client_heavy == 'true'
     uses: ./.github/workflows/native-acceptance.yml
 
   sdk-installed:

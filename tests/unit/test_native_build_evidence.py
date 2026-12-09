@@ -310,7 +310,9 @@ def test_native_callers_delegate_to_the_single_reusable_workflow(caller: Path) -
     assert document["permissions"] == {"contents": "read"}
     job = jobs["desktop-client-build"]
     assert job["uses"] == REUSABLE_CALL
-    assert set(job) == {"name", "uses"}
+    assert set(job) == {"name", "needs", "if", "uses"}
+    assert job["needs"] == "changes"
+    assert job["if"] == "needs.changes.outputs.run_client_heavy == 'true'"
     assert (caller.parents[2] / REUSABLE_CALL).resolve() == WORKFLOW.resolve()
     assert "workflow_call" in _triggers(_load_workflow(WORKFLOW))
 

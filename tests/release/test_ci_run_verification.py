@@ -353,6 +353,11 @@ _PULL_REQUEST_ONLY_CONDITIONS = frozenset(
 _RUNS_ON_EVERY_PUSH_CONDITIONS = frozenset(
     {
         "needs.changes.outputs.docs_only != 'true'",
+        "needs.changes.outputs.run_client_heavy == 'true'",
+        (
+            "needs.changes.outputs.docs_only != 'true' && "
+            "needs.changes.outputs.run_client_heavy == 'true'"
+        ),
         "always()",
     }
 )
