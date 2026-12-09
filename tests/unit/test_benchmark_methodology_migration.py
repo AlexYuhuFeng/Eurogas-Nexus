@@ -1,4 +1,4 @@
-"""Migration 0104 on SQLite: the methodology versions table, both ways, matching the model."""
+"""Migration 0106 on SQLite: the methodology versions table, both ways, matching the model."""
 
 from __future__ import annotations
 
@@ -16,11 +16,11 @@ def test_chain_up_down_and_model_match():
     from eurogas_nexus.db.models import BenchmarkMethodologyRecord
 
     spec = importlib.util.spec_from_file_location(
-        "tests.migration_0104", VERSIONS / "0104_benchmark_methodology.py"
+        "tests.migration_0106", VERSIONS / "0106_benchmark_methodology.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    assert module.down_revision == "0103_beach_delivery"
+    assert module.down_revision == "0105_beach_delivery"
     engine = create_engine("sqlite+pysqlite:///:memory:", future=True)
     with engine.begin() as connection:
         module.op = Operations(MigrationContext.configure(connection=connection))

@@ -18,11 +18,9 @@ from eurogas_nexus.domain.route_cost.contract_revision import (
 TODAY = date(2026, 11, 19)
 
 
-def test_vocabulary_names_every_kind_and_only_five_are_authorable() -> None:
+def test_vocabulary_names_every_kind_and_all_ten_are_authorable() -> None:
     assert len(kinds.CONTRACT_KINDS) == 10
-    assert kinds.AUTHORABLE_KINDS == {
-        "SUPPLY_GSA", "UPSTREAM_TENDER", "LNG_MSPA", "LNG_CARGO", "BEACH_SUPPLY",
-    }
+    assert kinds.AUTHORABLE_KINDS == set(kinds.CONTRACT_KINDS)
     assert kinds.validate_kind("lng_mspa") == "LNG_MSPA"
     with pytest.raises(kinds.ContractKindError) as refused:
         kinds.validate_kind("SPOT")
@@ -144,7 +142,7 @@ def test_gsa_has_no_typed_block_and_migrated_rows_stay_gsa() -> None:
     assert refused.value.code == "contract_kind_terms_invalid"
     with pytest.raises(kinds.ContractKindError) as refused:
         kinds.parse_terms("HUB_TRADE", {"anything": 1})
-    assert refused.value.code == "contract_kind_terms_unexpected"
+    assert refused.value.code == "contract_kind_terms_invalid"
     assert kinds.infer_kind("LNG_REGAS", {"contract_type": "LNG MSPA"}) == "SUPPLY_GSA"
     assert kinds.derive_base_fields("SUPPLY_GSA", None) == {}
 

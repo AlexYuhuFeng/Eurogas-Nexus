@@ -12,7 +12,7 @@ A released or cancelled booking keeps its row with ``released_at_utc``, so a val
 an earlier instant still finds what the firm held then. Nothing here books, nominates or
 releases capacity; the booking platform and the ETRM stay the books of record.
 
-Migration ``0103_beach_delivery`` adds what a beach contract's staged capacity plan needs
+Migration ``0105_beach_delivery`` adds what a beach contract's staged capacity plan needs
 (``domain/beach``): the contract and the stage a booking serves, who booked it and when (a
 trader recording a booking made on the platform, or an import), its confirmation, and whether
 it is a demonstration figure. All nullable; a TAR-2 import leaves them empty.
@@ -89,7 +89,7 @@ class CapacityBookingRecord(Base):
     released_at_utc: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    # Migration 0103: a beach contract's staged capacity plan (``domain/beach/capacity.py``).
+    # Migration 0105: a beach contract's staged capacity plan (``domain/beach/capacity.py``).
     #: The contract whose flow the booking serves; NULL: not tied to one contract.
     contract_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     #: The capacity plan's stage the booking fills (``capacity.stages[].key``).

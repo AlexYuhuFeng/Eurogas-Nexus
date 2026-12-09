@@ -1,4 +1,4 @@
-"""A contract's term bank and the documents its terms were read from (migration ``0105``).
+"""A contract's term bank and the documents its terms were read from (migration ``0107``).
 
 ``contract_terms``: one row per revision of one term of one contract
 (``domain/contracts/term_bank``): its type, typed parameters, status (``proposed``,

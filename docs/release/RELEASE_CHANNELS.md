@@ -12,10 +12,8 @@ way, and all spellings come from one parser (`eurogas_nexus.release.versioning`)
 | Where | Spelling of the first 1.0.0 beta |
 | --- | --- |
 | `pyproject.toml` (PEP 440) | `1.0.0b1` |
-| Runtime (`APPLICATION_VERSION`, `/api/runtime/release`), npm, Cargo, Tauri | `1.0.0-beta.1` |
+| Runtime (`APPLICATION_VERSION`, `/api/runtime/release`), npm (`clients/web`) | `1.0.0-beta.1` |
 | What people read: About box, sign-in, `/api/health`, documents, CHANGELOG | `1.0.0-beta` |
-| Linux `.deb` control `Version` (`scripts/release/set_deb_version.py`) | `1.0.0~beta1`, which dpkg sorts before `1.0.0` |
-| Windows NSIS installer | `1.0.0-beta.1` (Tauri's NSIS bundle accepts a SemVer pre-release; an MSI would not, and none is built) |
 
 | Part | Raised when |
 | --- | --- |

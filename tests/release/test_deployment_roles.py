@@ -140,20 +140,10 @@ def test_server_bootstrapper_does_not_install_docker_or_expose_secrets() -> None
     assert '"alembic", "upgrade", "head"' not in lowered  # Compose owns the command.
 
 
-def test_desktop_reads_managed_api_endpoint_without_db_configuration() -> None:
-    rust = read("clients/desktop/src-tauri/src/main.rs")
+def test_web_client_uses_managed_api_endpoint_without_db_configuration() -> None:
+    assert not (ROOT / "clients" / "desktop").exists()
     client = read("clients/web/src/api/client.ts")
-    host = read("clients/web/src/app/host/hostCapabilities.ts")
-
-    assert "read_deployment_config" in rust
-    assert 'join("deployment.json")' in rust
-    assert "hydrateApiBaseUrlFromDesktopDeployment" in client
-    # The managed endpoint is read through the single HostCapabilities boundary, so
-    # the command name and the allowlist live there (Architecture V2 rule 50).
-    assert "tryHostCommand<DesktopDeploymentConfig>" in client
-    assert "HOST_COMMANDS.readDeploymentConfig" in client
-    assert 'readDeploymentConfig: "read_deployment_config"' in host
-    assert "postgresql" not in rust.lower()
+    assert "postgresql://" not in client.lower()
 
 
 def test_release_publishes_runtime_image_and_deployment_bundle() -> None:

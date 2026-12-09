@@ -135,11 +135,6 @@ def machine_surfaces() -> list[dict]:
         },
         {"kind": "json-key", "path": "clients/web/package.json", "key": "version"},
         {"kind": "json-root", "path": "clients/web/package-lock.json"},
-        {"kind": "json-key", "path": "clients/desktop/package.json", "key": "version"},
-        {"kind": "json-root", "path": "clients/desktop/package-lock.json"},
-        {"kind": "json-key", "path": "clients/desktop/src-tauri/tauri.conf.json", "key": "version"},
-        {"kind": "cargo-toml", "path": "clients/desktop/src-tauri/Cargo.toml"},
-        {"kind": "cargo-lock", "path": "clients/desktop/src-tauri/Cargo.lock"},
         {
             "kind": "ts",
             "path": "clients/web/src/app/releaseMetadata.ts",

@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -40,6 +41,10 @@ from eurogas_nexus.domain.market.interest_rates import (
 )
 
 MAX_PAYLOAD_BYTES = 4 * 1024 * 1024
+RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+DEFAULT_MAX_ATTEMPTS = 3
+DEFAULT_BACKOFF_SECONDS = 1.0
+MAX_RETRY_AFTER_SECONDS = 10.0
 PARSERS = {"SONIA": parse_boe_sonia_csv, "ESTR": parse_ecb_estr_csv, "SOFR": parse_nyfed_sofr_json}
 
 
@@ -63,11 +68,46 @@ def source_url(benchmark_id: str, start: date, end: date) -> str:
     )
 
 
-def fetch(client: httpx.Client, benchmark_id: str, start: date, end: date) -> list[RateFixing]:
-    """Fetch and parse one benchmark's fixings."""
+def _retry_delay_seconds(response: httpx.Response | None, attempt: int, backoff: float) -> float:
+    if response is not None:
+        raw = (response.headers.get("Retry-After") or "").strip()
+        try:
+            parsed = float(raw)
+            if parsed > 0:
+                return min(parsed, MAX_RETRY_AFTER_SECONDS)
+        except ValueError:
+            pass
+    return min(backoff * (2 ** (attempt - 1)), MAX_RETRY_AFTER_SECONDS)
 
-    response = client.get(source_url(benchmark_id, start, end))
-    response.raise_for_status()
+
+def fetch(
+    client: httpx.Client,
+    benchmark_id: str,
+    start: date,
+    end: date,
+    *,
+    max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+    backoff_seconds: float = DEFAULT_BACKOFF_SECONDS,
+    sleep=time.sleep,
+) -> list[RateFixing]:
+    """Fetch and parse one benchmark's fixings with bounded retry on transient failures."""
+
+    url = source_url(benchmark_id, start, end)
+    attempts = max(1, int(max_attempts))
+    response: httpx.Response | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            response = client.get(url)
+            if response.status_code in RETRYABLE_STATUS_CODES and attempt < attempts:
+                sleep(_retry_delay_seconds(response, attempt, backoff_seconds))
+                continue
+            response.raise_for_status()
+            break
+        except httpx.TransportError:
+            if attempt >= attempts:
+                raise
+            sleep(_retry_delay_seconds(None, attempt, backoff_seconds))
+    assert response is not None
     if len(response.content) > MAX_PAYLOAD_BYTES:
         raise InterestRateError(f"{benchmark_id} payload exceeds {MAX_PAYLOAD_BYTES} bytes")
     return PARSERS[benchmark_id](response.text)

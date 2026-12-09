@@ -1,6 +1,6 @@
 """Beach delivery records: the seller's nominations and the allocations, and benchmark values.
 
-Migration ``0103_beach_delivery``. The other daily records of a beach contract reuse what the
+Migration ``0105_beach_delivery``. The other daily records of a beach contract reuse what the
 product already holds:
 
 - entry capacity booked per stage: ``capacity_bookings`` (TAR-2), with the contract, the stage,

@@ -22,7 +22,6 @@ EXPECTED_DIRECTORIES = [
     "packages/python-sdk/src/eurogas_nexus_sdk",
     "src/eurogas_nexus/cli",
     "clients/web",
-    "clients/desktop",
     "dist/releases",
     "tests/release",
     "scripts/release",
