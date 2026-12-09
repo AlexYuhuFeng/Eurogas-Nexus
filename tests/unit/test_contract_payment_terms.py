@@ -1,7 +1,7 @@
 """Focused tests for the S2a explicit payment-terms typed foundation.
 
 These tests lock the typed contract of
-``docs/engineering/CONTRACT_PAYMENT_INTEGRATION_PLAN.md`` sections 2.4/2.6/3
+the contract payment integration plan
 without touching persistence, routes or clients: every accepted date shape,
 the explicit per-item flow direction (independent of the cash-flow category),
 the strict canonical JSON roundtrip, evidence preservation, the sanitized

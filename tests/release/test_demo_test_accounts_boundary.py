@@ -81,7 +81,8 @@ def test_parser_forms_and_refusals():
         ("test_admin", "demo.admin", True),
     ]
     json_specs = local_accounts.parse_demo_accounts(
-        '[{"username": "desk_one", "password": "12345678", "as": "demo.trader"}]'
+        '[{"username": "desk_one", "password": "12345678",'  # secret-scan: allow
+        ' "as": "demo.trader"}]'
     )
     assert json_specs[0].template == "demo.trader"
     for bad in ("test_trader:1234", "nobody:12345678", "test_trader:12345678,test_trader:x",

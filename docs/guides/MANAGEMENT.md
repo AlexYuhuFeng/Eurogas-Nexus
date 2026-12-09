@@ -34,8 +34,8 @@ For each material exception, record:
 - the responsible person and the next review point.
 
 Data-source failures belong with the data operator; an access request needs the business
-owner's approval and IT's implementation. The
-[roles and responsibilities](../product/ROLES_AND_RESPONSIBILITIES.md) reference
+owner's approval and IT's implementation.
+[Role authorization](../operations/IDENTITY_AUDIT_GOVERNANCE.md#role-authorization)
 describes that separation.
 
 ## Share a management pack

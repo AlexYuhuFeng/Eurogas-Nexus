@@ -7,7 +7,7 @@ DataSource "End of Day Prices", CME DataMine); no free endpoint exists, and the 
 download this product already reads (the TTF NGP index file) carries no options. A market-data
 team exports the settlements it is entitled to as CSV and imports them here; rows are stored
 under that licence's source family, so entitlement filtering applies as for every other
-licensed price. See ``docs/data/GAS_OPTION_SETTLEMENTS.md``.
+licensed price. See the option-settlement note (docs/DECISIONS.md).
 
 Columns (case-insensitive; spaces, ``/`` and ``-`` read as underscores; extra columns
 ignored)::

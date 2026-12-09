@@ -1,6 +1,6 @@
 """Unit tests for ``summarize_portfolio`` unknown-versus-zero semantics.
 
-Audit item ``UX01-EXPOSURE-001`` (``docs/ux/UI_DEBT_REGISTER.md``): ``GBP 0``
+Audit item ``UX01-EXPOSURE-001``: ``GBP 0``
 summary metrics must not coexist with unavailable placeholder rows, because a
 missing measurement then reads as a measured zero. These tests pin the domain
 boundary between the two:

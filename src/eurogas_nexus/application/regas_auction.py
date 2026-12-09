@@ -1549,10 +1549,17 @@ def _audit(session, *, actor: str, action: str, resource: str, detail: str, now:
                        resource=resource, outcome=outcome, detail=detail[:900], now_utc=now)
 
 
-def _get(session, case_id: str):
+def _get(session, case_id: str, *, for_update: bool = False):
+    """The case, or 404. ``for_update`` takes the row lock a write holds to its commit, so two
+    saves read from one version cannot both pass the version and state checks (audit EN-09):
+    the second waits, then reads the first one's committed row and answers 409."""
+
     from eurogas_nexus.db.models import RegasAuctionCaseRecord
 
-    row = session.get(RegasAuctionCaseRecord, case_id)
+    row = session.get(
+        RegasAuctionCaseRecord, case_id, with_for_update=True if for_update else None,
+        populate_existing=for_update,
+    )
     if row is None:
         raise RegasAuctionCaseError("case_not_found", "no such case in your books", status=404)
     return row
@@ -1627,7 +1634,7 @@ def update_case(session, caller, case_id: str, values: dict[str, Any], *, versio
                 now: datetime | None = None) -> dict[str, Any]:
     now = _aware(now) or datetime.now(UTC)
     actor = actor_of(caller)
-    row = _get(session, case_id)
+    row = _get(session, case_id, for_update=True)
     if row.state != "open":
         raise RegasAuctionCaseError("case_closed", "the case is closed", status=409)
     if row.version != version:
@@ -1774,7 +1781,7 @@ def close_case(session, caller, case_id: str, *, outcome: str, note: str,
         raise RegasAuctionCaseError("outcome_invalid", "a case closes won, lost or lapsed")
     if len((note or "").strip()) < 3:
         raise RegasAuctionCaseError("note_required", "say in a few words how it ended")
-    row = _get(session, case_id)
+    row = _get(session, case_id, for_update=True)
     if row.state != "open":
         raise RegasAuctionCaseError("case_closed", "the case is already closed", status=409)
     if outcome == "won":

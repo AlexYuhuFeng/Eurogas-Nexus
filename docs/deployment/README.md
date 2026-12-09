@@ -23,4 +23,4 @@ Installation, device-role isolation, provider credential configuration, and cust
 
 - [Install on Windows](../release/INSTALL_WINDOWS.md) · [Install on Linux](../release/INSTALL_LINUX.md)
 - [Server Configuration Template](../../deploy/runtime/env.server.example) · [Linux Runtime README](../../deploy/runtime/README-EN.md)
-- [Live PostgreSQL Policy](../operations/LIVE_POSTGRESQL.md) · [Database Upgrade](../operations/DATABASE_UPGRADE.md)
+- [Database Upgrade](../operations/DATABASE_UPGRADE.md)

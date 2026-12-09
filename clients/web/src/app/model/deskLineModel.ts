@@ -10,7 +10,7 @@
  *
  * Pure: takes the Today read and the board's choice; says "no source" rather than a zero.
  */
-import type { DeskTodayDTO, TodayBookRowDTO, TodayKeyFiguresRowDTO } from "../../api/types/portfolio.ts";
+import type { DeskTodayDTO, TodayBookRowDTO, TodayBreachedLimitDTO, TodayKeyFiguresRowDTO } from "../../api/types/portfolio.ts";
 
 /** The chosen contract's nets, read live (not a snapshot taken at the click). */
 export interface DeskSelectionNets {
@@ -52,8 +52,15 @@ export interface DeskLineFigure {
 
 export interface DeskLine {
   pnl: DeskLineFigure[];
-  /** The tightest limit, labelled by what the server says it is (a credit line or a mandate). */
-  mandate: (DeskLineFigure & { name: string; kind: "credit" | "mandate"; limitKind: string; valuedAt: string | null; breach: boolean; breaches: number }) | null;
+  /**
+   * The tightest limit, labelled by what the server says it is (a credit line or a mandate); a
+   * limit in breach takes its place, named by itself with its own reason and its own percentage
+   * (none for a mandate breached by its scope): the breach wording, name and percentage always
+   * describe one limit (audit EN-15). `breaches` counts every limit in breach; when the limit
+   * shown is not in breach (an older server that does not name the breached one), the line
+   * says that count on its own.
+   */
+  mandate: (DeskLineFigure & { name: string; kind: "credit" | "mandate"; limitKind: string; valuedAt: string | null; breach: boolean; breaches: number; status: string; reasons: TodayBreachedLimitDTO["breach_notes"] }) | null;
   position: (DeskLineFigure & { contract: string; selected: boolean; hubs: { hub: string; value: number | null; unit: string | null }[] }) | null;
 }
 
@@ -95,26 +102,71 @@ export function deskLine(
   }
   const keys = keyFigures(today);
   const limit = keys?.tightest_limit ?? null;
-  const mandate = limit
-    ? {
-        name: limit.name,
-        kind: limit.kind === "credit" ? ("credit" as const) : ("mandate" as const),
-        // An older server that does not say what the limit is: "limit", never a guess (item 17).
-        limitKind: limit.limit_kind ?? "limit",
-        valuedAt: limit.valued_at ?? null,
-        value: limit.utilisation_pct,
-        unit: "%",
-        breach: limit.status === "breach" || limit.status === "expired" || limitsBreached(limit.counts) > 0,
-        breaches: limitsBreached(limit.counts),
-        simulated: Boolean(limit.simulated),
-      }
-    : null;
+  const inBreach = (status: string | undefined) => status === "breach" || status === "expired";
+  // The largest use, unless another limit is in breach: then that limit, by its own name.
+  const other = limit && !inBreach(limit.status) ? (limit.breached ?? []).find((item) => inBreach(item.status)) : undefined;
+  const mandate = !limit
+    ? null
+    : other
+      ? {
+          name: other.name,
+          kind: other.kind === "credit" ? ("credit" as const) : ("mandate" as const),
+          limitKind: other.limit_kind ?? "limit",
+          valuedAt: null,
+          value: other.utilisation_pct ?? null,
+          unit: "%",
+          breach: true,
+          breaches: limitsBreached(limit.counts),
+          status: other.status,
+          reasons: other.breach_notes ?? [],
+          // A credit line valued at simulated marks says so wherever it is shown.
+          simulated: Boolean(other.simulated),
+        }
+      : {
+          name: limit.name,
+          kind: limit.kind === "credit" ? ("credit" as const) : ("mandate" as const),
+          // An older server that does not say what the limit is: "limit", never a guess (item 17).
+          limitKind: limit.limit_kind ?? "limit",
+          valuedAt: limit.valued_at ?? null,
+          value: limit.utilisation_pct,
+          unit: "%",
+          breach: inBreach(limit.status),
+          breaches: limitsBreached(limit.counts),
+          status: limit.status,
+          // By id: two limits can share a display name.
+          reasons: (limit.breached ?? []).find((item) => item.kind === limit.kind && item.id !== null && item.id === limit.why?.id)?.breach_notes ?? [],
+          simulated: Boolean(limit.simulated),
+        };
   let position: DeskLine["position"] = null;
   if (selection?.contract) {
     const hubs = selection.nets.filter((item) => item.net !== null).map((item) => ({ hub: item.hub, value: item.net, unit: item.unit }));
     position = { contract: selection.contract, value: hubs.length ? hubs[0].value : null, unit: hubs[0]?.unit ?? null, selected: selection.selected ?? true, hubs };
   }
   return { pnl: [...byUnit.values()], mandate, position };
+}
+
+/**
+ * What the limit item says beside its label, all of one limit (audit EN-15): its percentage
+ * only when it has one, the reason it is in breach (expired, or the first declared breach), and
+ * the count of limits in breach: "N breaches" with a breached limit shown, or on its own ("1
+ * limit in breach") when the limit shown is only the largest use. Pure.
+ */
+export function deskLimitParts(mandate: DeskLine["mandate"]): {
+  pct: number | null;
+  reason: { kind: "expired" } | { kind: "note"; note: TodayBreachedLimitDTO["breach_notes"][number] } | null;
+  count: { key: "deskline.breaches" | "deskline.limits_in_breach"; count: number } | null;
+} {
+  if (!mandate) return { pct: null, reason: null, count: null };
+  const pct = mandate.value === null || mandate.value === undefined ? null : mandate.value;
+  let reason: ReturnType<typeof deskLimitParts>["reason"] = null;
+  if (mandate.breach) {
+    if (mandate.status === "expired") reason = { kind: "expired" };
+    else if (mandate.reasons.length > 0) reason = { kind: "note", note: mandate.reasons[0] };
+  }
+  const count = mandate.breach
+    ? mandate.breaches > 1 ? { key: "deskline.breaches" as const, count: mandate.breaches } : null
+    : mandate.breaches > 0 ? { key: "deskline.limits_in_breach" as const, count: mandate.breaches } : null;
+  return { pct, reason, count };
 }
 
 /** How long a read may run before the desk line says it is not available (review round 3, A3). */

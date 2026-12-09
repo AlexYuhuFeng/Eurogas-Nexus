@@ -100,7 +100,7 @@ session.
 ADMIN only (route permission registry: `/api/access/users*` ADMIN; the handler re-checks
 `identity.manage`); creating an account, changing roles or data scopes, issuing a service key,
 resetting a password or a second factor need a second administrator in trial and release
-(dual control, [SECURITY_REVIEW_REMEDIATION_2026-11.md](SECURITY_REVIEW_REMEDIATION_2026-11.md)); a job function or work mode never grants it; nobody changes their own
+(dual control, `api/dual_control.py`); a job function or work mode never grants it; nobody changes their own
 roles or data scopes; the last active administrator (an ACTIVE USER principal holding ADMIN)
 cannot be disabled, locked, demoted or deleted (`409 last_administrator`, audited as a denial);
 delete only for a person with no audit history, API key, session or sign-in (`409

@@ -97,15 +97,6 @@ def test_no_file_fallback_allows_development() -> None:
     _no_file_fallback_in_trial_or_release("test")
 
 
-# --- docs existence ----------------------------------------------------------
-
-def test_live_postgresql_doc_exists() -> None:
-    assert (ROOT / "docs" / "operations" / "LIVE_POSTGRESQL.md").is_file()
-
-
-def test_db_runtime_hardening_doc_exists() -> None:
-    assert (ROOT / "docs" / "operations" / "DB_RUNTIME_HARDENING.md").is_file()
-
 # --- validation script -------------------------------------------------------
 
 def test_validation_script_exists_and_is_executable() -> None:

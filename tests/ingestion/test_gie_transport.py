@@ -214,7 +214,7 @@ def _never_called_handler(calls: list) -> object:
     [
         ("agsi", "http://agsi.gie.eu/api"),
         ("agsi", "https://agsi.gie.eu:8443/api"),
-        ("agsi", "https://user:supersecret@agsi.gie.eu/api"),
+        ("agsi", "https://user:supersecret@agsi.gie.eu/api"),  # secret-scan: allow
         ("agsi", "https://agsi.gie.eu/data/EU"),
         ("agsi", "https://agsi.gie.eu/api?type=eu"),
         ("agsi", "https://alsi.gie.eu/api"),

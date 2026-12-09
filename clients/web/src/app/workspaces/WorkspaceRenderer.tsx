@@ -48,7 +48,7 @@ export function WorkspaceRenderer({ controller }: WorkspaceRendererProps) {
   const activePrimaryWorkspace = primaryWorkspaceForPage(activeWorkspace);
   // Header composition is read from the Architecture V2 workspace-pattern
   // registry instead of a local list of primary ids, so the composition rule has
-  // exactly one owner (docs/engineering/Architecture-V2/W1-02_*.md).
+  // exactly one owner.
   const usesConsolidatedHeader = headerModeForPage(activeWorkspace) === "consolidated";
   // A page in a mode shows the mode's task row; a utility page (help, settings, administration)
   // keeps its own pages as tabs. Research names Spreads, Cargo & netback and Reports in the URL

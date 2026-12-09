@@ -3,17 +3,14 @@
     "adhocTime": 2
   },
   "src/app/answer/lookups.ts": {
-    "adhocTime": 2
-  },
-  "src/app/answer/units.ts": {
     "adhocTime": 1
-  },
-  "src/app/hooks/useGlossaryExplorer.ts": {
-    "browserLocaleNumber": 1
   },
   "src/app/mapSituation.ts": {
     "adhocTime": 5,
     "browserLocaleNumber": 1
+  },
+  "src/app/model/cargoBoardModel.ts": {
+    "intlDateTime": 1
   },
   "src/app/model/decisionDeadline.ts": {
     "adhocTime": 1
@@ -24,38 +21,35 @@
   "src/app/model/evidencePresentation.ts": {
     "adhocTime": 2
   },
+  "src/app/model/operationsModel.ts": {
+    "intlDateTime": 1
+  },
+  "src/app/model/planningPrefill.ts": {
+    "intlDateTime": 2
+  },
   "src/app/model/recordCount.ts": {
     "browserLocaleNumber": 1
+  },
+  "src/app/model/regasAuctionModel.ts": {
+    "intlDateTime": 1
   },
   "src/app/model/todayModel.ts": {
     "adhocTime": 3
   },
-  "src/components/AccessCenter.tsx": {
-    "browserLocaleNumber": 1
-  },
-  "src/components/AccessUsers.tsx": {
-    "browserLocaleNumber": 1
-  },
   "src/components/AnswerBar.tsx": {
-    "adhocTime": 1
-  },
-  "src/components/BreakingTicker.tsx": {
     "adhocTime": 1
   },
   "src/components/CapacityWorkspace.tsx": {
     "browserLocaleNumber": 1
   },
   "src/components/ContractWorkbench.tsx": {
-    "browserLocaleNumber": 2
+    "browserLocaleNumber": 1
   },
   "src/components/DailyBalancePanel.tsx": {
     "browserLocaleNumber": 1
   },
-  "src/components/DecisionWorkspace.tsx": {
-    "browserLocaleNumber": 4
-  },
   "src/components/GasNetworkMap.tsx": {
-    "browserLocaleNumber": 8
+    "browserLocaleNumber": 2
   },
   "src/components/MapBookPanel.tsx": {
     "adhocTime": 2,
@@ -71,8 +65,8 @@
     "browserLocaleNumber": 1
   },
   "src/components/NetworkWorkspace.tsx": {
-    "adhocTime": 2,
-    "browserLocaleNumber": 2
+    "adhocTime": 1,
+    "browserLocaleNumber": 1
   },
   "src/components/PortfolioWorkspace.tsx": {
     "browserLocaleNumber": 4
@@ -80,14 +74,14 @@
   "src/components/ReferenceNetworkCatalogue.tsx": {
     "browserLocaleNumber": 1
   },
-  "src/components/ResourcePoolPathOverlay.tsx": {
-    "browserLocaleNumber": 2
-  },
   "src/components/ReviewWorkspace.tsx": {
     "browserLocaleNumber": 1
   },
   "src/components/SourceCenter.tsx": {
     "browserLocaleNumber": 1
+  },
+  "src/components/WorkspaceTopBar.tsx": {
+    "intlDateTime": 1
   },
   "src/components/decision/DayBoardPanel.tsx": {
     "browserLocaleNumber": 2
@@ -103,5 +97,8 @@
   },
   "src/components/ui/charts/sparklineModel.ts": {
     "adhocTime": 3
+  },
+  "src/components/ui/countdownModel.ts": {
+    "intlDateTime": 2
   }
 }

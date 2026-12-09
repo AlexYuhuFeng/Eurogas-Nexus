@@ -4,7 +4,7 @@ Three additive read/write surfaces under the stable ``/api`` prefix:
 
 - ``GET /api/data-products`` - the declared Data Product catalogue with the
   per-principal entitlement verdict and the freshness/provenance summary a
-  business user may see (``07_DATA_PLATFORM.md`` section 3). It never returns
+  business user may see. It never returns
   API keys, secret values, scheduler internals or retry traces; those belong to
   the operator posture in section 4, already served by the Source Center.
 - ``POST /api/analysis-snapshots`` - record an Analysis Snapshot from the
@@ -87,7 +87,7 @@ def create_analysis_snapshot(body: AnalysisSnapshotCreateRequest, request: Reque
 
     Returns:
         Enveloped descriptor payload, including ``snapshot_id`` and
-        ``content_hash``. Every ``07_DATA_PLATFORM.md`` section 6 field is either
+        ``content_hash``. Every V2 data-platform design field is either
         resolved from runtime data or explicitly marked unavailable.
 
     Raises:

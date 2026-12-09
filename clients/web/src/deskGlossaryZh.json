@@ -1,0 +1,25 @@
+{
+  "about": "The desk's Chinese terms. Every Chinese interface string (zh.json) and every Chinese string the server produces uses them: each 'avoid' pattern (a regular expression) must not occur. Checked by clients/web/tests/zhGlossary.test.ts and tests/contract/test_zh_glossary.py.",
+  "terms": [
+    { "en": "cargo (LNG cargo)", "zh": "船货 / LNG 船货", "avoid": ["货物", "货船"], "why": "货物 is goods in general and 货船 a cargo ship; an LNG cargo is 船货." },
+    { "en": "cost at the ship's rail (delivered cost)", "zh": "卸港到岸成本", "avoid": ["船舷成本"] },
+    { "en": "send-out", "zh": "外输", "avoid": ["(?<!再)气化外输"], "why": "Send-out after regasification is 外输 (再气化外输 where both are meant)." },
+    { "en": "regasification, regas slot", "zh": "再气化, 再气化窗口", "avoid": ["(?<![再液汽])气化"], "why": "气化 alone is gasification; LNG is regasified (再气化)." },
+    { "en": "regas tariff", "zh": "再气化费", "avoid": ["再气化费率"] },
+    { "en": "boil-off, boil-off rate", "zh": "蒸发气（BOG）, BOG 率, BOG 损耗", "avoid": ["蒸发损耗", "蒸发率"] },
+    { "en": "gas day", "zh": "燃气日", "avoid": ["(?<![燃然储])气日", "气体日", "天然气日"] },
+    { "en": "Henry Hub", "zh": "Henry Hub", "avoid": ["亨利港", "亨利中心", "亨利枢纽"], "why": "Henry Hub is a name and stays in Latin; 亨利港 reads as a port." },
+    { "en": "P&L, PnL", "zh": "损益", "avoid": ["盈亏(?!平衡)", "PnL", "P&L"], "why": "盈亏平衡 (break-even) is a different term and stays." },
+    { "en": "credit line", "zh": "信用额度", "avoid": ["授信"] },
+    { "en": "entry / exit capacity", "zh": "入口容量 / 出口容量", "avoid": ["入口能力", "出口能力", "进出容量"] },
+    { "en": "storage injection / withdrawal", "zh": "注气 / 采气", "avoid": ["储气注入", "储气采出"] },
+    { "en": "therm (th), pence per therm (p/th)", "zh": "色姆, 便士/色姆", "avoid": ["撇姆", "撒姆"], "why": "Chinese market reports print NBP prices as 便士/色姆; one spelling throughout." },
+    { "en": "desk (trading desk)", "zh": "交易台", "avoid": ["桌面标准"], "why": "桌面 is a computer desktop; the trading desk is 交易台." }
+  ],
+  "not_checkable": {
+    "nomination 提名 (not 申报)": "申报 is also the right word for declaring or reporting (AIS-declared destination, REMIT reporting), so a pattern cannot tell a nomination apart.",
+    "mandate 交易授权 (not 授权 alone)": "授权 alone is also the right word for a data licence or a permission.",
+    "hub 枢纽 (not 中心)": "中心 is the right word for every other centre (alert centre); only 亨利中心 is checked.",
+    "withdrawal 采气 (not 提取)": "提取 is also the right word for offtake and extraction."
+  }
+}

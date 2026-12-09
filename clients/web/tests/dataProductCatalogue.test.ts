@@ -1,7 +1,7 @@
 /**
  * Data Product catalogue reading tests (Architecture V2 Wave 4, client half).
  *
- * `07_DATA_PLATFORM.md` section 3 states the catalogue's honesty rules as contract: a product
+ * the V2 data-platform design states the catalogue's honesty rules as contract: a product
  * the caller is not entitled to is reported restricted with **no provenance block** - never
  * omitted and never rendered as a measured zero - and a deployment without a runtime database
  * reports `UNKNOWN` freshness rather than inventing one. The client had no consumer for the

@@ -8,7 +8,7 @@ is blocked outside development/test and requires the same explicit UAT-fixture
 acknowledgement as the simulated-data seed.
 
 Architecture V2 separates platform administration from commercial-data access
-(``docs/engineering/Architecture-V2/06_IDENTITY_ACCESS_CONTROL_PLANE.md``
+(the V2 identity and access design
 section 7), so the UAT operator holds two overlapping functional assignments:
 ``ADMIN`` for the control plane it exercises and ``ANALYST`` for the market,
 portfolio and decision flows the browser workflow validates. A single ADMIN

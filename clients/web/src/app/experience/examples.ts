@@ -182,7 +182,7 @@ export function examplePositionLadder(now: Date = new Date()): PositionLadderDTO
   const sum = (key: "physical_mwh" | "financial_mwh" | "net_mwh") => rows.reduce((total, item) => total + item[key], 0);
   return {
     rows,
-    totals: { physical_mwh: sum("physical_mwh"), financial_mwh: sum("financial_mwh"), net_mwh: sum("net_mwh") },
+    totals: { physical_mwh: sum("physical_mwh"), financial_mwh: sum("financial_mwh") },
     mark_to_market: null,
     unpriced_rows: 0,
     var_95_1d: null,

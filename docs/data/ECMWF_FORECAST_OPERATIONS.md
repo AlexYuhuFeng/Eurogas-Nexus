@@ -386,5 +386,5 @@ production-ready.
 
 ## Related documents
 
-- [ECMWF open-data source contract](ECMWF_OPEN_DATA_SOURCE_CONTRACT.md)
-- [ECMWF forecast persistence](ECMWF_FORECAST_PERSISTENCE.md)
+- ECMWF open-data source contract
+- ECMWF forecast persistence

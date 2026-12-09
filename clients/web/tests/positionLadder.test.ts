@@ -23,8 +23,8 @@ test("months come in delivery order with their net", () => {
 });
 
 test("hedge ratio and bar widths", () => {
-  assert.equal(overallHedgeRatio({ totals: { physical_mwh: 548_000, financial_mwh: -180_000, net_mwh: 368_000 } }), 180_000 / 548_000);
-  assert.equal(overallHedgeRatio({ totals: { physical_mwh: 0, financial_mwh: 10, net_mwh: 10 } }), null);
+  assert.equal(overallHedgeRatio({ totals: { physical_mwh: 548_000, financial_mwh: -180_000 } }), 180_000 / 548_000);
+  assert.equal(overallHedgeRatio({ totals: { physical_mwh: 0, financial_mwh: 10 } }), null);
   assert.equal(barShare(310_000, rows), 1);
   assert.equal(barShare(-62_000, rows), 0.2);
 });

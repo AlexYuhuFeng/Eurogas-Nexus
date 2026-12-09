@@ -821,7 +821,7 @@ def build_map_situation(
 def _confirmed_cargoes(
     confirmations: list[Any], held: list[dict[str, Any]], locator: Any, now: datetime
 ) -> list[dict[str, Any]]:
-    """Cargo confirmations (CONTRACT_TYPES.md) the vessel feed does not hold yet, as expected
+    """Cargo confirmations the vessel feed does not hold yet, as expected
     cargoes: the terminal is the destination and the delivery window's first day the ETA.
 
     A confirmation whose vessel is already in the feed (``lng_cargo_id``) is drawn there, not

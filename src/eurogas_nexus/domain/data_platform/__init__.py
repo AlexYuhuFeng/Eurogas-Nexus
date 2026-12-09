@@ -6,7 +6,7 @@ descriptor contract. It is pure Python - no web framework, no ORM, no network -
 so both the API delivery layer and the repositories can consume it without a
 circular dependency.
 
-Authority: ``docs/engineering/Architecture-V2/07_DATA_PLATFORM.md`` sections 2,
+Authority: the V2 data-platform design,
 3 and 6.
 """
 

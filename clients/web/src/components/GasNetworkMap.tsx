@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 // maplibre-gl v6 is ESM-only and has no default export: every symbol the map uses is imported by
 // name. (The upgrade from v5 to v6.10.0 is a security fix - see the package note in
-// `clients/web/package.json` and `docs/operations/VALIDATION.md`.)
+// `clients/web/package.json`.)
 import {
   AttributionControl,
   Map as MapLibreMap,
@@ -45,7 +45,7 @@ import {
   muteVectorBasemap,
   transformCoordinate,
 } from "@/app/mapTileProviders";
-import type { RouteGeometryState } from "@/components/ResourcePoolPathOverlay";
+import type { RouteGeometryState } from "@/app/resourcePoolMapPaths";
 import { FACILITY_ICON, drawFacilityIcon, drawVesselIcon, vesselIconId } from "@/app/mapIcons";
 import { hubDeskName, labelFeatures, mapLabels, type MapLabel } from "@/app/mapLabels";
 import { basemapNameExpression } from "@/app/basemapLabels";

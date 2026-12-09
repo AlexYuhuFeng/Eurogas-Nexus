@@ -5,23 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-TERMINOLOGY_DOC = ROOT / "docs" / "architecture" / "TERMINOLOGY.md"
 CLEANUP_SCRIPT = ROOT / "scripts" / "ops" / "apply_terminology_cleanup.py"
 ROUTE_COST = ROOT / "src" / "eurogas_nexus" / "api" / "routes" / "public" / "route_cost.py"
 APP_TSX = ROOT / "clients" / "web" / "src" / "App.tsx"
 LEGACY_FIELD = "research" + "_only"
 COMPATIBILITY_LINE = f'            "{LEGACY_FIELD}": True,'
 BUSINESS_DATA_LINE = f'                "{LEGACY_FIELD}": True,'
-
-
-def test_canonical_product_positioning_is_documented() -> None:
-    text = TERMINOLOGY_DOC.read_text(encoding="utf-8-sig")
-    assert (
-        "Eurogas Nexus is a European natural gas market intelligence, optimization, "
-        "and decision-support platform."
-    ) in text
-    assert "human_review_required" in text
-    assert "temporarily retains `meta.research_only`" in text
 
 
 def test_cleanup_verifier_covers_backend_and_frontend_payload_surfaces() -> None:

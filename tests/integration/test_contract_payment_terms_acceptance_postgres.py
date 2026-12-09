@@ -1,6 +1,6 @@
 """Authenticated payment-term HTTP acceptance over the disposable PostgreSQL store.
 
-`docs/engineering/CONTRACT_PAYMENT_INTEGRATION_PLAN.md` acceptance section:
+the contract payment integration plan acceptance section:
 `tests/integration/test_route_cost_contract_payment_terms.py` proves the
 set/preserve/clear semantics against a throw-away SQLite fixture; this module
 drives the same governed write and verified-read surfaces over the *real*

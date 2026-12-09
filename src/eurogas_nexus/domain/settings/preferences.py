@@ -76,7 +76,7 @@ PREFERENCE_VOCABULARY: dict[str, tuple[str, ...]] = {
     # term or a limit is never replaced by these; conversion is server-side and named.
     "reporting_currency": REPORTING_CURRENCIES,
     "energy_unit": ENERGY_UNITS,
-    # The situational strip under the top bar (docs/product/ROLE_FIRST_REDESIGN.md, section 5):
+    # The situational strip under the top bar:
     # an unplanned outage qualifies at or above either size; a price move at or above the share.
     "strip_outage_gwh_d": ("25", "50", "100", "200", "500"),
     "strip_outage_share_pct": ("25", "50", "75"),

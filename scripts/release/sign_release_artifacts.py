@@ -12,7 +12,7 @@ Policy enforced here:
   otherwise ``checksum_attestation_baseline`` (Linux repository signing is not
   claimed).
 * Tauri updater signing is a separate trust mechanism and is intentionally
-  not implemented in this release (see docs/release/UPDATE_POLICY.md).
+  not implemented in this release.
 """
 
 from __future__ import annotations

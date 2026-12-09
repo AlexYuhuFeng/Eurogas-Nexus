@@ -2,9 +2,7 @@
 
 Read-only coherent read models under ``/api/projections/...``. They exist so a
 client renders one application-layer payload instead of reconstructing critical
-commercial state from many low-level endpoints with mixed timestamps
-(``02_ARCHITECTURE_CONSTITUTION.md`` rules 34-35,
-``03_TARGET_PLATFORM_ARCHITECTURE.md`` section 4).
+commercial state from many low-level endpoints with mixed timestamps.
 
 - ``GET /api/projections/market-context`` - MarketContext.
 - ``GET /api/projections/portfolio-snapshot`` - PortfolioSnapshot.

@@ -138,8 +138,7 @@ export function compositionHasCommercialAccess(
 
 /**
  * Capabilities that make the control-plane surface meaningful. Architecture V2
- * separates administration from the business workspace
- * (`06_IDENTITY_ACCESS_CONTROL_PLANE.md` section 8): an identity that can only
+ * separates administration from the business workspace: an identity that can only
  * *read* source or runtime status keeps those indicators in the business shell
  * but does not get the provider/credential/runtime administration surface.
  */

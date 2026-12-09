@@ -5,7 +5,7 @@ these two helpers, so the shape a client renders is declared in exactly one
 place:
 
 ``{"data": {...}, "meta": {...}}``
-    The repository's public envelope convention (``docs/api/API_CONVENTIONS.md``).
+    The repository's public envelope convention.
     ``meta`` always carries ``research_only``, ``human_review_required``,
     ``source_references``, ``warnings`` - plus the projection's ``as_of_utc``,
     ``time_basis``, ``projection`` identity and the canonical tables read.

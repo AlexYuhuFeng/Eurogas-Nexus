@@ -40,6 +40,9 @@ python3 -c "import secrets;print(secrets.token_urlsafe(18))"          # password
 python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"  # secret key
 DEMO_GIT_SHA=$(git rev-parse HEAD) DEMO_GIT_REF=$(git rev-parse --abbrev-ref HEAD) \
   docker compose up -d --build
+# Optional: run with TimescaleDB Community Edition hypertable compression (docs/deployment/TIMESCALEDB.md):
+# DEMO_GIT_SHA=$(git rev-parse HEAD) DEMO_GIT_REF=$(git rev-parse --abbrev-ref HEAD) \
+#   docker compose -f compose.yaml -f compose.timescale.yaml up -d --build
 ```
 
 Windows (PowerShell, Docker Desktop running):
@@ -131,7 +134,8 @@ Planted prompt cases (CET/CEST, while the feed quotes), so a test session of any
 | `DEMO_DATABASE_URL` | An external PostgreSQL instead of the stack's own | no |
 | `EUROGAS_NEXUS_DB_SSL_ROOT_CERT` | CA for `sslmode=verify-full` (PEM text or a path in the container) | no |
 | `EUROGAS_NEXUS_DEMO_RESET_TOKEN` | Change it to re-seed the demo on the next start | no |
-| `EUROGAS_NEXUS_LLM_API_KEY` | Model key; turns AI on | no |
+| `EUROGAS_NEXUS_TIMESCALE` | Optional TimescaleDB CE mode (`off` default; `require` with `compose.timescale.yaml`; see [TIMESCALEDB.md](TIMESCALEDB.md)) | no |
+| `EUROGAS_NEXUS_LLM_API_KEY`, `DEEPSEEK_API_KEY` | Model key; turns AI on (`EUROGAS_NEXUS_LLM_BASE_URL`, `EUROGAS_NEXUS_LLM_MODEL`, `EUROGAS_NEXUS_LLM_PROVIDER_NAME` may also be overridden) | no |
 | `GIE_API_KEY`, `EIA_API_KEY`, `ENTSOE_SECURITY_TOKEN` | Public-source keys; any one turns live refresh on | no |
 | `EUROGAS_NEXUS_DEMO_LIVE_SOURCES` | `auto` (on when a key is set), `on`, `off` | no |
 | `EUROGAS_NEXUS_DEMO_CATCH_UP_MAX_DAYS`, `EUROGAS_NEXUS_DEMO_REFRESH_HOURS` | Catch-up bound (45 days) and refresh interval (6 h) | no |
@@ -164,20 +168,22 @@ frees its place at once). An override set on the server earlier (60) can be remo
 In the panel titled **Tester sign-in**, type a user name and the tester
 password:
 
-| User name | Role | Job functions | Shows |
+<!-- generated:demo-testers:begin (scripts/docs/generate_doc_tables.py; do not edit) -->
+| User name | Role | Shown as | Shows |
 |---|---|---|---|
-| `tester` | ADMIN, ANALYST, OPERATOR, RESEARCHER, REVIEWER | all | everything |
-| `demo.trader` | ANALYST | Trader 1 (European gas & LNG desk) | desk, deals, European pipe & LNG books |
-| `demo.nl.trader` | ANALYST | Trader 2 (European gas & LNG desk) | desk, deals, European pipe & LNG books |
-| `demo.analyst` | RESEARCHER | HQ business analyst, quant researcher | research, spreads, models, reports (read/compute-only; no deal/contract writes) |
+| `tester` | ADMIN, ANALYST, OPERATOR, RESEARCHER, REVIEWER | Tester (all roles) | everything |
+| `demo.trader` | ANALYST | Trader 1 (European Gas & LNG) | desk, deals, European pipe & LNG books |
+| `demo.nl.trader` | ANALYST | Trader 2 (European Gas & LNG) | desk, deals, European pipe & LNG books |
+| `demo.analyst` | RESEARCHER | Analyst / quant | research, spreads, models, reports (read/compute-only; no deal/contract writes) |
 | `demo.risk` | REVIEWER | Risk manager | limits, review; can change credit lines |
-| `demo.manager` | RESEARCHER, REVIEWER | Trader lead, management, reviewer | overview, review, what-if scenarios, all books (no deal/contract writes) |
-| `demo.finance` | VIEWER | Finance and settlement | read-only book views |
-| `demo.compliance` | REVIEWER | Legal and compliance | review, decision record, read-only audit log (`PERM:audit.read`); cannot change credit lines |
-| `demo.ops` | OPERATOR | Data operator | Source centre, ingestion runs |
+| `demo.manager` | RESEARCHER, REVIEWER | Trader lead / Management | overview, review, what-if scenarios, all books (no deal/contract writes) |
+| `demo.finance` | VIEWER | Finance | read-only book views |
+| `demo.compliance` | REVIEWER | Compliance | review, decision record, read-only audit log (`PERM:audit.read`); cannot change credit lines |
+| `demo.ops` | OPERATOR | Data operations | Source centre, ingestion runs |
 | `demo.originator` | ANALYST | Originator | deals: evaluate, routes and cargo bids, contracts |
-| `demo.operations` | SCHEDULER | Operations (deliveries, scheduling) | delivery, nomination/storage planning (`scheduling.optimize`), outages; records nomination and terminal-step status (nothing is sent) |
+| `demo.operations` | SCHEDULER | Scheduler | delivery, nomination/storage planning (`scheduling.optimize`), outages; records nomination and terminal-step status (nothing is sent) |
 | `demo.admin` | ADMIN | Platform administrator | users, keys, audit; no commercial data, by design |
+<!-- generated:demo-testers:end -->
 
 Every feature works, writes included (contracts, scenarios, optimisation, reviews, limits,
 the Source centre, administration, AI with a model key, live data with keys). Never
@@ -203,17 +209,19 @@ below, commented out):
 EUROGAS_NEXUS_DEMO_TEST_ACCOUNTS=test_trader:12345678,test_nl_trader:12345678,test_analyst:12345678,test_risk:12345678,test_manager:12345678,test_finance:12345678,test_compliance:12345678,test_ops:12345678,test_admin:12345678:admin
 ```
 
+<!-- generated:demo-test-accounts:begin (scripts/docs/generate_doc_tables.py; do not edit) -->
 | Name | Copies | Role |
 |---|---|---|
-| `test_trader` | `demo.trader` | ANALYST, Trader 1 (European Gas & LNG) |
-| `test_nl_trader` | `demo.nl.trader` | ANALYST, Trader 2 (European Gas & LNG) |
+| `test_trader` | `demo.trader` | ANALYST |
+| `test_nl_trader` | `demo.nl.trader` | ANALYST |
 | `test_analyst` | `demo.analyst` | RESEARCHER |
-| `test_risk` | `demo.risk` | REVIEWER, Risk manager |
+| `test_risk` | `demo.risk` | REVIEWER |
 | `test_manager` | `demo.manager` | RESEARCHER, REVIEWER |
 | `test_finance` | `demo.finance` | VIEWER |
-| `test_compliance` | `demo.compliance` | REVIEWER (+ `PERM:audit.read`) |
+| `test_compliance` | `demo.compliance` | REVIEWER |
 | `test_ops` | `demo.ops` | OPERATOR |
 | `test_admin` | `demo.admin` | ADMIN (only because the entry says `:admin`) |
+<!-- generated:demo-test-accounts:end -->
 
 They are local accounts created at start-up through the product's own local-account code
 (re-applied on a reset, their password restored at every start, disabled when removed from

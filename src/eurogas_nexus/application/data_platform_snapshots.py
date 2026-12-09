@@ -1,7 +1,7 @@
 """Analysis Snapshot application service (Architecture V2 Wave 4).
 
 Builds a persisted Analysis Snapshot descriptor from the data that actually
-exists at creation time (``07_DATA_PLATFORM.md`` section 6). The rules this
+exists at creation time. The rules this
 service enforces:
 
 1. **Measure, never fabricate.** Every version reference is derived from a real
@@ -12,7 +12,7 @@ service enforces:
 2. **The schema accepts the value later.** Fields are stored individually, so
    the day a producer appears the column is filled without a shape change.
 3. **The Active Context is first-class.** The context the snapshot was taken in
-   is persisted with the descriptor (``02_ARCHITECTURE_CONSTITUTION.md`` rule 31).
+   is persisted with the descriptor.
 4. **Entitlement context is recorded, not inferred later.** Which families the
    creating principal held is part of the descriptor, so a reader can tell
    whether a restricted source could have contributed.
@@ -50,7 +50,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only, keeps the API import DB-fre
 
 #: Time basis recorded on every snapshot created today. Market and physical
 #: products are gas-day based; the descriptor states it explicitly so a reader
-#: never has to guess (``docs/architecture/UI_CONTENT_STANDARDS.md`` time basis).
+#: never has to guess.
 DEFAULT_TIME_BASIS = "gas_day"
 
 _UNAVAILABLE_REASON_NO_DB = "RUNTIME_DATABASE_NOT_CONFIGURED"

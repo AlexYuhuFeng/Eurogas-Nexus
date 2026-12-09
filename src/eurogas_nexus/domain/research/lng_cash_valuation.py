@@ -29,8 +29,7 @@ Shared definitions (single implementation, re-exported here for compatibility):
 - ``LngCashValuationError`` is the shared ``CashValuationError``, so callers
   catch one refusal type with the same stable UPPER_SNAKE codes.
 
-Business-context mapping (exact, documented in
-``docs/architecture/CASH_VALUATION_CAPABILITY.md``): ``contract_id`` ->
+Business-context mapping (exact): ``contract_id`` ->
 ``CanonicalId("contract", ...)``, ``cargo_id`` -> ``CanonicalId("cargo", ...)``,
 ``terminal_id`` -> ``CanonicalId("terminal", ...)``, ``resource_id`` ->
 ``CanonicalId("resource", ...)``; the reverse mapping reads the shared result,
@@ -40,14 +39,11 @@ Not yet composed (follow-up / 后续): delivered-volume and regas economics must
 be composed with this adapter by a later bounded task instead of being
 duplicated here.
 
-Compact sources and docs:
+Compact sources:
 - shared engine: ``domain/research/cash_valuation.py``;
-- capability doc: ``docs/architecture/CASH_VALUATION_CAPABILITY.md``;
 - peer research services: ``domain/research/netback.py`` and
   ``domain/research/route_cost.py``;
-- regas readiness inputs: ``domain/route_cost/lng_regas.py``;
-- programme scope record: ``docs/engineering/ARCHITECTURE_V2_EXECUTION_STATE.md``;
-- ownership row: ``docs/architecture/MODULE_OWNERSHIP_MATRIX.md``.
+- regas readiness inputs: ``domain/route_cost/lng_regas.py``.
 """
 
 from __future__ import annotations

@@ -29,15 +29,13 @@ Retain the snapshot identifier, specification, observation types and availabilit
 with your notebook or model run. Separate forecast vintages from actual observations and
 record the treatment of missing values.
 
-Technical references: [Point-in-time datasets](../research/POINT_IN_TIME_DATASETS.md),
-[Features](../research/FEATURE_REGISTRY.md), [Targets](../research/TARGET_REGISTRY.md)
-and [ML readiness](../research/ML_READINESS.md).
+Technical reference: [Point-in-time datasets](../research/POINT_IN_TIME_DATASETS.md).
 
 ## Use the Python SDK
 
 Use the SDK distributed with your installation and its documented authentication method.
 Start with the [SDK readme](../../packages/python-sdk/README.md) and
-[function catalogue](../api/DATA_SCIENCE_FUNCTIONS.md). Keep the API address, SDK version,
+function catalogue. Keep the API address, SDK version,
 request parameters and returned evidence metadata with a reproducible example.
 Copy working examples from the matching SDK release rather than inferring method names
 from UI labels.

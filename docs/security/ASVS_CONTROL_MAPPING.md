@@ -6,17 +6,17 @@ Owner: Eurogas Nexus engineering
 Last verified: 2026-11-30 / 1.0.0-beta
 
 Status legend: `IMPLEMENTED` / `PARTIAL` / `EXTERNAL_ACCEPTANCE_REQUIRED` / `NOT_APPLICABLE`.
-A status is never claimed merely because a test exists. Controls reflect the post-remediation
-codebase documented in [SECURITY_REVIEW_REMEDIATION_2026-11.md](SECURITY_REVIEW_REMEDIATION_2026-11.md).
+A status is never claimed merely because a test exists. Controls reflect the codebase after the 2026-11
+security review remediation ([SECURITY_HARDENING_2026-11.md](../release/notes/SECURITY_HARDENING_2026-11.md)).
 
 ## V1 Architecture, Design and Threat Modeling
 
 | Control area | Status | Evidence |
 |---|---|---|
-| Explicit single-organization trust boundary | IMPLEMENTED | [ENTERPRISE_IDENTITY_AUTHORIZATION_SPEC.md](ENTERPRISE_IDENTITY_AUTHORIZATION_SPEC.md); no multi-tenant SaaS abstractions |
-| No execution/order/nomination/settlement capability | IMPLEMENTED | [RESEARCH_ONLY_COMPLIANCE.md](../compliance/RESEARCH_ONLY_COMPLIANCE.md); product-boundary tests; no execution permission verbs exist |
+| Explicit single-organization trust boundary | IMPLEMENTED | [IDENTITY_AUDIT_GOVERNANCE.md](../operations/IDENTITY_AUDIT_GOVERNANCE.md), [DECISIONS.md](../DECISIONS.md) (Architecture); no multi-tenant SaaS abstractions |
+| No execution/order/nomination/settlement capability | IMPLEMENTED | [DECISIONS.md](../DECISIONS.md); product-boundary tests; no execution permission verbs exist |
 | Signed hand-offs gated by review floor & party check | IMPLEMENTED | `GET /api/decision-cases/{case_id}/handoff` requires `REVIEW` and author/approver membership ([BOOK_ISOLATION.md](BOOK_ISOLATION.md)) |
-| Threat model kept in repository | PARTIAL | Design/anti-pattern sections and [security review assessment](../assessments/professional-review-2026-11-26/security.md); external threat review remains required |
+| Threat model | PARTIAL | The 2026-11-26 security review's threat model is in git history only (removed from the tree 2026-12-05); external threat review remains required |
 
 ## V2 Authentication
 
@@ -122,4 +122,4 @@ codebase documented in [SECURITY_REVIEW_REMEDIATION_2026-11.md](SECURITY_REVIEW_
 | Tauri least-privilege capabilities | IMPLEMENTED | `capabilities/default.json` (`core:default` only) |
 | Hardened non-root read-only containers | IMPLEMENTED | Customer runtime containers run non-root with read-only rootfs, private `/tmp`, dropped capabilities, `no-new-privileges`, fixed trusted proxy CIDR (M8); operator pins PostgreSQL/Caddy digests |
 | SHA-pinned CI actions, hash-locked deps, SPDX SBOMs & provenance | IMPLEMENTED | [SUPPLY_CHAIN.md](../release/SUPPLY_CHAIN.md), `requirements*.lock`, `package-lock.json`, `Cargo.lock`, `scripts/release/generate_sboms.py`, `actions/attest-build-provenance` |
-| Code signing & external penetration testing | EXTERNAL_ACCEPTANCE_REQUIRED | [SECURITY_ACCEPTANCE_EVIDENCE.md](../release/SECURITY_ACCEPTANCE_EVIDENCE.md); installers ship with Authenticode/GPG hooks (`unsigned_pending_external` until customer/vendor certs supplied); external pen-test pending |
+| Code signing & external penetration testing | EXTERNAL_ACCEPTANCE_REQUIRED | [RELEASE_SIGNING.md](../operations/RELEASE_SIGNING.md), `tests/release/test_release_engineering.py`; installers ship with Authenticode/GPG hooks (`unsigned_pending_external` until customer/vendor certs supplied); external pen-test pending |

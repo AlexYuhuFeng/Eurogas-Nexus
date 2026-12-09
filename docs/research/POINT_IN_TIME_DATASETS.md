@@ -1,7 +1,6 @@
 # Point-in-Time Datasets (CR-14)
 
-This document is the operator/analyst-facing companion to
-`DATASET_ARCHITECTURE.md`.
+How an operator or analyst builds a point-in-time dataset.
 
 ## Build via API
 

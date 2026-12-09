@@ -1,7 +1,7 @@
 """Contract test: public API of core domain modules must carry docstrings.
 
 Google-style docstrings (Summary + Args/Returns/Raises) are the documented
-standard in ``docs/engineering/CODING_STANDARDS.md``. Full pydocstyle D-rule
+standard in the docstring rule. Full pydocstyle D-rule
 enforcement is intentionally NOT enabled repo-wide (existing baseline makes
 that uncontrolled churn); this targeted test guards the modules that other
 teams most often read and copy, so the convention cannot silently regress in
@@ -175,7 +175,7 @@ def test_public_api_has_docstrings(module_rel: str) -> None:
         if not _has_docstring(_definition_node(tree, name))
     ]
     assert not missing, (
-        f"{module_rel}: public API without docstring (see CODING_STANDARDS.md): "
+        f"{module_rel}: public API without docstring: "
         + ", ".join(f"{name} (line {lineno})" for name, lineno in missing)
     )
 

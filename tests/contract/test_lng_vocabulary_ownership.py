@@ -12,7 +12,7 @@ ownership classes:
   deliberately remain owned by the terminal-reference contract and are
   review-listed in ``test_domain_enum_ontology_gate.py``.
 
-Reviewed decision: ``docs/architecture/LNG_VOCABULARY_OWNERSHIP.md``. These
+Reviewed decision: the LNG vocabulary ownership decision. These
 tests are identity/member/value parity plus focused domain/reference
 regressions; a blanket ontology-gate exemption is not accepted.
 """

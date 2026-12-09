@@ -27,7 +27,7 @@
  * and the ISO date string is only validated as a real calendar date so a broken stored value
  * is refused rather than presented as a payable date. Date resolution and valuation remain the
  * shared backend engine's responsibility (see
- * `docs/engineering/CONTRACT_PAYMENT_INTEGRATION_PLAN.md`).
+ * the contract payment integration plan).
  */
 
 import type { PaymentScheduleItemDTO, PaymentTermsDTO } from "@/api/client";

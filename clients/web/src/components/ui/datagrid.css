@@ -289,7 +289,7 @@
 
 @layer ds-motion {
   @media (prefers-reduced-motion: no-preference) {
-    /* Neutral for up and down alike (MOTION_SYSTEM.md): the ▲/▼ beside the value says which. */
+    /* Neutral for up and down alike: the ▲/▼ beside the value says which. */
     @keyframes ds-flash-a {
       from { background: var(--ds-accent-soft); }
       to { background: transparent; }

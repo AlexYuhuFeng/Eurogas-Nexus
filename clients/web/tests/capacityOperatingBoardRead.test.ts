@@ -3,8 +3,7 @@
  * measured zero, so each state names what the board actually knows.
  *
  * The recorded defect this covers is the board's empty state: `0 / 0` beside "No operating points
- * match the current filters." while the capacity read had not answered
- * (`docs/release/FUNCTIONAL_ACCEPTANCE_REPORT.md`, 2026-09-27 capacity diagnosis). The states are
+ * match the current filters." while the capacity read had not answered. The states are
  * pure (`app/model/capacityOperatingBoardRead.ts`), so they are asserted directly, and the facts
  * they derive from are asserted through the actual store with answers the test settles by hand -
  * the same harness the registry and runtime-loader tests use.

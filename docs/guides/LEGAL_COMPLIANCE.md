@@ -35,7 +35,7 @@ establish which users and uses are authorised.
 5. Test retrieval of a sample record and record the review outcome.
 
 Use the [identity and SSO guide](../operations/ENTERPRISE_SSO.md),
-[roles reference](../product/ROLES_AND_RESPONSIBILITIES.md) and
+[role authorization](../operations/IDENTITY_AUDIT_GOVERNANCE.md#role-authorization) and
 [compliance assessment](../compliance/COMPLIANCE_AUDIT.md) for specialist detail.
 A configurable retention period should be checked against the installation's actual policy.
 

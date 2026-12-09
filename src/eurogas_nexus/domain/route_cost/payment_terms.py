@@ -1,6 +1,6 @@
 """Explicit payment terms of one upstream contract revision (S2a typed foundation).
 
-S2a of ``docs/engineering/CONTRACT_PAYMENT_INTEGRATION_PLAN.md`` (section 15)
+S2a of the contract payment integration plan (section 15)
 defines a strict, immutable, versioned declaration of what an operator states
 about when contract payments fall due, plus its deterministic bounded
 canonical JSON roundtrip. The module defines the type only — nothing is

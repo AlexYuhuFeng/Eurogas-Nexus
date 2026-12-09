@@ -61,7 +61,7 @@ are present.
 ## Interactive login (CR-10)
 
 Interactive browser login now uses Authorization Code + PKCE and backend
-sessions; see `docs/security/ENTERPRISE_IDENTITY_AUTHORIZATION_SPEC.md` and
+sessions; see
 `docs/operations/SSO_OIDC.md`. The access-token header flow described above
 remains for machine clients.
 

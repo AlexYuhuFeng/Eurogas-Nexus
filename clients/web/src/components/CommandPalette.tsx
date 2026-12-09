@@ -25,6 +25,7 @@ import type { AnswerTarget } from "@/app/answer/answerModel";
 import { paletteShortcut, paletteTagKey, type PaletteCommand } from "@/app/experience/commandPalette";
 import type { AiActionKind } from "@/app/experience/vocabulary";
 import type { AnswerBarController } from "@/app/hooks/useAnswerBar";
+import { usesMacShortcuts } from "@/app/host/platform";
 import {
   ANSWER_ROW_ID,
   ASK_ROW_ID,
@@ -395,9 +396,9 @@ export function CommandPalette({
                   <span className="command-palette-group" data-palette-kind={command.kind ?? command.group}>{t(paletteTagKey(command))}</span>
                   <span className="command-palette-label">{labelFor(command)}</span>
                   {/* The shortcut, from the declaration the key handler reads (#34). */}
-                  {paletteShortcut(command, /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "")) && (
+                  {paletteShortcut(command, usesMacShortcuts()) && (
                     <kbd className="command-palette-kbd">
-                      {paletteShortcut(command, /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? ""))}
+                      {paletteShortcut(command, usesMacShortcuts())}
                     </kbd>
                   )}
                   {reason && <span className="command-palette-reason">{t(reason)}</span>}

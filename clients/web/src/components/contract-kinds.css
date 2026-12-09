@@ -1,5 +1,5 @@
 @layer legacy {
-/* Contract kinds: the type-first chooser and the kind's form (docs/product/CONTRACT_TYPES.md).
+/* Contract kinds: the type-first chooser and the kind's form.
    Tokens only (scripts/cssTokenLint.mjs). */
 
 .contract-kind-chooser h3 {

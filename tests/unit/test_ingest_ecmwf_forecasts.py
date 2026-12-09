@@ -560,7 +560,7 @@ def test_capture_failure_reports_partial_archive_without_db_or_secrets(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    db_url = "postgresql://operator:supersecret@db.internal/eurogas"
+    db_url = "postgresql://operator:supersecret@db.internal/eurogas"  # secret-scan: allow
     _install_capture(
         monkeypatch,
         fail_step=6,

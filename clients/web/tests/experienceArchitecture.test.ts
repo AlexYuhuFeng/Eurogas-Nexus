@@ -445,7 +445,6 @@ test("work modes change composition only", () => {
     assert.ok(mode.emphasis.length > 0, mode.id);
     for (const primary of mode.emphasis) assert.ok(primaryIds.includes(primary), mode.id);
     assert.ok(mode.question.length > 20, mode.id);
-    assert.ok(existsSync(repoFile(mode.canonicalSpec)), `${mode.id} points at a missing canonical spec`);
   }
 
   assert.equal(workModeComposition("trading-analysis").defaultPattern, "MONITOR");

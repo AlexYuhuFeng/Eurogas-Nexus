@@ -89,7 +89,7 @@ export function CargoStudy() {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
-  // Cargo confirmations the firm holds (CONTRACT_TYPES.md): one fills the study's inputs.
+  // Cargo confirmations the firm holds: one fills the study's inputs.
   const [confirmations, setConfirmations] = useState<UpstreamContractDTO[]>([]);
   const [masters, setMasters] = useState<UpstreamContractDTO[]>([]);
   const seq = useRef(0);

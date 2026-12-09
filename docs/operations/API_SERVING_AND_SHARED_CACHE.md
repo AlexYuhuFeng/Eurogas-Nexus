@@ -1,7 +1,7 @@
 # Serving: several API processes, the live-update poller and the shared cache
 
 For operators. What changed on 2026-11-26 (decision record
-[2026-11-26-multi-process-api-and-shared-cache.md](../architecture/decisions/2026-11-26-multi-process-api-and-shared-cache.md)),
+[DECISIONS.md](../DECISIONS.md) (D40)),
 how to run the API as several processes, how to size the database pool, what to watch, and how
 the load test is run.
 

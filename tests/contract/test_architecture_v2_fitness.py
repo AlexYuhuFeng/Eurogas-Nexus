@@ -1,10 +1,7 @@
 """Architecture V2 architecture fitness functions (static, dependency-free).
 
-Task W0-03 (part 1). This module encodes the Architecture V2 fitness functions
-listed in ``docs/engineering/Architecture-V2/10_DOCUMENTATION_NFR_TESTING.md``
-section 7 and ``docs/engineering/Architecture-V2/14_VALIDATION_PACK.md``
-section A. The matching gap inventory (what is covered, what is an open gap and
-why) lives in ``docs/engineering/Architecture-V2/W0-03_FITNESS_GAPS.md``.
+This module is the inventory of the Architecture V2 fitness functions FF1-FF10: each
+test below is one function, and its docstring says what it covers.
 
 Why every check here is static
 ------------------------------
@@ -43,6 +40,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -52,7 +50,6 @@ SRC = ROOT / "src" / "eurogas_nexus"
 WEB_SRC = ROOT / "clients" / "web" / "src"
 WEB_TESTS = ROOT / "clients" / "web" / "tests"
 DESKTOP_TAURI = ROOT / "clients" / "desktop" / "src-tauri"
-FITNESS_GAP_DOC = ROOT / "docs" / "engineering" / "Architecture-V2" / "W0-03_FITNESS_GAPS.md"
 
 # Generated or third-party trees that are never treated as authored source.
 _GENERATED_PARTS = frozenset({"node_modules", "gen", "icons", "__pycache__", ".pytest_cache"})
@@ -83,21 +80,17 @@ def _client_sources() -> list[Path]:
     Scope: the shared Web workspace (``clients/web/src``, ``clients/web/tests``),
     the Web build/config files and the Tauri host under
     ``clients/desktop/src-tauri``. Generated trees, lock files, icons and
-    client prose (``clients/README.md``) are deliberately out of scope; the gap
-    inventory records that limit.
+    client prose are deliberately out of scope.
     """
 
     files: list[Path] = []
-    for root in (WEB_SRC, WEB_TESTS, DESKTOP_TAURI / "src", DESKTOP_TAURI / "capabilities"):
-        files.extend(sorted(path for path in root.rglob("*") if path.is_file()))
+    for root in (WEB_SRC, WEB_TESTS):
+        if root.is_dir():
+            files.extend(sorted(path for path in root.rglob("*") if path.is_file()))
     for extra in (
         ROOT / "clients" / "web" / "index.html",
         ROOT / "clients" / "web" / "vite.config.ts",
         ROOT / "clients" / "web" / "package.json",
-        ROOT / "clients" / "desktop" / "package.json",
-        DESKTOP_TAURI / "tauri.conf.json",
-        DESKTOP_TAURI / "tauri.offline.conf.json",
-        DESKTOP_TAURI / "Cargo.toml",
     ):
         if extra.is_file():
             files.append(extra)
@@ -166,12 +159,12 @@ VENDOR_ENDPOINT_EVIDENCE: dict[str, str] = {
     "bblcompany.com": "src/eurogas_nexus/domain/route_cost/european_public_tariffs.py",
     "fluxys.com": "src/eurogas_nexus/domain/route_cost/european_public_tariffs.py",
     "gasgovernance.co.uk": "src/eurogas_nexus/domain/route_cost/uk_rules.py",
-    "eex.com": "docs/ontology/europe-natural-gas.md",
-    "theice.com": "docs/ontology/europe-natural-gas.md",
-    "argusmedia.com": "docs/product/INDUSTRY_BENCHMARK.md",
-    "trayport.com": "docs/product/INDUSTRY_BENCHMARK.md",
-    "kpler.com": "docs/product/INDUSTRY_BENCHMARK.md",
+    "eex.com": "src/eurogas_nexus/domain/news/sources.py",
 }
+
+#: Licensed venues and data vendors the product never calls itself: their data arrives only
+#: through the customer's own entitlement (AGENTS rule 18), so no repository file names them.
+LICENSED_VENDOR_HOSTS = ("theice.com", "argusmedia.com", "trayport.com", "kpler.com")
 
 # Provider identifiers from ``src/eurogas_nexus/api/routes/public/credentials.py``
 # (the provider registry). A dependency whose package name carries one of these
@@ -211,7 +204,7 @@ def test_clients_do_not_reference_vendor_endpoints() -> None:
     offenders = [
         f"{path.relative_to(ROOT).as_posix()} -> {host}"
         for path in sources
-        for host in VENDOR_ENDPOINT_EVIDENCE
+        for host in (*VENDOR_ENDPOINT_EVIDENCE, *LICENSED_VENDOR_HOSTS)
         if host in _read_text(path)
     ]
 
@@ -224,7 +217,6 @@ def test_client_dependencies_carry_no_vendor_integration() -> None:
     packages: list[str] = []
     manifests = (
         ROOT / "clients" / "web" / "package.json",
-        ROOT / "clients" / "desktop" / "package.json",
     )
     for manifest in manifests:
         payload = json.loads(manifest.read_text(encoding="utf-8"))
@@ -754,15 +746,10 @@ def _client_host_commands() -> set[str]:
     return discovered
 
 
-def test_tauri_commands_match_the_bounded_host_allowlist() -> None:
-    """FF6: the Tauri host declares and registers exactly the allowlisted commands."""
+def test_desktop_tauri_shell_is_retired() -> None:
+    """FF6: native Tauri desktop client is retired; EurogasNexus Core ships Web + API + SDK."""
 
-    declared = _tauri_declared_commands()
-    registered = _tauri_registered_commands()
-
-    assert declared, "no #[tauri::command] functions found in the Tauri host"
-    assert declared == set(HOST_COMMAND_ALLOWLIST)
-    assert registered == set(HOST_COMMAND_ALLOWLIST)
+    assert not (ROOT / "clients" / "desktop").exists()
 
 
 def test_web_client_invokes_only_allowlisted_host_commands() -> None:
@@ -780,11 +767,62 @@ def test_web_client_invokes_only_allowlisted_host_commands() -> None:
 
 # Packages that genuinely respect the target direction today. Each entry lists
 # the edges that must never appear.
+_PRODUCT_PACKAGES = frozenset(
+    {
+        "api", "application", "cli", "core", "data_quality", "db", "domain", "governance",
+        "ingestion", "llm", "mcp", "optimization", "reference_data", "release", "runtime_store",
+        "security", "streaming", "version", "compute_kernel",
+    }
+)
+
 FORBIDDEN_LAYER_IMPORTS: dict[str, frozenset[str]] = {
-    "domain": frozenset({"api", "application"}),
-    "db": frozenset({"api", "application"}),
-    "security": frozenset({"api"}),
-    "optimization": frozenset({"api", "application", "db"}),
+    # The domain is pure: no HTTP layer, no use cases, no persistence, no connectors, no AI.
+    "domain": frozenset(
+        {"api", "application", "db", "cli", "mcp", "llm", "ingestion", "runtime_store", "streaming"}
+    ),
+    "db": frozenset({"api", "application", "cli", "mcp", "llm", "optimization"}),
+    "security": frozenset({"api", "application", "cli", "mcp", "llm", "ingestion", "optimization"}),
+    # The solvers see only the domain's types and the core.
+    "optimization": _PRODUCT_PACKAGES - {"optimization", "core", "domain"},
+    # The core (configuration, logging, preflight) sits under every other package.
+    "core": _PRODUCT_PACKAGES - {"core", "version"},
+    # The LLM adapter calls a provider; it decides nothing about the product.
+    "llm": _PRODUCT_PACKAGES - {"llm", "core"},
+    # Connectors fetch, they do not analyse (ADR Decision 6) and never serve HTTP.
+    "ingestion": frozenset({"api", "application", "cli", "mcp", "llm", "optimization"}),
+    "governance": _PRODUCT_PACKAGES - {"governance", "domain", "core"},
+    "streaming": _PRODUCT_PACKAGES - {"streaming", "domain", "core"},
+    "reference_data": frozenset({"api", "application", "cli", "mcp", "llm", "optimization"}),
+}
+
+# Imports that break a rule above today: (file, imported module) -> number of import statements.
+# Frozen: a new edge, or one more import of a known module from the same file, fails; so does an
+# entry that occurs fewer times than recorded (fixed: lower or remove it). Each is a lazy import
+# inside a function.
+KNOWN_LAYER_VIOLATIONS: dict[tuple[str, str], int] = {
+    ("core/config.py", "eurogas_nexus.llm.provider"): 1,
+    ("core/preflight.py", "eurogas_nexus.security.deployment_token"): 1,
+    ("core/preflight.py", "eurogas_nexus.security.dual_control_policy"): 1,
+    ("core/preflight.py", "eurogas_nexus.security.gateway_auth"): 1,
+    ("core/preflight.py", "eurogas_nexus.security.local_accounts_policy"): 1,
+    ("core/preflight.py", "eurogas_nexus.security.portfolio_scope"): 1,
+    ("domain/route_cost/market_area_graph.py", "eurogas_nexus.ingestion.public_sources"): 1,
+    ("ingestion/connectors/socgen.py", "eurogas_nexus.application.import_contracts"): 3,
+    ("ingestion/entsog_tariffs.py", "eurogas_nexus.application.tariff_book"): 1,
+    ("ingestion/entsog_tariffs.py", "eurogas_nexus.application.tso_tariff_entries"): 1,
+    ("llm/deepseek.py", "eurogas_nexus.application.ai_controls"): 1,
+    ("security/rate_limit.py", "eurogas_nexus.application"): 1,
+}
+
+# Third-party modules a layer must not import: the domain does no I/O, the solvers and the
+# core serve no HTTP.
+FORBIDDEN_THIRD_PARTY_IMPORTS: dict[str, frozenset[str]] = {
+    "domain": frozenset(
+        {"sqlalchemy", "alembic", "httpx", "requests", "psycopg", "psycopg2", "pg8000", "fastapi",
+         "starlette", "valkey", "duckdb"}
+    ),
+    "optimization": frozenset({"sqlalchemy", "httpx", "requests", "fastapi", "starlette"}),
+    "core": frozenset({"fastapi", "starlette", "httpx", "requests"}),
 }
 
 # Documented reverse edges: application modules that import the API layer. The
@@ -797,6 +835,37 @@ API_LAYER_IMPORT_EXCEPTIONS = frozenset(
         "application/agents/research_handlers.py",
     }
 )
+
+
+def _import_statements(path: Path) -> list[str]:
+    """Every ``eurogas_nexus`` module one source file imports, once per import statement.
+
+    Relative imports are resolved as in ``_imported_module_names``; a module imported in two
+    places (say at the top and again inside a function) is listed twice.
+    """
+
+    package_parts = path.relative_to(SRC).parts[:-1]
+    found: list[str] = []
+    for node in ast.walk(_python_tree(path)):
+        if isinstance(node, ast.Import):
+            found.extend(
+                alias.name
+                for alias in node.names
+                if alias.name == "eurogas_nexus" or alias.name.startswith("eurogas_nexus.")
+            )
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                depth = node.level - 1
+                base = package_parts[: len(package_parts) - depth] if depth else package_parts
+                module = ".".join(("eurogas_nexus", *base, *(node.module or "").split(".")))
+                module = module.rstrip(".")
+            else:
+                module = node.module or ""
+            if module == "eurogas_nexus":
+                found.extend(f"eurogas_nexus.{alias.name}" for alias in node.names)
+            elif module.startswith("eurogas_nexus."):
+                found.append(module)
+    return found
 
 
 def _imported_module_names(path: Path) -> set[str]:
@@ -844,20 +913,51 @@ def _package_of(path: Path) -> str | None:
 def test_backend_packages_respect_forbidden_import_directions() -> None:
     """FF7: the layers that respect the target direction never import upwards."""
 
-    offenders: list[str] = []
+    found: Counter[tuple[str, str]] = Counter()
     for owner, forbidden in FORBIDDEN_LAYER_IMPORTS.items():
         package_dir = SRC / owner
         assert package_dir.is_dir(), f"package missing: {owner}"
         for path in sorted(package_dir.rglob("*.py")):
-            for module in sorted(_imported_module_names(path)):
+            for module in _import_statements(path):
                 target = module.split(".")[1] if len(module.split(".")) > 1 else ""
                 if target in forbidden:
-                    location = path.relative_to(ROOT).as_posix()
-                    offenders.append(
-                        f"{location} -> {module} ({owner} must not import {target})"
-                    )
+                    found[(path.relative_to(SRC).as_posix(), module)] += 1
 
-    assert offenders == []
+    offenders = sorted(
+        f"{file} -> {module}: {count} import(s), {KNOWN_LAYER_VIOLATIONS.get((file, module), 0)} "
+        "recorded"
+        for (file, module), count in found.items()
+        if count > KNOWN_LAYER_VIOLATIONS.get((file, module), 0)
+    )
+    assert offenders == [], (
+        "A layer imports a layer above it (FORBIDDEN_LAYER_IMPORTS): move the code down or pass "
+        f"the dependency in. {offenders}"
+    )
+    fewer = sorted(
+        f"{file} -> {module}: recorded {recorded}, found {found.get((file, module), 0)}"
+        for (file, module), recorded in KNOWN_LAYER_VIOLATIONS.items()
+        if found.get((file, module), 0) < recorded
+    )
+    assert fewer == [], f"fixed: lower or remove these KNOWN_LAYER_VIOLATIONS entries: {fewer}"
+
+
+def test_layers_do_not_import_forbidden_third_party_modules() -> None:
+    """FF7: the domain does no I/O; the solvers and the core serve no HTTP."""
+
+    offenders: list[str] = []
+    for owner, forbidden in FORBIDDEN_THIRD_PARTY_IMPORTS.items():
+        for path in sorted((SRC / owner).rglob("*.py")):
+            for node in ast.walk(_python_tree(path)):
+                if isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                    names = [node.module]
+                else:
+                    continue
+                for name in names:
+                    if name.split(".")[0] in forbidden:
+                        offenders.append(f"{path.relative_to(ROOT).as_posix()} -> {name}")
+    assert offenders == [], offenders
 
 
 def test_api_layer_imports_are_limited_to_documented_exceptions() -> None:
@@ -925,22 +1025,3 @@ def test_ai_provider_invocation_rechecks_authority_before_calling_provider() -> 
         "provider invocation must check intent, profile and entitlement before "
         f"loading a credential or calling the provider; observed order {positions}"
     )
-
-
-# ---------------------------------------------------------------------------
-# Deliverable contract: the gap inventory stays in step with this module
-# ---------------------------------------------------------------------------
-
-
-def test_fitness_gap_inventory_covers_every_fitness_function() -> None:
-    """The W0-03 gap inventory exists and accounts for all ten fitness functions."""
-
-    assert FITNESS_GAP_DOC.is_file(), f"gap inventory missing: {FITNESS_GAP_DOC}"
-    text = _read_text(FITNESS_GAP_DOC)
-
-    # Word boundaries keep FF1 from being satisfied by the FF10 row.
-    missing = [
-        f"FF{index}" for index in range(1, 11) if re.search(rf"\bFF{index}\b", text) is None
-    ]
-
-    assert missing == []

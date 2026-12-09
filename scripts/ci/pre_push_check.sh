@@ -15,6 +15,27 @@ if [ -n "$untracked" ]; then
   exit 1
 fi
 
+# No secret in the tree or in the commits being pushed (AGENTS rule 12). git passes the pushed
+# refs on stdin as "<local ref> <local sha> <remote ref> <remote sha>"; a new branch is scanned
+# from where it leaves origin/main.
+python scripts/ci/check_no_secrets.py
+zero=0000000000000000000000000000000000000000
+if [ ! -t 0 ]; then
+  while read -r _local_ref local_sha _remote_ref remote_sha; do
+    [ -z "${local_sha:-}" ] || [ "$local_sha" = "$zero" ] && continue
+    if [ "$remote_sha" = "$zero" ]; then
+      base=$(git merge-base "$local_sha" origin/main 2>/dev/null || true)
+    else
+      base=$remote_sha
+    fi
+    if [ -n "$base" ]; then
+      python scripts/ci/check_no_secrets.py --range "$base..$local_sha"
+    else
+      python scripts/ci/check_no_secrets.py --range "$local_sha"
+    fi
+  done
+fi
+
 # The lint must be the pinned one. A newer ruff sorted an import differently and passed here
 # while hosted CI, which installs from the lock, failed on 2026-11-27.
 pinned_ruff=$(sed -n 's/^ruff==\([0-9.]*\).*/\1/p' requirements.lock | head -1)
@@ -29,6 +50,10 @@ python -c "from apps.api.main import app; assert app.openapi()['paths']"
 # Hosted CI installs only from the hash-pinned locks into a clean canonical Python: a dependency
 # declared but not locked for that interpreter fails there and nowhere else (2026-11-26).
 python scripts/ci/check_lock_completeness.py
+# The one markdown link check (ci.yml runs the same command on every change, docs-only included).
+python scripts/ci/check_markdown_links.py
+python scripts/uat/check_i18n_parity.py >/dev/null
+python scripts/ci/check_dead_references.py --gate code,markdown --quiet
 # The fast test directories, in parallel worker processes (pytest-xdist, `-n auto`: one per CPU),
 # the same invocation the hosted validate shards use. The hosted validate job runs all of tests/;
 # the directories left out here (api, domain, ingestion, integration, db, uat) stay hosted-only,

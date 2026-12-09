@@ -4,7 +4,6 @@
 
 - **Role**: Instantiation of the ontology methodology for the **European natural gas trading domain**, serving as a domain reference baseline for Eurogas Nexus gap analysis and architecture alignment. See [Ontology authority](ONTOLOGY_AUTHORITY.md) for how the three executable/exchange ontologies relate.
 - **Nature**: A **domain architecture / ontology skeleton** document; it contains no code or implementation details.
-- **Version**: v0.5.0.
 - **Discipline**: The methodology (metamodel, L1–L5 layers, seeds vs. bindings) is shared; the commodity entities, controlled vocabularies, institutional rules, and computable constraints here belong to the European natural gas domain.
 
 ---
@@ -445,34 +444,6 @@ BACKTEST, SHADOW_RUN, LIVE_MONITOR, REVIEW_STRATEGY_OUTPUT
 
 **Correctness division**: Deterministic engines and validators enforce L1/L4/L5 correctness;
 L3 heuristics may use advisory LLM assistance, bounded by L5 validators and L4 human-review gates.
-
----
-
-## 4. Alignment Baseline Against Eurogas Nexus Models
-
-> Initial gap-analysis baseline (see the [Chinese companion](europe-natural-gas-CN.md) for historical notes).
-
-| Stage | Existing Assets | Initial Alignment / Gap Assessment |
-|---|---|---|
-| ① Resources | `UpstreamResourceContract`, `ResourcePool`, Contracts workspace | Contract model comprehensive; unified assumption-lineage declaration ongoing |
-| ② Hubs | `reference_market_hubs` (`hub_code`), `glossary.py` | Hubs are first-class; `topology_market_mappings` binds nodes to hubs; zone aggregation layer optional |
-| ③ Network | `reference_nodes/edges`, `reference_tso_access_points`, `GasNetworkMap` | `node_type="interconnection"` and `tso_access_points` cover cross-border CAM/CMP semantics |
-| ④⑤ Capacity & Tariffs | `capacity_profiles`, `tso_tariffs`, `company_tso_access` | Tables present; fail-closed checks consolidated across route-cost and access modules |
-| ⑥ Venues & Products | `market_observations`, `live_market_marks`, `market_quotes`, `/api/market/normalized` | Tenor/FX normalization unified in backend `/api/market/normalized` |
-| ⑦⑧ LNG & Storage | `lng_observations`, `storage_observations`, `LngRegasScenario` | Observations and LNG regasification/cargo disruption economics implemented |
-| ⑨ Balancing & Nomination | Gas-day nomination assessment prototypes, `tolerance` glossary | Assessment only, no nomination submission (preserves product boundary) |
-| ⑩ Settlement | `EFET` glossary, `portfolio_pnl_snapshots`, cash-flow valuation | Imported snapshots and early-cash valuation; no settlement replacement |
-| ⑪ Compliance | `entitlement_decisions`, `audit_events`, `licensed_data_use` | Fail-closed entitlement and hash-chained audit trail implemented |
-| ⑫ Strategy | Domain vocabulary; `StrategySpec` in Research → Spreads | Strategy Laboratory persistence removed; spread rules and research backtests retained |
-
----
-
-## 5. Open Design Questions
-
-1. **Dedicated `InterconnectionPoint` entity**: `node_type="interconnection"` + `reference_tso_access_points` already carries cross-border capacity semantics; promote to a standalone entity only if cross-border allocation requires it.
-2. **Market area / balancing zone aggregation layer**: Consider a lightweight `market_areas` reference table linking `VirtualHub` points to geographic zones.
-3. **Declarative L5 constraint extraction**: Prioritize unifying capacity conservation, stop-loss, netback, and fail-closed access checks behind declarative validators.
-4. **Shared methodology boundary**: Keep metamodel rules (L1–L5) separate from gas-domain controlled vocabularies.
 
 ---
 

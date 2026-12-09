@@ -22,6 +22,7 @@ import {
   MAX_NOMINATION_WINDOWS,
   MAX_STORAGE_PERIODS,
   dispatchDecisionRows,
+  storageDispatchSolved,
   emptyNominationDraft,
   emptyStorageDispatchDraft,
   nominationDecisionRows,
@@ -386,4 +387,16 @@ test("the assessment vocabulary is bilingual", () => {
     assert.ok(zh[key]?.trim(), `zh ${key}`);
     assert.notEqual(en[key], zh[key], key);
   }
+});
+
+test("an unsolved storage dispatch shows its status and withholds the value (audit EN-13)", () => {
+  assert.equal(storageDispatchSolved({ status: "optimal", objective_value_gbp: 0 }), true);
+  assert.equal(storageDispatchSolved({ status: "time_limit_reached", objective_value_gbp: null }), false);
+  assert.equal(storageDispatchSolved({ status: "infeasible", objective_value_gbp: null }), false);
+  // An older server sent 0 on an unsolved run: the status still decides.
+  assert.equal(storageDispatchSolved({ status: "time_limit_reached", objective_value_gbp: 0 }), false);
+  assert.equal(storageDispatchSolved(null), false);
+  const panel = readFileSync(new URL("../src/components/decision/StorageDispatchPanel.tsx", import.meta.url), "utf8");
+  assert.match(panel, /solved \? formatMoney\(result\.objective_value_gbp\) : t\("decision\.dispatch\.withheld"\)/);
+  assert.match(panel, /solved \? formatQuantity\(result\.terminal_inventory_mwh\) : t\("decision\.dispatch\.withheld"\)/);
 });

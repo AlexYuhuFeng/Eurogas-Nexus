@@ -1,6 +1,6 @@
 """Governed upstream-contract writes capture both sides of an overwrite.
 
-`docs/engineering/CONTRACT_PAYMENT_INTEGRATION_PLAN.md` section 10: the
+the contract payment integration plan: the
 existing ``POST /api/route-cost/upstream-contracts`` route now resolves the
 authenticated actor, captures the stored economic state as an immutable
 revision before overwriting it, captures the new state afterwards, and writes

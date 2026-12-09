@@ -3,9 +3,7 @@
  *
  * Architecture V2 asks for a small number of canonical workspace patterns
  * (Monitor, Explore, Analyse, Compare, Configure, Review) reused by every work
- * mode, instead of a bespoke interaction model per feature page
- * (`docs/engineering/Architecture-V2/04_PRODUCT_EXPERIENCE_ARCHITECTURE.md`
- * sections 4 and 8).
+ * mode, instead of a bespoke interaction model per feature page.
  *
  * This registry is the single place that answers, for the 16 technical page ids
  * that exist today:
@@ -38,7 +36,7 @@ import type { InspectorSubjectKind, PanelKind, WorkspacePattern } from "./vocabu
  * sibling page tabs (research, system).
  *
  * This is the current composition seam recorded in
- * `docs/engineering/Architecture-V2/W0-01_CLIENT_INVENTORY.md` section 2.5; the
+ * the W0-01 client inventory; the
  * target model (one shell contract for every work mode) is Wave 9 work.
  */
 export type WorkspaceHeaderMode = "consolidated" | "local-tabs";

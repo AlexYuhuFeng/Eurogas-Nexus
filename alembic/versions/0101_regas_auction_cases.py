@@ -7,7 +7,9 @@
 - ``regas_auction_snapshots``: the answer as it was each time a trader acted on it (inputs,
   prices with their times and sources, result, the valuation snapshot read through).
 
-Expand-only; the downgrade drops both tables. Chained after ``0100_watched_publications``.
+Expand-only. The downgrade drops both tables only while they are empty: a recorded case or
+snapshot is decision evidence, so with rows held it refuses and going back means restoring a
+verified backup. Chained after ``0100_watched_publications``.
 """
 
 import sqlalchemy as sa
@@ -19,12 +21,16 @@ down_revision = "0100_watched_publications"
 branch_labels = None
 depends_on = None
 # Reversibility, printed by the gated upgrade (scripts/ops/upgrade_database.py).
-reversibility = "reversible"
+reversibility = "conditional"
 reversibility_note = (
-    "The downgrade drops the regas auction cases and their saved snapshots; export them first "
-    "(the case report, PDF and XLSX, holds each case and its snapshots). Nothing else reads "
-    "them: no deal, slot or hedge was booked from a case."
+    "The downgrade refuses while any regas auction case or saved snapshot is held: they are "
+    "decision evidence and a downgrade would delete them (a PDF or XLSX export is evidence, not "
+    "a restore). Going back then means restoring a verified backup taken before this revision. "
+    "With both tables empty the downgrade drops them."
 )
+
+#: Tables the downgrade would drop, children first.
+_EVIDENCE_TABLES = ("regas_auction_snapshots", "regas_auction_cases")
 
 
 def upgrade() -> None:
@@ -80,9 +86,38 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    migration = op.get_context()
+    if migration.as_sql:
+        # Offline (``alembic downgrade --sql``) there is no database to count rows in: the
+        # script says so, and the guard runs when the downgrade is applied to a live database.
+        migration.impl.static_output(
+            "-- 0101_regas_auction_cases: the downgrade refuses on a live database while regas "
+            "auction cases or snapshots are held; this offline script cannot check that."
+        )
+    else:
+        refusal = _refusal(op.get_bind())
+        if refusal:
+            raise RuntimeError(refusal)
     op.drop_index("ix_regas_auction_snapshots_case", table_name="regas_auction_snapshots")
     op.drop_index("ix_regas_auction_snapshots_book_id", table_name="regas_auction_snapshots")
     op.drop_table("regas_auction_snapshots")
     op.drop_index("ix_regas_auction_cases_state", table_name="regas_auction_cases")
     op.drop_index("ix_regas_auction_cases_book_id", table_name="regas_auction_cases")
     op.drop_table("regas_auction_cases")
+
+
+def _refusal(bind) -> str | None:
+    """Why the downgrade must not run on this database, or None."""
+
+    held = {
+        table: bind.execute(sa.text(f"SELECT count(*) FROM {table}")).scalar() or 0
+        for table in _EVIDENCE_TABLES
+    }
+    if any(held.values()):
+        counts = ", ".join(f"{count} in {table}" for table, count in held.items() if count)
+        return (
+            f"refusing to downgrade below 0101_regas_auction_cases: the regas auction records "
+            f"({counts}) are decision evidence and would be deleted; restore a verified backup "
+            "taken before this revision instead"
+        )
+    return None

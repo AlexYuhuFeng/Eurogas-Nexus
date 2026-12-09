@@ -977,7 +977,7 @@ def seed(session, now: datetime, history_days: int = HISTORY_DAYS) -> dict[str, 
         )
     )
     _seed_cross_border_position(session, now, today)
-    # Contract kinds (docs/product/CONTRACT_TYPES.md): deterministic, so no random stream moves.
+    # Contract kinds: deterministic, so no random stream moves.
     seed_typed_contracts(session, now, today)
     _seed_simulated_vessels(session, now)
     seed_market_around_the_book(session, now, rng, history_days=history_days)

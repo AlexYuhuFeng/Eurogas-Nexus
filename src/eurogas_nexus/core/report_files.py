@@ -341,8 +341,14 @@ def _width(text: str, size: float, *, bold: bool = False) -> float:
     return total * size / 1000 * (1.04 if bold else 1.0)
 
 
+#: Room a column is sized to is recomputed by subtraction (``(longest + padding) -
+#: padding``), which can come out a rounding error short of ``longest``: that is no reason to
+#: shorten a header to "H.." (audit EN-10).
+_FIT_TOLERANCE = 0.01
+
+
 def _fit(text: str, width: float, size: float, *, bold: bool = False) -> str:
-    if _width(text, size, bold=bold) <= width:
+    if _width(text, size, bold=bold) <= width + _FIT_TOLERANCE:
         return text
     while text and _width(text + "..", size, bold=bold) > width:
         text = text[:-1]
@@ -522,7 +528,12 @@ def _cjk_width(text: str, size: float) -> float:
     return sum(500 if ord(char) < 0x2E80 else 1000 for char in text) * size / 1000
 
 
+#: Characters the standard Chinese font draws as a missing-glyph box, and what stands in.
+_CJK_STAND_INS = {"\u00b7": "|"}
+
+
 def _cjk_string(text: str) -> str:
+    text = "".join(_CJK_STAND_INS.get(char, char) for char in text)
     encoded = "".join(
         f"{ord(char):04X}" if ord(char) <= 0xFFFF else "003F" for char in text
     )
@@ -530,7 +541,7 @@ def _cjk_string(text: str) -> str:
 
 
 def _cjk_fit(text: str, width: float, size: float) -> str:
-    if _cjk_width(text, size) <= width:
+    if _cjk_width(text, size) <= width + _FIT_TOLERANCE:
         return text
     while text and _cjk_width(text + "..", size) > width:
         text = text[:-1]
@@ -598,16 +609,24 @@ def pdf_document(
         state["y"] -= height + 10
     size, padding = 7.5, 6.0
     row_height = size * 1.6
-    for section in sections:
-        heading = str(section.get("heading") or "")
+    def intro(section: Mapping[str, Any]) -> None:
+        """The section's heading and lines."""
+
         need(40)
-        pages[-1].append(op(MARGIN, state["y"] - 12, heading, 10.5, bold=True))
+        pages[-1].append(op(MARGIN, state["y"] - 12, str(section.get("heading") or ""), 10.5,
+                            bold=True))
         state["y"] -= 18
         for text in section.get("lines") or ():
             for line in _wrap(str(text), usable, 8, width):
                 need(12)
                 pages[-1].append(op(MARGIN, state["y"] - 9, line, 8))
                 state["y"] -= 11
+
+    for section in sections:
+        # Where the section starts, so a table that must move to the next page takes its
+        # heading along instead of leaving it alone at the foot.
+        mark = (len(pages), len(pages[-1]), state["y"])
+        intro(section)
         columns = [str(c) for c in section.get("columns") or ()]
         rows = [[_cell_text(v) for v in row] for row in section.get("rows") or ()]
         numeric = list(section.get("numeric") or [False] * len(columns))
@@ -624,38 +643,86 @@ def pdf_document(
                     cap -= 2
                 natural = [min(w, cap) for w in natural]
 
-            def header_band(natural=natural, columns=columns, numeric=numeric) -> None:
-                y = state["y"]
-                pages[-1].append(f"0.92 g {MARGIN:.2f} {y - row_height + 2:.2f} "
-                                 f"{sum(natural):.2f} {row_height:.2f} re f 0 g")
-                x = MARGIN
-                for index, name in enumerate(columns):
-                    shown = fit(name, natural[index] - padding, size, True)
-                    tx = (x + natural[index] - padding / 2 - width(shown, size, True)
-                          if numeric[index] else x + padding / 2)
-                    pages[-1].append(op(tx, y - row_height + 2 + size * 0.45, shown, size, True))
-                    x += natural[index]
-                state["y"] -= row_height
+            def cell_lines(value: str, index: int, bold: bool = False,
+                           natural=natural) -> list[str]:
+                # A text wider than its column wraps onto more lines rather than being cut
+                # (a header or a reason is read in full, audit EN-10); only one word wider
+                # than the whole column is shortened.
+                room = natural[index] - padding
+                return [fit(line, room, size, bold) for line in
+                        _wrap(value, room, size, lambda piece, sz: width(piece, sz, bold))]
 
-            need(row_height * 2 + 4)
+            def draw(wrapped: list[list[str]], fill: str | None, bold: bool, first: int,
+                     stop: int, natural=natural, numeric=numeric) -> None:
+                """Lines ``first``..``stop`` of a wrapped row at the current height."""
+
+                height = row_height * (stop - first)
+                y = state["y"]
+                if fill:
+                    pages[-1].append(f"{fill} g {MARGIN:.2f} {y - height + 2:.2f} "
+                                     f"{sum(natural):.2f} {height:.2f} re f 0 g")
+                x = MARGIN
+                for index, lines in enumerate(wrapped):
+                    for number, shown in enumerate(lines[first:stop]):
+                        tx = (x + natural[index] - padding / 2 - width(shown, size, bold)
+                              if numeric[index] else x + padding / 2)
+                        ty = y - row_height * (number + 1) + 2 + size * 0.45
+                        pages[-1].append(op(tx, ty, shown, size, bold))
+                    x += natural[index]
+                state["y"] -= height
+
+            header = [cell_lines(name, index, True) for index, name in enumerate(columns)]
+            header_lines = max((len(lines) for lines in header), default=1)
+
+            def header_band(header=header, header_lines=header_lines) -> None:
+                draw(header, "0.92", True, 0, header_lines)
+
+            def room() -> int:
+                """Whole lines left above the bottom margin on this page."""
+
+                return int((state["y"] - bottom + _FIT_TOLERANCE) // row_height)
+
+            page_lines = int((top - bottom + _FIT_TOLERANCE) // row_height) - header_lines
             state["y"] -= 2
+            # The header goes with the first row (or, for a row that is split, its first line
+            # and the line saying it continues): never alone at the foot of a page.
+            first_lines = max((len(cell_lines(value, index)) for index, value in
+                               enumerate(rows[0])), default=1) if rows else 1
+            if room() < header_lines + min(first_lines, 2):
+                if (len(pages), len(pages[-1])) != mark[:2] and len(pages) == mark[0]:
+                    del pages[-1][mark[1]:]  # the heading and lines move with the table
+                    state["y"] = mark[2]
+                    new_page()
+                    intro(section)
+                    state["y"] -= 2
+                else:
+                    new_page()
             header_band()
             for number, row in enumerate(rows):
-                if state["y"] - row_height < bottom:
+                wrapped = [cell_lines(value, index) for index, value in enumerate(row)]
+                count = max((len(lines) for lines in wrapped), default=1)
+                fill = "0.97" if number % 2 == 1 else None
+                if room() < count and count <= page_lines:
                     new_page()
                     header_band()
-                y = state["y"]
-                if number % 2 == 1:
-                    pages[-1].append(f"0.97 g {MARGIN:.2f} {y - row_height + 2:.2f} "
-                                     f"{sum(natural):.2f} {row_height:.2f} re f 0 g")
-                x = MARGIN
-                for index, value in enumerate(row):
-                    shown = fit(value, natural[index] - padding, size)
-                    tx = (x + natural[index] - padding / 2 - width(shown, size)
-                          if numeric[index] else x + padding / 2)
-                    pages[-1].append(op(tx, y - row_height + 2 + size * 0.45, shown, size))
-                    x += natural[index]
-                state["y"] -= row_height
+                first = 0
+                while first < count:
+                    if room() < 2 and room() < count - first:
+                        new_page()
+                        header_band()
+                    left = room()
+                    if count - first <= left:
+                        draw(wrapped, fill, False, first, count)
+                        break
+                    # A row taller than the page is split, never drawn past the margin: a
+                    # line says it continues, and the next page repeats the header.
+                    stop = first + left - 1
+                    draw(wrapped, fill, False, first, stop)
+                    pages[-1].append(op(MARGIN + padding / 2, state["y"] - row_height + 2
+                                        + size * 0.45, "（下页续）" if cjk else
+                                        "(continued on the next page)", size))
+                    state["y"] -= row_height
+                    first = stop
             if not rows and section.get("empty"):
                 pages[-1].append(op(MARGIN, state["y"] - 10, str(section["empty"]), 8))
                 state["y"] -= 12
@@ -694,7 +761,7 @@ def _wrap(text: str, room: float, size: float, width) -> list[str]:
         line = ""
         for token in tokens:
             candidate = f"{line}{joiner}{token}" if line else token
-            if width(candidate, size) <= room or not line:
+            if width(candidate, size) <= room + _FIT_TOLERANCE or not line:
                 line = candidate
             else:
                 out.append(line)

@@ -245,7 +245,7 @@ test("the study says when every terminal loses, names the least-bad, and keeps z
   assert.match(study, /cargo-des-slope/);
   assert.match(study, /cargo\.units\.des_index/);
   assert.match(en["cargo.verdict.all_negative_des"], /nets below your DES price; least bad is/);
-  assert.equal(zh["cargo.form.cargo"], "船货"); // the English says "Cargo" (docs/engineering/zh-glossary-CN.md)
+  assert.equal(zh["cargo.form.cargo"], "船货"); // the English says "Cargo" (src/deskGlossaryZh.json)
   assert.match(zh["cargo.stack.netback"], /净回值/);
   assert.match(zh["cargo.stack.regas"], /再气化/);
   assert.match(zh["cargo.stack.regas"], /外输/);

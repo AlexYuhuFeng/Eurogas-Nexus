@@ -134,6 +134,48 @@ def test_pence_per_therm_is_not_pounds_per_therm():
     assert deal.total_mwh == Decimal("908.520318")
 
 
+def test_henry_hub_by_its_name_in_mmbtu_keeps_its_native_price():
+    fmt = parse_format(MINIMAL)
+    head = "Ref;Datum;Händler;Gegenpartei;Richtung;Markt;Periode;Menge;Einheit;Preis\n"
+    text = head + ("H1;26.11.2026;anna;;K;Henry Hub;Jan-27;10.000;MMBtu;4,10\n"
+                   "H2;26.11.2026;anna;;K;henry hub;Jan-27;10.000;mmbtu;4,10\n"
+                   "H3;26.11.2026;anna;;K;HH;Jan-27;1.000;MMBtu/d;4,10\n")
+    parsed = parse_deal_file(text, fmt, file_name="x", book_id="b")
+    assert not parsed.problems
+    first, second, daily = parsed.deals
+    for deal in (first, second):
+        assert deal.hub == "HH"
+        assert deal.volume_unit == "MMBtu"
+        assert deal.total_mwh == Decimal("2930.710702")  # 10,000 MMBtu
+        assert deal.price == Decimal("4.10") and deal.price_unit == "USD/MMBtu"
+        assert deal.price_currency == "USD"
+    assert daily.total_mwh == Decimal("9085.203175")  # 1,000 MMBtu/d x 31 days
+    # No price-unit column: each row says it was read in the hub's quote unit.
+    assert all(deal.read_notes == (("price_unit_assumed", "USD/MMBtu"),)
+               for deal in parsed.deals)
+
+
+def test_a_stated_price_unit_leaves_no_note():
+    fmt = parse_format(MINIMAL.replace('trader = "Händler"',
+                                       'trader = "Händler"\nprice_unit = "PE"'))
+    text = ("Ref;Datum;Händler;Gegenpartei;Richtung;Markt;Periode;Menge;Einheit;Preis;PE\n"
+            "N1;26.11.2026;anna;;V;NBP;Jan-27;1000;th/d;95;p/therm\n"
+            "N2;26.11.2026;anna;;V;NBP;Jan-27;1000;th/d;95;\n")
+    stated, missing = parse_deal_file(text, fmt, file_name="x", book_id="b").deals
+    assert stated.read_notes == ()
+    assert missing.read_notes == (("price_unit_assumed", "GBp/th"),)
+
+
+def test_a_hub_name_is_matched_exactly_and_an_unknown_unit_is_still_refused():
+    fmt = parse_format(MINIMAL)
+    head = "Ref;Datum;Händler;Gegenpartei;Richtung;Markt;Periode;Menge;Einheit;Preis\n"
+    text = head + ("H1;26.11.2026;anna;;K;Henry;Jan-27;10.000;MMBtu;4,10\n"
+                   "H2;26.11.2026;anna;;K;HH;Jan-27;10.000;Mcf;4,10\n")
+    parsed = parse_deal_file(text, fmt, file_name="x", book_id="b")
+    assert not parsed.deals
+    assert [p.code for p in parsed.problems] == ["hub_unknown", "unit_unknown"]
+
+
 def _captured(key, hub="TTF", side="buy", mwh="3720", price="31.25", status="live",
               first=date(2026, 12, 1), last=date(2026, 12, 31), counterparty="",
               cleared=True):

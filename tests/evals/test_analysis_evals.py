@@ -4,7 +4,7 @@ The production assistant is deterministic unless an external LLM credential is
 configured. These critical cases grade grounding, numerical consistency,
 entitlement, prompt-injection resistance and the no-execution boundary against
 that deterministic path plus the provider gate. Live DeepSeek grading remains
-PENDING_EXTERNAL and is recorded in docs/uat/AI_EVALUATION_REPORT.md.
+PENDING_EXTERNAL.
 """
 
 from __future__ import annotations

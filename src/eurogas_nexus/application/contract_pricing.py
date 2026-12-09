@@ -1,4 +1,4 @@
-"""A contract's price for a delivery month, from the indices the store holds (CONTRACT_TYPES.md).
+"""A contract's price for a delivery month, from the indices the store holds.
 
 The formula is the contract's own (``domain/contracts/price_terms.py``); this module supplies the
 index values, each with its class and source, by the live principle:

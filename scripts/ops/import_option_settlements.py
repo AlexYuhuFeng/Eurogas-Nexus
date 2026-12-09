@@ -6,7 +6,7 @@
 Option settlements are licensed market data (ICE Report Center, EEX Group DataSource, CME
 DataMine); export the file your firm is entitled to and import it here. See
 ``eurogas_nexus.ingestion.option_settlements`` for the columns and
-``docs/data/GAS_OPTION_SETTLEMENTS.md`` for the licence situation, precedence and how the
+the option-settlement note (docs/DECISIONS.md) for the licence situation, precedence and how the
 implied volatility is solved. Rows are upserted by (source, hub, contract, trade date,
 strike, call/put) and served only to users whose data scopes include the source family.
 

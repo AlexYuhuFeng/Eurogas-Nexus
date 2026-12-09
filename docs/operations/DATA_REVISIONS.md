@@ -179,9 +179,9 @@ Research targets (`demand_target_inputs.build_demand_target_rows`) apply it unde
 default policy `PROVIDER_PUBLICATION_ORDER_V1` (diagnostics `D1_BUILD_UP_STAGE`,
 `D1_UNCONFIRMED`). The legacy `DERIVED_RECEIPT_ORDER` (receipt order; refuses equal
 receipts, which on live data meant every gas day) and the REST source-clock policy stay
-selectable only to reproduce earlier evidence; they do not apply the day rule. Evidence,
-measured over the provider's own history (1 Nov 2025 to 12 Nov 2026), is in
-`docs/data/LIVE_BRINGUP_2026-11-12.md`, "Data defects, third round".
+selectable only to reproduce earlier evidence; they do not apply the day rule. The rule is
+tested in `tests/unit/test_gb_demand_day_rule.py`; the measurement over the provider's own
+history (1 Nov 2025 to 12 Nov 2026) that led to it was in a bring-up note since removed.
 
 ## Open gas days (ENTSOG flows)
 

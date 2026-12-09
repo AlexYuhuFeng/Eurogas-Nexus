@@ -1,9 +1,7 @@
 """The editorial directive: what the report editor (a model) is told, versioned, from one source.
 
-``docs/product/REPORT_EDITORIAL_DIRECTIVE.md`` prints these rules verbatim between its
-``directive:begin``/``directive:end`` markers; ``tests/unit/test_report_editor.py`` holds the
-document to :data:`RULES`, so the prompt and the document cannot drift. Change a rule here and
-in the document in the same commit, and bump :data:`VERSION`.
+:data:`RULES` is the only copy; the system prompt is built from it. Change a rule here and bump
+:data:`VERSION`.
 """
 
 from __future__ import annotations

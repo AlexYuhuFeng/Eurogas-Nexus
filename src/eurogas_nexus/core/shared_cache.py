@@ -247,11 +247,11 @@ class ValkeyCache:
         except SharedCacheUnavailable:
             return False
 
-    def open_pubsub(self, channel: str):
-        """Return a subscribed Valkey PubSub handle for ``KEY_PREFIX + channel``."""
+    def open_pubsub(self, *channels: str):
+        """Return a subscribed Valkey PubSub handle for one or more prefixed channels."""
         client = self._connection()
         ps = client.pubsub(ignore_subscribe_messages=True)
-        ps.subscribe(KEY_PREFIX + channel)
+        ps.subscribe(*(KEY_PREFIX + ch for ch in channels))
         return ps
 
 

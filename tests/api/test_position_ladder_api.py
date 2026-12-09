@@ -1,5 +1,7 @@
 """Position ladder: stored contracts and filled hedges by hub and month, with MtM and VaR."""
 
+import csv
+import io
 from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
@@ -19,7 +21,10 @@ from eurogas_nexus.db.repositories.identity import (
 )
 
 
-def test_ladder_combines_physical_supply_and_financial_hedge(tmp_path, monkeypatch):
+def _ladder_client(tmp_path, monkeypatch):
+    """A store with NBP supply, a filled hedge and a month of NBP closes; the client and the
+    first day of next month."""
+
     database_url = f"sqlite+pysqlite:///{(tmp_path / 'ladder.sqlite').as_posix()}"
     engine = create_engine(database_url, future=True)
     Base.metadata.create_all(engine)
@@ -139,10 +144,16 @@ def test_ladder_combines_physical_supply_and_financial_hedge(tmp_path, monkeypat
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.delenv("EUROGAS_NEXUS_DB_DSN", raising=False)
 
-    response = TestClient(
+    client = TestClient(
         create_app(),
         headers={"X-Eurogas-Identity": bearer, "X-Eurogas-Api-Key": "test-public-api-token"},
-    ).get("/api/portfolio/position-ladder?months=3")
+    )
+    return client, month_start
+
+
+def test_ladder_combines_physical_supply_and_financial_hedge(tmp_path, monkeypatch):
+    client, month_start = _ladder_client(tmp_path, monkeypatch)
+    response = client.get("/api/portfolio/position-ladder?months=3")
     assert response.status_code == 200, response.text
     data = response.json()["data"]
     next_month = f"{month_start.year:04d}-{month_start.month:02d}"
@@ -171,6 +182,68 @@ def test_ladder_combines_physical_supply_and_financial_hedge(tmp_path, monkeypat
 
     assert row["mark_unit"] == "GBP/MWh" and row["mark_quote_unit"] == "GBp/th"
     assert row["mark_quote"] == round(convert_price(31.5, "GBP/MWh", "GBp/th"), 4)
+    quarter_start = (month_start + timedelta(days=32)).replace(day=1)
     quarter_month = f"{quarter_start.year:04d}-{quarter_start.month:02d}"
     point = next(p for p in data["curve"] if p["hub"] == "NBP" and p["month"] == quarter_month)
     assert point["method"] == "derived" and point["price"] == 34.0
+
+
+def test_ladder_files_state_no_net_across_months_and_each_marks_provenance(
+    tmp_path, monkeypatch
+):
+    """Audit EN-06 and EN-11: no "Net position" across hubs and months in a file, and each
+    mark carries its own instant, source, kind, state and simulated flag beside it; the close
+    history's freshness is named as such."""
+
+    client, month_start = _ladder_client(tmp_path, monkeypatch)
+    data = client.get("/api/portfolio/position-ladder?months=3").json()["data"]
+    assert "net_mwh" not in data["totals"] and "price_exposure_mwh" not in data["totals"]
+    next_month = f"{month_start.year:04d}-{month_start.month:02d}"
+    resolved = next(
+        r for r in data["rows"] if r["hub"] == "NBP" and r["month"] == next_month
+    )["resolved_price"]
+
+    response = client.get("/api/portfolio/position-ladder?months=3&format=csv")
+    assert response.status_code == 200, response.text
+    rows = list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
+    header = list(rows[0])
+    assert "marks_as_of" not in header and "state" not in header
+    assert {"close_history_as_of", "close_history_state"} <= set(header)
+    provenance = ["mark_as_of_utc", "mark_source_system", "mark_kind", "mark_state",
+                  "mark_simulated"]
+    at = header.index("mark_quote_unit")
+    assert header[at + 1: at + 6] == provenance
+    row = next(r for r in rows if r["hub"] == "NBP" and r["month"] == next_month)
+    assert row["mark_as_of_utc"] == resolved["as_of_utc"]
+    assert row["mark_source_system"] == resolved["source_system"] == "ICE_OCM"
+    assert row["mark_kind"] == resolved["kind"]
+    assert row["mark_state"] == resolved["state"]
+    assert row["mark_simulated"] == "False"
+
+    import zipfile
+
+    xlsx = client.get("/api/portfolio/position-ladder?months=3&format=xlsx")
+    assert xlsx.status_code == 200, xlsx.text
+    with zipfile.ZipFile(io.BytesIO(xlsx.content)) as book:
+        text = " ".join(book.read(name).decode("utf-8") for name in book.namelist())
+    assert "Net position" not in text
+    assert "Gross tenor exposure (MWh)" in text
+
+
+def test_a_simulated_late_mark_says_so_in_the_file():
+    """A late simulated quote never reads as a current quoted market price in an export."""
+
+    from eurogas_nexus.api.routes.public.portfolio import _export_rows
+
+    row = {"hub": "NBP", "month": "2027-01", "net_mwh": 10.0, "marks_as_of": "2026-12-02",
+           "state": "current", "mark": 34.8175, "mark_method": "quoted", "mark_unit": "GBP/MWh",
+           "mark_quote": 102.04, "mark_quote_unit": "GBp/th"}
+    price = {"kind": "live_tick", "source_system": "DEMO_Sim", "state": "late",
+             "as_of_utc": "2026-12-03T17:29:42+00:00", "simulated": True}
+    (out,) = _export_rows([row], {("NBP", "2027-01"): price})
+    assert out["close_history_as_of"] == "2026-12-02" and out["close_history_state"] == "current"
+    assert out["mark_as_of_utc"] == "2026-12-03T17:29:42+00:00"
+    assert out["mark_source_system"] == "DEMO_Sim" and out["mark_kind"] == "live_tick"
+    assert out["mark_state"] == "late" and out["mark_simulated"] is True
+    (unpriced,) = _export_rows([{**row, "mark": None}], {})
+    assert unpriced["mark_simulated"] is None and unpriced["mark_source_system"] is None

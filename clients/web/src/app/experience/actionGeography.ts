@@ -1,11 +1,10 @@
 /**
  * Action geography (Architecture V2 Wave 1).
  *
- * `docs/engineering/Architecture-V2/04_PRODUCT_EXPERIENCE_ARCHITECTURE.md` section 7
+ * the product-experience rules (docs/product/UX_REFERENCE.md)
  * asks for one interaction grammar: configure -> validate -> run -> progress ->
  * result, one predictable place for the primary action, and one bounded place for
- * lifecycle or destructive actions. The accepted implementation companion is
- * `docs/ux/ACTION_GEOGRAPHY.md`; this module is its machine-readable form.
+ * lifecycle or destructive actions. This module is the rule's machine-readable form.
  *
  * The rule is deliberately derived from what an action *does*, not from which page
  * happens to host it: the same consequence always lands in the same geography, so a

@@ -90,22 +90,3 @@ def test_grm_owl_contains_no_execution_action_terms() -> None:
     )
     for term in forbidden:
         assert term not in text
-
-
-def test_grm_owl_mandarin_companion_matches_english_surface() -> None:
-    en = _read(ROOT / "docs" / "ontology" / "OWL_GAS_ROLE_MODEL.md")
-    cn = _read(ROOT / "docs" / "ontology" / "OWL_GAS_ROLE_MODEL-CN.md")
-
-    for marker in (
-        "eurogas-nexus-grm.ttl",
-        "https://eurogas-nexus.eu/ontology/grm#",
-        "https://saref.etsi.org/core/Commodity",
-        "AllocationResponsible",
-        "TransmissionSystemOperator",
-        "DecisionSupportOutput",
-    ):
-        assert marker in en
-        assert marker in cn
-
-    assert "决策支持" in cn
-    assert "\ufffd" not in cn

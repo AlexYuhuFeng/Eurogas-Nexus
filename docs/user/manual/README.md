@@ -12,7 +12,7 @@ The role guides describe current navigation and operating conventions.
 | IT desk (operator) | [IT_DESK.md](IT_DESK.md) | [guides/ADMIN_AND_OPERATIONS.md](../../guides/ADMIN_AND_OPERATIONS.md) |
 | Administrator | [ADMIN.md](ADMIN.md) | [guides/ADMIN_AND_OPERATIONS.md](../../guides/ADMIN_AND_OPERATIONS.md) |
 
-Roles and what each may change: [ROLES_AND_RESPONSIBILITIES.md](../../product/ROLES_AND_RESPONSIBILITIES.md).
+Roles and what each may change: [role authorization](../../operations/IDENTITY_AUDIT_GOVERNANCE.md#role-authorization).
 The product supports decisions; it does not execute trades, enter orders, nominate or
 settle. Every screen that could be read that way says so.
 
@@ -90,4 +90,4 @@ are gone; the text describes the current screens.
 The screenshots show reference walkthrough records, rather than client positions or current
 market observations. Use the interface labels and release supplied for your installation.
 Earlier walkthrough findings are preserved in the
-[engineering documentation review](../../engineering/DOCUMENTATION_DELIVERY_REVIEW.md#earlier-walkthrough-record).
+engineering documentation review.

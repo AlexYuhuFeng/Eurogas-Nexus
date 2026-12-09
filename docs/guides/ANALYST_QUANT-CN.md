@@ -24,11 +24,11 @@
 
 在研究笔记或模型记录中保存快照编号、数据集定义、观测类型及信息可获取时间截点。区分预测批次与实际观测，并说明缺失值处理方法。
 
-技术资料：[时点数据集](../research/POINT_IN_TIME_DATASETS.md)、[特征](../research/FEATURE_REGISTRY.md)、[目标](../research/TARGET_REGISTRY.md)、[训练准备度](../research/ML_READINESS.md)。
+技术资料：[时点数据集](../research/POINT_IN_TIME_DATASETS.md)。
 
 ## 在 Python 中使用
 
-使用该安装环境配套的 SDK 和身份验证方式。从[SDK 说明](../../packages/python-sdk/README.md)和[函数目录](../api/DATA_SCIENCE_FUNCTIONS.md)开始，记录 API 地址、SDK 版本、请求参数和返回的来源信息。
+使用该安装环境配套的 SDK 和身份验证方式。从[SDK 说明](../../packages/python-sdk/README.md)和函数目录开始，记录 API 地址、SDK 版本、请求参数和返回的来源信息。
 
 直接采用对应 SDK 版本中的示例。界面上的功能名称不一定等于 Python 方法名。
 

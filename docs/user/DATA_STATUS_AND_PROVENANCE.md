@@ -116,7 +116,7 @@ also support ACT/360. Saved-contract composition currently leaves the day count 
 resource default. Inspect the result's applied rate, source and day count. A recorded
 0% rate is distinct from a missing rate.
 
-The [cash valuation reference](../architecture/CASH_VALUATION_CAPABILITY.md) describes the
+The cash valuation reference describes the
 separate dated cash-flow engine and its adapters.
 
 ## Retain evidence

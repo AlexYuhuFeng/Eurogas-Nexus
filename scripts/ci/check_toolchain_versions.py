@@ -40,7 +40,6 @@ PYPROJECT = REPO_ROOT / "pyproject.toml"
 WORKFLOW_DIR = REPO_ROOT / ".github" / "workflows"
 CLIENT_PACKAGES = (
     REPO_ROOT / "clients" / "web" / "package.json",
-    REPO_ROOT / "clients" / "desktop" / "package.json",
 )
 LOCK_FILES = (
     REPO_ROOT / "requirements.lock",

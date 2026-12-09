@@ -70,5 +70,5 @@ Package/build availability and a recorded installed-client test are different ev
 
 The compatibility screen uses release metadata, API contract and declared minimum client/server
 versions. Resolve a blocking mismatch through the supplied release set.
-See [Update policy](../release/UPDATE_POLICY.md), [Deployment](../deployment/DEPLOYMENT_ROLES-EN.md),
+See [Decisions: delivery](../DECISIONS.md#delivery), [Deployment](../deployment/DEPLOYMENT_ROLES-EN.md),
 and [Rollback](../operations/RELEASE_ROLLBACK.md).

@@ -1,4 +1,4 @@
-"""Decision Case domain model (Architecture V2 08_DECISION_APPLICATION_AI.md section 1).
+"""Decision Case domain model.
 
 A Decision Case is the container that turns analysis into reviewable, human-owned
 decision evidence:

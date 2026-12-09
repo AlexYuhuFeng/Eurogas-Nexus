@@ -1,7 +1,7 @@
 """Per-call AI authority dependency (Architecture V2, finding C8).
 
-``02_ARCHITECTURE_CONSTITUTION.md`` rule 22 and
-``08_DECISION_APPLICATION_AI.md`` section 4 make AI authority explicit:
+the architecture decisions (docs/DECISIONS.md) and
+the V2 decision and AI design make AI authority explicit:
 
     AI inherits the invoking user's authority, is re-authorised on every call,
     may not bypass entitlement, and its runs are recorded as observable actions
@@ -12,14 +12,14 @@ invocations against a rebuilt principal. The *direct* provider routes did not: a
 permission from the read family was enough to spend a provider credential and return
 model output composed from commercial evidence, with no principal, scope or
 entitlement decision anywhere in the call. That is finding C8 in
-``W0-03_ARCHITECTURE_RECONCILIATION.md``, and this dependency is the shared check the
+the W0-03 reconciliation, and this dependency is the shared check the
 direct routes now run.
 
 What it decides:
 
 - a **user** identity must hold ``analysis.query``. AI work over commercial evidence is
   commercial work, so a platform-administration identity does not hold it
-  (``06_IDENTITY_ACCESS_CONTROL_PLANE.md`` section 7: administration is not a
+  (the V2 identity and access design: administration is not a
   commercial super-user), and a viewer may read market data without spending analysis
   capability on it;
 - the documented single-trust-domain **compatibility principal** (static deployment API

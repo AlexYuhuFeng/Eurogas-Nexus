@@ -1,7 +1,7 @@
 /**
  * Restricted control-plane surface (Architecture V2 Wave 3).
  *
- * Architecture V2 section 8 of `06_IDENTITY_ACCESS_CONTROL_PLANE.md` makes
+ * Architecture V2 section 8 of the V2 identity and access design makes
  * administration a distinct product surface and states that normal business
  * users should not navigate through those controls. The shell therefore hides
  * the administration primary for an identity without an administration

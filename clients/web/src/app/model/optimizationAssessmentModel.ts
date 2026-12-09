@@ -22,6 +22,7 @@ import type {
   NominationWindowRequestDTO,
   StorageDecisionDTO,
   StorageDispatchRequestDTO,
+  StorageDispatchResultDTO,
   StorageFacilityInputDTO,
   StoragePeriodInputDTO,
 } from "@/api/client";
@@ -332,6 +333,15 @@ export function nominationDecisionRows(
     accepted_instruction: decision.accepted,
     reason: decision.reason,
   }));
+}
+
+/** Whether a dispatch result carries a usable schedule, so its value and ending inventory mean
+ * something: the run is optimal and the server stated an objective. A run stopped at the time
+ * limit, or with no feasible schedule, has neither (never a placeholder 0 GBP). */
+export function storageDispatchSolved(
+  result: Pick<StorageDispatchResultDTO, "status" | "objective_value_gbp"> | null | undefined,
+): boolean {
+  return result?.status === "optimal" && result.objective_value_gbp !== null && result.objective_value_gbp !== undefined;
 }
 
 export function dispatchDecisionRows(

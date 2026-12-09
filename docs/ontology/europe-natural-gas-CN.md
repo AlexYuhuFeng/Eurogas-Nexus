@@ -489,40 +489,6 @@ BACKTEST, SHADOW_RUN, LIVE_MONITOR, REVIEW_STRATEGY_OUTPUT
 
 ---
 
-## 4. 与 Eurogas Nexus 现有模型的初步对照（gap 种子）
-
-> 这是后续 gap 报告的起点，此处只列**已识别**的对齐/缺口，不展开。
-
-| 环节 | 现有资产 | 缺口/重复/冲突（初判） |
-|---|---|---|
-| ① 资源 | `UpstreamResourceContract`、`ResourcePool`、Contracts 工作区 | 合同条款模型已较全；缺统一"资源假设溯源"声明 |
-| ② 枢纽 | `reference_market_hubs`（`hub_code`）、`glossary.py` | 枢纽已是一等表，`topology_market_mappings` 已做 node↔hub 绑定；缺 **market area/zone 聚合层** |
-| ③ 管网 | `reference_nodes/edges`、`reference_tso_access_points`、`GasNetworkMap` | `node_type` 已含 `interconnection`，`tso_access_points` 已含相邻国/相邻运营商/CAM-CMP；基本完整，缺 zone 归属显式化 |
-| ④⑤ 容量/费率 | `capacity_profiles`、`tso_tariffs`、`company_tso_access` | 有表；费率/准入的 fail-closed 校验散在代码 |
-| ⑥ 场所/产品 | `market_observations`、`live_market_marks`、`market_quotes`、`/api/market/normalized` | 产品/tenor/FX 规范化已由后端 `/api/market/normalized` 统一（原前端 `marketPriceNormalization` 已删除）；前端仅消费 `hub`/`tenor`/`price_gbp_mwh` |
-| ⑦⑧ LNG/储气 | `lng_observations`、`storage_observations`、`LngRegasScenario` | 有观测；LNG 再气化经济性模型是原型 |
-| ⑨ 平衡/提名 | `nomination` 原型、`tolerance` 术语 | 提名只评估不提交（符合边界）；模型为内部原型 |
-| ⑩ 结算 | `EFET` 术语、`portfolio_pnl_snapshots` | 现金流/PnL 是导入观测；无结算系统（符合边界） |
-| ⑪ 合规 | `entitlement_decisions`、`audit_events` | 有表；fail-closed 与审计深度待生产化 |
-| ⑫ 策略 | 领域术语；价差规则由 `StrategySpec` 表达 | 策略实验室的持久化已移除；价差规则与研究回测保留 |
-
----
-
-## 5. 开放问题与讨论点
-
-1. **互联点语义已基本存在，是否还需独立实体**：`node_type="interconnection"` +
-   `reference_tso_access_points`（相邻国/相邻运营商/CAM-CMP）已承载"跨境容量"语义。
-   是否值得再抽独立 `InterconnectionPoint`，还是维持现状？（当前建议：维持，等 R31
-   跨境分配有真实需求再升格。）
-2. **市场区/平衡区聚合层**：hub 已是一等表，缺的是 `market_area` / `balancing_zone`
-   聚合层（hub=点、zone=区域/国家）。是否新增轻量 `market_areas` 引用表并把 hub/zone 绑定？
-3. **约束抽取优先级**：L5 可计算约束（容量守恒、止损、净回值、fail-closed）里，
-   哪个先抽成"声明式约束 + 单一校验器"？
-4. **共享层边界**：本文件哪些内容可并入跨项目的 `methodology.md`（元模型/L1-L5/纪律），
-   哪些必须留在本域实例（实体/词表/制度/约束）？
-
----
-
 ## 参考来源
 
 - 本项目 `src/eurogas_nexus/domain/glossary.py`（29 条双语术语基线）

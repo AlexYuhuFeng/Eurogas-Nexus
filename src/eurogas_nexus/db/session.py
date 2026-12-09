@@ -15,7 +15,7 @@ The pool counts its checkouts, the ones that had to wait and the ones that timed
 server cancelled and the connections lost (``eurogas_db_statement_timeouts``,
 ``eurogas_db_connections_lost``).
 
-Timeouts, one meaning each (``docs/operations/DB_RUNTIME_HARDENING.md``, "Timeouts"):
+Timeouts, one meaning each:
 
 * **connect**: opening a connection (TCP, TLS, authentication) waits at most
   :data:`CONNECT_TIMEOUT_SECONDS`;
@@ -52,10 +52,11 @@ DB_URL_ENV_VARS = (
 )
 
 
-#: Connections an API process uses beside its request threads: the live-update poller, the
-#: warm views' two background refreshes and the two identity threads (``api/stream_hub.py``,
-#: ``application/warm_views.py``, ``api/dependencies/identity.py``).
-API_BACKGROUND_CONNECTIONS = 5
+#: Connections an API process uses beside its request threads: the live-update poller (1),
+#: warm-view background refreshes (2), report availability probe (1), and identity threads (4)
+#: (``api/stream_hub.py``, ``application/warm_views.py``, ``api/routes/public/reports.py``,
+#: ``api/dependencies/identity.py``).
+API_BACKGROUND_CONNECTIONS = 8
 #: The statement timeout an API process applies when none is configured (milliseconds).
 API_STATEMENT_TIMEOUT_MS = 30_000
 

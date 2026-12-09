@@ -5,10 +5,9 @@ Two responsibilities, both DB-only:
 1. **Provenance reads** for the Data Product catalogue: per canonical runtime
    table, the row count and newest observation timestamp, optionally split by
    source system. This is the read model behind the business-facing
-   freshness/provenance summary
-   (``07_DATA_PLATFORM.md`` sections 3 and 4).
+   freshness/provenance summary.
 2. **Analysis Snapshot persistence**: create, read one and list recent snapshot
-   descriptors (``07_DATA_PLATFORM.md`` section 6).
+   descriptors.
 
 The provenance reader deliberately exposes counts and timestamps only. It never
 selects credential state, scheduler internals or retry traces - those belong to

@@ -6,7 +6,7 @@ import { readFileSync } from "fs";
 /**
  * The bundled fonts' licence texts travel with the build (dist/licenses/), beside the font files
  * Vite emits into dist/assets: the web build, the desktop bundle and the demo image all ship
- * dist/. The manifest is src/assets/fonts/fonts.json (recorded in THIRD_PARTY_NOTICES.md).
+ * dist/. The manifest is src/assets/fonts/fonts.json (recorded in the release notices).
  */
 function bundledFontLicences() {
   const fontsDir = path.resolve(__dirname, "src/assets/fonts");

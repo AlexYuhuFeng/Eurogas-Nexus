@@ -131,7 +131,10 @@ def test_a_hub_flat_calendar_spread_still_shows_gross_tenor_exposure() -> None:
         daily_closes_by_hub={},
         tenor_shocks={("TTF", "2027-01"): -2.0},
     ).as_dict()
-    assert report["totals"]["net_mwh"] == 0.0
+    # The months stay apart: no net across them (audit EN-06), each row nets on its own.
+    assert "net_mwh" not in report["totals"]
+    assert "price_exposure_mwh" not in report["totals"]
+    assert [row["net_mwh"] for row in report["rows"]] == [100.0, -100.0]
     assert report["totals"]["gross_tenor_mwh"] == 200.0
     assert report["offsetting_hubs"] == ["TTF"]
     assert report["var_95_1d"] is None
@@ -188,6 +191,4 @@ def test_every_ladder_column_is_mwh_per_month_and_physical_plus_financial_is_net
     assert row["physical_mwh"] == pytest.approx(1_208_448.5, abs=0.5)
     assert row["net_mwh"] == pytest.approx(728_448.5, abs=0.5)
     assert row["price_exposure_mwh"] == pytest.approx(574_000, abs=0.5)
-    totals = payload["totals"]
-    assert totals["physical_mwh"] + totals["financial_mwh"] == pytest.approx(
-        totals["net_mwh"], abs=0.2)
+    assert "net_mwh" not in payload["totals"]

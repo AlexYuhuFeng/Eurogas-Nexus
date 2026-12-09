@@ -112,7 +112,7 @@ applies the new image and migrations without deleting data.
 - In the source repository at tag `v1.0.0-beta.1`: the role manuals
   ([docs/user/manual](../user/manual/README.md)), the client guides
   ([docs/guides](../guides/README.md)), the install guides above, and the release status
-  ([RELEASE_READINESS.md](RELEASE_READINESS.md)).
+  (RELEASE_READINESS.md at that tag; removed from later versions).
 
 ## 6. Acceptance still to do together
 

@@ -3,7 +3,7 @@
 Research → **Reports** (`?workspace=research&task=reports`), or **Report** beside **Why** on an
 alert or an outage (Today, Events, the alert centre). A report is one self-contained HTML document
 laid out as a printed publication (A4) to the house standard in
-[REPORT_EDITORIAL_STANDARD.md](../product/REPORT_EDITORIAL_STANDARD.md): a masthead with issue
+the docstring of `src/eurogas_nexus/application/reports/render.py`: a masthead with issue
 number, data cut-off and classification; a headline and standfirst; three to five key findings;
 an At a glance indicator table; one lead exhibit; then the sections with numbered figures and
 tables; methodology and sources; and, for weekly and monthly reports or when you tick **Print
@@ -13,7 +13,7 @@ and page numbers print on every page. The viewer shows the pages and has **Print
 
 **Who decides what is presented.** When the firm enables the AI model, the model acts as the
 report's editor under the versioned
-[editorial directive](../product/REPORT_EDITORIAL_DIRECTIVE.md): it chooses the findings and their
+editorial directive: it chooses the findings and their
 order, the section order and what is dropped, the exhibits and their windows, and writes the
 narrative, from a fact sheet the engine builds. It never writes a number or queries data;
 every element it writes is checked against the facts it cites, and a refused element is replaced

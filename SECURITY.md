@@ -47,7 +47,7 @@ Core security controls and evidence live under [`docs/security/`](docs/security/
 
 - **Identity, SSO & MFA/TOTP**: Single-organization OIDC Authorization Code + PKCE,
   salted scrypt local accounts with lockout, MFA/TOTP enforcement, and dual control for
-  sensitive changes ([Enterprise Identity & Authorization Spec](docs/security/ENTERPRISE_IDENTITY_AUTHORIZATION_SPEC.md),
+  sensitive changes ([SSO with OIDC](docs/operations/SSO_OIDC.md),
   [Local Accounts](docs/security/LOCAL_ACCOUNTS.md),
   [Identity, Authorization & Audit Governance](docs/operations/IDENTITY_AUDIT_GOVERNANCE.md)).
 - **Book Isolation & Commercial Boundary**: Book-scoped row filtering and strict separation
@@ -57,8 +57,7 @@ Core security controls and evidence live under [`docs/security/`](docs/security/
   tamper-evident `audit_events` ([Database Roles](docs/security/DATABASE_ROLES.md)).
 - **Deployment Token Governance**: Scoped `service` mode (`service:public-api`) and
   zero-downtime rotation ([Deployment API Token](docs/security/DEPLOYMENT_TOKEN.md)).
-- **ASVS & Remediation Evidence**: [ASVS 5.0 Control Mapping](docs/security/ASVS_CONTROL_MAPPING.md)
-  and [Security Acceptance Evidence](docs/release/SECURITY_ACCEPTANCE_EVIDENCE.md).
+- **ASVS**: [ASVS 5.0 Control Mapping](docs/security/ASVS_CONTROL_MAPPING.md).
 
 ## Supported Scope
 
@@ -66,8 +65,8 @@ The active `1.0.0-beta` line supports the backend/API, PostgreSQL runtime store,
 CLI, React Web workspace, Tauri desktop shells, public-source ingestion, and
 decision-support research workflows.
 
-Trade execution, order entry, order routing, trade capture, nomination submission, official
-approval, legal advice, official trading recommendations, auto-trading, ETRM replacement
+Trade execution, sending or routing an order (an order may be pre-filled in the firm's own
+execution tool, where a trader confirms it), nomination submission, settlement, legal advice, official trading recommendations, auto-trading, ETRM replacement
 behavior, live commercial provider connectors, multi-tenant SaaS, public signup, and SCIM
 are out of scope. Interactive enterprise OIDC login is delivered for single-organization
 deployments; live enterprise IdP acceptance and external penetration testing (G15) remain

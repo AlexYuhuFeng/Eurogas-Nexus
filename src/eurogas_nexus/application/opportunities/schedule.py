@@ -29,7 +29,7 @@ from typing import Any, Protocol
 #: At most one scheduled full evaluation per minute. A full evaluation is the discovery sweep
 #: (6.5 s on the demo desk, 1,937 statements); a change to an opportunity that already exists
 #: goes through the targeted outbox path in seconds. One minute keeps discovery inside the
-#: two-minute budget of 15_LIVE_PIPELINE_AND_LATENCY_BUDGET.md at about a tenth of one
+#: two-minute budget of the live-pipeline latency budget at about a tenth of one
 #: worker's time; it was five minutes before M7.
 DEBOUNCE = timedelta(seconds=60)
 

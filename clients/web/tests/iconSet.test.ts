@@ -19,7 +19,6 @@ async function ui(): Promise<Ui> {
 // "×", "▾", "▸", "›" or "‹" used as a control's whole content fails here: it is a mystery glyph
 // whose size, weight and baseline follow the font, not the design system.
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src");
-const ROOT = path.resolve(SRC, "../../..");
 /** The Opportunities page is being reworked for live updates elsewhere; its close glyph moves then. */
 const BASELINE: Record<string, number> = { "components/opportunities/OpportunityDetail.tsx": 1 };
 
@@ -75,6 +74,4 @@ test("the icon set is a recorded, commercial-friendly dependency", () => {
   assert.match(pkg.dependencies["lucide-react"], /^\d+\.\d+\.\d+$/, "pinned exactly");
   const lock = JSON.parse(readFileSync(path.join(SRC, "../package-lock.json"), "utf8")) as { packages: Record<string, { license?: string }> };
   assert.equal(lock.packages["node_modules/lucide-react"].license, "ISC");
-  const notices = readFileSync(path.join(ROOT, "THIRD_PARTY_NOTICES.md"), "utf8");
-  assert.match(notices, new RegExp(`- lucide-react ${pkg.dependencies["lucide-react"].replace(/\./g, "\\.")} \\(ISC\\)`));
 });

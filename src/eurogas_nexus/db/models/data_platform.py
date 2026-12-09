@@ -1,7 +1,6 @@
 """Analysis Snapshot persistence model (Architecture V2 Wave 4).
 
-One row is the persisted descriptor of one Analysis Snapshot
-(``07_DATA_PLATFORM.md`` section 6, ``02_ARCHITECTURE_CONSTITUTION.md`` rule 32).
+One row is the persisted descriptor of one Analysis Snapshot.
 The row stores *version references* and *declared availability*, never copied
 market values: a snapshot points at the canonical rows it was taken from, so it
 stays a reproducible reference rather than a second copy of the data platform.
@@ -21,7 +20,7 @@ class AnalysisSnapshotRecord(Base):
     """Persisted Analysis Snapshot descriptor.
 
     ``field_availability_json`` is the honesty column: it records, per
-    ``07_DATA_PLATFORM.md`` section 6 field, whether the field was resolved,
+    the V2 data-platform design field, whether the field was resolved,
     partially resolved or explicitly unavailable at creation time. A nullable
     ``*_json`` column therefore means "no implementation has ever supplied this
     field yet", not "the value was empty".

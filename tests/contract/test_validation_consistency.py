@@ -11,13 +11,3 @@ def test_validation_script_contains_expected_commands() -> None:
     assert "ruff check ." in text
     assert EXPECTED_PYTEST in text
     assert 'from apps.api.main import app' in text
-
-
-def test_docs_reference_consistent_pytest_command() -> None:
-    for rel in [
-        "README.md",
-        "docs/operations/VALIDATION.md",
-        "docs/architecture/TESTING_CONTRACT.md",
-    ]:
-        text = (ROOT / rel).read_text(encoding="utf-8")
-        assert EXPECTED_PYTEST in text

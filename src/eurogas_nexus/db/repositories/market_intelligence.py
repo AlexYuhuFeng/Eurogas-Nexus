@@ -269,8 +269,7 @@ def list_market_observations_with_source_coverage(
     per candidate source (:func:`_newest_gas_row_page`) instead of a ranking window
     over every gas row of the table; the superseded window is kept for the one case
     that read still decides, see :func:`_bounded_source_coverage_rows`. Bounds,
-    entitlement, tie handling and the fallback's cost are recorded in
-    ``docs/operations/SOURCE_COVERAGE_READ.md``.
+    entitlement, tie handling and the fallback's cost are in that function.
 
     Args:
         session: DB session.

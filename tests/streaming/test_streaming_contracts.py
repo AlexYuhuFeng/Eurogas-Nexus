@@ -12,15 +12,6 @@ def test_streaming_contract_forbids_kafka_dependency_tokens() -> None:
         assert token not in pyproject
 
 
-def test_streaming_contract_doc_preserves_non_authoritative_policy() -> None:
-    text = (ROOT / "docs" / "architecture" / "STREAMING_KAFKA_CONTRACT.md").read_text(
-        encoding="utf-8"
-    )
-
-    assert "Streaming must never be the runtime source of truth" in text
-    assert "Kafka client libraries" in text
-
-
 def test_streaming_module_imports_are_dependency_free() -> None:
     module = ROOT / "src" / "eurogas_nexus" / "streaming" / "contracts.py"
     tree = ast.parse(module.read_text(encoding="utf-8"))

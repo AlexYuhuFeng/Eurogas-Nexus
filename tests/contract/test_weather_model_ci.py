@@ -26,10 +26,6 @@ WORKFLOW = ROOT / ".github" / "workflows" / "weather-model-acceptance.yml"
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 LOCK = ROOT / "requirements-scientific-ci.lock"
 PG_SCRIPT = ROOT / "scripts" / "ci" / "run_postgres_ci.sh"
-DOC = ROOT / "docs" / "engineering" / "WEATHER_MODEL_CI_CONTRACT.md"
-REGISTRATION_DOC = (
-    ROOT / "docs" / "engineering" / "ARCHIVE_LABEL_CI_REGISTRATION.md"
-)
 
 NUMPY_HASH = "8cba086a43d54ca804ce711b2a940b16e452807acebe7852ff327f1ecd49b0d4"
 CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
@@ -60,12 +56,6 @@ POSTGRES_MODULES = {
     ),
 }
 REQUIRED_MODULES = {**FOCUSED_MODULES, **POSTGRES_MODULES}
-ARCHIVE_LABEL_MODULES = {
-    "weather_archive_persistence",
-    "weather_label_basis",
-    "demand_target_label_mapper",
-    "pg_weather_archive_persistence",
-}
 
 
 def _load(path: Path) -> dict:
@@ -453,7 +443,6 @@ def test_callers_use_one_shared_definition_and_keep_existing_pipelines() -> None
         }
         assert {
             WEATHER_CALL,
-            "./.github/workflows/native-acceptance.yml",
             "./.github/workflows/sdk-acceptance.yml",
         } <= shared
 
@@ -476,7 +465,7 @@ def test_science_audit_is_added_to_the_existing_audit_job_only() -> None:
     assert "requirements-scientific-ci.lock" not in str(license_steps[0].get("run", ""))
 
 
-def test_registered_pg_weather_actual_fit_modules_and_document_remain() -> None:
+def test_registered_pg_weather_actual_fit_modules_remain() -> None:
     pg = PG_SCRIPT.read_text(encoding="utf-8")
     assert "tests/integration/test_weather_demand_runtime_postgres.py" in pg
     assert "tests/integration/test_weather_demand_operator_postgres.py" in pg
@@ -499,19 +488,3 @@ def test_registered_pg_weather_actual_fit_modules_and_document_remain() -> None:
     script = _gate_script()
     for path in REQUIRED_MODULES.values():
         assert path in script, f"parser does not require {path}"
-
-    doc = DOC.read_text(encoding="utf-8")
-    assert "internal ci computation only" in doc.lower()
-    assert "OPEN" in doc
-    assert "not" in doc.lower() and "customer" in doc.lower()
-    registration = REGISTRATION_DOC.read_text(encoding="utf-8")
-    assert "internal numerical ci" in registration.lower()
-    assert "not a hosted ci" in registration.lower()
-    assert "windows skips are not numerical evidence" in registration.lower()
-    for key, path in REQUIRED_MODULES.items():
-        if key in ARCHIVE_LABEL_MODULES:
-            assert path in registration, (
-                f"archive/label registration document does not list {path}"
-            )
-        else:
-            assert path in doc, f"contract document does not list {path}"

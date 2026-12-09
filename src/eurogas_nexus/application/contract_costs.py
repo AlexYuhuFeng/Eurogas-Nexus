@@ -1,5 +1,5 @@
 """Costs for the opportunity evaluators: the firm's contracts first, public tariffs second,
-assumptions last, else missing (docs/product/CONTRACT_TYPES.md §6; thin first versions).
+assumptions last, else missing.
 
 One read per cost kind, each answering::
 

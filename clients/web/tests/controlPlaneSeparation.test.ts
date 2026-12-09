@@ -1,7 +1,7 @@
 /**
  * Architecture V2 Wave 3 - control-plane separation tests.
  *
- * `06_IDENTITY_ACCESS_CONTROL_PLANE.md` section 8 states that normal business
+ * the V2 identity and access design states that normal business
  * users should not navigate through administration controls. The administration
  * primary is therefore offered only to an identity whose composition includes an
  * administration capability, and a deep link into it renders a bounded

@@ -299,3 +299,32 @@ def test_a_failed_gate_stops_the_job_before_the_mocked_release_write(
     # the mocked `gh release create` is never reached.
     assert replay_job(steps, execute) == "stopped"
     assert published == []
+
+
+PINNED_ACTION = re.compile(r"^actions/attest-build-provenance@[0-9a-f]{40}$")
+
+
+def test_release_attests_build_provenance_with_a_pinned_action() -> None:
+    attest_steps = [
+        step
+        for job in workflow()["jobs"].values()
+        for step in job.get("steps", [])
+        if str(step.get("uses", "")).startswith("actions/attest-build-provenance@")
+    ]
+    assert attest_steps, "release.yml must attest provenance (actions/attest-build-provenance)"
+    for step in attest_steps:
+        assert PINNED_ACTION.match(step["uses"]), (
+            f"{step['uses']}: pin actions/attest-build-provenance to a full commit sha"
+        )
+
+
+def test_release_identity_comes_from_resolve_release_context() -> None:
+    resolve_runs = [
+        run_text(step)
+        for job in workflow()["jobs"].values()
+        for step in job.get("steps", [])
+        if "scripts/release/resolve_release_context.py" in run_text(step)
+    ]
+    assert resolve_runs, "release.yml must resolve the release identity with that script"
+    command = "python scripts/release/resolve_release_context.py"
+    assert any(text.lstrip().startswith(command) for text in resolve_runs)

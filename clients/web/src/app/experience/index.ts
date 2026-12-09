@@ -2,7 +2,7 @@
  * Architecture V2 Product Experience Architecture - Wave 1 contract barrel.
  *
  * These modules are the machine-readable form of
- * `docs/engineering/Architecture-V2/04_PRODUCT_EXPERIENCE_ARCHITECTURE.md`:
+ * the product-experience rules (docs/product/UX_REFERENCE.md):
  * shell regions, workspace patterns, panel taxonomy, the canonical Inspector, action
  * geography, canonical AI actions, the command palette and the Active Context
  * contract, plus the composition-only work-mode registry.

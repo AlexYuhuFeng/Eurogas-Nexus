@@ -2,7 +2,7 @@
  * Copilot surface (Architecture V2 Wave 7).
  *
  * The one place the five canonical AI actions are invoked. It is a *surface*, not a
- * page: V2 section 4 of `08_DECISION_APPLICATION_AI.md` makes AI cross-workspace,
+ * page: V2 section 4 of the V2 decision and AI design makes AI cross-workspace,
  * so it is hosted by the shell element that is already reachable from every
  * workspace (the command palette) instead of earning a new top-level navigation
  * entry.

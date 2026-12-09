@@ -623,7 +623,7 @@ function FundamentalTable({ section, t, onSelect, selected }: { section: Fundame
             ? line.empty ?? undefined
             : t("board.fund.title", { day: line.asOf ?? "–", source: line.source ? sourceSystemLabel(line.source) : t("board.fund.source_unknown") }),
       },
-      { id: "detail", header: "", type: "number", keepWhenEmpty: true, value: (line) => line.detail ?? null, render: (line) => <span className="trader-muted">{line.detail ?? ""}</span> },
+      { id: "detail", header: <span className="ds-visually-hidden">{t("board.fund.detail")}</span>, type: "number", keepWhenEmpty: true, value: (line) => line.detail ?? null, render: (line) => <span className="trader-muted">{line.detail ?? ""}</span> },
     ],
     [section.title, t],
   );

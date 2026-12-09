@@ -1,6 +1,6 @@
 """Commercial-data access dependency (Architecture V2 platform-admin boundary).
 
-``06_IDENTITY_ACCESS_CONTROL_PLANE.md`` section 7 makes the boundary explicit:
+the V2 identity and access design makes the boundary explicit:
 
     Platform Admin can manage SSO, users/groups, runtime, provider secret
     metadata and system settings **without automatically seeing** contract

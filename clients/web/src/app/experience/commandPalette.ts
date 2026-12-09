@@ -2,7 +2,7 @@
  * Command palette and keyboard interaction model (Architecture V2 Wave 1).
  *
  * Architecture V2 section 3 of
- * `docs/engineering/Architecture-V2/04_PRODUCT_EXPERIENCE_ARCHITECTURE.md` lists the
+ * the product-experience rules (docs/product/UX_REFERENCE.md) lists the
  * command palette as a persistent cross-product element, and the W0-01 client
  * inventory records that no palette or global keyboard model exists today.
  *

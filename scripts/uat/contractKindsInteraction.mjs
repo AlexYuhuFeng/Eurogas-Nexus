@@ -1,4 +1,4 @@
-// Contract kinds in the browser (docs/product/CONTRACT_TYPES.md): the Contracts page is the list,
+// Contract kinds in the browser: the Contracts page is the list,
 // New contract opens the kind cards, and a saved LNG master and a cargo confirmation under it
 // stay on screen as saved, opened beside the list, and appear in the list under their master.
 //

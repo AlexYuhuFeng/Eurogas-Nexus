@@ -1,14 +1,11 @@
+import { usesMacShortcuts } from "@/app/host/platform";
 import { shortcutListRows } from "@/app/host/workstation";
 import { Dialog } from "@/components/ui";
 
 type Translate = (key: string) => string;
 
-function isMac(): boolean {
-  return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-}
-
 /** Show Cmd for Ctrl on macOS, so the table matches the keyboard in front of the user. */
-export function displayBinding(binding: string, mac = isMac()): string {
+export function displayBinding(binding: string, mac = usesMacShortcuts()): string {
   return mac ? binding.replace(/Ctrl\+/g, "⌘").replace(/Alt\+/g, "⌥").replace(/Shift\+/g, "⇧") : binding;
 }
 

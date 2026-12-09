@@ -118,6 +118,10 @@ MACHINE_SURFACE: dict[str, str] = {
     "/api/weather/hdd-cdd": "weather bench (SDK)",
     "/api/weather/observations": "weather bench (SDK)",
     "/api/weather/stations": "weather station reference read (SDK)",
+    "/api/portfolio/pnl-explain": "institutional daily P&L attribution engine (SDK)",
+    "/api/portfolio/margin-stress": "clearinghouse IM/VM liquidity stress engine (SDK)",
+    "/api/fundamentals/itp-reconcile": "cross-border ITP entry/exit flow reconciliation (SDK)",
+    "/api/series/query": "unified strongly-typed bi-temporal time-series query API (SDK)",
 }
 
 #: The surface gap `W0-03` D8 records: engines a desk decision needs, reachable only from the SDK.
@@ -193,7 +197,7 @@ DELIBERATE: dict[str, str] = {
     "/api/discoveries": "CP-24; Today reads it server-side (desk_today), the strip later",
     "/api/opportunities/settings": "CP-08 backend; the Admin settings view is a later package",
     "/api/opportunities/statistics": "CP-08 backend; the Admin precision view is later",
-    # Gas option settlements (docs/data/GAS_OPTION_SETTLEMENTS.md): the read API is first;
+    # Gas option settlements: the read API is first;
     # the option-surface view is a later package.
     "/api/market/options/surface": "option settlements read API; the web view is later",
     "/api/reference-network/supply-corridors": "topology read API; the web view is later",
@@ -217,6 +221,10 @@ DELIBERATE: dict[str, str] = {
     ),
     "/api/optimization/storage-extrinsic": (
         "Wave 11 Rolling Intrinsic + LSMC storage extrinsic valuation API; web panel later"
+    ),
+    "/api/market/quotes/bars": (
+        "Tier 3 hourly intraday quote bars served from TimescaleDB market_quotes_1h_cagg "
+        "(with SQL fallback) for API/SDK charting and monitoring; web chart wiring later"
     ),
 }
 

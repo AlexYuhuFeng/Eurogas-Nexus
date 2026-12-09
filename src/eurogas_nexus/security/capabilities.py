@@ -1,7 +1,6 @@
 """Architecture V2 capability catalogue and experience profile.
 
-Architecture V2 separates five things that were previously conflated
-(``docs/engineering/Architecture-V2/06_IDENTITY_ACCESS_CONTROL_PLANE.md``):
+Architecture V2 separates five things that were previously conflated:
 
 ``identity + capability grants + scope + data entitlements + constraints``
 ``    -> effective access``
@@ -44,7 +43,7 @@ from eurogas_nexus.security.identity import AuthenticatedPrincipal
 class Capability(StrEnum):
     """V2 capability vocabulary reachable in this repository today.
 
-    Names follow ``06_IDENTITY_ACCESS_CONTROL_PLANE.md`` section 3. A capability
+    Names follow the V2 identity and access design. A capability
     that has no implementation yet is deliberately absent rather than declared
     with nothing behind it.
     """
@@ -120,8 +119,7 @@ CAPABILITY_PERMISSIONS: dict[Capability, frozenset[Permission]] = {
 
 # Capabilities that read or write commercial data (prices, positions, contract
 # terms, PnL, decision evidence). Platform administration
-# does not imply any of these: "no ADMIN sees everything" shortcut
-# (06_IDENTITY_ACCESS_CONTROL_PLANE.md section 7).
+# does not imply any of these: "no ADMIN sees everything" shortcut.
 COMMERCIAL_CAPABILITIES: frozenset[Capability] = frozenset(
     {
         Capability.MARKET_READ,
@@ -162,7 +160,7 @@ PLATFORM_ADMINISTRATION_CAPABILITIES: frozenset[Capability] = frozenset(
 class FunctionalAssignment(StrEnum):
     """What a person does. Overlapping by design: nobody holds exactly one.
 
-    ``06_IDENTITY_ACCESS_CONTROL_PLANE.md`` section 2 forbids modelling these as
+    the V2 identity and access design forbids modelling these as
     mutually exclusive personas, so any combination is valid. The set follows the
     front/middle/back-office split of an energy trading house: front office
     (trading, analysis, research), middle office (risk), back office (finance and
@@ -189,7 +187,7 @@ class FunctionalAssignment(StrEnum):
 
 
 class WorkMode(StrEnum):
-    """Composition modes from ``04_PRODUCT_EXPERIENCE_ARCHITECTURE.md`` section 9.
+    """Composition modes of the product experience.
 
     A mode changes information composition only. It never changes authority.
     """

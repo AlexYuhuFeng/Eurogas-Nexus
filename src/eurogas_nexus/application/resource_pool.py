@@ -811,7 +811,7 @@ def contracts_at_index_price(
 ) -> tuple[list[dict], list[str], list[str]]:
     """Typed contracts priced at an index carry the index's latest price plus their differential.
 
-    Contract kinds (docs/product/CONTRACT_TYPES.md): an upstream tender at "NBP day-ahead less
+    Contract kinds: an upstream tender at "NBP day-ahead less
     0.40 p/th" costs what the index at its delivery point last printed, less 0.40 p/th. The
     price is the same market row the sale options read, so a simulated print makes the cost
     simulated (``contract_cost_simulated``). A slope formula (HH, Brent) has no hub price to

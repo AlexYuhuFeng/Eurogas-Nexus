@@ -2,10 +2,10 @@
  * Canonical AI interaction contract (Architecture V2 Wave 1).
  *
  * Architecture V2 section 7 of
- * `docs/engineering/Architecture-V2/04_PRODUCT_EXPERIENCE_ARCHITECTURE.md` fixes five
+ * the product-experience rules (docs/product/UX_REFERENCE.md) fixes five
  * AI actions - Ask, Explain, Compare, Challenge, Draft - so the product does not grow
  * inconsistent "magic AI buttons". Section 4 of
- * `docs/engineering/Architecture-V2/08_DECISION_APPLICATION_AI.md` fixes what AI may
+ * the V2 decision and AI design fixes what AI may
  * and may not do.
  *
  * This registry makes those boundaries explicit and testable:

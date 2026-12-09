@@ -337,7 +337,7 @@
   }
 
   /* Wide screens (the "wide" width class, >= 1200 px) show the context inline; narrower
-     screens keep the disclosure summary (ADAPTIVE_CLIENT.md). */
+     screens keep the disclosure summary. */
   @media (min-width: 1200px) {
     .topbar-context-disclosure > summary {
       display: none;
@@ -3135,7 +3135,7 @@
 
 /* ------------------------------------------------------------- interaction standard
  * One rule set for how every control answers the pointer and the keyboard (see
- * docs/ux/INTERACTION_STANDARD.md):
+ * the interaction standard):
  *   hover    a quiet tint or a stronger border; never a shadow, never movement
  *   press    one step darker, settles 0.5 px (felt, not seen)
  *   focus    the 2 px focus ring, keyboard only (:focus-visible)
@@ -3549,7 +3549,7 @@
   }
 }
 
-/* Compact shell (docs/product/ADAPTIVE_CLIENT.md, #39/#40): one row - menu, search, alerts,
+/* Compact shell: one row - menu, search, alerts,
    status dot, account - with the lines of work and the trading context in a drawer. Keyed to
    the width class the shell publishes, not to a breakpoint of its own. */
 @layer ds-components {
@@ -3890,7 +3890,7 @@
   }
 }
 
-/* Admin API-key issuance and compact form overrides (#39, ADAPTIVE_CLIENT.md rules 1-2):
+/* Admin API-key issuance and compact form overrides:
    desktop uses a 3-column metadata row and family-grouped scope cards; compact collapses to
    one column, labels above fields, and 44 px touch targets. Responsive changes never preselect
    or widen any grant. */
@@ -4156,7 +4156,7 @@
   }
 }
 
-/* Short tab labels and keyboard hints by input and width (ADAPTIVE_CLIENT.md). A tab shows its
+/* Short tab labels and keyboard hints by input and width. A tab shows its
    abbreviation at compact width; its full label stays its accessible name. Keycaps (Ctrl K,
    shortcut hints) appear only where a keyboard is the primary input: a phone or tablet reader
    is not asked to press keys it does not have. */
@@ -4372,7 +4372,7 @@
   }
 }
 
-/* Inspector as a full-screen sheet on a phone (ADAPTIVE_CLIENT.md A4). */
+/* Inspector as a full-screen sheet on a phone. */
 @layer ds-components {
   .inspector-sheet .ds-dialog-head {
     flex-wrap: wrap;
@@ -4424,7 +4424,7 @@
   }
 }
 
-/* One control per meaning (#27, docs/product/COMPONENTS.md): primary (button-primary /
+/* One control per meaning: primary (button-primary /
    button.primary / submit), secondary (a plain button), link (link-button), danger
    (button.danger). Touch input gets 44 px targets for every one of them, checkboxes included. */
 @layer ds-components {

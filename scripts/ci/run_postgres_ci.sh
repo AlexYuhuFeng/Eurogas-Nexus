@@ -84,6 +84,7 @@ python -m pytest -q \
   tests/integration/test_weather_archive_persistence_postgres.py \
   tests/integration/test_schema_matches_models_postgres.py \
   tests/integration/test_gas_day_record_concurrency_postgres.py \
+  tests/integration/test_regas_case_concurrency_postgres.py \
   tests/integration/test_demo_seed_postgres.py \
   tests/integration/test_demo_seed_clear_postgres.py \
   tests/integration/test_demo_housekeeping_postgres.py \

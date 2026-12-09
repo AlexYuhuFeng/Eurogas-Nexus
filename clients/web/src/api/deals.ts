@@ -148,6 +148,15 @@ export interface DealImportDTO {
   verified: boolean;
   counts: { rows: number; new: number; amended: number; cancelled: number; duplicate: number; unreadable: number };
   problems: { line: number; code: string; message: string }[];
+  /** Each deal read, with what the reader assumed for its row (a price unit not stated). */
+  deals?: { deal_key: string; line: number | null; outcome: string; notes?: DealReadNoteDTO[] }[];
+}
+
+/** What the reader assumed for a row: ``price_unit_assumed`` with the unit it read. */
+export interface DealReadNoteDTO {
+  code: string;
+  value: string;
+  text: string;
 }
 
 export interface ManualDealInput {

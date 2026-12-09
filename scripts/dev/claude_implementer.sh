@@ -27,6 +27,11 @@ key="$(set -a; . "$env_file" >/dev/null 2>&1; printf '%s' "${ANTHROPIC_CONSOLE_A
 [ -n "$key" ] || { echo "ANTHROPIC_CONSOLE_API_KEY is not set in the key file" >&2; exit 2; }
 model="${CLAUDE_IMPLEMENTER_MODEL:-claude-opus-5-5}"
 
+# One implementer per working tree, and no push or merge from inside it (AGENTS rules 13, 14).
+# shellcheck source=scripts/dev/implementer_guard.sh
+. "$(dirname "${BASH_SOURCE[0]}")/implementer_guard.sh"
+implementer_take_lock "$top"
+
 cd "$workdir"
 # The implementer is a separate tool run, not this session: it gets its own configuration
 # directory and none of the calling session's provider settings (a cloud session's host-managed
@@ -35,12 +40,12 @@ cd "$workdir"
 config_dir="${CLAUDE_IMPLEMENTER_CONFIG_DIR:-${TMPDIR:-/tmp}/claude-implementer-config}"
 mkdir -p "$config_dir"
 exec env -i \
-  HOME="$HOME" PATH="$PATH" LANG="${LANG:-C.UTF-8}" TERM="${TERM:-dumb}" \
+  PATH="$PATH" LANG="${LANG:-C.UTF-8}" TERM="${TERM:-dumb}" \
   HTTPS_PROXY="${HTTPS_PROXY:-}" https_proxy="${https_proxy:-${HTTPS_PROXY:-}}" \
-  NO_PROXY="${NO_PROXY:-}" no_proxy="${no_proxy:-${NO_PROXY:-}}" \
   NODE_EXTRA_CA_CERTS="${NODE_EXTRA_CA_CERTS:-}" SSL_CERT_FILE="${SSL_CERT_FILE:-}" \
   CLAUDE_CONFIG_DIR="$config_dir" \
   IS_SANDBOX=1 \
+  "${IMPLEMENTER_NO_PUSH_ENV[@]}" \
   ANTHROPIC_API_KEY="$key" \
   ANTHROPIC_MODEL="$model" \
   ANTHROPIC_SMALL_FAST_MODEL="$model" \
@@ -48,4 +53,5 @@ exec env -i \
     --model "$model" \
     --max-turns "$max_turns" \
     --dangerously-skip-permissions \
+    "${IMPLEMENTER_DENIED_TOOLS[@]}" \
     --output-format json

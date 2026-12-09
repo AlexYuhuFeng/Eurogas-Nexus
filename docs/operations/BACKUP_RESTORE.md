@@ -1,7 +1,7 @@
 # Backup and restore
 
 For operators. Decision record:
-[2026-11-26-standby-backup-object-storage-retention](../architecture/decisions/2026-11-26-standby-backup-object-storage-retention.md).
+[DECISIONS.md](../DECISIONS.md) (D41).
 What to do when something has failed is in [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md). How
 long each kind of data is kept is in [RETENTION_SCHEDULE.md](../compliance/RETENTION_SCHEDULE.md).
 

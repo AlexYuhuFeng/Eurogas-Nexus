@@ -6,11 +6,6 @@ import type {
   PortfolioSaleOptionDTO,
   RouteCandidateDTO,
 } from "@/api/client";
-import type {
-  ResourcePoolMapPath,
-  RouteGeometryState,
-  RouteTopologyKind,
-} from "@/components/ResourcePoolPathOverlay";
 import {
   metadataText,
   normalizePointName,
@@ -19,6 +14,39 @@ import {
   routeLegLabel,
 } from "./routeMetadata";
 import { verifiedEdgeGeometryCoordinates } from "@/app/workspaceDerivedData";
+
+export type RouteGeometryState =
+  | "surveyed_pipeline_route"
+  | "source_derived_leg_sequence"
+  | "source_derived_corridor"
+  | "directLineFallback"
+  | "not_applicable_local_disposition";
+
+export type RouteTopologyKind = "LOCAL_MARKET_DISPOSITION" | "NETWORK_ROUTE";
+
+export interface ResourcePoolMapPath {
+  pathId: string;
+  routeId: string;
+  resourceName: string;
+  sourcePointName: string;
+  targetPointName: string;
+  routeTopologyKind: RouteTopologyKind;
+  availableQuantityMwhPerDay: number;
+  allocatedQuantityMwhPerDay: number | null;
+  capacityLimitMwhPerDay: number | null;
+  routeCostGbpMwh: number | null;
+  salePriceGbpMwh: number | null;
+  netMarginGbpMwh: number | null;
+  routeState: "allocated" | "candidate" | "blocked";
+  routeGeometryState: RouteGeometryState;
+  routeGeometryWarning: string | null;
+  routeLegSummary: string[];
+  warnings: string[];
+  routeRank: number;
+  recommendationReason: string;
+  capacityUtilizationPct: number | null;
+  requiredTsoAccess: string[];
+}
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 type ResourcePoolAllocation = PortfolioOptimizationResultDTO["allocations"][number];

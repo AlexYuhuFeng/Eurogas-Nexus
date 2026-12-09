@@ -113,6 +113,9 @@ class CanonicalDeal:
     source_line: int | None = None
     #: Fields the person typed (manual entry), so a result can say which inputs were by hand.
     entered_by_hand: tuple[str, ...] = field(default_factory=tuple)
+    #: What the reader assumed for this row, as (code, value): ("price_unit_assumed",
+    #: "GBp/th") when the file stated no price unit and the hub's quote unit was used.
+    read_notes: tuple[tuple[str, str], ...] = field(default_factory=tuple)
 
     @property
     def deal_key(self) -> str:

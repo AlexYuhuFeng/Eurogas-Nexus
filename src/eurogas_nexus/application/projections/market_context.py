@@ -4,8 +4,7 @@ One coherent read model for the market workspace, so the React client no longer
 reconstructs the trading context out of ``/api/market/observations``,
 ``/api/market/normalized``, ``/api/market/quotes``, ``/api/market/spreads``,
 ``/api/market/opportunities``, ``/api/monitoring/*`` and ``/api/sources`` -
-each with its own timestamp and none of them sharing an as-of
-(``W0-01_CLIENT_INVENTORY.md`` sections 6.2-6.4).
+each with its own timestamp and none of them sharing an as-of.
 
 Contract
 --------

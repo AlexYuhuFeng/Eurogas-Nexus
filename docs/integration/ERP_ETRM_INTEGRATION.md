@@ -26,7 +26,7 @@ defined, so a reconciliation break shows up as a refused file, not as a silent m
 | Reports into Excel, an ERP or a data warehouse | `format=csv` on the position ladder (by hub, legal entity, region, business or book), gas-for-power and NW Europe balance; the *Export CSV* buttons do the same in the UI |
 | A spreadsheet that refreshes prices, settlements or FX | `format=csv` on `/api/market/prices`, `/api/market/observations` and `/api/market/fx` (`as_of` supported); [Power Query how-to](../sdk/POWER_QUERY.md) |
 | A copy kept in step with market events | `GET /api/market/changes` with a cursor (SDK `sync_market_changes`) |
-| Programmatic reads | The versioned REST API (`/api`, OpenAPI at `/openapi.json` in non-release profiles; contract rules in `docs/architecture/API_CONTRACT_EVOLUTION_POLICY.md`) or the Python SDK |
+| Programmatic reads | The versioned REST API (`/api`, OpenAPI at `/openapi.json` in non-release profiles) or the Python SDK |
 | A decided trade idea to book | `GET /api/decision-cases/{case_id}/handoff`: signed, four-eyes, idempotent (below) |
 | Audit evidence | `GET /api/audit` (administration) and decision packs with their content hash |
 

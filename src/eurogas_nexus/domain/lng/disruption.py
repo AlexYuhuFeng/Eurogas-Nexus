@@ -96,10 +96,11 @@ whose weights are named, editable assumptions used for ordering only::
 
 with the weights from the firm's approved assumptions (desk standards otherwise, named as
 such). Ties go to fewer disrupted supplies, then to the option key, so the result is
-deterministic. A trader decides; choosing records the choice and books nothing.
+deterministic. A trader decides; choosing records the choice and books nothing. A terminal's
+berth access rule is a hard constraint, and the result is a ranked list of complete options with
+their full cost, never a single answer (docs/DECISIONS.md, D36/D37).
 
-Conventions (docs/engineering/Commercial-Intelligence-V3/
-17_LNG_PORTFOLIO_DISRUPTION_OPTIMISATION.md):
+Conventions:
 
 * Time is the gas day; energy MWh; money EUR. A slot is ``days`` gas days from ``start`` with a
   send-out right of ``send_out_mwh_per_day`` each day and a storage right that, for a

@@ -1,6 +1,6 @@
 """Product error envelope for HTTP failures (Architecture V2 Wave 8).
 
-Architecture V2 section 6 of `08_DECISION_APPLICATION_AI.md` requires every failure
+Architecture V2 section 6 of the V2 decision and AI design requires every failure
 to expose a stable code, severity, recoverability, a suggested action and the
 correlation id, with operator detail only on operator surfaces.
 

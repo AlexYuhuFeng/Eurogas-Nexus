@@ -4,7 +4,7 @@ import {
   isMapEligibleNode,
   verifiedEdgeGeometryCoordinates,
 } from "@/app/workspaceDerivedData";
-import type { RouteGeometryState } from "@/components/ResourcePoolPathOverlay";
+import type { RouteGeometryState } from "@/app/resourcePoolMapPaths";
 import {
   collapseSchematicPairs,
   isAdjacencyEdge,

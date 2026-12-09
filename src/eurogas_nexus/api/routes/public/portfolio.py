@@ -162,8 +162,12 @@ def get_live_summary(
 
 
 @router.get("/api/portfolio/position-ladder")
-@warm_view(ViewSpec("portfolio.position_ladder", max_age_seconds=60, follows_deals=True),
-           skip=not_json)
+@warm_view(
+    ViewSpec(
+        "portfolio.position_ladder", max_age_seconds=60, shared_by_scope=True, follows_deals=True
+    ),
+    skip=not_json,
+)
 def get_position_ladder(
     request: Request,
     months: int = Query(12, ge=1, le=36),
@@ -337,7 +341,6 @@ def get_position_ladder(
         if inputs.estimate_label:
             about.append(("Status", inputs.estimate_label))
         totals = payload["totals"]
-        about.append(("Net position (MWh)", str(totals["net_mwh"])))
         about.append(("Gross tenor exposure (MWh)", str(totals["gross_tenor_mwh"])))
         if payload["offsetting_hubs"]:
             about.append(
@@ -362,7 +365,7 @@ def get_position_ladder(
                 about=about,
             )
         return report_response(
-            payload["rows"],
+            _export_rows(payload["rows"], inputs.resolved),
             report="position-ladder",
             format=format,
             title="Position ladder",
@@ -380,6 +383,42 @@ def get_position_ladder(
             for (hub, month), delta in sorted(tenor_shocks.items())
         ],
     )
+
+
+def _export_rows(rows: list[dict], resolved: dict) -> list[dict]:
+    """Ladder rows for a file: each mark with its own provenance beside it (audit EN-11).
+
+    The mark's instant (UTC), source, kind, freshness state and whether it is simulated come
+    from the one resolved price that marked the row, as the JSON's ``resolved_price`` does; a
+    simulated mark says so in ``mark_simulated`` (the price strip export's convention). The
+    rows' ``marks_as_of``/``state`` describe the hub's daily close history (what VaR and the
+    freshness rule read), not the mark, so the file names them ``close_history_*``.
+    """
+
+    out = []
+    for row in rows:
+        price = resolved.get((row["hub"], row["month"])) or {}
+        mark_kind = price.get("kind") or (
+            "flat_close" if row.get("mark_method") == "flat" else None
+        )
+        item: dict = {}
+        for key, value in row.items():
+            if key == "marks_as_of":
+                item["close_history_as_of"] = value
+            elif key == "state":
+                item["close_history_state"] = value
+            else:
+                item[key] = value
+            if key == "mark_quote_unit":
+                item["mark_as_of_utc"] = price.get("as_of_utc")
+                item["mark_source_system"] = price.get("source_system")
+                item["mark_kind"] = mark_kind
+                item["mark_state"] = price.get("state")
+                item["mark_simulated"] = (
+                    bool(price.get("simulated")) if row.get("mark") is not None else None
+                )
+        out.append(item)
+    return out
 
 
 def _cargo_rows(legs, horizon_start, horizon_end) -> dict[tuple[str, str], list[dict]]:
@@ -563,7 +602,32 @@ def put_book(book_id: str, body: BookRequest, request: Request) -> dict:
     from datetime import UTC, datetime
 
     from eurogas_nexus.domain.ontology.markets import Commodity
+    from eurogas_nexus.security.authorization import Permission as FinePermission
+    from eurogas_nexus.security.authorization import authorize
+    from eurogas_nexus.security.identity import legacy_public_token_principal
 
+    caller_identity = getattr(request.state, "identity", legacy_public_token_principal())
+    caller_functions = {
+        str(fn).strip().upper()
+        for fn in (getattr(caller_identity, "job_functions", ()) or ())
+        if str(fn).strip()
+    }
+    if (
+        "DATA_OPERATOR" in caller_functions
+        and "PLATFORM_ADMINISTRATOR" not in caller_functions
+        and not authorize(caller_identity, FinePermission.PORTFOLIO_WRITE).allowed
+        and not authorize(caller_identity, FinePermission.PORTFOLIO_READ).allowed
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "data_ops_cannot_modify_books",
+                "message": (
+                    "IT/data operations identities cannot modify legal trading book "
+                    "structures; assign middle-office book authority instead."
+                ),
+            },
+        )
     if not book_id or len(book_id) > 64 or book_id.upper() == "UNASSIGNED":
         raise HTTPException(status_code=422, detail={"code": "book_id_invalid"})
     unknown = [c for c in body.commodities if c not in {m.value for m in Commodity}]
@@ -801,3 +865,130 @@ def post_desk_replay(request: Request, body: dict) -> dict:
             ),
         ],
     )
+
+
+class PnlExplainPositionItem(BaseModel):
+    """Prior-day open position leg for daily P&L attribution."""
+
+    hub: str
+    tenor: str
+    net_mwh: float
+    currency: str = "EUR"
+    book_id: str = "default"
+    gamma: float = 0.0
+    theta_daily: float = 0.0
+
+
+class PnlExplainNewTradeItem(BaseModel):
+    """Intraday new-trade leg executed on the reporting day."""
+
+    hub: str
+    tenor: str
+    signed_mwh: float
+    trade_price: float
+    currency: str = "EUR"
+    book_id: str = "default"
+
+
+class PnlExplainImbalanceItem(BaseModel):
+    """Physical TSO imbalance cashout leg for daily P&L attribution."""
+
+    hub: str
+    imbalance_mwh: float
+    cashout_price: float
+    reference_price: float
+    currency: str = "EUR"
+
+
+class PnlExplainRequest(BaseModel):
+    """Request payload for ``POST /api/portfolio/pnl-explain``."""
+
+    reporting_currency: str = "EUR"
+    prior_positions: list[PnlExplainPositionItem] = Field(default_factory=list)
+    prior_prices: dict[str, float] = Field(default_factory=dict)  # "HUB:YYYY-MM" -> price
+    today_prices: dict[str, float] = Field(default_factory=dict)
+    prior_fx: dict[str, float] = Field(default_factory=lambda: {"EUR": 1.0})
+    today_fx: dict[str, float] = Field(default_factory=lambda: {"EUR": 1.0})
+    new_trades: list[PnlExplainNewTradeItem] = Field(default_factory=list)
+    imbalances: list[PnlExplainImbalanceItem] = Field(default_factory=list)
+    actual_total_pnl: float | None = None
+
+
+@router.post("/api/portfolio/pnl-explain")
+def post_pnl_explain(request: Request, body: PnlExplainRequest) -> dict:
+    """Institutional daily P&L attribution (curve shift/slope, new trades, FX, imbalance)."""
+
+    from eurogas_nexus.domain.portfolio.pnl_explain import (
+        NewTradeLeg,
+        PhysicalImbalanceLeg,
+        PositionSnapshotLeg,
+        compute_pnl_explain,
+    )
+
+    def _parse_curve(raw: dict[str, float]) -> dict[tuple[str, str], float]:
+        out: dict[tuple[str, str], float] = {}
+        for k, v in raw.items():
+            if ":" not in k:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "error_code": "invalid_curve_key",
+                        "message": f"Expected HUB:TENOR, got {k!r}",
+                    },
+                )
+            h, t = k.split(":", 1)
+            out[(h.strip().upper(), t.strip())] = float(v)
+        return out
+
+    try:
+        breakdown = compute_pnl_explain(
+            prior_positions=[PositionSnapshotLeg(**p.model_dump()) for p in body.prior_positions],
+            prior_prices=_parse_curve(body.prior_prices),
+            today_prices=_parse_curve(body.today_prices),
+            prior_fx=body.prior_fx,
+            today_fx=body.today_fx,
+            reporting_currency=body.reporting_currency,
+            new_trades=[NewTradeLeg(**t.model_dump()) for t in body.new_trades],
+            imbalances=[PhysicalImbalanceLeg(**i.model_dump()) for i in body.imbalances],
+            actual_total_pnl=body.actual_total_pnl,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail={"error_code": "pnl_explain_invalid", "message": str(exc)}
+        ) from exc
+    return _env(breakdown.as_dict(), request, source="pnl-explain", warnings=[])
+
+
+class ClearedPositionItem(BaseModel):
+    """One exchange-cleared position held at ICE Clear Europe or EEX ECC."""
+
+    ccp: str = "ICE_CLEAR_EUROPE"
+    hub: str
+    tenor: str
+    net_mwh: float
+    mark_price: float
+    daily_vol_pct: float = 0.045
+
+
+class MarginStressRequest(BaseModel):
+    """Request payload for ``POST /api/portfolio/margin-stress``."""
+
+    reporting_currency: str = "EUR"
+    positions: list[ClearedPositionItem] = Field(default_factory=list)
+    posted_collateral: float = 0.0
+    available_liquidity: float = 0.0
+
+
+@router.post("/api/portfolio/margin-stress")
+def post_margin_stress(request: Request, body: MarginStressRequest) -> dict:
+    """Clearinghouse Initial Margin (IM) & Variation Margin (VM) liquidity stress report."""
+
+    from eurogas_nexus.domain.risk.margin_stress import ClearedPosition, compute_margin_stress
+
+    report = compute_margin_stress(
+        positions=[ClearedPosition(**p.model_dump()) for p in body.positions],
+        posted_collateral=body.posted_collateral,
+        available_liquidity=body.available_liquidity,
+        reporting_currency=body.reporting_currency,
+    )
+    return _env(report.as_dict(), request, source="margin-stress", warnings=[])

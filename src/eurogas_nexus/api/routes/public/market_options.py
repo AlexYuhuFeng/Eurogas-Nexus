@@ -4,7 +4,7 @@ Read-only market context: the desk does not trade options, but implied volatilit
 25-delta risk reversal and butterfly and the put/call open-interest ratio say how the market
 prices risk. Rows are filtered by the caller's data scopes before anything is computed, and
 each contract's smile comes from one source chosen by precedence (exchange settlement >
-licensed vendor > simulated). See ``docs/data/GAS_OPTION_SETTLEMENTS.md``.
+licensed vendor > simulated). See the option-settlement note (docs/DECISIONS.md).
 
 天然气期权结算：按合约的波动率微笑与近月波动率序列（只读市场背景，先授权过滤后计算）。
 """

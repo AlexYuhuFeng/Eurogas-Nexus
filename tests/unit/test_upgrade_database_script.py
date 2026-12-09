@@ -53,7 +53,7 @@ def test_plan_changes_nothing_and_exits_zero(empty_sqlite, capsys) -> None:
     # Every revision of the chain is pending on an empty store (0095 is the security hardening,
     # 0096 the retention by data class, 0097 the deal capture, 0098 the deal position source,
     # 0099 removes the strategy laboratory, 0100 the watched publications).
-    assert "pending revisions : 102" in capsys.readouterr().out
+    assert "pending revisions : 104" in capsys.readouterr().out
 
 
 def test_upgrade_needs_confirmation_in_a_script(empty_sqlite, monkeypatch, capsys) -> None:
@@ -89,6 +89,9 @@ def test_plan_json_lists_each_revision_with_its_declaration(empty_sqlite, capsys
     assert by_revision["0040_strategy_owner_sharing"] == "irreversible"
     assert by_revision["0096_retention_by_class"] == "conditional"
     assert by_revision["0099_remove_strategy_laboratory"] == "irreversible"
+    # Decision evidence and consent withdrawals: refused while held (audit EN-02).
+    assert by_revision["0101_regas_auction_cases"] == "conditional"
+    assert by_revision["0102_publisher_consents"] == "conditional"
 
 
 def test_revisions_to_undo_walks_down_from_the_current_revision(empty_sqlite) -> None:

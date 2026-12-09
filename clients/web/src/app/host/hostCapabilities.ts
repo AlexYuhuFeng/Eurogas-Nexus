@@ -1,9 +1,7 @@
 /**
  * HostCapabilities contract (Architecture V2 Wave 1).
  *
- * Architecture V2 keeps Tauri as a thin, replaceable host
- * (`docs/engineering/Architecture-V2/05_CLIENT_HOST_CROSS_PLATFORM.md` sections 2 and
- * 5) and the Constitution requires platform differences to be expressed through
+ * Architecture V2 keeps Tauri as a thin, replaceable host (docs/DECISIONS.md), and the Constitution requires platform differences to be expressed through
  * HostCapabilities rather than scattered OS checks (rule 50). The W0-01 client
  * inventory found the opposite in two places: desktop detection was written twice
  * (`clients/web/src/api/client.ts` and `clients/web/src/stores/api.ts`) and the

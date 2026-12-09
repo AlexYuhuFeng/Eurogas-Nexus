@@ -820,12 +820,29 @@ export interface TodayKeyFiguresRowDTO {
         valued_at?: string | null;
         name: string;
         status: string;
-        utilisation_pct: number;
+        /** None for a mandate breached by scope when no limit has a measured use. */
+        utilisation_pct: number | null;
         why: TodayWhyDTO;
         counts: { breach: number; watch: number; expired: number; shown: number; limits_breached?: number };
+        /** Each line or mandate in breach or expired (up to 10), by its own name (audit EN-15). */
+        breached?: TodayBreachedLimitDTO[];
       })
     | null;
   limit_empty: TodayEmptyDTO | null;
+}
+
+/** A limit in breach or expired as Today names it: its own utilisation (none for a mandate
+ * breached by scope) and the breaches the risk engine declared. */
+export interface TodayBreachedLimitDTO {
+  kind: "credit" | "mandate";
+  id: string | null;
+  name: string;
+  limit_kind?: string;
+  status: string;
+  utilisation_pct: number | null;
+  breach_notes: { code: string; params?: Record<string, unknown>; text?: string }[];
+  /** A credit line valued at simulated marks (never a mandate). */
+  simulated?: boolean;
 }
 
 export interface TodayChangesRowDTO {
@@ -1148,7 +1165,7 @@ export interface UpstreamContractDTO {
   retired_by_name?: string | null;
   retire_reason?: string | null;
   /**
-   * Contract kind (docs/product/CONTRACT_TYPES.md): SUPPLY_GSA, UPSTREAM_TENDER, LNG_MSPA,
+   * Contract kind: SUPPLY_GSA, UPSTREAM_TENDER, LNG_MSPA,
    * LNG_CARGO (and kinds named but not entered here). Absent from older servers = SUPPLY_GSA.
    */
   contract_kind?: string;
@@ -1858,7 +1875,7 @@ export interface CapturedPositionRowDTO {
   month: string;
   first_gas_day: string;
   last_gas_day: string;
-  /** "th/d" at NBP, "MW" at the continental hubs. */
+  /** "th/d" at NBP, "MMBtu/d" at Henry Hub, "MW" at the continental hubs. */
   unit: string;
   physical: string;
   financial: string;
@@ -1897,7 +1914,8 @@ export interface PositionLadderDTO {
   estimate_label?: string | null;
   /** The captured deals in it, exact, in desk units (newer servers). */
   captured?: CapturedPositionDTO | null;
-  totals: { physical_mwh: number; financial_mwh: number; net_mwh: number; price_exposure_mwh?: number; index_mwh?: number; gross_tenor_mwh?: number };
+  /** No net here: a net across hubs and delivery months is not a position (the net is per row). */
+  totals: { physical_mwh: number; financial_mwh: number; index_mwh?: number; gross_tenor_mwh?: number };
   /** Per hub: net and gross (sum of |net| over months) MWh (#53). */
   tenor_exposure?: { hub: string; net_mwh: number; gross_mwh: number; months_held: number }[];
   /** Hubs long in one delivery month and short in another; hub-net VaR is withheld for them. */

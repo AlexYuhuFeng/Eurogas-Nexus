@@ -98,7 +98,8 @@ distributed asset plus `release-manifest.json`. Verification:
   `unsigned_pending_external` and stable remains blocked.
 - Linux: checksum/attestation baseline; optional verified GPG detached
   signature. No APT repository is published.
-- Tauri updater signing is separate and not shipped (see `UPDATE_POLICY.md`).
+- Tauri updater signing is separate and not shipped ([DECISIONS.md](../DECISIONS.md), Delivery;
+  `tests/release/test_release_engineering.py::test_no_tauri_updater_is_shipped`).
 
 ## Attestation and provenance
 

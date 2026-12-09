@@ -1,6 +1,6 @@
 """`nexus`: install, run, back up, update and repair Eurogas Nexus on one PC.
 
-The small-desk operator tool (docs/product/SMALL_DESK_PLAN.md section 3, items 2, 3 and 7).
+The small-desk operator tool.
 It runs on the server PC itself, as root, with only the Python standard library (3.10 or
 newer, as Ubuntu LTS ships it) and Docker Engine with the Compose plugin. Every decision
 (prerequisites, what a backup keeps, whether an update can be undone, what is a secret) is

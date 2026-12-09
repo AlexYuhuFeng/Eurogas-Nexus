@@ -53,9 +53,7 @@ HTTPS 网关或数据采集任务。
 - `Server`：下载 `Eurogas-Nexus-Server.zip` 并运行
   `Deploy-EurogasNexus.ps1 -Role Server`，不需要桌面安装包；
 因此，安装后目录里只有桌面程序和卸载程序，属于正常的 Client 安装结果，
-不表示数据库和后端已经安装。Release 说明和产物命名必须明确标注这一边界；
-相关生产化工作记录在
-`docs/release/RELEASE_READINESS.md` 的 `DEP-001`。
+不表示数据库和后端已经安装。Release 说明和产物命名必须明确标注这一边界。
 
 ## Windows 部署入口
 

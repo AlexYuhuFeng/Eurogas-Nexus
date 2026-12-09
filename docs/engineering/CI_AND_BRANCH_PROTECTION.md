@@ -80,7 +80,7 @@ Run `scripts/ci/pre_push_check.sh` before pushing (install it as `.git/hooks/pre
 It refuses untracked source files and runs ruff, the API import, the lock-completeness
 check (`scripts/ci/check_lock_completeness.py`: every dependency in `pyproject.toml` is
 pinned for the canonical Python in each lock a CI job installs from, and every lock marker
-can be decided), the fast test directories (`tests/contract`, `unit`, `security`, `release`,
+can be decided), the Markdown link check (`scripts/ci/check_markdown_links.py`), the fast test directories (`tests/contract`, `unit`, `security`, `release`,
 `evals`, `sdk`, `cli`, `docs`, `optimization`, `streaming`, `workflow`) in parallel
 workers (`pytest -n auto`, as hosted CI does; `pytest-xdist` comes with `requirements.lock`),
 and the web typecheck and tests.
@@ -101,8 +101,8 @@ What only hosted CI runs, and therefore can still fail after a green local gate:
 
 Settings → Branches → add a rule for `main`:
 
-- Require a pull request before merging. Autonomous workers open PRs and enable
-  auto-merge rather than pushing directly.
+- Require a pull request before merging. A person merges it; no worker enables
+  auto-merge or merges by itself (AGENTS.md rule 14).
 - Require status checks to pass: `validate`, `Dependency license & CVE audit`,
   `PostgreSQL integration`, `web-client-build`, `Browser acceptance (EN/ZH, 3 viewports)`,
   and the three native builds. These names did not change when the suite and the browser
@@ -112,8 +112,7 @@ Settings → Branches → add a rule for `main`:
 - Do not allow force pushes or deletions.
 
 These settings cannot be committed to the repository; they live in GitHub. Without
-them, a red `main` can only be caught after the fact. CI on `main` was red from
-`d97fd56` until the fixes on 2026-10-30.
+them, a red `main` can only be caught after the fact.
 
 ## Repository profile (About, topics, releases)
 

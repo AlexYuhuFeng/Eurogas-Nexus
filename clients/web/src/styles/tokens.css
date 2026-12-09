@@ -91,7 +91,7 @@
   --ds-radius-pill: 999px; /* pills and avatars */
 
   /* ---------------------------------------------------------------- motion */
-  /* The one motion scale (docs/clients/MOTION_SYSTEM.md and the UI constitution quote it;
+  /* The one motion scale (the motion tokens and the UI constitution quote it;
      tests/motionContract.test.ts holds them to it). Entry decelerates (ease-out); exit
      accelerates (ease-in) and takes about three quarters of the entry, so what leaves gets
      out of the way. Everything here is off under prefers-reduced-motion. */

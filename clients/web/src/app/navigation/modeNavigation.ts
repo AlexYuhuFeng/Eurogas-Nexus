@@ -303,7 +303,7 @@ const AREA_REDIRECTS: Readonly<Record<string, { page: WorkspacePageId; task?: st
   nomination: { page: "scenario", task: "nomination" },
   dispatch: { page: "scenario", task: "dispatch" },
   exposure: { page: "contracts", task: "exposure" },
-  // Pages removed by COMMERCIAL_PRODUCT_DESIGN_2.md (L1): the nearest surviving task.
+  // Pages removed by the second product design (L1): the nearest surviving task.
   strategy: { page: "research", task: "spreads" },
   agents: { page: "research", task: "reports" },
 };

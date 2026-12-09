@@ -257,17 +257,3 @@ def test_collector_command_refuses_a_missing_site_packages(tmp_path: Path) -> No
     assert completed.returncode == 2
     assert not output.exists()
     assert "site-packages directory not found" in completed.stdout
-
-
-def test_in_image_evidence_path_is_documented() -> None:
-    policy = (ROOT / "docs" / "policies" / "DEPENDENCY_POLICY.md").read_text(encoding="utf-8")
-    readme_en = (ROOT / "deploy" / "runtime" / "README-EN.md").read_text(encoding="utf-8")
-    readme_cn = (ROOT / "deploy" / "runtime" / "README-CN.md").read_text(encoding="utf-8")
-    supply_chain = (ROOT / "docs" / "release" / "SUPPLY_CHAIN.md").read_text(encoding="utf-8")
-
-    for document in (policy, readme_en, readme_cn, supply_chain):
-        assert EVIDENCE_DIR in document
-        assert LOCK_NAME in document
-    assert "fails the image build" in policy
-    assert "not legal clearance" in policy
-    assert "not legal clearance" in supply_chain

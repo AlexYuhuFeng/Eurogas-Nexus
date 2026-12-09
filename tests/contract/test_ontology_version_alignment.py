@@ -23,34 +23,6 @@ def test_owl_ttl_version_is_canonical() -> None:
     assert f'owl:versionInfo "{CANONICAL_VERSION}"' in ttl
 
 
-def test_owl_document_version_is_canonical() -> None:
-    en = _read("docs/ontology/OWL_GAS_ROLE_MODEL.md")
-    cn = _read("docs/ontology/OWL_GAS_ROLE_MODEL-CN.md")
-
-    assert f"| Version | `{CANONICAL_VERSION}` |" in en
-    assert f"| 版本 | `{CANONICAL_VERSION}` |" in cn
-
-
-def test_subject_architecture_version_is_canonical() -> None:
-    doc = _read("docs/ontology/europe-natural-gas.md")
-
-    assert f"- **Version**: v{CANONICAL_VERSION}." in doc
-
-
-def test_grm_role_identifiers_match_owl_document() -> None:
-    en = _read("docs/ontology/OWL_GAS_ROLE_MODEL.md")
-
-    for role in GRM_ROLES:
-        assert role in en
-
-
-def test_grm_process_identifiers_match_owl_document() -> None:
-    en = _read("docs/ontology/OWL_GAS_ROLE_MODEL.md")
-
-    for process in GRM_PROCESSES:
-        assert process in en
-
-
 def test_grm_role_identifiers_match_turtle() -> None:
     ttl = _read("docs/ontology/eurogas-nexus-grm.ttl")
 

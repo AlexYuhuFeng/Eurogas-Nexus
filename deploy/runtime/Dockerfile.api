@@ -109,7 +109,7 @@ COPY scripts/release/collect_python_license_texts.py \
 # a locked package yields no usable text, so a missing or incomplete collection
 # fails the image build instead of shipping partial notices. The evidence ships
 # inside the image under the documented licenses directory (see
-# docs/policies/DEPENDENCY_POLICY.md): manifest.json records the
+# docs/legal/DEPENDENCY_LICENSE_POLICY.md): manifest.json records the
 # requirements-runtime.lock SHA-256 and every copied text's source, size and
 # SHA-256, and texts/ holds the original copied bytes.
 RUN set -eu; \

@@ -1,8 +1,7 @@
 """Data Product catalogue read service (Architecture V2 Wave 4).
 
 Composes the declared catalogue (``domain/data_platform/products.py``) with the
-two runtime facts a business user is allowed to see
-(``07_DATA_PLATFORM.md`` section 3):
+two runtime facts a business user is allowed to see:
 
 - the per-principal entitlement verdict, evaluated with the existing fail-closed
   helpers; and

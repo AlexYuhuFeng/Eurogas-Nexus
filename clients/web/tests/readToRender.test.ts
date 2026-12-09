@@ -2268,7 +2268,7 @@ test("the badge fixture mounts the overlay's own pill markup and measures it", (
       ["blocked", "Blocked", "rgb(255, 255, 255)", BADGE_BACKGROUNDS.blocked],
     ],
   );
-  // The mounted markup carries the classes `ResourcePoolPathOverlay` renders.
+  // The mounted markup carries the route-state pill classes the stylesheet styles.
   assert.equal(
     (container?.children ?? []).map((pill) => pill.className).join(" | "),
     "resource-route-state-pill allocated | resource-route-state-pill candidate"

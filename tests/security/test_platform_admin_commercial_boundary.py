@@ -1,6 +1,6 @@
 """Architecture V2 platform-administration vs commercial-data boundary tests.
 
-``06_IDENTITY_ACCESS_CONTROL_PLANE.md`` section 7: a platform administrator
+the V2 identity and access design: a platform administrator
 manages identity, providers, runtime and the capability catalogue without
 automatically seeing contract prices, strategy parameters, commercial PnL or
 restricted datasets. These tests pin that boundary at the API level, and pin

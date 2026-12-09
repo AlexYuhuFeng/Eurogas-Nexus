@@ -1,5 +1,5 @@
 /**
- * The Connectors view of the source registry (#26, #33, docs/product/CONNECTORS.md C3).
+ * The Connectors view of the source registry.
  *
  * Every registered source falls in exactly one group with one status word and one action:
  * - `attention`: something that was set up is not working (a failure, a stale feed, a disabled

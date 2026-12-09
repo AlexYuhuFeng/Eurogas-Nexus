@@ -2,8 +2,8 @@
 
 Eurogas Nexus ships commercially and closed-source, so every dependency must permit
 proprietary commercial use and redistribution. The enforcing gate is the existing
-fail-closed audit `scripts/ci/audit_dependencies.py` (policy:
-`docs/policies/DEPENDENCY_POLICY.md`). It runs in the CI `dependency-audit` job over the
+fail-closed audit `scripts/ci/audit_dependencies.py` (its allowed
+licences are in the script). It runs in the CI `dependency-audit` job over the
 installed Python environment, both npm lock files and the desktop crate graph
 (`cargo metadata`, exact identity match against `Cargo.lock`), and fails on
 GPL-family, SSPL, BUSL, Elastic, Commons Clause, PolyForm and on unknown or file-only
@@ -24,8 +24,7 @@ system WebKitGTK/GTK libraries (LGPL) dynamically, which LGPL permits.
 
 ## Shared cache client (2026-11-26)
 
-Several API processes share counters and notes through Valkey (decision record
-`docs/architecture/decisions/2026-11-26-multi-process-api-and-shared-cache.md`). The client is
+Several API processes share counters and notes through Valkey (`docs/DECISIONS.md`, D40). The client is
 `valkey` 6.2 (valkey-py, MIT, pure Python, the Valkey project's fork of redis-py), imported only
 when `EUROGAS_NEXUS_SHARED_CACHE_URL` is set; on Python below 3.11.3 it pulls `async-timeout`
 (Apache-2.0). Both are hash-pinned in `requirements-runtime.lock` and `requirements.lock`. The
@@ -133,7 +132,7 @@ owner's counsel should confirm it before any vendor-hosted offering uses Timesca
 
 Deterministic LP/MILP optimization and numerical computations use `highspy` (HiGHS 1.16, MIT)
 and `numpy` 2.4.6 (BSD-3-Clause, with PEP 639 `License-Expression` metadata; see
-`docs/architecture/decisions/2026-12-02-highs-lp-and-hotpath-acceleration.md`). Both packages
+`docs/DECISIONS.md`, D42). Both packages
 pull zero additional transitive dependencies, permit proprietary commercial use and
 redistribution with notices kept, ship PEP 639 license texts in their wheels, and are hash-pinned
 in `requirements-runtime.lock` and `requirements.lock`. Both remain backend-only and are never
@@ -144,7 +143,7 @@ added to the web or desktop client bundles.
 
 In-process multi-year spread, seasonal quantile, and correlation analytics use `duckdb` 1.5.6
 (MIT licence; see
-`docs/architecture/decisions/2026-12-02-duckdb-olap-rust-compute-and-cell-ui.md`). It pulls zero
+`docs/DECISIONS.md`, D43). It pulls zero
 additional transitive dependencies, ships its PEP 639 MIT `LICENSE` text in the wheel, permits
 proprietary commercial use and redistribution with notices kept, and is hash-pinned in
 `requirements-runtime.lock` and `requirements.lock`. It runs strictly in-process over transient

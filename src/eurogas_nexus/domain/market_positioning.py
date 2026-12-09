@@ -73,7 +73,7 @@ class PortfolioLiveSummary(BaseModel):
 
     Why zero and unknown are different here
     ---------------------------------------
-    Audit item ``UX01-EXPOSURE-001`` (``docs/ux/UI_DEBT_REGISTER.md``) exists
+    Audit item ``UX01-EXPOSURE-001`` exists
     because ``GBP 0`` summary metrics render next to unavailable rows and read
     as a *measured* zero. A portfolio that was deliberately valued at 0.0 and a
     portfolio that was never valued at all are different facts about the world,

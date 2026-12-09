@@ -697,7 +697,7 @@ def _desk_head(
         role="desk_head",
         severity=worst(severity, "warning"),
         title_en=f"Material cargo change: {facts.label()}",
-        title_zh=f"重大货船变化：{facts.label()}",
+        title_zh=f"重大船货变化：{facts.label()}",
         lines_en=tuple(lines),
         lines_zh=tuple(lines_zh),
         due_utc=min(dues) if dues else None,

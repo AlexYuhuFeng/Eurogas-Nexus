@@ -1,5 +1,5 @@
 /**
- * Contract kinds (docs/product/CONTRACT_TYPES.md): the type-first form's model.
+ * Contract kinds: the type-first form's model.
  *
  * The person chooses the kind first (cards), then sees only that kind's terms, grouped as the
  * desk reads a contract: parties and master, quantity, delivery, price, flexibility, credit.

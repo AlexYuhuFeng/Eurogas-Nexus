@@ -521,7 +521,7 @@ def extract_terms(pages: list[str], *, own_names: set[str] | None = None) -> dic
     return terms
 
 
-# Contract kinds (docs/product/CONTRACT_TYPES.md): the document's own words decide the kind;
+# Contract kinds: the document's own words decide the kind;
 # the first match in this order wins, and nothing is guessed when none is found.
 _KIND_PATTERNS = (
     ("LNG_CARGO", r"(confirmation notice|cargo confirmation)[^\n]{0,80}"),

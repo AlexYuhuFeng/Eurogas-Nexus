@@ -1,4 +1,4 @@
-"""The connector manifest: one declaration per provider (docs/product/CONNECTORS.md, C1).
+"""The connector manifest: one declaration per provider.
 
 A manifest holds everything the product knows about one source in one place: the catalogue
 row (what it provides, how it arrives, its licence family), its operations policy (schedule,

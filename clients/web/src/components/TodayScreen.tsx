@@ -462,10 +462,14 @@ function BookFigures({ row, t, nowMs, language, onOpenLimits }: { row: TodayKeyF
           detail={
             <span className="today-limit-detail">
               <span className="today-limit-name">{limit.name}</span>
-              <span aria-hidden="true">·</span>
-              <span className="today-limit-used" data-status={limit.status}>
-                {t("today.used", { pct: Math.round(limit.utilisation_pct) })}
-              </span>
+              {limit.utilisation_pct === null ? null : (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="today-limit-used" data-status={limit.status}>
+                    {t("today.used", { pct: Math.round(limit.utilisation_pct) })}
+                  </span>
+                </>
+              )}
             </span>
           }
           notes={

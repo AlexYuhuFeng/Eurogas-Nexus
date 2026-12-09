@@ -5,8 +5,7 @@ month by month; the vessel feed then reports it four days late. The chain is dri
 runs in production: an import commits the ETA with its ``cargo.changed`` event, the outbox
 delivers it to the ``cargo_roles`` consumer, the consumer rebuilds the plan and raises one
 alert per role, and the notification dispatcher sends each role's message to the channel
-subscribed to its category. Criteria LNG2-1 to LNG2-5 in
-docs/engineering/Commercial-Intelligence-V3/06_ACCEPTANCE_CRITERIA.md.
+subscribed to its category (criteria LNG2-1 to LNG2-5).
 """
 
 from __future__ import annotations

@@ -1240,7 +1240,7 @@ def lng(ctx: Ctx) -> SectionResult:
     if not (cargo_rows or own or slots or masters):
         return _empty(result, T("No LNG cargo, regas slot or master agreement is held in the "
                                 "books you may see",
-                                "您可查看的账簿中没有 LNG 船货、气化窗口或主协议"),
+                                "您可查看的账簿中没有 LNG 船货、再气化窗口或主协议"),
                       T("Open LNG", "打开 LNG"))
     rows = own + cargo_rows
     if rows:
@@ -1256,7 +1256,7 @@ def lng(ctx: Ctx) -> SectionResult:
         ))
     if slots:
         result.tables.append(table(
-            T("Regasification slots held", "持有的气化窗口"),
+            T("Regasification slots held", "持有的再气化窗口"),
             [("terminal", T("Terminal", "接收站"), "text"),
              ("country", T("Country", "国家"), "text"), ("window", T("Window", "窗口"), "text"),
              ("gwh", "GWh", "num"), ("cargo", T("Cargo", "船货"), "text")],
@@ -1281,7 +1281,7 @@ def lng(ctx: Ctx) -> SectionResult:
         free = sum(1 for s in slots if s["cargo"] in {"not assigned", "未分配"})
         parts_en.append(f"{len(slots)} regas slot{'s' if len(slots) != 1 else ''} held"
                         + (f", {free} without a cargo" if free else ""))
-        parts_zh.append(f"持有{len(slots)}个气化窗口"
+        parts_zh.append(f"持有{len(slots)}个再气化窗口"
                         + (f"，其中{free}个未分配船货" if free else ""))
     if not own:
         parts_en.append("no own cargo in transit")
@@ -1301,7 +1301,7 @@ def lng(ctx: Ctx) -> SectionResult:
                else "") + "：船货逐船确认。"))
     bullets += _lng_extra_bullets(ctx, data)
     result.sources.append(source(T("Contract register, own cargoes and regas slots",
-                                   "合同登记、自有船货与气化窗口"), "operator-input", ctx.now,
+                                   "合同登记、自有船货与再气化窗口"), "operator-input", ctx.now,
                                  "current"))
     for system in sorted({c.source_system for c in data["cargoes"]}
                          | {s.source_system for s in data["slots"]}):

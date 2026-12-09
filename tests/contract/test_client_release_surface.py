@@ -53,110 +53,16 @@ def _read_gas_network_map_source() -> str:
 
 def test_release_versions_are_aligned() -> None:
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    cargo = tomllib.loads(
-        (ROOT / "clients" / "desktop" / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8")
-    )
-    tauri = json.loads(
-        (ROOT / "clients" / "desktop" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
-    )
     web = json.loads((ROOT / "clients" / "web" / "package.json").read_text(encoding="utf-8"))
-    desktop = json.loads(
-        (ROOT / "clients" / "desktop" / "package.json").read_text(encoding="utf-8")
-    )
 
-    # pyproject holds the PEP 440 spelling (1.0.0b1) of the SemVer the others hold.
+    # pyproject holds the PEP 440 spelling (1.0.0b1) of the SemVer the Web client holds.
     assert parse_app_version(pyproject["project"]["version"]).semver == APPLICATION_VERSION
-    assert {
-        cargo["package"]["version"],
-        tauri["version"],
-        web["version"],
-        desktop["version"],
-    } == {APPLICATION_VERSION}
+    assert web["version"] == APPLICATION_VERSION
 
 
-def test_desktop_workstation_shares_business_ui_with_native_window_controls() -> None:
-
-    config = json.loads(
-        (ROOT / "clients" / "desktop" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
-    )
-
-    assert config["build"]["frontendDist"] == "../../web/dist"
-
-    assert config["build"]["beforeBuildCommand"] == "npm --prefix ../web run build"
-
-    assert config["build"]["devUrl"] == "http://127.0.0.1:3000"
-
-    assert "--port 3000 --strictPort" in config["build"]["beforeDevCommand"]
-
-    assert config["app"]["windows"][0]["label"] == "main"
-
-    assert config["app"]["windows"][0]["decorations"] is True
-
-    assert config["app"]["windows"][0]["fullscreen"] is False
-
-    assert config["app"]["windows"][0]["visible"] is False
-
-    assert config["bundle"]["active"] is True
-    assert config["bundle"]["windows"]["webviewInstallMode"]["type"] == "downloadBootstrapper"
-    assert config["bundle"]["windows"]["nsis"]["installMode"] == "perMachine"
-
-
-def test_windows_client_uses_startup_splash_window() -> None:
-
-    config = json.loads(
-        (ROOT / "clients" / "desktop" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
-    )
-
-    main_rs = (ROOT / "clients" / "desktop" / "src-tauri" / "src" / "main.rs").read_text(
-        encoding="utf-8"
-    )
-
-    windows = {window["label"]: window for window in config["app"]["windows"]}
-
-    assert windows["splashscreen"]["visible"] is True
-
-    assert windows["splashscreen"]["decorations"] is False
-
-    assert windows["splashscreen"]["fullscreen"] is False
-
-    assert 'get_webview_window("main")' in main_rs
-
-    assert 'get_webview_window("splashscreen")' in main_rs
-
-    assert "main_window.show()" in main_rs
-
-    assert "splashscreen.close()" in main_rs
-
-
-def test_windows_client_has_minimal_safe_permissions() -> None:
-
-    capability = json.loads(
-        (ROOT / "clients" / "desktop" / "src-tauri" / "capabilities" / "default.json").read_text(
-            encoding="utf-8"
-        )
-    )
-
-    config_text = (ROOT / "clients" / "desktop" / "src-tauri" / "tauri.conf.json").read_text(
-        encoding="utf-8"
-    )
-
-    assert capability["permissions"] == ["core:default"]
-
-    assert "postgres" not in config_text.lower()
-
-    assert "DATABASE_URL" not in config_text
-
-    assert ".env" not in config_text
-
-    assert "connect-src 'self' http://localhost:* http://127.0.0.1:* https:" in config_text
-
-    # Map tiles come from the service the customer chooses (their own, or one they license),
-    # so images may load from any HTTPS host; scripts still load only from the bundle, and
-    # plugins, framing and foreign form targets are refused.
-    assert "img-src 'self' data: blob: https:;" in config_text
-    assert "script-src 'self';" in config_text
-    assert "object-src 'none'" in config_text
-    assert "frame-ancestors 'none'" in config_text
+def test_desktop_client_is_permanently_retired() -> None:
+    assert not (ROOT / "clients" / "desktop").exists()
+    assert not (ROOT / ".github" / "workflows" / "native-acceptance.yml").exists()
 
 
 def test_client_dependency_policy_excludes_disallowed_frameworks() -> None:
@@ -165,20 +71,12 @@ def test_client_dependency_policy_excludes_disallowed_frameworks() -> None:
         (ROOT / "clients" / "web" / "package.json").read_text(encoding="utf-8")
     )
 
-    desktop_package = json.loads(
-        (ROOT / "clients" / "desktop" / "package.json").read_text(encoding="utf-8")
-    )
-
     names = set(web_package.get("dependencies", {}))
-
     names |= set(web_package.get("devDependencies", {}))
-
-    names |= set(desktop_package.get("dependencies", {}))
-
-    names |= set(desktop_package.get("devDependencies", {}))
 
     forbidden = {
         "electron",
+        "@tauri-apps/cli",
         "next",
         "tailwindcss",
         "@mui/material",
@@ -189,18 +87,15 @@ def test_client_dependency_policy_excludes_disallowed_frameworks() -> None:
 
     assert names.isdisjoint(forbidden)
 
-    assert "@tauri-apps/cli" in names
 
-
-def test_ci_builds_web_windows_and_linux_clients() -> None:
+def test_ci_builds_web_and_sdk_clients() -> None:
     import yaml
 
     workflows = ROOT / ".github" / "workflows"
     ci = yaml.safe_load((workflows / "ci.yml").read_text(encoding="utf-8"))
     jobs = ci["jobs"]
 
-    # The Web build stays in ordinary CI and still installs/builds the shared
-    # React/npm client from its lock file.
+    # The Web build stays in ordinary CI and installs/builds the shared React/npm client.
     web_steps = jobs["web-client-build"]["steps"]
     web_runs = {(step.get("working-directory"), step.get("run")) for step in web_steps}
     assert ("clients/web", "npm ci") in web_runs
@@ -214,75 +109,12 @@ def test_ci_builds_web_windows_and_linux_clients() -> None:
     }
     assert "react" in web_dependencies
 
-    # CI delegates the native build to the reviewed reusable workflow; the
-    # caller is unconditional and carries no inline matrix, env or steps.
-    desktop = jobs["desktop-client-build"]
-    assert desktop["uses"] == "./.github/workflows/native-acceptance.yml"
-    assert "if" not in desktop
-    assert "strategy" not in desktop
-    assert "env" not in desktop
-    assert "secrets" not in desktop
-    assert "steps" not in desktop
+    assert "desktop-client-build" not in jobs
+    assert not (workflows / "native-acceptance.yml").exists()
 
     sdk = jobs["sdk-installed"]
     assert sdk["uses"] == "./.github/workflows/sdk-acceptance.yml"
     assert (workflows / "sdk-acceptance.yml").is_file()
-
-    native = yaml.safe_load((workflows / "native-acceptance.yml").read_text(encoding="utf-8"))
-    native_job = native["jobs"]["native-build"]
-    matrix = native_job["strategy"]["matrix"]["include"]
-    expected_matrix = {
-        "windows-x64": (
-            "windows-2025",
-            "nsis",
-            "clients/desktop/src-tauri/target/release/bundle/nsis/*.exe",
-        ),
-        "linux-x64": (
-            "ubuntu-24.04",
-            "deb",
-            "clients/desktop/src-tauri/target/release/bundle/deb/*.deb",
-        ),
-        "linux-arm64": (
-            "ubuntu-24.04-arm",
-            "deb",
-            "clients/desktop/src-tauri/target/release/bundle/deb/*.deb",
-        ),
-    }
-    actual_matrix = {
-        entry["artifact_label"]: (
-            entry["os"],
-            entry["bundle"],
-            entry["package_glob"],
-        )
-        for entry in matrix
-    }
-    assert len(matrix) == len(expected_matrix) == 3
-    assert actual_matrix == expected_matrix
-
-    steps = native_job["steps"]
-    actions = [step["uses"] for step in steps if "uses" in step]
-    assert actions
-    for action in actions:
-        if action.startswith("./"):
-            continue
-        _, separator, ref = action.rpartition("@")
-        assert separator and len(ref) == 40, action
-        assert all(character in "0123456789abcdef" for character in ref), action
-    assert any(action.startswith("dtolnay/rust-toolchain@6c977a6") for action in actions)
-
-    linux_setup = [
-        step
-        for step in steps
-        if step.get("run") == "bash scripts/ci/install_linux_tauri_dependencies.sh"
-    ]
-    assert len(linux_setup) == 1
-    assert linux_setup[0].get("if") == "runner.os == 'Linux'"
-
-    runs = [step.get("run") for step in steps]
-    assert runs.count("npm ci") == 2
-    build_commands = [run for run in runs if isinstance(run, str) and "npm run build" in run]
-    assert build_commands == ["npm run build -- --bundles ${{ matrix.bundle }} -- --locked"]
-    assert not any(isinstance(run, str) and "cargo build --release" in run for run in runs)
 
 
 def test_web_client_uses_api_only_and_supports_mandarin_theme() -> None:
@@ -460,7 +292,7 @@ def test_web_client_matches_design_reference_cockpit() -> None:
     assert "resourcePoolOptimizationRequest" in app
     # Every run carries the provenance key it was built under - the trading context plus the
     # canonical identity of the caller-known inputs (October 1 action-lifecycle repair plus the
-    # input-identity follow-up; see COMMERCIAL_DECISION_WORKFLOW_SPEC.md sections 26 and 27), so
+    # input-identity follow-up), so
     # a result can be provenanced to the inputs it was actually computed for.
     assert "const optimizerProvenanceKey = useMemo(" in app
     assert "decisionInputIdentity({" in app
@@ -856,8 +688,6 @@ def test_web_client_network_page_shows_complete_resource_pool_path_ladder() -> N
     resource_pool_paths = (
         ROOT / "clients" / "web" / "src" / "app" / "resourcePoolMapPaths.ts"
     ).read_text(encoding="utf-8")
-    overlay_path = ROOT / "clients" / "web" / "src" / "components" / "ResourcePoolPathOverlay.tsx"
-    overlay = overlay_path.read_text(encoding="utf-8")
     map_component = _read_gas_network_map_source()
     css = _read_app_css()
     en = json.loads(
@@ -866,7 +696,6 @@ def test_web_client_network_page_shows_complete_resource_pool_path_ladder() -> N
     zh = json.loads(
         (ROOT / "clients" / "web" / "src" / "i18n" / "zh.json").read_text(encoding="utf-8")
     )
-    web_spec = (ROOT / "docs" / "clients" / "WEB_CLIENT_DESIGN_SPEC.md").read_text(encoding="utf-8")
 
     # The ladder stays with the optimiser surface; the Network page no longer carries it
     # (design basis 2, CP-21): its "Our book" view draws the contracts' priced paths instead.
@@ -875,38 +704,6 @@ def test_web_client_network_page_shows_complete_resource_pool_path_ladder() -> N
     assert "resourcePoolMapPaths" not in market_cockpit
     assert "highlightedRoute=" not in market_cockpit
     assert "contractPathLines(" in network_workspace
-    assert "resource-pool-map-overlay" in overlay
-    assert "resource-path-geometry-notice" in overlay
-    assert "firstIndicativeGeometryPath" in overlay
-    assert 't("map.indicative_route_notice_title")' in overlay
-    assert "resource-path-card" in overlay
-    assert "resource-path-flow" in overlay
-    assert "sourcePointName" in overlay
-    assert "targetPointName" in overlay
-    assert "availableQuantityMwhPerDay" in overlay
-    assert "routeCostGbpMwh" in overlay
-    assert "capacityLimitMwhPerDay" in overlay
-    assert "resource-pool-allocation-summary" in overlay
-    assert "resource-route-status-legend" in overlay
-    assert "resource-path-allocation-evidence" in overlay
-    assert "resource-path-capacity-warning" in overlay
-    assert "resource-path-recommendation-evidence" in overlay
-    assert "resource-route-state-pill" in overlay
-    assert "routeRank" in overlay
-    assert "recommendationReason" in overlay
-    assert "capacityUtilizationPct" in overlay
-    assert "requiredTsoAccess" in overlay
-    assert "home.route_rank" in overlay
-    assert "home.recommendation_reason" in overlay
-    assert "home.capacity_utilization" in overlay
-    assert "home.required_tso_access" in overlay
-    assert "const visiblePaths = paths;" in overlay
-    assert "paths.slice(0, 3)" not in overlay
-    assert "hiddenPathCount" not in overlay
-    assert "weightedNetMargin" in overlay
-    assert "capacityHeadroomMwhPerDay" in overlay
-    assert "poolSharePct" in overlay
-    assert "pnlGbpPerDay" in overlay
     assert "saleOptions.map((option)" in resource_pool_paths
     assert "rankedResourcePoolMapPaths" in resource_pool_paths
     assert "statePriority" in resource_pool_paths
@@ -967,24 +764,11 @@ def test_web_client_network_page_shows_complete_resource_pool_path_ladder() -> N
     assert zh["map.verified_pipeline_lines"] == "已验证线几何"
     assert zh["map.indicative_route_lines"] == "指示性路线走廊"
     assert "map.route_not_drawn" not in zh
-    assert "pool allocation summary" in web_spec
-    assert "route status legend" in web_spec
-    assert "indicative route corridors" in web_spec
-    assert "not official pipeline geometry" in web_spec
-    assert "never surveyed or authoritative pipeline geometry" in web_spec
-    assert "route ranking evidence" in web_spec
-    assert "capacity utilization" in web_spec
-    assert "required TSO access" in web_spec
-    assert "capacity bottleneck" in web_spec
-    assert "path-level PnL/day" in web_spec
 
 
 def test_network_workspace_is_map_first_with_non_overlapping_rails_and_ladder() -> None:
     network_workspace = (
         ROOT / "clients" / "web" / "src" / "components" / "NetworkWorkspace.tsx"
-    ).read_text(encoding="utf-8")
-    overlay = (
-        ROOT / "clients" / "web" / "src" / "components" / "ResourcePoolPathOverlay.tsx"
     ).read_text(encoding="utf-8")
     css = _read_app_css()
     en = json.loads(
@@ -1018,8 +802,6 @@ def test_network_workspace_is_map_first_with_non_overlapping_rails_and_ladder() 
     assert "activeRailView" not in network_workspace
     assert "<IntradayDecisionFeed" not in network_workspace
     assert "onOpenReview" not in network_workspace
-    assert "defaultOpen" in overlay
-    assert "useState(defaultOpen)" in overlay
     assert ".network-workspace-shell" in css
     # The rails' and the ladder's styles left with them (CP-21); the shell's grid stays.
     assert 'grid-template-areas: "left map right" "ladder ladder ladder"' in css
@@ -1029,8 +811,6 @@ def test_network_workspace_is_map_first_with_non_overlapping_rails_and_ladder() 
     assert "grid-auto-flow: column" in css
     assert ".cockpit-app .workspace-topbar-only.has-map-search" in css
     assert 'grid-template-areas: "workspace task search" "context context topbar-controls"' in css
-    assert "const visiblePaths = paths;" in overlay
-    assert "paths.slice(0, 3)" not in overlay
     assert en["network.map_column_label"] == "European gas map"
     assert en["network.rail_decision"] == "Decision"
     assert en["network.rail_pnl"] == "P&L"
@@ -1070,13 +850,7 @@ def test_web_client_map_renders_resource_paths_as_route_segments_not_direct_line
     ).read_text(encoding="utf-8")
     map_path_surface = app + resource_pool_paths
     map_component = _read_gas_network_map_source()
-    overlay = (
-        ROOT / "clients" / "web" / "src" / "components" / "ResourcePoolPathOverlay.tsx"
-    ).read_text(encoding="utf-8")
     css = _read_app_css()
-    web_spec = (ROOT / "docs" / "clients" / "MAP_FIRST_TRADER_COCKPIT_SPEC-EN.md").read_text(
-        encoding="utf-8"
-    )
 
     assert "routeId: option.option_id" in resource_pool_paths
     assert "resolveRouteGeometryState" in resource_pool_paths
@@ -1085,11 +859,6 @@ def test_web_client_map_renders_resource_paths_as_route_segments_not_direct_line
     assert "unmatchedRouteLegsWarning" in resource_pool_paths
     assert "unmatched_route_leg_count" in resource_pool_paths
     assert "buildHighlightedResourcePoolRoute" in map_path_surface
-    assert "routeId" in overlay
-    assert "routeGeometryState" in overlay
-    assert "routeGeometryLabel" in overlay
-    assert "routeGeometryWarning" in overlay
-    assert "routeLegSummary" in overlay
     assert "routeSegmentsForHighlight" in map_component
     assert "highlightedRouteSegmentFeatures" in map_component
     assert "route_leg_sequence" in map_component
@@ -1115,13 +884,7 @@ def test_web_client_map_renders_resource_paths_as_route_segments_not_direct_line
     assert "geometryCoordinates" in map_component
     assert "geometryWarning" in map_component
     assert "source_derived_leg_sequence" in map_component
-    assert "directLineFallback" in overlay
     assert "directLineFallback" in resource_pool_paths
-    assert 't("map.indicative_route_notice_title")' in overlay
-    assert 't("map.indicative_route_warning")' in overlay
-    assert "firstIndicativeGeometryPath" in overlay
-    assert "Matched route legs are shown as an indicative schematic corridor" not in overlay
-    assert "Only source and target corridor evidence is available" not in overlay
     assert ".fallback-flow-segment" in css
     assert ".fallback-flow-path.endpoint-link" not in css
     assert ".fallback-flow.segmented.corridor" in css
@@ -1134,10 +897,6 @@ def test_web_client_map_renders_resource_paths_as_route_segments_not_direct_line
     assert ".line-swatch.indicative" in css
     assert "route geometry" in css
     assert "Keep the six-item legend" in css
-    assert "verified_pipeline" in web_spec
-    assert "indicative_route" in web_spec
-    assert "schematic, not surveyed or official pipeline geometry" in web_spec
-    assert "unlabelled source-to-target shortcut" in web_spec
 
 
 def test_web_client_glossary_page_is_term_wiki_surface() -> None:
@@ -1151,7 +910,6 @@ def test_web_client_glossary_page_is_term_wiki_surface() -> None:
     zh = json.loads(
         (ROOT / "clients" / "web" / "src" / "i18n" / "zh.json").read_text(encoding="utf-8")
     )
-    web_spec = (ROOT / "docs" / "clients" / "WEB_CLIENT_DESIGN_SPEC.md").read_text(encoding="utf-8")
 
     assert 'import("@/components/GlossaryWiki")' in app
     assert "<GlossaryWiki" in app
@@ -1175,7 +933,6 @@ def test_web_client_glossary_page_is_term_wiki_surface() -> None:
     assert "glossaryMapPlace(" in glossary_wiki
     assert "onSelectTerm(term)" in glossary_wiki
     assert "selectedTerm?.term_id === term.term_id" in glossary_wiki
-    assert "consistent backend-served vocabulary" in web_spec
     assert "glossary-wiki-shell" in css
     assert "glossary-codex-shell" in css
     assert "glossary-left-rail" in css
@@ -1185,9 +942,6 @@ def test_web_client_glossary_page_is_term_wiki_surface() -> None:
     assert en["glossary.gas_day"] == "Gas day"
     assert zh["glossary.all"] == "\u5168\u90e8"
     assert zh["glossary.gas_day"] == "\u71c3\u6c14\u65e5"
-    assert "wiki-style article" in web_spec
-    assert "institutions, entities, venues, business models" in web_spec
-    assert "separate concepts from entities" in web_spec
 
 
 def test_web_client_glossary_context_values_do_not_render_raw_objects() -> None:
@@ -1245,7 +999,6 @@ def test_web_client_contracts_page_is_task_led_resource_terms_workbench() -> Non
     zh = json.loads(
         (ROOT / "clients" / "web" / "src" / "i18n" / "zh.json").read_text(encoding="utf-8")
     )
-    web_spec = (ROOT / "docs" / "clients" / "WEB_CLIENT_DESIGN_SPEC.md").read_text(encoding="utf-8")
 
     portfolio_workspace = (
         ROOT / "clients" / "web" / "src" / "components" / "PortfolioWorkspace.tsx"
@@ -1325,11 +1078,6 @@ def test_web_client_contracts_page_is_task_led_resource_terms_workbench() -> Non
     assert zh["contracts.counterparty"] == "\u5bf9\u624b\u65b9"
     assert zh["contracts.title_transfer_point"] == "\u6743\u5c5e\u8f6c\u79fb\u70b9"
     assert zh["contracts.document_status"] == "\u6587\u4ef6\u72b6\u6001"
-    assert "task-led" in web_spec
-    assert "structured JSON drafts" in web_spec
-    assert "plain-text evidence" in web_spec
-    assert "title-transfer point" in web_spec
-    assert "beach delivery point" in web_spec
 
 
 def test_web_client_sources_page_is_categorized_source_center() -> None:
@@ -1633,7 +1381,7 @@ def test_seed_preview_runtime_script_runs_directly_without_db_url() -> None:
     assert "ModuleNotFoundError" not in result.stderr
 
 
-def test_release_workflow_publishes_web_windows_and_linux_assets() -> None:
+def test_release_workflow_publishes_web_and_runtime_assets() -> None:
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
 
     assert "on:" in workflow
@@ -1641,26 +1389,14 @@ def test_release_workflow_publishes_web_windows_and_linux_assets() -> None:
     assert "contents: write" in workflow
     assert "gh release create" in workflow
     assert "eurogas-nexus-web-${RELEASE_VERSION}.tar.gz" in workflow
-    assert "bundle: nsis" in workflow
-    assert "bundle: deb" in workflow
-    assert "*.exe" in workflow
-    assert "*.deb" in workflow
+    assert "bundle: nsis" not in workflow
     assert "docker/setup-qemu-action@" in workflow and "# v4.3.0" in workflow
     assert "docker/setup-buildx-action@" in workflow and "# v4.3.0" in workflow
     assert "docker/login-action@" in workflow and "# v4.6.0" in workflow
     assert "docker/build-push-action@" in workflow and "# v7.3.0" in workflow
     # The full suite, in parallel worker processes (pytest-xdist).
     assert "pytest -q -n auto tests" in workflow
-    linux_dependencies = (
-        ROOT / "scripts" / "ci" / "install_linux_tauri_dependencies.sh"
-    ).read_text(encoding="utf-8")
-    assert "MAX_ATTEMPTS=4" in linux_dependencies
-    assert "Acquire::Retries=3" in linux_dependencies
-    assert "https://ports.ubuntu.com" in linux_dependencies
-    assert "bash scripts/ci/install_linux_tauri_dependencies.sh" in workflow
     build_ps1 = (ROOT / "scripts" / "release" / "build_release.ps1").read_text(encoding="utf-8")
     assert "npm --prefix $WebDir run build" in build_ps1
-    assert "npm --prefix $DesktopDir run build -- --bundles $Bundle" in build_ps1
     build_sh = (ROOT / "scripts" / "release" / "build_release.sh").read_text(encoding="utf-8")
     assert 'npm --prefix "${WEB_DIR}" run build' in build_sh
-    assert 'npm --prefix "${DESKTOP_DIR}" run build -- --bundles "${BUNDLE}"' in build_sh

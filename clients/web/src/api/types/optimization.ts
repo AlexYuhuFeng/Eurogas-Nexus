@@ -261,9 +261,11 @@ export interface StorageDispatchRequestDTO {
 
 export interface StorageDispatchResultDTO {
   status: string;
-  objective_value_gbp: number;
+  /** Null unless the run is optimal: an unsolved run has no objective (never a placeholder 0). */
+  objective_value_gbp: number | null;
   decisions: StorageDecisionDTO[];
-  terminal_inventory_mwh: number;
+  /** Null unless the run is optimal. */
+  terminal_inventory_mwh: number | null;
   warnings: string[];
   human_review_required: boolean;
 }

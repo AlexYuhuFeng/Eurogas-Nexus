@@ -3,8 +3,8 @@
  * LNG send-out, REMIT outages, and weather reads into GB (mcm/d) and continental (GWh/d) rows.
  */
 import type { FlowObsDTO, OutageEventDTO, StorageEntityDTO } from "@/api/client";
-import { formatMeasure } from "@/app/time/valueFormat";
-import { gwhToMcm, mcmToGwh } from "@/app/model/traderBoardModel";
+import { formatMeasure } from "../../app/time/valueFormat.ts";
+import { gwhToMcm, mcmToGwh } from "../../app/model/traderBoardModel.ts";
 import type { BoardSelection } from "@/app/model/traderDetailModel";
 
 export type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -191,7 +191,10 @@ export function fundamentalSections(input: FundamentalsInputs, t: Translate): Fu
         empty: value === null ? t("board.fund.outage_no_size") : null,
       };
     });
-  if (outages.length === 0) {
+  if (outages.length === 0 && !Array.isArray(input.outages)) {
+    // Not read yet (or the read failed): "None open" only follows a completed read.
+    outages.push({ key: "outage-unread", label: t("board.fund.outage_unread"), value: null, unit: "", asOf: null, source: null, simulated: false, empty: t("board.fund.outage_unread_long") });
+  } else if (outages.length === 0) {
     outages.push({ key: "outage-none", label: t("board.fund.outage_none"), value: null, unit: "", asOf: null, source: null, simulated: false, empty: t("board.fund.outage_none_long") });
   }
   const day = input.balance?.daily?.[0] ?? null;

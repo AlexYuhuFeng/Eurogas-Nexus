@@ -3,7 +3,7 @@
 For every CSS file under clients/web/src except styles/design-system.css:
 
 - wrap the file in ``@layer legacy { ... }`` so design-system layers win without
-  specificity fights (docs/ux/DESIGN_SYSTEM.md);
+  specificity fights;
 - snap literal font sizes to the type scale and weights to 400/500/600;
 - replace monospace label stacks with the interface font and drop forced uppercase;
 - replace the most common hard-coded colours with the tokens they meant.

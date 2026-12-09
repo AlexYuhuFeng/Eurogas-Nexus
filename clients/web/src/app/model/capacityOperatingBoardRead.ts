@@ -5,7 +5,7 @@
  * (`flows` and `capacity`), and the batch clears the rows of a read that failed. A joined board
  * therefore cannot tell a failed read from a measured zero either - a board of "0 / 0" with the
  * filter sentence "No operating points match the current filters." was reachable from a read that
- * never answered (`docs/release/FUNCTIONAL_ACCEPTANCE_REPORT.md`, 2026-09-27 capacity diagnosis).
+ * never answered.
  *
  * Six states name what the board actually knows - `unread`, `pending`, `failed`, `partial` (one
  * required read did not answer, the other's rows are held), a measured `empty`, a measured `ready`
