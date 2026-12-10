@@ -29,6 +29,14 @@ TODAY = date(2026, 11, 17)
 DAYS = tuple(TODAY + timedelta(days=offset) for offset in range(14))
 RECORDED = "route:demo-route-ttf-nbp-bbl"
 BOOKED = "route:booked-TTF-NBP-ITP-00063/ITP-00207"
+#: At 09:42 UTC a re-nomination still moves the gas day from 12:00 UTC: 17 of its 24 hours.
+LEFT = 17 / 24
+
+
+def _today(scheduled: float, capacity: float) -> float:
+    """The most a route scheduled for ``scheduled`` can still flow today."""
+
+    return round(scheduled * (1 - LEFT) + capacity * LEFT, 3)
 
 
 def _seed_module():
@@ -164,9 +172,11 @@ def test_a_crossing_booked_on_every_leg_is_held_for_the_least_of_them(engine) ->
         "day": TODAY.isoformat(),
         "mwh": 400.0,
     } in composed.replaced
-    # The best plan flows the crossing to what is booked, on the gas days it is booked for.
+    # The best plan flows the crossing to what is booked, on the gas days it is booked for:
+    # today for the hours left, on top of what its schedule has already flowed.
     flows = {day["day"]: dict(day["flows"]).get(BOOKED) for day in plan["days"]}
-    assert flows[TODAY.isoformat()] == 800.0
+    assert flows[TODAY.isoformat()] == _today(400.0, 800.0) == 683.333
+    assert flows[DAYS[1].isoformat()] == 800.0
     assert all(flows[day.isoformat()] is None for day in DAYS[10:])
 
 
@@ -187,9 +197,12 @@ def test_the_step_on_a_booked_crossing_carries_its_schedule_and_its_limit(engine
             for row in run.output_snapshot["now"]["steps"]
         }
     flow = steps[("flow", BOOKED, TODAY.isoformat())]
-    assert (flow["mwh"], flow["scheduled_mwh"]) == (800.0, 400.0)
-    assert flow["capped_by"] == {"code": "held", "mwh": 800.0}
+    assert (flow["mwh"], flow["scheduled_mwh"]) == (683.333, 400.0)
+    assert flow["capped_by"] == {"code": "hours_left", "mwh": 683.333}
     assert flow["label"] == "TTF to NBP booked at Bacton (BBL)"
+    later = steps[("flow", BOOKED, DAYS[1].isoformat())]
+    assert (later["mwh"], later["scheduled_mwh"]) == (800.0, 400.0)
+    assert later["capped_by"] == {"code": "held", "mwh": 800.0}
 
 
 def test_a_booking_imported_or_released_runs_the_book_again(engine) -> None:
@@ -220,7 +233,7 @@ def test_a_booking_imported_or_released_runs_the_book_again(engine) -> None:
         second = runs(session)[1]
         assert second.input_snapshot["trigger"] == "book.changed book:gas-days"
         flows = dict(second.output_snapshot["plans"][0]["days"][0]["flows"])
-        assert flows[BOOKED] == 800.0
+        assert flows[BOOKED] == _today(400.0, 800.0)
 
         entry = session.get(CapacityBookingRecord, "ETRM:entry-bacton")
         entry.released_at_utc = NOW + timedelta(minutes=4)
@@ -228,7 +241,9 @@ def test_a_booking_imported_or_released_runs_the_book_again(engine) -> None:
         summary = deliver(session, NOW + timedelta(minutes=6), kinds=("book",))
         assert summary["claimed"] == 1
         third = runs(session)[2]
-        assert dict(third.output_snapshot["plans"][0]["days"][0]["flows"]) == {RECORDED: 660.0}
+        assert dict(third.output_snapshot["plans"][0]["days"][0]["flows"]) == {
+            RECORDED: _today(400.0, 660.0)
+        }
 
 
 def test_the_book_a_booking_serves_is_a_book_of_the_run(engine) -> None:

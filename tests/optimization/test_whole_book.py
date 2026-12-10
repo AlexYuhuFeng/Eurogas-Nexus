@@ -11,6 +11,7 @@ import pytest
 from eurogas_nexus.optimization import whole_book as wb
 from eurogas_nexus.optimization.whole_book import (
     Book,
+    Bound,
     CashOut,
     Hold,
     HoldCost,
@@ -552,6 +553,43 @@ def test_the_run_is_deterministic_and_its_result_is_plain_json() -> None:
         ({"cash_out": (CashOut("TTF", D1, 23.0, 22.0),)}, "long price above short"),
         ({"cash_out": (CashOut("TTF", D1, -1.0, 22.0),)}, "cannot be negative"),
         ({"cash_out": (CashOut("TTF", D1, 20.0, 22.0),) * 2}, "duplicate cash-out"),
+        (
+            {"bounds": (Bound("link", "nowhere", D1, maximum_mwh=1.0),)},
+            "bound: no link nowhere",
+        ),
+        (
+            {"bounds": (Bound("injection", "nowhere", D1, maximum_mwh=1.0),)},
+            "bound: no injection nowhere",
+        ),
+        ({"bounds": (Bound("stock", "s", D1),)}, "unknown bound target"),
+        (
+            {
+                "links": (Link("l", "TTF", "NBP", D1, 1.0),),
+                "bounds": (Bound("link", "l", D2, maximum_mwh=1.0),),
+            },
+            "bound l: gas day outside the horizon",
+        ),
+        (
+            {
+                "links": (Link("l", "TTF", "NBP", D1, 1.0),),
+                "bounds": (Bound("link", "l", D1, 2.0, 1.0),),
+            },
+            "bound l: minimum above maximum",
+        ),
+        (
+            {
+                "links": (Link("l", "TTF", "NBP", D1, 1.0),),
+                "bounds": (Bound("link", "l", D1, -1.0),),
+            },
+            "bound l minimum cannot be negative",
+        ),
+        (
+            {
+                "links": (Link("l", "TTF", "NBP", D1, 1.0),),
+                "bounds": (Bound("link", "l", D1, maximum_mwh=1.0),) * 2,
+            },
+            "duplicate bound",
+        ),
     ],
 )
 def test_invalid_input_is_refused(change: dict, message: str) -> None:
@@ -1464,3 +1502,140 @@ def test_the_kernel_without_highs_counts_the_fee_alike(monkeypatch: pytest.Monke
     assert [(plan.key, plan.value, plan.money.trade_fees) for plan in result.plans] == [
         (plan.key, plan.value, plan.money.trade_fees) for plan in expected.plans
     ]
+
+
+# ------------------------------------------------------- what the clock leaves of a gas day
+
+
+def test_a_ceiling_is_all_a_route_can_still_carry_that_gas_day() -> None:
+    desk = _desk()
+    plans = _plans(optimise(_book(**desk, bounds=(Bound("link", "held-route", D1, 0.0, 300.0),))))
+
+    assert plans["trade"].days[0].flows == (("held-route", 300.0),)
+    assert plans["trade_and_book"].days[0].flows == (("held-route", 300.0), ("new-route", 500.0))
+    # Without the ceiling the held route carries 660 and the plan is worth 8,048.
+    assert (plans["trade_and_book"].value, plans["trade"].value) == (7180.0, 6830.0)
+
+    # A gas day with nothing left to move: neither route is in any plan.
+    closed = (
+        Bound("link", "held-route", D1, maximum_mwh=0.0),
+        Bound("link", "new-route", D1, maximum_mwh=0.0),
+    )
+    result = optimise(_book(**desk, bounds=closed))
+    assert [plan.key for plan in result.plans] == ["trade", "held"]
+    assert result.best.days[0].flows == ()
+    assert result.best.days[0].buys == (("NBP", 800.0),)
+
+
+def _no_spread() -> dict:
+    """A held route to a hub that pays less than the one the gas is at."""
+
+    return {
+        "inflows": (
+            Inflow("supply", "contract", "TTF", D1, maximum_mwh=1000.0, cost_per_mwh=20.0),
+        ),
+        "markets": (
+            Market("TTF", D1, bid=24.9, ask=25.1, max_buy_mwh=2000.0, max_sell_mwh=2000.0),
+            Market("NBP", D1, bid=24.0, ask=24.2, max_buy_mwh=2000.0, max_sell_mwh=2000.0),
+        ),
+        "links": (Link("held-route", "TTF", "NBP", D1, capacity_mwh=660.0, cost_per_mwh=1.0),),
+    }
+
+
+def test_gas_that_has_already_flowed_is_carried_whether_it_pays_or_not() -> None:
+    plain = optimise(_book(**_no_spread())).best
+    assert (plain.days[0].flows, plain.value) == ((), 4900.0)
+
+    floor = (Bound("link", "held-route", D1, 200.0),)
+    plan = optimise(_book(**_no_spread(), bounds=floor)).best
+    assert plan.days[0].flows == (("held-route", 200.0),)
+    assert plan.days[0].sells == (("NBP", 200.0), ("TTF", 800.0))
+    # 200 MWh sold 0.9 lower after 1.0 to move it: the money is the book's own, with
+    # nothing in it for carrying the floor.
+    assert plan.value == round(4900.0 - 200 * (0.9 + 1.0), 2)
+    assert plan.money.transport == 200.0
+
+
+def test_a_floor_the_book_has_no_gas_for_fails_no_plan() -> None:
+    desk = _no_spread()
+    desk["inflows"] = ()
+    desk["markets"] = desk["markets"][1:]
+    result = optimise(_book(**desk, bounds=(Bound("link", "held-route", D1, 200.0),)))
+
+    assert result.best.days[0].flows == ()
+    assert result.best.value == 0.0
+
+
+def test_a_route_moves_between_what_has_flowed_and_what_the_hours_left_carry() -> None:
+    bounds = (Bound("link", "held-route", D1, 100.0, 500.0),)
+    book = _book(**_desk(), bounds=bounds)
+    plans = _plans(optimise(book))
+
+    # The flow is one figure, whichever side of the floor it was planned on.
+    assert plans["trade"].days[0].flows == (("held-route", 500.0),)
+    assert plans["trade"].value == 7370.0
+    assert plans["trade"].money.transport == 500.0
+
+    # A hold sets the whole flow, and never below what has already flowed.
+    wide = _book(**_desk(), bounds=(Bound("link", "held-route", D1, 100.0, 660.0),))
+    assert _cost(wide, "trade_and_book", Hold("link", "held-route", D1, 300.0)).cost == 868.0
+    assert _cost(wide, "trade_and_book", Hold("link", "held-route", D1, 9999.0)).cost == 0.0
+    at_floor = _cost(wide, "trade_and_book", Hold("link", "held-route", D1, 100.0))
+    assert _cost(wide, "trade_and_book", Hold("link", "held-route", D1, 50.0)) == at_floor
+
+
+def test_an_outage_and_the_clock_both_cap_a_route() -> None:
+    outage = (Restriction("outage", "link", "held-route", D1, D1, 250.0),)
+    bounds = (Bound("link", "held-route", D1, 300.0, 500.0),)
+    plan = _plans(optimise(_book(**_desk(), restrictions=outage, bounds=bounds)))["trade"]
+
+    assert plan.days[0].flows == (("held-route", 250.0),)
+
+
+def test_storage_moves_are_bounded_at_the_hub_as_they_are_nominated() -> None:
+    book = _lossy_store()
+    assert _plans(optimise(book))["trade"].value == 614.72
+
+    less_in = replace(book, bounds=(Bound("injection", "cavern", D1, maximum_mwh=100.0),))
+    plan = _plans(optimise(less_in))["trade"]
+    assert plan.days[0].injections == (("cavern", 100.0),)
+    # 100 in keeps 90, and 90 out of the stock is 85.5 at the hub.
+    assert plan.days[1].withdrawals == (("cavern", 85.5),)
+
+    # 95 MWh at the hub is half the plan's withdrawal: half its gain, as a hold at 95 costs.
+    less_out = replace(book, bounds=(Bound("withdrawal", "cavern", D2, 50.0, 95.0),))
+    plan = _plans(optimise(less_out))["trade"]
+    assert plan.days[1].withdrawals == (("cavern", 95.0),)
+    assert plan.value == round(614.72 - 57.36, 2)
+
+    # A withdrawal already made today is in the plan, though selling the gas today pays less.
+    made = replace(book, bounds=(Bound("withdrawal", "cavern", D1, 38.0, 190.0),))
+    plan = _plans(optimise(made))["trade"]
+    assert plan.days[0].withdrawals == (("cavern", 38.0),)
+    assert plan.value < 614.72
+    held = replace(book, bounds=(Bound("withdrawal", "cavern", D2, 50.0, 190.0),))
+    assert _cost(held, "trade", Hold("withdrawal", "cavern", D2, 95.0)).cost == 57.36
+
+
+def test_the_kernel_without_highs_keeps_the_same_bounds(monkeypatch: pytest.MonkeyPatch) -> None:
+    books = [
+        _book(**_desk(), bounds=(Bound("link", "held-route", D1, 100.0, 500.0),)),
+        _book(**_no_spread(), bounds=(Bound("link", "held-route", D1, 200.0),)),
+        replace(_store_case(), bounds=(Bound("injection", "cavern", D1, 50.0, 120.0),)),
+    ]
+    expected = [optimise(book) for book in books]
+    monkeypatch.setattr(wb, "_highs", lambda: None)
+    for book, with_highs in zip(books, expected, strict=True):
+        result = optimise(book)
+        assert result.solver == "bounded-circulation/1"
+        assert [(plan.key, plan.value) for plan in result.plans] == [
+            (plan.key, plan.value) for plan in with_highs.plans
+        ]
+        assert [plan.days[0].flows for plan in result.plans] == [
+            plan.days[0].flows for plan in with_highs.plans
+        ]
+
+
+def test_a_book_with_bounds_is_plain_json() -> None:
+    book = _book(**_desk(), bounds=(Bound("link", "held-route", D1, 100.0),))
+    json.dumps(result_dict(optimise(book)), allow_nan=False)

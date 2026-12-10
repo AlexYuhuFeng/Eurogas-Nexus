@@ -33,6 +33,10 @@ said once for the span:
   take is the run's choice between the two, never below the share the contract obliges the
   firm to lift, and stays where it is scheduled unless moving it pays. Today's take stays as
   scheduled under day-ahead nomination, and moves only for the hours still to come otherwise;
+* the hours left in today's gas day: a held route's flow, a terminal's send-out and a hub
+  storage's moves keep the part of their schedule that has flowed (a schedule is taken as
+  flat over the gas day) and move for the hours a re-nomination handed in now still
+  changes; capacity and send-out on offer today are planned for those hours only;
 * outages (REMIT) at a contract's source, at a pipeline supply and at a point of a route,
   each as a restriction;
 * a contract's recorded terms for ending it early (``ending_*`` in its typed terms: notice in
@@ -98,6 +102,7 @@ from uuid import uuid4
 
 from eurogas_nexus.optimization.whole_book import (
     Book,
+    Bound,
     CashOut,
     Inflow,
     Link,
@@ -989,6 +994,8 @@ class _Terminals:
     records: list[dict[str, Any]] = field(default_factory=list)
     #: Per cargo inflow of the run, the cargo it is.
     cargo_flows: dict[str, str] = field(default_factory=dict)
+    #: Per send-out link of a slot, the send-out the cargo plan has (MWh by gas day).
+    sent: dict[str, dict[date, float]] = field(default_factory=dict)
 
     @property
     def nodes(self) -> set[str]:
@@ -1178,6 +1185,7 @@ def _terminals(
             record["books"].add(slot.book_id)
         for day, mwh in lines[ref]["by_day"].items():
             record["scheduled"][day] += mwh
+        out.sent[link_id] = dict(lines[ref]["by_day"])
         out.planned.add(ref)
     if untermed:
         names = sorted(set(untermed))
@@ -1377,6 +1385,12 @@ class _Clock:
         cuts = self.cutoffs(hub, day)
         return bool(cuts) and bool(cuts[0]["passed"])
 
+    def cycle(self) -> datetime:
+        """The start of the next re-nomination cycle: the next full hour."""
+
+        hour = self._moment.replace(minute=0, second=0, microsecond=0)
+        return hour if hour == self._moment else hour + timedelta(hours=1)
+
     def share(self, hub: str, day: date) -> float:
         """The share of the gas day a re-nomination handed in now still moves: from two hours
         after the start of the next hour to the end of the gas day, none once the last
@@ -1387,10 +1401,61 @@ class _Clock:
         if self.closed(hub, day):
             return 0.0
         start, end = gas_day_start_for_date(day), gas_day_start_for_date(day + timedelta(days=1))
-        hour = self._moment.replace(minute=0, second=0, microsecond=0)
-        cycle = hour if hour == self._moment else hour + timedelta(hours=1)
-        moves = max(cycle + RENOMINATION_LEAD, start)
+        moves = max(self.cycle() + RENOMINATION_LEAD, start)
         return min(max((end - moves) / (end - start), 0.0), 1.0)
+
+
+def _hours_left(
+    clock: _Clock,
+    today: date,
+    links: Iterable[Link],
+    stores: Iterable[Store],
+    flowing: Mapping[str, float],
+    moving: Mapping[str, Mapping[str, Any]],
+    at_hub: Mapping[str, str],
+) -> list[Bound]:
+    """What the clock leaves of today's gas day for each route, send-out and storage move.
+
+    A schedule is taken as flat over the gas day. The part of it before a re-nomination
+    handed in now takes effect has flowed whatever is decided, so it is the least the day
+    can be; the most is that and the capacity (a store's daily rate) for the hours after.
+    Capacity and storage on offer have no schedule: they are offered for those hours only.
+
+    Args:
+        clock: The run's clock.
+        today: The gas day that is partly gone.
+        links: The run's routes and send-out (held and on offer).
+        stores: The storage facilities the desk nominates (a terminal's tank is not one).
+        flowing: Per held link, its scheduled flow today.
+        moving: Per store, its scheduled ``injection_mwh`` and ``withdrawal_mwh`` today.
+        at_hub: Per node, the hub whose cut-offs stand for it.
+    """
+
+    def band(scheduled: float, most: float, share: float) -> tuple[float, float]:
+        flowed = scheduled * (1.0 - share)
+        return round(flowed, 3), round(flowed + most * share, 3)
+
+    bounds: list[Bound] = []
+    for link in links:
+        if link.day != today:
+            continue
+        share = min(
+            clock.share(at_hub.get(node, node), today) for node in (link.source, link.target)
+        )
+        scheduled = flowing.get(link.link_id, 0.0) if link.level == "held" else 0.0
+        bounds.append(
+            Bound("link", link.link_id, today, *band(scheduled, link.capacity_mwh, share))
+        )
+    for store in stores:
+        share = clock.share(at_hub.get(store.node, store.node), today)
+        scheduled = moving.get(store.store_id) or {}
+        for target, most in (
+            ("injection", store.injection_limit_mwh),
+            ("withdrawal", store.withdrawal_limit_mwh),
+        ):
+            was = float(scheduled.get(f"{target}_mwh") or 0.0)
+            bounds.append(Bound(target, store.store_id, today, *band(was, most, share)))
+    return bounds
 
 
 def _swing(
@@ -2305,16 +2370,18 @@ def compose(
             for day in days[:NOW_DAYS]
             if (found := clock.ahead(hub, day)) is not None
         }
+        for key, found in cutoffs.items():
+            # What today can still move is counted from the next re-nomination cycle: where
+            # the hub's cut-offs are the network code's, today's nominations carry that hour.
+            if key.endswith(f":{today.isoformat()}") and found["next"]["basis"] == "assumption":
+                cutoffs[key] = found | {
+                    "cycle": found["next"] | {"at_utc": clock.cycle().isoformat(), "key": "cycle"}
+                }
         if cutoffs:
             assumptions.add(
                 "Each step carries its hub's nomination cut-off as Gas days shows it; storage "
                 "and terminal operators' own times and capacity auction closing times are not "
                 "read."
-            )
-            assumptions.add(
-                "A passed cut-off holds back a contract's take and a hub trade only; today's "
-                "storage moves, route flows and send-out are still planned over the whole gas "
-                "day."
             )
         inflows.extend(terminals.inflows)
         for item in terminals.inflows:
@@ -2588,6 +2655,27 @@ def compose(
         )
     with firm_wide_scope():
         paper = paper_hedges(session, inputs, days)
+        bounds = _hours_left(
+            clock,
+            today,
+            (*route_links, *terminals.links),
+            stores,
+            {
+                f"route:{item['route']}": float(item["mwh"])
+                for item in replaced
+                if item["day"] == today.isoformat()
+            }
+            | {link: float(by_day.get(today, 0.0)) for link, by_day in terminals.sent.items()},
+            {store: move for (store, day), move in scheduled.items() if day == today},
+            at_hub,
+        )
+    if bounds:
+        assumptions.add(
+            "Today's route flows, send-out and storage moves keep the part of their schedule "
+            "that has already flowed, a schedule taken as flat over the gas day, and move "
+            "only for the hours a re-nomination handed in now still changes; capacity and "
+            "send-out on offer for today are planned for those hours only."
+        )
     books.update(item["book_id"] for item in paper if item["book_id"])
     if paper:
         assumptions.add(
@@ -2605,6 +2693,7 @@ def compose(
         stores=(*stores, *terminals.stores),
         restrictions=tuple(restrictions),
         cash_out=tuple(settled),
+        bounds=tuple(bounds),
     )
     return Composed(
         book=book,
@@ -3138,6 +3227,8 @@ def plan_digest(
     inflows: Iterable[Any] = (),
     ended: Iterable[Mapping[str, Any]] = (),
     hedges: Iterable[Mapping[str, Any]] = (),
+    *,
+    without: date | None = None,
 ) -> str:
     """What the best plan asks of a person and what holds it back (no price, no value).
 
@@ -3145,14 +3236,29 @@ def plan_digest(
     asks. ``ended`` are the run's ``endings``: a contract whose ending starts or stops paying
     is news for the desk, whatever the amount. ``hedges`` are the run's hedge rows: a paper
     hedge that starts or stops standing with no gas behind it is news the same way.
+
+    ``without`` leaves that gas day's takes, storage moves, trades and bookings out: what the
+    rest of the plan asks, however much of that day the clock still lets it move. What the
+    plan leaves short or to cash-out that day stays in.
     """
 
     from eurogas_nexus.application.whole_book_hedges import over_hedged
 
+    def span(first: date, last: date) -> list[str] | None:
+        """A row's gas days less ``without``; ``None`` when that leaves none."""
+
+        if without is not None and first == without:
+            first += timedelta(days=1)
+        if without is not None and last == without:
+            last -= timedelta(days=1)
+        return None if last < first else [first.isoformat(), last.isoformat()]
+
+    left_out = None if without is None else without.isoformat()
     best = result.best
     takes = [
         [row["day"], row["inflow"], round(row["mwh"], 0)]
         for row in take_changes(inflows, best.days)
+        if row["day"] != left_out
     ]
     paying = sorted(str(row["contract"]) for row in ended if row.get("pays"))
     over = over_hedged(hedges)
@@ -3181,18 +3287,14 @@ def plan_digest(
             "storage": [
                 [day.day.isoformat(), store, round(mwh, 0), side]
                 for day in best.days
+                if day.day != without
                 for side, moves in (("in", day.injections), ("out", day.withdrawals))
                 for store, mwh in moves
             ],
             "actions": [
-                [
-                    a.kind,
-                    a.where,
-                    a.first_day.isoformat(),
-                    a.last_day.isoformat(),
-                    round(a.mwh_per_day, 1),
-                ]
+                [a.kind, a.where, *days, round(a.mwh_per_day, 1)]
                 for a in best.actions
+                if (days := span(a.first_day, a.last_day)) is not None
             ],
             "short": [
                 [
@@ -3206,6 +3308,55 @@ def plan_digest(
             "restrictions": sorted(item.restriction_id for item in result.restrictions),
         }
     )
+
+
+def _today_moves(steps: Mapping[str, Any], today: date) -> dict[str, float]:
+    """How far each of today's steps moves its quantity off what stands (a new trade or
+    booking: from nothing), by kind and place."""
+
+    return {
+        f"{row['kind']}:{row['where']}": round(
+            abs(float(row["mwh"]) - float(row.get("scheduled_mwh") or 0.0)), 3
+        )
+        for row in steps.get("steps") or []
+        if row["day"] == today.isoformat()
+    }
+
+
+def _clock_alone(composed: Composed, told: Any) -> bool:
+    """Whether the hours gone are all that moved the plan off the one last told: the book as
+    it stands now, planned for the hours today had left then, is that plan again.
+
+    A changed line, price, outage or cut-off that moves the plan is told, however much less
+    it asks of today.
+    """
+
+    core = (told.output_snapshot or {}).get("core_digest")
+    stored = ((told.input_snapshot or {}).get("book") or {}).get("bounds")
+    if core is None or stored is None:
+        return False
+    book = composed.book
+    found = {
+        "link": {item.link_id for item in book.links},
+        "injection": {item.store_id for item in book.stores},
+        "withdrawal": {item.store_id for item in book.stores},
+    }
+    try:
+        then = tuple(
+            Bound(
+                str(item["target"]),
+                str(item["target_id"]),
+                date.fromisoformat(str(item["day"])),
+                float(item["minimum_mwh"]),
+                None if item.get("maximum_mwh") is None else float(item["maximum_mwh"]),
+            )
+            for item in stored
+            if str(item["target_id"]) in found.get(str(item["target"]), ())
+        )
+        again = optimise(replace(book, bounds=then))
+    except (KeyError, TypeError, ValueError, NotSolved):
+        return False
+    return plan_digest(again, book.inflows) == core
 
 
 def _store_rows(composed: Composed, plan: Plan) -> list[dict[str, Any]]:
@@ -3266,6 +3417,7 @@ _CAPPED = {
     "contract_least": "the contract's least",
     "rate": "the facility's daily rate",
     "right": "all the slot's rights send out",
+    "hours_left": "the hours left in the gas day",
 }
 
 
@@ -3603,6 +3755,10 @@ def rerun(
         if row.get("by")
     ]
     timed = _digest(due) if due else None
+    # The plan apart from today, and how far each of today's steps still moves: today is
+    # partly gone, and a step that only shrinks as its hours pass is not news.
+    rest = plan_digest(result, composed.book.inflows, ended, hedges, without=composed.today)
+    moves = _today_moves(steps, composed.today)
     runs = _runs(session)
     last = runs[0] if runs else None
     last_out = (last.output_snapshot or {}) if last is not None else {}
@@ -3641,6 +3797,21 @@ def rerun(
     if hedges_moved and decision == "notified" and not waiting:
         # The same plan with another amount open against its hedges, or another cut-off on
         # a step, is kept, not told again.
+        decision = "duplicate"
+    told_out = {} if told is None else (told.output_snapshot or {})
+    told_today = told_out.get("today") or {}
+    if (
+        decision == "notified"
+        and told_out.get("rest_digest") == rest
+        and told_today.get("day") == composed.today.isoformat()
+        and all(
+            mwh <= float((told_today.get("moves") or {}).get(step, 0.0)) + _MOVED
+            for step, mwh in moves.items()
+        )
+        and _clock_alone(composed, told)
+    ):
+        # The plan last told, with no step of today's asking for more than it did then, and
+        # nothing but the hours gone behind it. Kept for the desk to read, not told again.
         decision = "duplicate"
     if waiting and decision != "notified" and not hedges_moved:
         return {"status": "unchanged", "digest": digest, "timing": timing}
@@ -3704,6 +3875,9 @@ def rerun(
             "hedges": hedges,
             "hedge_digest": hedged,
             "cutoff_digest": timed,
+            "rest_digest": rest,
+            "core_digest": plan_digest(result, composed.book.inflows),
+            "today": {"day": composed.today.isoformat(), "moves": moves},
             # The steps of the gas days that have a schedule, each against the plan before.
             "now": marked(steps, last_out.get("now") if last is not None else None),
             "restriction_ids": sorted(now_ids),

@@ -26,7 +26,10 @@ constraint is answered for the whole book at once:
 - **restrictions**: a changed constraint (an outage) as a cap on one inflow, outflow or link
   for its days. One constraint may have several parts (other days at another cap, other
   targets): the parts share its id. The run applies every restriction and states what each
-  constraint costs.
+  constraint costs;
+- **bounds**: what the clock still lets a link's flow or a store's injection or withdrawal be
+  on a gas day that is partly gone: no less than what has already flowed, no more than that
+  and what the hours left can carry.
 
 The result is never one answer (Decision 36): it is the complete plan at each level of new
 commitment, ranked. ``held`` uses only what the book already holds; ``trade`` adds hub
@@ -67,6 +70,7 @@ _CASH_OUT_STEP = 0.01
 INFLOW_KINDS = frozenset({"contract", "pipeline", "lng", "purchase", "storage"})
 OUTFLOW_KINDS = frozenset({"obligation", "sale", "storage"})
 RESTRICTION_TARGETS = frozenset({"inflow", "outflow", "link"})
+BOUND_TARGETS = frozenset({"link", "injection", "withdrawal"})
 HOLD_TARGETS = frozenset({"buy", "sell", "inflow", "link", "injection", "withdrawal", "stock"})
 #: A new commitment has to pay: it is not taken to break even (money per MWh, never reported).
 _COMMITMENT_BIAS = 1e-6
@@ -75,6 +79,8 @@ _SCHEDULE_BIAS = _COMMITMENT_BIAS / 2
 #: Two plans whose value differs by less than this are the same plan for ranking.
 _SAME_VALUE = 0.005
 _QUANTITY = 1e-6
+#: The arc that carries a quantity above its floor (a bound's) or above its schedule (a take's).
+_ABOVE = "+"
 #: How many restrictions are costed one by one; the rest are named as not costed.
 MAX_COSTED_RESTRICTIONS = 8
 #: The largest network one linear programme takes, and how long it may run.
@@ -246,6 +252,25 @@ class Store:
 
 
 @dataclass(frozen=True, slots=True)
+class Bound:
+    """What a quantity can still be on ``day``: at least ``minimum_mwh``, the gas that has
+    already flowed, and at most ``maximum_mwh`` (``None``: whatever its target carries).
+
+    ``target`` is a ``link``'s flow or a store's ``injection`` or ``withdrawal`` (at the hub,
+    as nominated). The floor is gas that moved whatever is decided now: a plan carries it
+    before anything else is weighed, a firm delivery included, wherever the book has the
+    gas or can get it, and no plan fails for it (a book with no gas for it at any price
+    shows the flow below it).
+    """
+
+    target: str
+    target_id: str
+    day: date
+    minimum_mwh: float = 0.0
+    maximum_mwh: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Restriction:
     """A changed constraint: ``target_id`` (an inflow, outflow or link) can carry at most
     ``maximum_mwh`` a day from ``first_day`` to ``last_day`` inclusive.
@@ -278,6 +303,7 @@ class Book:
     stores: tuple[Store, ...] = ()
     restrictions: tuple[Restriction, ...] = ()
     cash_out: tuple[CashOut, ...] = ()
+    bounds: tuple[Bound, ...] = ()
 
 
 # --------------------------------------------------------------------------------- the result
@@ -693,12 +719,25 @@ class _Run:
         self.losses: dict[str, float] = {}
         for store in book.stores:
             for day in book.days:
-                if store.injection_efficiency < 1.0:
-                    self.losses[f"inject:{day}:{store.store_id}"] = 1.0 - store.injection_efficiency
-                if store.withdrawal_efficiency < 1.0:
-                    self.losses[f"withdraw:{day}:{store.store_id}"] = (
-                        1.0 - store.withdrawal_efficiency
+                for arc_id in (
+                    f"inject:{day}:{store.store_id}",
+                    f"withdraw:{day}:{store.store_id}",
+                ):
+                    kept = (
+                        store.injection_efficiency
+                        if arc_id.startswith("inject")
+                        else store.withdrawal_efficiency
                     )
+                    if kept < 1.0:
+                        self.losses[arc_id] = self.losses[arc_id + _ABOVE] = 1.0 - kept
+        # Per target and gas day, the floor and the ceiling the clock leaves it.
+        self.bounds: dict[tuple[str, str, date], tuple[float, float]] = {
+            (item.target, item.target_id, item.day): (
+                item.minimum_mwh,
+                math.inf if item.maximum_mwh is None else item.maximum_mwh,
+            )
+            for item in book.bounds
+        }
         self.solver = ""
         self.solves = 0
         self._solved: dict[
@@ -783,32 +822,39 @@ class _Run:
 
         efficiency = {store.store_id: store.withdrawal_efficiency for store in self.book.stores}
         wanted: dict[str, float] = {}
-        takes: dict[str, float] = {}
+        # Quantities that may run over two arcs: up to a schedule or a floor, then above it.
+        split: dict[str, float] = {}
+        # What has already flowed: a hold never sets a quantity below its floor.
+        least: dict[str, float] = {}
         for hold in holds:
+            floor = self.bounds.get((hold.target, hold.target_id, hold.day), (0.0, 0.0))[0]
             if hold.target in ("buy", "sell"):
                 wanted[f"{hold.target}:{hold.day}:{hold.target_id}"] = hold.mwh
             elif hold.target == "link":
-                wanted[f"link:{hold.day}:{hold.target_id}"] = hold.mwh
+                split[f"link:{hold.day}:{hold.target_id}"] = hold.mwh
+                least[f"link:{hold.day}:{hold.target_id}"] = floor
             elif hold.target == "injection":
-                wanted[f"inject:{hold.day}:{hold.target_id}"] = hold.mwh
+                split[f"inject:{hold.day}:{hold.target_id}"] = hold.mwh
+                least[f"inject:{hold.day}:{hold.target_id}"] = floor
             elif hold.target == "withdrawal":
                 # The arc carries what leaves the stock.
                 kept = efficiency.get(hold.target_id, 1.0)
-                wanted[f"withdraw:{hold.day}:{hold.target_id}"] = hold.mwh / kept
+                split[f"withdraw:{hold.day}:{hold.target_id}"] = hold.mwh / kept
+                least[f"withdraw:{hold.day}:{hold.target_id}"] = floor / kept
             elif hold.target == "stock":
                 wanted[f"stock:{hold.day}:{hold.target_id}"] = hold.mwh
             elif hold.target == "inflow":
-                takes[f"in:{hold.day}:{hold.target_id}"] = hold.mwh
+                split[f"in:{hold.day}:{hold.target_id}"] = hold.mwh
         by_id = {arc.arc_id: arc for arc in arcs}
-        for arc_id, mwh in takes.items():
-            base, above = by_id.get(arc_id), by_id.get(arc_id + "+")
+        for arc_id, mwh in split.items():
+            base, above = by_id.get(arc_id), by_id.get(arc_id + _ABOVE)
             if base is None:
                 continue
             most = base.upper + (above.upper if above is not None else 0.0)
-            take = min(max(mwh, base.lower), most)
+            take = min(max(mwh, base.lower, least.get(arc_id, 0.0)), most)
             wanted[arc_id] = min(take, base.upper)
             if above is not None:
-                wanted[arc_id + "+"] = take - min(take, base.upper)
+                wanted[arc_id + _ABOVE] = take - min(take, base.upper)
         fixed = []
         for arc in arcs:
             if arc.arc_id in wanted:
@@ -816,6 +862,35 @@ class _Run:
                 arc = Arc(arc.arc_id, arc.source, arc.target, value, value, arc.cost)
             fixed.append(arc)
         return fixed
+
+    def _bounded(
+        self, arc: Arc, target: str, target_id: str, day: date, scale: float = 1.0
+    ) -> list[Arc]:
+        """``arc`` inside the bound the clock leaves its target that gas day.
+
+        The floor is the arc itself, worth more than anything else the gas could do (a firm
+        delivery included: the gas has moved), so it is carried first; what may flow above
+        it is a second arc at the arc's own cost.
+        ``scale`` turns the bound's MWh at the hub into the arc's (a withdrawal's arc carries
+        what leaves the stock).
+        """
+
+        found = self.bounds.get((target, target_id, day))
+        if found is None:
+            return [arc]
+        upper = min(arc.upper, found[1] * scale)
+        if upper <= _QUANTITY:
+            return []
+        floor = min(found[0] * scale, upper)
+        if floor <= _QUANTITY:
+            return [Arc(arc.arc_id, arc.source, arc.target, arc.lower, upper, arc.cost)]
+        reward = 2.0 * self.must_serve
+        arcs = [Arc(arc.arc_id, arc.source, arc.target, 0.0, floor, arc.cost - reward)]
+        if upper - floor > _QUANTITY:
+            arcs.append(
+                Arc(arc.arc_id + _ABOVE, arc.source, arc.target, 0.0, upper - floor, arc.cost)
+            )
+        return arcs
 
     def _arcs(
         self,
@@ -857,7 +932,7 @@ class _Run:
                 if upper - held > _QUANTITY:
                     arcs.append(
                         Arc(
-                            _inflow_arc(item) + "+",
+                            _inflow_arc(item) + _ABOVE,
                             "source",
                             _hub(item.day, item.node),
                             0.0,
@@ -949,14 +1024,19 @@ class _Run:
                 continue
             hubs.add((item.day, item.source))
             hubs.add((item.day, item.target))
-            arcs.append(
-                Arc(
-                    _link_arc(item),
-                    _hub(item.day, item.source),
-                    _hub(item.day, item.target),
-                    0.0,
-                    upper,
-                    item.cost_per_mwh + (_COMMITMENT_BIAS if item.level == "capacity" else 0.0),
+            arcs.extend(
+                self._bounded(
+                    Arc(
+                        _link_arc(item),
+                        _hub(item.day, item.source),
+                        _hub(item.day, item.target),
+                        0.0,
+                        upper,
+                        item.cost_per_mwh + (_COMMITMENT_BIAS if item.level == "capacity" else 0.0),
+                    ),
+                    "link",
+                    item.link_id,
+                    item.day,
                 )
             )
         for store in book.stores:
@@ -987,28 +1067,39 @@ class _Run:
                     )
                 )
                 if store.injection_limit_mwh > 0:
-                    arcs.append(
-                        Arc(
-                            f"inject:{day}:{store.store_id}",
-                            _hub(day, store.node),
-                            before,
-                            0.0,
-                            store.injection_limit_mwh,
-                            store.injection_cost_per_mwh + _COMMITMENT_BIAS,
+                    arcs.extend(
+                        self._bounded(
+                            Arc(
+                                f"inject:{day}:{store.store_id}",
+                                _hub(day, store.node),
+                                before,
+                                0.0,
+                                store.injection_limit_mwh,
+                                store.injection_cost_per_mwh + _COMMITMENT_BIAS,
+                            ),
+                            "injection",
+                            store.store_id,
+                            day,
                         )
                     )
                 if store.withdrawal_limit_mwh > 0:
                     # The arc carries what leaves the stock; the limit and the cost are
                     # stated per MWh arriving at the hub.
                     kept = store.withdrawal_efficiency
-                    arcs.append(
-                        Arc(
-                            f"withdraw:{day}:{store.store_id}",
-                            before,
-                            _hub(day, store.node),
-                            0.0,
-                            store.withdrawal_limit_mwh / kept,
-                            (store.withdrawal_cost_per_mwh + _COMMITMENT_BIAS) * kept,
+                    arcs.extend(
+                        self._bounded(
+                            Arc(
+                                f"withdraw:{day}:{store.store_id}",
+                                before,
+                                _hub(day, store.node),
+                                0.0,
+                                store.withdrawal_limit_mwh / kept,
+                                (store.withdrawal_cost_per_mwh + _COMMITMENT_BIAS) * kept,
+                            ),
+                            "withdrawal",
+                            store.store_id,
+                            day,
+                            1.0 / kept,
                         )
                     )
                 arcs.append(
@@ -1112,7 +1203,7 @@ class _Run:
         short_rows: list[tuple[str, str, date, float, float | None]] = []
         action_rows: list[tuple[str, str, str, date, float, float]] = []
         for item in sorted(book.inflows, key=lambda x: (x.day, x.inflow_id)):
-            taken = flow(_inflow_arc(item)) + flow(_inflow_arc(item) + "+")
+            taken = flow(_inflow_arc(item)) + flow(_inflow_arc(item) + _ABOVE)
             if taken:
                 plans[item.day].takes.append((item.inflow_id, _quantity(taken)))
                 if item.priced:
@@ -1158,7 +1249,7 @@ class _Run:
                 fees += sell * item.fee_per_mwh
                 action_rows.append(("sell", item.node, label, item.day, sell, item.bid))
         for item in sorted(book.links, key=lambda x: (x.day, x.link_id)):
-            moved = flow(_link_arc(item))
+            moved = flow(_link_arc(item)) + flow(_link_arc(item) + _ABOVE)
             if not moved:
                 continue
             plans[item.day].flows.append((item.link_id, _quantity(moved)))
@@ -1181,8 +1272,13 @@ class _Run:
             if store.level == "capacity" and CAPACITY not in levers:
                 continue
             for day in book.days:
-                injected = flow(f"inject:{day}:{store.store_id}")
-                withdrawn = flow(f"withdraw:{day}:{store.store_id}") * store.withdrawal_efficiency
+                injected = flow(f"inject:{day}:{store.store_id}") + flow(
+                    f"inject:{day}:{store.store_id}{_ABOVE}"
+                )
+                withdrawn = (
+                    flow(f"withdraw:{day}:{store.store_id}")
+                    + flow(f"withdraw:{day}:{store.store_id}{_ABOVE}")
+                ) * store.withdrawal_efficiency
                 if injected:
                     plans[day].injections.append((store.store_id, _quantity(injected)))
                 if withdrawn:
@@ -1791,6 +1887,23 @@ def _validate(book: Book) -> None:
         "outflow": {item.outflow_id for item in book.outflows},
         "link": {item.link_id for item in book.links},
     }
+    stores = {store.store_id for store in book.stores}
+    for item in book.bounds:
+        if item.target not in BOUND_TARGETS:
+            raise ValueError(f"unknown bound target: {item.target}")
+        if item.target_id not in (known["link"] if item.target == "link" else stores):
+            raise ValueError(f"bound: no {item.target} {item.target_id}")
+        if item.day not in days:
+            raise ValueError(f"bound {item.target_id}: gas day outside the horizon")
+        number(item.minimum_mwh, f"bound {item.target_id} minimum")
+        if item.maximum_mwh is not None:
+            number(item.maximum_mwh, f"bound {item.target_id} maximum")
+            if item.minimum_mwh > item.maximum_mwh:
+                raise ValueError(f"bound {item.target_id}: minimum above maximum")
+    unique(
+        [(item.target, item.target_id, item.day) for item in book.bounds],
+        "bound on one gas day",
+    )
     for item in book.restrictions:
         named(item.restriction_id, "restriction id")
         if item.target not in RESTRICTION_TARGETS:

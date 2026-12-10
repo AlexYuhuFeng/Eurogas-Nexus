@@ -154,6 +154,7 @@ def _tidy(composed: Composed, book: Book) -> Composed:
         gone_links.update(own_links)
         gone_stores.update(own_stores)
     kept_links = tuple(link for link in book.links if link.link_id not in gone_links)
+    kept_stores = {store.store_id for store in book.stores} - gone_stores
     known = {
         "inflow": {item.inflow_id for item in book.inflows},
         "outflow": {item.outflow_id for item in book.outflows},
@@ -164,9 +165,14 @@ def _tidy(composed: Composed, book: Book) -> Composed:
         book=replace(
             book,
             links=kept_links,
-            stores=tuple(store for store in book.stores if store.store_id not in gone_stores),
+            stores=tuple(store for store in book.stores if store.store_id in kept_stores),
             restrictions=tuple(
                 item for item in book.restrictions if item.target_id in known[item.target]
+            ),
+            bounds=tuple(
+                item
+                for item in book.bounds
+                if item.target_id in (known["link"] if item.target == "link" else kept_stores)
             ),
         ),
         terminals=terminals,
@@ -275,6 +281,18 @@ def _most(item: Any) -> float:
     return float(item.capacity_mwh if hasattr(item, "capacity_mwh") else item.maximum_mwh)
 
 
+def _band(item: Any, bound: Any | None) -> tuple[float, float]:
+    """What has flowed on a route whatever is assumed now, and the most its gas day could
+    still carry (``bound``: what the clock leaves of that gas day, if it is today's)."""
+
+    most = _most(item)
+    if bound is None:
+        return 0.0, most
+    if bound.maximum_mwh is not None:
+        most = min(most, bound.maximum_mwh)
+    return min(bound.minimum_mwh, most), most
+
+
 def changed(
     composed: Composed, changes: Sequence[Mapping[str, Any]]
 ) -> tuple[Composed, list[dict[str, Any]]]:
@@ -283,7 +301,8 @@ def changed(
     ``cancel``: the line goes from ``from_day`` (the plan's first gas day when not given).
     ``delay``: every gas day of the line moves ``days`` later; what moves past the plan's
     last gas day leaves the plan. ``outage``: the line or link carries at most
-    ``available_pct`` of what it could, from ``first_day`` to ``last_day``.
+    ``available_pct`` of what it could, from ``first_day`` to ``last_day``. A route keeps
+    what has already flowed on it today: there the outage is for the hours left.
 
     Raises:
         WhatIfError: A change names nothing in the book, or its figures do not fit.
@@ -396,6 +415,12 @@ def changed(
                     f"{label} has nothing from {first.isoformat()} to {last.isoformat()}"
                 )
             identity = f"{_REFERENCE}:{index + 1}"
+            clock = {
+                item.day: item
+                for item in book.bounds
+                if side == "link" and (item.target, item.target_id) == ("link", key)
+            }
+            bands = [(item, *_band(item, clock.get(item.day))) for item in hit]
             book = replace(
                 book,
                 restrictions=(
@@ -407,11 +432,11 @@ def changed(
                             key,
                             item.day,
                             item.day,
-                            round(_most(item) * share / 100.0, 3),
+                            round(low + (most - low) * share / 100.0, 3),
                             label=f"{label}, assumed",
                             reference=_REFERENCE,
                         )
-                        for item in hit
+                        for item, low, most in bands
                     ),
                 ),
             )
@@ -420,7 +445,9 @@ def changed(
                 "first_day": first.isoformat(),
                 "last_day": last.isoformat(),
                 "available_pct": share,
-                "mwh": round(sum(_most(item) for item in hit) * (1.0 - share / 100.0), 3),
+                "mwh": round(
+                    sum(most - low for _item, low, most in bands) * (1.0 - share / 100.0), 3
+                ),
             }
         else:
             raise WhatIfError(f"a change is one of {', '.join(CHANGE_KINDS)}")

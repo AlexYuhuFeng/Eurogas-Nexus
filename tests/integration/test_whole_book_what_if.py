@@ -33,6 +33,9 @@ TODAY = date(2026, 11, 17)
 DAYS = tuple(TODAY + timedelta(days=offset) for offset in range(14))
 HALDOR = "contract:demo-haldor-24"
 BBL = "route:demo-route-ttf-nbp-bbl"
+# At 09:42 UTC, 7 of the gas day's 24 hours no longer move: that part of the route's
+# scheduled 400 MWh has flowed whatever is asked.
+FLOWED = round(400.0 * 7 / 24, 3)
 CARGO = "cargo:demo-lng-a"
 
 
@@ -217,13 +220,18 @@ def test_an_assumed_outage_caps_a_held_route_and_is_costed(composed) -> None:
         "first_day": out[0].isoformat(),
         "last_day": out[-1].isoformat(),
         "available_pct": 0.0,
-        "mwh": 660.0 * 3,
+        # Today the outage takes what the 17 hours left could still carry, not the 7 hours
+        # of the route's scheduled 400 that have already flowed.
+        "mwh": round(660.0 * 17 / 24, 3) + 660.0 * 2,
     }
     best = found["plan"]["plans"][0]
     flows = {
         (row["day"], row["last_day"]): row["mwh"] for row in best["flows"] if row["route"] == BBL
     }
-    assert flows == {(DAYS[3].isoformat(), DAYS[-1].isoformat()): 660.0}
+    assert flows == {
+        (DAYS[0].isoformat(), DAYS[0].isoformat()): FLOWED,
+        (DAYS[3].isoformat(), DAYS[-1].isoformat()): 660.0,
+    }
     assert found["impact"]["amount"] < 0
     assumed = next(
         item for item in found["plan"]["restrictions"] if item["restriction_id"] == "what-if:1"
@@ -233,14 +241,12 @@ def test_an_assumed_outage_caps_a_held_route_and_is_costed(composed) -> None:
     assert assumed["costed"] and assumed["cost"] == pytest.approx(
         -found["impact"]["amount"], abs=0.01
     )
-    # The route is still a step to take now: what flows on it today and tomorrow is nothing.
-    (flow,) = [step for step in _steps(found, "changed") if step["where"] == BBL]
-    assert (flow["kind"], flow["day"], flow["last_day"], flow["mwh"]) == (
-        "flow",
-        DAYS[0].isoformat(),
-        DAYS[1].isoformat(),
-        0.0,
-    )
+    # The route is still a step to take now: today it keeps what has flowed and no more,
+    # and tomorrow nothing flows on it.
+    today, ahead = [step for step in _steps(found, "changed") if step["where"] == BBL]
+    assert (today["kind"], today["day"], today["mwh"]) == ("flow", DAYS[0].isoformat(), FLOWED)
+    assert today["capped_by"] == {"code": "hours_left", "mwh": FLOWED}
+    assert (ahead["kind"], ahead["day"], ahead["mwh"]) == ("flow", DAYS[1].isoformat(), 0.0)
     # Half an outage on a supply, for one gas day.
     after, (told,) = asking.changed(
         composed,

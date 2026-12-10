@@ -81,9 +81,25 @@ def _cap(restrictions: Iterable[Any], target: str, target_id: str, day: date):
     return found
 
 
-def _limit(mwh: float, most: float, cap: tuple[float, str] | None, code: str):
-    """What a quantity stands at: an outage's cap, or its own limit named ``code``."""
+def _limit(
+    mwh: float,
+    most: float,
+    cap: tuple[float, str] | None,
+    code: str,
+    left: tuple[float, float] | None = None,
+):
+    """What a quantity stands at: an outage's cap, or its own limit named ``code``.
 
+    ``left`` is the least and the most the hours left in the gas day allow (a bound of the
+    run's): a quantity at either stands at ``hours_left``.
+    """
+
+    if left is not None:
+        top = min(most, cap[0]) if cap is not None else most
+        if left[1] < top and mwh >= left[1] - _MOVED:
+            return {"code": "hours_left", "mwh": round(left[1], 3)}
+        if left[0] > _MOVED and mwh <= left[0] + _MOVED:
+            return {"code": "hours_left", "mwh": round(left[0], 3)}
     if cap is not None and cap[0] < most:
         if mwh >= cap[0] - _MOVED:
             return {"code": "outage", "mwh": round(cap[0], 3), "label": cap[1]}
@@ -129,6 +145,14 @@ def _by_day(composed: Any, plan: Plan, days: Iterable[date], flows: bool) -> lis
     for link in book.links:
         links.setdefault(link.day, []).append(link)
     stores = {item.store_id: item for item in book.stores}
+    # What the hours left in a gas day allow, per target: the least and the most.
+    clock = {
+        (item.target, item.target_id, item.day): (
+            float(item.minimum_mwh),
+            float("inf") if item.maximum_mwh is None else float(item.maximum_mwh),
+        )
+        for item in getattr(book, "bounds", ())
+    }
     at_terminals = {str(link) for item in composed.terminals for link in item["links"]}
     scheduled = {
         (f"route:{item['route']}", str(item["day"])): float(item["mwh"])
@@ -186,6 +210,7 @@ def _by_day(composed: Any, plan: Plan, days: Iterable[date], flows: bool) -> lis
                                 "book_volume"
                                 if link.link_id.startswith("capacity:")
                                 else "offered",
+                                clock.get(("link", link.link_id, day.day)),
                             ),
                         )
                     )
@@ -208,7 +233,13 @@ def _by_day(composed: Any, plan: Plan, days: Iterable[date], flows: bool) -> lis
                         scheduled_mwh=round(was, 3),
                         price_per_mwh=link.cost_per_mwh if charged else None,
                         amount=round(-(mwh - was) * link.cost_per_mwh, 2) if charged else None,
-                        capped_by=_limit(mwh, link.capacity_mwh, cap, "held"),
+                        capped_by=_limit(
+                            mwh,
+                            link.capacity_mwh,
+                            cap,
+                            "held",
+                            clock.get(("link", link.link_id, day.day)),
+                        ),
                     )
                 )
         for store_id, kept in day.stock:
@@ -271,7 +302,13 @@ def _by_day(composed: Any, plan: Plan, days: Iterable[date], flows: bool) -> lis
                     scheduled_mwh=round(was, 3),
                     price_per_mwh=fee,
                     amount=round(-(mwh - was) * fee, 2),
-                    capped_by=_limit(mwh, most, None, "rate"),
+                    capped_by=_limit(
+                        mwh,
+                        most,
+                        None,
+                        "rate",
+                        clock.get((side, move["store"], date.fromisoformat(move["day"]))),
+                    ),
                 )
             )
     terminals = {str(item["node"]): item for item in composed.terminals}
@@ -280,21 +317,31 @@ def _by_day(composed: Any, plan: Plan, days: Iterable[date], flows: bool) -> lis
             continue
         day = date.fromisoformat(sent["day"])
         own = set(map(str, terminals[sent["terminal"]]["links"]))
-        most, cut = 0.0, None
+        most, least, cut, late = 0.0, 0.0, None, False
         for link in links.get(day, ()):
             if link.link_id not in own or (link.level == "capacity" and CAPACITY not in levers):
                 continue
             cap = _cap(book.restrictions, "link", link.link_id, day)
-            most += min(link.capacity_mwh, cap[0]) if cap is not None else link.capacity_mwh
+            top = min(link.capacity_mwh, cap[0]) if cap is not None else link.capacity_mwh
             if cap is not None and cap[0] < link.capacity_mwh:
                 cut = cap[1]
+            left = clock.get(("link", link.link_id, day))
+            if left is not None:
+                least += min(left[0], top)
+                if left[1] < top:
+                    top, late = left[1], True
+            most += top
         capped = None
         if sent["mwh"] >= most - _MOVED:
             capped = (
-                {"code": "outage", "mwh": round(most, 3), "label": cut}
+                {"code": "hours_left", "mwh": round(most, 3)}
+                if late
+                else {"code": "outage", "mwh": round(most, 3), "label": cut}
                 if cut
                 else {"code": "right", "mwh": round(most, 3)}
             )
+        elif least > _MOVED and sent["mwh"] <= least + _MOVED:
+            capped = {"code": "hours_left", "mwh": round(least, 3)}
         rows.append(
             _row(
                 "send_out",
@@ -321,7 +368,8 @@ def _by_day(composed: Any, plan: Plan, days: Iterable[date], flows: bool) -> lis
         node = row["where"] if traded or row["kind"] == "send_out" else at.get(row["where"])
         found = cutoffs.get(f"{node}:{row['day']}")
         if found:
-            row["by"] = found["last" if traded else "next"]
+            # Today's nominations are counted from the next re-nomination cycle.
+            row["by"] = found["last"] if traded else found.get("cycle") or found["next"]
     return rows
 
 

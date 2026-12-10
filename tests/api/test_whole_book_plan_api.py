@@ -124,15 +124,22 @@ def test_the_plan_in_force_is_read_as_stored(tmp_path, monkeypatch):
         "month"
     }
     # The flow on the held route carries its name and that no flow charge is held for it; the
-    # same flow on every gas day is one row.
-    (flow,) = best["flows"]
+    # same flow on every gas day is one row. Today's is a row of its own: the hours gone
+    # keep their share of the scheduled 400 MWh, the hours left take all the capacity held.
+    today, flow = best["flows"]
     assert (flow["route"], flow["label"], flow["level"]) == (
         "route:demo-route-ttf-nbp-bbl",
         "TTF -> BBL -> NBP",
         "held",
     )
     assert flow["mwh"] == 660.0 and flow["flow_charge_held"] is False
-    assert (flow["day"], flow["last_day"]) == (plan["days"][0], plan["days"][-1])
+    assert (flow["day"], flow["last_day"]) == (plan["days"][1], plan["days"][-1])
+    assert (today["route"], today["day"], today["last_day"]) == (
+        flow["route"],
+        plan["days"][0],
+        plan["days"][0],
+    )
+    assert 400.0 < today["mwh"] < 660.0
     outages = {item["restriction_id"]: item for item in plan["restrictions"]}
     assert set(outages) == {"outage:demo-umm-1", "outage:demo-umm-2"}
     haldor = outages["outage:demo-umm-1"]
@@ -170,16 +177,20 @@ def test_the_plan_in_force_is_read_as_stored(tmp_path, monkeypatch):
         assert step == {name: kept_step[name] for name in step}
         assert step["costed"] and step["status"] is None and not step["ahead"]
         assert step["last_day"] <= plan["days"][1]
-    flow = next(step for step in now["steps"] if step["kind"] == "flow")
+    moved, flow = [step for step in now["steps"] if step["kind"] == "flow"]
     assert (flow["label"], flow["mwh"], flow["scheduled_mwh"]) == (
         "TTF -> BBL -> NBP",
         660.0,
         400.0,
     )
     assert flow["capped_by"] == {"code": "held", "mwh": 660.0} and flow["worth"] > 0
-    # The flow over today and tomorrow is handed in by tomorrow's day-ahead nomination.
+    # Tomorrow's flow is handed in by its day-ahead nomination, today.
     assert flow["by"]["key"] == "nomination"
-    assert flow["by"]["at_utc"] == f"{flow['day']}T13:00:00+00:00"
+    assert flow["by"]["at_utc"] == f"{moved['day']}T13:00:00+00:00"
+    # Today's moves for the hours left, by the next hourly re-nomination.
+    assert (moved["day"], moved["scheduled_mwh"]) == (plan["days"][0], 400.0)
+    assert moved["capped_by"] == {"code": "hours_left", "mwh": moved["mwh"]}
+    assert 400.0 < moved["mwh"] < 660.0 and moved["by"]["key"] == "cycle"
     assert set(now) == {"days", "steps", "later"}
 
     # A viewer reads it too (portfolio.read); an administrator has no book access.

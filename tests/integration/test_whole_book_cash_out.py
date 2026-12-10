@@ -32,6 +32,10 @@ DAYS = tuple(TODAY + timedelta(days=offset) for offset in range(14))
 #: The simulated desk's TTF bid and ask for today's gas day, and its approved TTF premiums.
 TTF_MIDDLE = (38.095 + 38.175) / 2
 TTF_SHORT_PREMIUM, TTF_LONG_DISCOUNT = 1.8, 1.4
+#: Today's firm gas at TTF that no line covers: 50 MWh more than the route to NBP takes away
+#: when it flows nothing, and the 7 of 24 hours of its 400 MWh schedule that have already
+#: flowed by the time a re-nomination handed in at 09:42 UTC takes effect.
+SHORT = round(50.0 + 400.0 * 7 / 24, 3)
 
 
 def _seed_module():
@@ -163,10 +167,10 @@ def test_a_hub_with_no_premium_held_is_said_and_left_unpriced(engine, monkeypatc
     ) in composed.left_out
     # As before cash-out was priced at TTF: doing nothing new leaves firm gas short there
     # with no amount on it, and the gas no line takes there long and unvalued. Gas with a
-    # price for being short is given up first: the route to NBP is held back, and NBP's own
-    # firm gas is left to cash-out instead.
+    # price for being short is given up first: the route to NBP is held back for the hours
+    # left, and NBP's own firm gas is left to cash-out instead.
     nothing_new = next(plan for plan in result.plans if plan.key == "held")
-    assert nothing_new.unpenalised_short_mwh == pytest.approx(50.0, abs=0.01)
+    assert nothing_new.unpenalised_short_mwh == pytest.approx(SHORT, abs=0.01)
     assert {item.label for item in nothing_new.shortfalls} == {"Groningen city-gate offtake"}
     assert {item.node for item in nothing_new.unplaced} == {"TTF"}
     assert {item.node for item in nothing_new.imbalances} == {"NBP"}
@@ -187,15 +191,15 @@ def test_an_imbalance_the_best_plan_leaves_is_told_with_its_price(engine, monkey
     assert (first["status"], again["status"]) == ("recorded", "unchanged")
     stored = run.output_snapshot
     best = stored["plans"][0]
-    # With nothing to trade at TTF, 50 MWh of today's firm gas there is covered by no line or
+    # With nothing to trade at TTF, 167 MWh of today's firm gas there is covered by no line or
     # route: it is delivered and settled at TTF's price of the day plus the premium.
     short = [row for row in best["imbalances"] if row["side"] == "short"]
     assert [(row["node"], row["first_day"], row["last_day"]) for row in short] == [
         ("TTF", "2026-11-17", "2026-11-17")
     ]
-    assert short[0]["mwh_per_day"] == pytest.approx(50.0, abs=1e-3)
+    assert short[0]["mwh_per_day"] == pytest.approx(SHORT, abs=1e-3)
     assert short[0]["price_per_mwh"] == pytest.approx(TTF_MIDDLE + TTF_SHORT_PREMIUM, abs=1e-6)
-    assert short[0]["amount"] == pytest.approx(-50.0 * (TTF_MIDDLE + TTF_SHORT_PREMIUM), abs=0.01)
+    assert short[0]["amount"] == pytest.approx(-SHORT * (TTF_MIDDLE + TTF_SHORT_PREMIUM), abs=0.01)
     assert best["money"]["cash_out_paid"] == pytest.approx(-short[0]["amount"], abs=0.01)
     # Gas that must be taken at TTF on later days and has no route out is paid the long price.
     long_rows = [row for row in best["imbalances"] if row["side"] == "long"]
@@ -208,7 +212,7 @@ def test_an_imbalance_the_best_plan_leaves_is_told_with_its_price(engine, monkey
 
     # The trader is told each imbalance once, with its price and what it comes to.
     lines = told.body.splitlines()
-    assert "Left to cash-out at TTF: short 50 MWh, 17 Nov, at 39.935 (EUR -1,997)." in lines
+    assert "Left to cash-out at TTF: short 167 MWh, 17 Nov, at 39.935 (EUR -6,656)." in lines
     assert any(line.startswith("Left to cash-out at TTF: long ") for line in lines)
     assert not any(line.startswith(("Left long at", "Still short")) for line in lines)
     assert not any(line.startswith("- ") and "cash-out" in line for line in lines)
@@ -225,9 +229,9 @@ def test_an_imbalance_the_best_plan_leaves_is_told_with_its_price(engine, monkey
         "side": "short",
         "first_day": "2026-11-17",
         "last_day": "2026-11-17",
-        "mwh_per_day": pytest.approx(50.0, abs=1e-3),
+        "mwh_per_day": pytest.approx(SHORT, abs=1e-3),
         "price_per_mwh": pytest.approx(39.935, abs=1e-6),
-        "amount": pytest.approx(-1996.75, abs=0.01),
+        "amount": pytest.approx(-SHORT * 39.935, abs=0.01),
     }
     assert option["imbalance_mwh"] == pytest.approx(
         best["imbalance_long_mwh"] + best["imbalance_short_mwh"], abs=1e-3

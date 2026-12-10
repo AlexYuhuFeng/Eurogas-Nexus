@@ -105,6 +105,13 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   trade is planned for a gas day past its last re-nomination. A step carries the cut-off it is
   handed in by, and a cut-off that passes re-plans the book. Capacity auction times and
   storage and terminal operators' own times are not read (2026-12-10).
+- Today's route flows, send-out and hub storage moves keep the part of their schedule that
+  has already flowed (a schedule is taken as flat over the gas day) and move only for the
+  hours a re-nomination still changes; capacity and send-out on offer today are planned for
+  those hours. What has flowed is kept unless an outage's cap for the gas day is below it; an
+  outage assumed in a what-if takes today's hours left only. A plan that differs from the one
+  last told only because hours have gone, with no step asking for more, is kept and not told
+  again: the book planned for the hours left then must give that plan (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).
