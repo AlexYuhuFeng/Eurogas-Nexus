@@ -1,7 +1,7 @@
 /**
  * Today, the whole-book plan (WB-2): the best complete plan for the two weeks of gas days
- * ahead as the latest run left it, its steps, what each outage costs the book and the other
- * complete options. Its own read (`GET /api/desk/whole-book`), re-read when an input the run
+ * ahead as the latest run left it, its steps, what each outage costs the book, what ending a
+ * contract early would be worth and the other complete options. Its own read (`GET /api/desk/whole-book`), re-read when an input the run
  * follows changes. Decision support only (AGENTS.md rule 8): nothing here trades, books or
  * nominates, and nothing is recomputed here.
  */
@@ -13,11 +13,13 @@ import { useLiveTopics } from "@/app/hooks/useLive";
 import {
   daySpan,
   flowsByRoute,
+  moneyText,
   planNameKey,
   planTone,
   priceText,
   quantityText,
   signedMoney,
+  splitEndings,
   splitPlans,
   stepKey,
   storageStepKey,
@@ -25,6 +27,7 @@ import {
   takeStepKey,
   triggerKey,
 } from "@/app/model/wholeBookModel";
+import { formatGasDay } from "@/app/time/timeFormat";
 import { useInstantFormatter } from "@/app/time/useInstant";
 import { warningLabel } from "@/app/warningLabel";
 import { EmptyState, Skeleton, StatusBadge } from "@/components/ui";
@@ -104,6 +107,37 @@ function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; curr
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** What ending a contract early would be worth: beside the plan, never one of its steps. */
+function Endings({ plan, t, language }: { plan: WholeBookPlanDTO; t: Translate; language: string }) {
+  const { paying, others } = splitEndings(plan.endings);
+  if (paying.length === 0 && others.length === 0) return null;
+  const money = (amount: number) => signedMoney(amount, plan.currency);
+  const short = (mwh: number) => (mwh > 0.5 ? t("wholebook.option_short", { mwh: Math.round(mwh).toLocaleString("en-GB") }) : null);
+  return (
+    <div data-whole-book="endings">
+      {paying.length > 0 && (
+        <ul className="recon-breaks">
+          {paying.map((item) => (
+            <li key={item.contract} className="recon-text" data-whole-book="ending">
+              {t("wholebook.ending", { name: item.label, day: formatGasDay(item.first_day, language), amount: money(item.worth), fee: moneyText(item.fee, plan.currency) })}
+              <span className="recon-meta muted">
+                {" "}
+                {t("wholebook.ending_parts", { count: item.notice_days, within: money(item.within_plan), after: money(item.after_plan), last: formatGasDay(item.last_day, language, true) })}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {others.length > 0 && (
+        <p className="recon-note muted" data-whole-book="endings-no">
+          {t("wholebook.endings_no")}{" "}
+          {others.map((item) => [`${item.label} ${money(item.worth)}`, short(item.short_mwh)].filter(Boolean).join(", ")).join("; ")}
+        </p>
+      )}
     </div>
   );
 }
@@ -192,6 +226,7 @@ export function WholeBookRow({ t, language, nowMs }: WholeBookRowProps) {
           </p>
           {!plan.idle && <Steps best={best} currency={plan.currency} t={t} language={language} />}
           <Consequences plan={plan} best={best} t={t} language={language} />
+          <Endings plan={plan} t={t} language={language} />
           {others.length > 0 && (
             <p className="recon-note muted" data-whole-book="options">
               {t("wholebook.options")}{" "}

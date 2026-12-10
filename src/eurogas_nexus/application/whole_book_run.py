@@ -31,7 +31,14 @@ said once for the span:
   firm to lift, and stays where it is scheduled unless moving it pays. Today's take stays as
   scheduled under day-ahead nomination, and moves only for the hours still to come otherwise;
 * outages (REMIT) at a contract's source, at a pipeline supply and at a point of a route,
-  each as a restriction.
+  each as a restriction;
+* a contract's recorded terms for ending it early (``ending_*`` in its typed terms: notice in
+  days, a lump sum, an amount per MWh not taken): the book is planned once more without the
+  contract from the gas day its notice runs out, and what that is worth is kept beside the
+  best plan (``endings``): that plan against the best one, the rest of the term after the
+  plan's last gas day at the hub's month prices, less the fee. It is never a step of a plan:
+  ending a contract cannot be taken back and rests on prices beyond the plan. A contract
+  with no such terms recorded, or with no end date to value to, is named and not valued.
 
 A scheduled import and export that pair up on a held route are the plan the run replaces: they
 are left out of the fixed lines and the run sets the route's flow itself. So are the scheduled
@@ -130,6 +137,8 @@ _STORE_MOVES = {"storage_injection": "injection_mwh", "storage_withdrawal": "wit
 #: The currency the storage register states its fees in (its columns are named so).
 _STORE_FEE_CURRENCY = "GBP"
 _MOVED = 0.5  # MWh: a planned quantity this close to the scheduled one is the same
+#: Contracts valued as ended in one run (each is one more plan of the book).
+MAX_ENDINGS = 6
 
 
 def _aware(value: datetime | None) -> datetime:
@@ -144,6 +153,27 @@ def _digest(document: Any) -> str:
 
 
 # ------------------------------------------------------------------------------ the book read
+
+
+@dataclass(frozen=True, slots=True)
+class Endable:
+    """A contract the firm may end early, and what that is worth outside the plan's days.
+
+    ``after_plan`` is what ending is worth after the plan's last gas day: the rest of the
+    term at the hub's month prices against the contract's price, positive when the contract
+    costs more than the hub pays. ``drop`` names the book's lines that go with it:
+    ``(side, flow id, gas day)``.
+    """
+
+    contract_id: str
+    label: str
+    first_day: date
+    last_day: date
+    notice_days: int
+    mwh: float
+    fee: float
+    after_plan: float
+    drop: tuple[tuple[str, str, date], ...] = ()
 
 
 @dataclass
@@ -169,6 +199,8 @@ class Composed:
     #: Scheduled storage moves the run sets itself:
     #: ``{"store", "label", "day", "injection_mwh", "withdrawal_mwh"}``.
     storage_scheduled: list[dict[str, Any]] = field(default_factory=list)
+    #: Contracts with recorded terms for ending them early that could be valued.
+    endable: tuple[Endable, ...] = ()
     reader: Any = None
 
     @property
@@ -665,6 +697,147 @@ def _formula_price(
     return amount * rate, said
 
 
+def _names(names: list[str], limit: int = 6) -> str:
+    shown = ", ".join(names[:limit])
+    return shown if len(names) <= limit else f"{shown} and {len(names) - limit} more"
+
+
+def _endable(
+    session,
+    caller,
+    money: _Money,
+    contracts: Mapping[str, Any],
+    legs: Mapping[str, list],
+    flows: Mapping[str, list[tuple[str, str, date, float, bool]]],
+    days: list[date],
+    today: date,
+    assumptions: _Notes,
+    left_out: _Notes,
+) -> tuple[Endable, ...]:
+    """The contracts of the book the firm may end early, each with what is known outside
+    the plan: the first gas day without it, its fee, and what the rest of its term is worth
+    after the plan's last gas day.
+
+    ``flows`` are a contract's lines in the run: ``(side, flow id, gas day, MWh, priced)``.
+    A contract with no terms for ending it recorded, with no end date, with a line or a
+    month that has no price, or with no rate for its fee is named and not valued (AGENTS.md
+    rule 19).
+    """
+
+    from calendar import monthrange
+
+    from eurogas_nexus.domain.contracts import kinds
+
+    found: list[Endable] = []
+    unrecorded: list[str] = []
+    for contract_id in sorted(contracts):
+        contract = contracts[contract_id]
+        ref = f"contract:{contract_id}"
+        own, lines = legs.get(ref) or [], flows.get(ref) or []
+        if not own and not lines:
+            continue
+        name = str(contract.contract_name or contract_id)
+        terms = kinds.terms_of(contract.contract_kind, contract.kind_terms)
+        ending = kinds.ending_of(terms, currency=contract.contract_price_currency)
+        if ending is None:
+            unrecorded.append(name)
+            continue
+        if any(leg.open_ended for leg in own):
+            # Its price leg stops where the plan does, not where the contract does.
+            left_out.add(
+                f"{name}: ending it is not valued (it runs with no end date recorded, so "
+                "the rest of its term has no value to compare)."
+            )
+            continue
+        # Today's gas is nominated: the first gas day without the contract is tomorrow's at
+        # the earliest.
+        first = today + timedelta(days=max(ending.notice_days, 1))
+        last = max([leg.last_gas_day for leg in own] + [line[2] for line in lines])
+        if first > last:
+            left_out.add(
+                f"{name}: its term is over before a notice given today would run out; "
+                "ending it is not valued."
+            )
+            continue
+        inside = [line for line in lines if line[2] >= first]
+        why = "its price is not read" if any(not line[4] for line in inside) else ""
+        mwh = sum(line[3] for line in inside)
+        after = 0.0
+        lifting = getattr(terms, "entry_cost_per_mwh", None) or 0.0
+        cursor = max(first, days[-1] + timedelta(days=1))
+        while not why and cursor <= last:
+            month_end = cursor.replace(day=monthrange(cursor.year, cursor.month)[1])
+            leg = next(
+                (item for item in own if item.first_gas_day <= cursor <= item.last_gas_day),
+                None,
+            )
+            if leg is None:
+                cursor = month_end + timedelta(days=1)
+                continue
+            # One month's price at a time, and no further than this leg runs.
+            until = min(month_end, last, leg.last_gas_day)
+            count = (until - cursor).days + 1
+            bought = leg.mwh_per_day > 0
+            price, reason = money.line_price(own, leg.hub, cursor)
+            if price is None:
+                price, reason = _formula_price(session, caller, money, contract, cursor, today)
+            if price is not None and lifting and bought:
+                rate = money.rate(kinds.price_per_mwh(0.0, terms.price_unit)[1], cursor)
+                price = None if rate is None else price + float(lifting) * rate
+                reason = "no rate held for its entry cost"
+            mid = money.day_mid(leg.hub, cursor)
+            rate = None if mid is None else money.rate(mid[1], cursor)
+            if price is None:
+                why = f"{reason} for {cursor:%b %Y}"
+            elif mid is None or rate is None:
+                why = f"no {leg.hub} price held for {cursor:%b %Y}"
+            else:
+                # Kept, a bought MWh is worth the hub's price less the contract's; a sold
+                # one the contract's less the hub's. Ending gives that up.
+                kept = (mid[0] * rate - price) * (1 if bought else -1)
+                after -= kept * abs(leg.mwh_per_day) * count
+                mwh += abs(leg.mwh_per_day) * count
+            cursor = until + timedelta(days=1)
+        rate = money.rate(ending.currency, today)
+        if not why and rate is None:
+            why = f"no {ending.currency}/{CURRENCY} rate held for its fee"
+        if why:
+            left_out.add(f"{name}: ending it is not valued ({why}).")
+            continue
+        found.append(
+            Endable(
+                contract_id=contract_id,
+                label=name,
+                first_day=first,
+                last_day=last,
+                notice_days=ending.notice_days,
+                mwh=round(mwh, 3),
+                fee=round((ending.fee + ending.fee_per_mwh * mwh) * rate, 2),
+                after_plan=round(after, 2),
+                drop=tuple((line[0], line[1], line[2]) for line in inside),
+            )
+        )
+    if unrecorded:
+        left_out.add(
+            f"No terms for ending it early are recorded for {_names(unrecorded)}; "
+            "ending a contract without them is not valued."
+        )
+    if len(found) > MAX_ENDINGS:
+        left_out.add(
+            f"Ending is valued for {MAX_ENDINGS} contracts a run; not valued this run: "
+            f"{_names([item.label for item in found[MAX_ENDINGS:]])}."
+        )
+        found = found[:MAX_ENDINGS]
+    if found:
+        assumptions.add(
+            "Ending a contract is valued beside the plan, never as a step of it: the plan "
+            "without the contract from the gas day its notice runs out, what the rest of its "
+            "term is worth after the plan's last gas day at the hub's month prices (at its "
+            "full daily quantity, not discounted), less its recorded fee."
+        )
+    return tuple(found)
+
+
 def compose(
     session,
     *,
@@ -770,6 +943,8 @@ def compose(
         used: set[tuple[str, date]] = set()
         contract_refs: set[str] = set()
         contracts = {str(row.contract_id): row for row in inputs.contracts}
+        # Per contract, its lines in the run: (side, flow id, gas day, MWh, priced).
+        contract_flows: dict[str, list[tuple[str, str, date, float, bool]]] = defaultdict(list)
         # A contract with one line in on a gas day: that line is its whole take.
         lines_in: dict[tuple[str, date], int] = defaultdict(int)
         for key in merged:
@@ -850,6 +1025,9 @@ def compose(
                                 assumptions.on(sentence, day)
             if price is None:
                 left_out.add(f"{line.label or ref}: not priced ({why}); taken as scheduled")
+            if ref.startswith("contract:"):
+                side = "in" if direction == _IN else "out"
+                contract_flows[ref].append((side, identity, day, quantity, price is not None))
             if direction == _IN:
                 least, most = (swing.least, swing.most) if swing else (quantity, quantity)
                 inflows.append(
@@ -912,6 +1090,20 @@ def compose(
                         book_id=line.book_id or "",
                     )
                 )
+
+        # ---- contracts the firm may end early
+        endable = _endable(
+            session,
+            caller,
+            money,
+            contracts,
+            legs,
+            contract_flows,
+            days,
+            today,
+            assumptions,
+            left_out,
+        )
 
         # ---- firm deliveries and pipeline supplies recorded for a book
         for row in (
@@ -1212,7 +1404,6 @@ def compose(
             "there are the ones the desk has still to make."
         )
     left_out.add("Storage at an LNG terminal (when a cargo is sent out) is not planned.")
-    left_out.add("Ending a contract and what that would cost is not planned.")
     left_out.add("Financial hedges are not re-aligned to the plan.")
     book = Book(
         currency=CURRENCY,
@@ -1235,6 +1426,7 @@ def compose(
         market_basis=basis,
         flow_charge_not_held=tuple(uncharged),
         storage_scheduled=[scheduled[key] for key in sorted(scheduled)],
+        endable=endable,
         reader=reader,
     )
 
@@ -1536,6 +1728,78 @@ def _takes_worth(composed: Composed, result: Result) -> dict[str, float] | None:
     }
 
 
+def endings(composed: Composed, result: Result) -> list[dict[str, Any]]:
+    """What ending each contract that can be ended is worth against the best plan.
+
+    The book is planned once more without the contract from the gas day its notice runs
+    out. ``within_plan`` is that plan's value less the best plan's; ``after_plan`` what the
+    rest of the term is worth ended, after the plan's last gas day; ``worth`` the two less
+    the fee. ``pays`` only when the worth is positive and no more firm gas with no recorded
+    penalty is left short. A contract whose plan cannot be solved is left out.
+    """
+
+    best = result.best
+    rows: list[dict[str, Any]] = []
+    for item in composed.endable:
+        within, short = 0.0, 0.0
+        if item.drop:
+            gone = {
+                side: {(flow, day) for at, flow, day in item.drop if at == side}
+                for side in ("in", "out")
+            }
+            sides = {"inflow": "in", "outflow": "out"}
+            ended_ids = {(side, flow) for side, flow, _day in item.drop}
+            restrictions = []
+            for restriction in composed.book.restrictions:
+                side = sides.get(restriction.target)
+                if side is not None and (side, restriction.target_id) in ended_ids:
+                    if restriction.first_day >= item.first_day:
+                        continue
+                    if restriction.last_day >= item.first_day:
+                        restriction = replace(
+                            restriction, last_day=item.first_day - timedelta(days=1)
+                        )
+                restrictions.append(restriction)
+            book = replace(
+                composed.book,
+                inflows=tuple(
+                    flow
+                    for flow in composed.book.inflows
+                    if (flow.inflow_id, flow.day) not in gone["in"]
+                ),
+                outflows=tuple(
+                    flow
+                    for flow in composed.book.outflows
+                    if (flow.outflow_id, flow.day) not in gone["out"]
+                ),
+                restrictions=tuple(restrictions),
+            )
+            try:
+                ended = optimise(book).best
+            except (ValueError, NotSolved):
+                continue
+            within = ended.value - best.value
+            short = max(ended.unpenalised_short_mwh - best.unpenalised_short_mwh, 0.0)
+        worth = within + item.after_plan - item.fee
+        rows.append(
+            {
+                "contract": item.contract_id,
+                "label": item.label,
+                "first_day": item.first_day.isoformat(),
+                "last_day": item.last_day.isoformat(),
+                "notice_days": item.notice_days,
+                "mwh": round(item.mwh, 3),
+                "fee": round(item.fee, 2),
+                "within_plan": round(within, 2),
+                "after_plan": round(item.after_plan, 2),
+                "worth": round(worth, 2),
+                "short_mwh": round(short, 3),
+                "pays": worth > _MOVED and short <= _MOVED,
+            }
+        )
+    return sorted(rows, key=lambda row: (-row["worth"], row["contract"]))
+
+
 def _moved(row: Mapping[str, Any]) -> bool:
     """Whether a storage row's plan differs from its schedule."""
 
@@ -1545,11 +1809,14 @@ def _moved(row: Mapping[str, Any]) -> bool:
     )
 
 
-def plan_digest(result: Result, inflows: Iterable[Any] = ()) -> str:
+def plan_digest(
+    result: Result, inflows: Iterable[Any] = (), ended: Iterable[Mapping[str, Any]] = ()
+) -> str:
     """What the best plan asks of a person and what holds it back (no price, no value).
 
     ``inflows`` are the run's own: a take the plan moves off its schedule is part of what it
-    asks.
+    asks. ``ended`` are the run's ``endings``: a contract whose ending starts or stops paying
+    is news for the desk, whatever the amount.
     """
 
     best = result.best
@@ -1557,8 +1824,10 @@ def plan_digest(result: Result, inflows: Iterable[Any] = ()) -> str:
         [row["day"], row["inflow"], round(row["mwh"], 0)]
         for row in take_changes(inflows, best.days)
     ]
+    paying = sorted(str(row["contract"]) for row in ended if row.get("pays"))
     return _digest(
         ({"takes": takes} if takes else {})
+        | ({"endings": paying} if paying else {})
         | {
             "plan": best.key,
             "storage": [
@@ -1632,6 +1901,7 @@ def message(
     *,
     simulated: bool,
     takes_worth: Mapping[str, float] | None = None,
+    ended: Iterable[Mapping[str, Any]] = (),
 ) -> tuple[str, str]:
     """The notification's title and body, from the engine's figures alone."""
 
@@ -1758,6 +2028,19 @@ def message(
             )
             + "."
         )
+    paying = [row for row in ended if row.get("pays")]
+    for row in paying[:3]:
+        first, last = date.fromisoformat(row["first_day"]), date.fromisoformat(row["last_day"])
+        notice = int(row["notice_days"])
+        lines.append(
+            f"Ending {row['label']} from {first:%d %b} would add {_eur(row['worth'])} to this "
+            f"plan after its fee of {CURRENCY} {row['fee']:,.0f} "
+            f"({notice} day{'' if notice == 1 else 's'}' notice; {_eur(row['within_plan'])} "
+            f"within the plan's gas days, {_eur(row['after_plan'])} after them to "
+            f"{last:%d %b %Y})."
+        )
+    if paying:
+        lines.append("Ending a contract is the firm's own decision and is not a step of this plan.")
     if result.not_priced:
         lines.append(
             f"{len(result.not_priced)} lines have no price in {CURRENCY} "
@@ -1812,15 +2095,17 @@ def rerun(
             return {"status": "empty"}
         result = optimise(composed.book)
         worth = _takes_worth(composed, result)
+        ended = endings(composed, result)
     except (ValueError, NotSolved) as exc:
         return {"status": "skipped", "reason": f"{type(exc).__name__}: {exc}"[:300]}
     solve_ms = (_time.perf_counter() - started) * 1000.0 - read_ms
     timing = {"read_ms": round(read_ms, 1), "solve_ms": round(solve_ms, 1)}
-    digest = plan_digest(result, composed.book.inflows)
+    digest = plan_digest(result, composed.book.inflows, ended)
     runs = _runs(session)
     last = runs[0] if runs else None
     last_out = (last.output_snapshot or {}) if last is not None else {}
-    idle = _idle(composed, result)
+    # An ending that pays is something for the desk to decide, so the plan is not idle.
+    idle = _idle(composed, result) and not any(row["pays"] for row in ended)
     if idle and (last is None or last_out.get("idle")):
         return {"status": "as_planned", "timing": timing}
     same = last is not None and last_out.get("digest") == digest
@@ -1851,7 +2136,9 @@ def rerun(
     simulated = bool(getattr(manifest, "simulated", False))
     notified = False
     if decision == "notified":
-        title, body = message(composed, result, simulated=simulated, takes_worth=worth)
+        title, body = message(
+            composed, result, simulated=simulated, takes_worth=worth, ended=ended
+        )
         physical = bool(result.restrictions or result.best.shortfalls)
         route = route_for("physical" if physical else "opportunity")
         notified = queue_notification(
@@ -1893,6 +2180,7 @@ def rerun(
             "notified": notified,
             "idle": idle,
             "takes_worth": worth,
+            "endings": ended,
             "restriction_ids": sorted(now_ids),
             "restriction_sources": composed.restriction_sources,
             "simulated": simulated,
@@ -1978,10 +2266,12 @@ __all__ = [
     "SCHEDULED_DAYS",
     "TAKE_SAME",
     "Composed",
+    "Endable",
     "WholeBookConsumer",
     "book_dict",
     "book_event",
     "compose",
+    "endings",
     "latest",
     "message",
     "over_days",

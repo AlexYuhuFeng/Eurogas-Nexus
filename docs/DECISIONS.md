@@ -38,6 +38,12 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   outages over. Today and tomorrow have a schedule and a price of their own; a later gas day is
   planned from what is recorded for it, at the month's price where it has none, said so, and its
   hub trades are the ones the desk has still to make (2026-12-10).
+- Ending a contract early is valued beside the whole-book plan and never made a step of it: it
+  cannot be taken back and rests on prices beyond the plan. A contract states its notice and its
+  fee (a lump sum, an amount per MWh not taken); the run plans the book without it from the gas
+  day the notice runs out, adds the rest of the term at the hub's month prices and takes off the
+  fee. A contract with no such terms recorded, or with no end date to value to, is named and not
+  valued (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

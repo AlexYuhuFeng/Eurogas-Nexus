@@ -2,7 +2,7 @@
  * The whole-book plan (WB-2): presentation rules only. Every figure, step and cost is the
  * server's (`application/whole_book_view.py`); this file picks words, signs and grouping.
  */
-import type { WholeBookFlowDTO, WholeBookOptionDTO, WholeBookPlanDTO, WholeBookStorageMoveDTO, WholeBookTakeDTO } from "@/api/wholeBook";
+import type { WholeBookEndingDTO, WholeBookFlowDTO, WholeBookOptionDTO, WholeBookPlanDTO, WholeBookStorageMoveDTO, WholeBookTakeDTO } from "@/api/wholeBook";
 import { formatGasDay } from "../time/timeFormat.ts";
 
 const TRIGGERS = new Set([
@@ -50,6 +50,12 @@ export function takeStepKey(take: Pick<WholeBookTakeDTO, "mwh" | "scheduled_mwh"
   return `wholebook.step.${take.mwh > take.scheduled_mwh ? "take_more" : "take_less"}`;
 }
 
+/** Contracts whose ending pays (the desk's to weigh) and those it does not, each best first. */
+export function splitEndings(endings: readonly WholeBookEndingDTO[] | undefined): { paying: WholeBookEndingDTO[]; others: WholeBookEndingDTO[] } {
+  const ranked = [...(endings ?? [])].sort((a, b) => b.worth - a.worth);
+  return { paying: ranked.filter((item) => item.pays), others: ranked.filter((item) => !item.pays) };
+}
+
 /** A whole number of MWh, grouped; a day's quantity is "MWh", a span's is "MWh/d". */
 export function quantityText(mwhPerDay: number, firstDay: string, lastDay: string): string {
   return `${Math.round(mwhPerDay).toLocaleString("en-GB")} ${firstDay === lastDay ? "MWh" : "MWh/d"}`;
@@ -66,6 +72,11 @@ export function signedMoney(amount: number, currency: string): string {
   const whole = Math.round(Math.abs(amount));
   const sign = whole === 0 ? "" : amount < 0 ? "−" : "+";
   return `${currency} ${sign}${whole.toLocaleString("en-GB")}`;
+}
+
+/** An amount that is a size, not a gain or a cost (a fee): whole, grouped, no sign. */
+export function moneyText(amount: number, currency: string): string {
+  return `${currency} ${Math.round(Math.abs(amount)).toLocaleString("en-GB")}`;
 }
 
 /** A price per MWh to three decimals, as the hubs quote. */

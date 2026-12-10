@@ -19,6 +19,7 @@ Other kinds are named (so the vocabulary is complete) but not authorable yet.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import date
 from typing import Annotated, Any, Literal
 
@@ -95,6 +96,33 @@ class _Terms(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, frozen=True)
 
 
+# What the firm pays to end a contract before its term is over (optional, on a tender and a
+# supply agreement). A contract that states none of these cannot be valued as ended. One that
+# states its notice states its fee too, 0 for none: a lump sum, an amount per MWh of the
+# contract's quantity not taken after the end, or both, in the contract's currency.
+EndingNoticeDays = Annotated[int | None, Field(ge=0, le=3_660)]
+EndingFee = Annotated[float | None, Field(ge=0, le=10_000_000_000)]
+EndingFeePerMwh = Annotated[float | None, Field(ge=0, le=10_000)]
+
+
+def _ending_consistent(terms: Any) -> None:
+    fees = (terms.ending_fee, terms.ending_fee_per_mwh)
+    if terms.ending_notice_days is None and any(fee is not None for fee in fees):
+        raise ValueError("a fee for ending the contract needs its notice in days")
+    if terms.ending_notice_days is not None and all(fee is None for fee in fees):
+        raise ValueError("a contract that can be ended states its fee (0 for none)")
+
+
+@dataclass(frozen=True, slots=True)
+class Ending:
+    """A contract's recorded terms for ending it early, fees in ``currency``."""
+
+    notice_days: int
+    fee: float
+    fee_per_mwh: float
+    currency: str
+
+
 #: Daily quantity units a contract may be written in: MWh/d (continental), th/d (NBP), kWh/h.
 QuantityUnit = Literal["MWh/d", "th/d", "kWh/h"]
 _PER_DAY = {"MWh/d": ("MWh", 1.0), "th/d": ("th", 1.0), "kWh/h": ("kWh", 24.0)}
@@ -146,6 +174,10 @@ class UpstreamTenderTerms(_Terms):
 
     #: The price as a formula (``price-terms/v1``); when absent, read from the fields above.
     price_terms: PriceTerms | None = None
+    # Ending the contract early (fees in the price unit's currency)
+    ending_notice_days: EndingNoticeDays = None
+    ending_fee: EndingFee = None
+    ending_fee_per_mwh: EndingFeePerMwh = None
 
     @model_validator(mode="before")
     @classmethod
@@ -184,6 +216,7 @@ class UpstreamTenderTerms(_Terms):
             raise ValueError("an index-priced tender names its index")
         if self.price_type == "fixed" and self.fixed_price is None:
             raise ValueError("a fixed-price tender states its price")
+        _ending_consistent(self)
         return self
 
 
@@ -305,16 +338,26 @@ class LngCargoTerms(_Terms):
 
 class SupplyGsaTerms(_Terms):
     """A supply agreement's terms beyond the editor's columns (optional): the quantity as
-    written (an NBP contract in th/d) and the price as a formula. When present, the quantity
-    and the fixed price or premium they state replace the editor's own columns."""
+    written (an NBP contract in th/d), the price as a formula and what ending it costs. When
+    present, the quantity and the fixed price or premium they state replace the editor's own
+    columns."""
 
     schema_: Literal["supply-gsa/v1"] = Field("supply-gsa/v1", alias="schema")
     quantity: float | None = Field(default=None, gt=0, le=100_000_000)
     quantity_unit: QuantityUnit = "MWh/d"
     price_terms: PriceTerms | None = None
+    # Ending the contract early (fees in the contract's own currency)
+    ending_notice_days: EndingNoticeDays = None
+    ending_fee: EndingFee = None
+    ending_fee_per_mwh: EndingFeePerMwh = None
 
     def dcq_mwh(self) -> float | None:
         return None if self.quantity is None else mwh_per_day(self.quantity, self.quantity_unit)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> SupplyGsaTerms:
+        _ending_consistent(self)
+        return self
 
 
 class StorageCapacityTerms(_Terms):
@@ -552,6 +595,29 @@ def terms_of(kind: str | None, stored: object) -> _Terms | None:
         return _TERMS_MODEL[kind].model_validate(stored)
     except ValidationError:
         return None
+
+
+def ending_of(terms: _Terms | None, *, currency: str | None = None) -> Ending | None:
+    """The recorded terms for ending a contract early, or ``None`` when it records none.
+
+    A tender's fees are in its price unit's currency; a supply agreement's in ``currency``
+    (the contract's own), and without one its ending terms cannot be read.
+    """
+
+    if not isinstance(terms, (UpstreamTenderTerms, SupplyGsaTerms)):
+        return None
+    if terms.ending_notice_days is None:
+        return None
+    if isinstance(terms, UpstreamTenderTerms):
+        currency = _UNIT_CURRENCY[terms.price_unit]
+    if not currency:
+        return None
+    return Ending(
+        notice_days=terms.ending_notice_days,
+        fee=float(terms.ending_fee or 0.0),
+        fee_per_mwh=float(terms.ending_fee_per_mwh or 0.0),
+        currency=str(currency).upper(),
+    )
 
 
 # ------------------------------------------------------------------ prices and base columns

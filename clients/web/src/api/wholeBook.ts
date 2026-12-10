@@ -84,6 +84,27 @@ export interface WholeBookTakeDTO {
   amount: number;
 }
 
+/**
+ * What ending a contract early is worth against the best plan, after its fee: the plan
+ * without it from `first_day` (`within_plan`), the rest of its term to `last_day` at the
+ * hub's month prices (`after_plan`), less `fee`. `pays` only when `worth` is positive and no
+ * more firm gas is left short. The firm's own decision, never a step of the plan.
+ */
+export interface WholeBookEndingDTO {
+  contract: string;
+  label: string;
+  first_day: string;
+  last_day: string;
+  notice_days: number;
+  mwh: number;
+  fee: number;
+  within_plan: number;
+  after_plan: number;
+  worth: number;
+  short_mwh: number;
+  pays: boolean;
+}
+
 export interface WholeBookOptionDTO {
   key: WholeBookPlanKey;
   rank: number;
@@ -121,6 +142,8 @@ export interface WholeBookPlanDTO {
   idle: boolean;
   /** What the best plan gains by moving takes off their schedule; null when it moves none. */
   takes_worth: { amount: number; more_delivered_mwh: number } | null;
+  /** Contracts with recorded terms for ending them early, best first. */
+  endings: WholeBookEndingDTO[];
   simulated: boolean;
   currency: string;
   days: string[];

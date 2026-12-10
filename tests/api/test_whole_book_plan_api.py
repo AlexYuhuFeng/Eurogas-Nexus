@@ -144,6 +144,8 @@ def test_the_plan_in_force_is_read_as_stored(tmp_path, monkeypatch):
     assert all(item["storage"] == [] for item in plan["plans"])
     # No contract of the seeded horizon states a swing: no take is moved.
     assert all(item["takes"] == [] for item in plan["plans"]) and plan["takes_worth"] is None
+    # No contract of the seeded desk records terms for ending it early: none is valued.
+    assert plan["endings"] == [] and any("No terms for ending" in t for t in plan["left_out"])
     assert "PENALTY_NOT_RECORDED" in body.json()["meta"]["warnings"]
 
     # A viewer reads it too (portfolio.read); an administrator has no book access.

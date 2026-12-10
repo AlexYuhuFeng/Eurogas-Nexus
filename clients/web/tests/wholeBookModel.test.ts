@@ -2,15 +2,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { WholeBookFlowDTO, WholeBookOptionDTO, WholeBookStorageMoveDTO } from "../src/api/wholeBook.ts";
+import type { WholeBookEndingDTO, WholeBookFlowDTO, WholeBookOptionDTO, WholeBookStorageMoveDTO } from "../src/api/wholeBook.ts";
 import {
   daySpan,
   flowsByRoute,
+  moneyText,
   planNameKey,
   planTone,
   priceText,
   quantityText,
   signedMoney,
+  splitEndings,
   splitPlans,
   stepKey,
   storageStepKey,
@@ -92,4 +94,18 @@ test("a storage move is a step only where the plan sets it other than scheduled"
 test("a moved take says whether the contract is taken more or less than scheduled", () => {
   assert.equal(takeStepKey({ mwh: 598, scheduled_mwh: 498 }), "wholebook.step.take_more");
   assert.equal(takeStepKey({ mwh: 448, scheduled_mwh: 498 }), "wholebook.step.take_less");
+});
+
+test("an ending that pays is the desk's to weigh; one that does not is kept apart, best first", () => {
+  const ending = (contract: string, worth: number, pays: boolean): WholeBookEndingDTO => ({
+    contract, label: contract, first_day: "2026-11-19", last_day: "2027-09-30", notice_days: 2, mwh: 568800, fee: 289400, within_plan: 0, after_plan: 0, worth, short_mwh: 0, pays,
+  });
+  // Worth more than nothing but leaving firm gas short does not pay.
+  const { paying, others } = splitEndings([ending("a", -500, false), ending("b", 4100000, true), ending("c", 900, false), ending("d", 12000, true)]);
+  assert.deepEqual(paying.map((item) => item.contract), ["b", "d"]);
+  assert.deepEqual(others.map((item) => item.contract), ["c", "a"]);
+  // A fee is a size: no sign.
+  assert.equal(moneyText(289400.4, "EUR"), "EUR 289,400");
+  // A plan stored before endings were valued has none.
+  assert.deepEqual(splitEndings(undefined), { paying: [], others: [] });
 });

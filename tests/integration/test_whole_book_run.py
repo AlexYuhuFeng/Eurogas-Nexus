@@ -897,6 +897,301 @@ def test_a_swing_whose_price_cannot_be_read_stays_as_scheduled(engine) -> None:
     )
 
 
+KESTREL = "demo-kestrel-18"
+
+
+def _can_end(session, contract_id: str, price: float | None = None, **terms) -> None:
+    """Record terms for ending a seeded supply agreement early (and, for a test, its price)."""
+
+    from eurogas_nexus.db.models import UpstreamResourceContractRecord
+    from eurogas_nexus.domain.contracts import kinds
+
+    row = session.get(UpstreamResourceContractRecord, contract_id)
+    parsed = kinds.parse_terms("SUPPLY_GSA", {"schema": "supply-gsa/v1", **terms})
+    row.kind_terms = kinds.canonical_terms(parsed)
+    if price is not None:
+        row.contract_price_gbp_mwh = price
+    session.commit()
+
+
+def _month_starts(first: date, last: date) -> list[date]:
+    days, cursor = [], first
+    while cursor <= last:
+        days.append(cursor)
+        cursor = (cursor.replace(day=1) + timedelta(days=32)).replace(day=1)
+    return days
+
+
+def test_no_contract_is_valued_as_ended_without_recorded_terms(engine) -> None:
+    with Session(engine) as session:
+        composed = whole_book.compose(session, now=NOW)
+        result = optimise(composed.book)
+        kept = whole_book.rerun(session, trigger="first", now=NOW)
+        stored = session.get(OptimizationRunRecord, kept["run_id"]).output_snapshot
+
+    assert composed.endable == () and whole_book.endings(composed, result) == []
+    assert (
+        "No terms for ending it early are recorded for Brae North supply (St Fergus), Haldor "
+        "supply (Easington), Kestrel supply (TTF), Kestrel UK leg (TTF, sold at NBP), Skarv "
+        "West tender; ending a contract without them is not valued."
+    ) in composed.left_out
+    assert not any(text.startswith("Ending a contract is valued") for text in composed.assumptions)
+    assert stored["endings"] == []
+    # No terms, no ending: the plan asks the same of the desk as before.
+    assert whole_book.plan_digest(result, composed.book.inflows) == kept["digest"]
+
+
+def test_ending_a_contract_that_costs_more_than_the_hub_pays_is_told(engine) -> None:
+    from eurogas_nexus.application import whole_book_view
+    from eurogas_nexus.security.portfolio_scope import firm_wide_scope
+
+    with Session(engine) as session:
+        # 1,800 MWh/d from TTF to 30 Sep 2027, now at EUR 45 against a hub in the high 30s:
+        # two days' notice, EUR 5,000 and EUR 0.50 per MWh not taken.
+        _can_end(
+            session,
+            KESTREL,
+            price=45.0,
+            ending_notice_days=2,
+            ending_fee=5000,
+            ending_fee_per_mwh=0.5,
+        )
+        composed = whole_book.compose(session, now=NOW)
+        result = optimise(composed.book)
+        (row,) = whole_book.endings(composed, result)
+        kept = whole_book.rerun(session, trigger="contract.changed contract:x", now=NOW)
+        again = whole_book.rerun(session, trigger="price.updated hub:TTF", now=NOW)
+        stored = session.get(OptimizationRunRecord, kept["run_id"]).output_snapshot
+        (told,) = _told(session)
+        with firm_wide_scope():
+            shown = whole_book_view.plan_view(session, now=NOW)["plan"]
+
+    (item,) = composed.endable
+    first, last = TODAY + timedelta(days=2), date(2027, 9, 30)
+    assert (item.first_day, item.last_day, item.notice_days) == (first, last, 2)
+    # Its lines inside the plan from the day the notice runs out, and no other.
+    assert sorted(item.drop) == [
+        ("in", f"contract:{KESTREL}", day) for day in DAYS if day >= first
+    ]
+    days_left = (last - first).days + 1
+    assert item.mwh == 1800.0 * days_left
+    assert item.fee == 5000.0 + 0.5 * 1800.0 * days_left
+    # After the plan's last gas day: each month at the hub's month price against EUR 45.
+    money = whole_book._Money(composed.reader)
+    expected = 0.0
+    for start in _month_starts(DAYS[-1] + timedelta(days=1), last):
+        month_end = (start.replace(day=1) + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+        mid, currency, basis = money.day_mid("TTF", start)
+        assert (currency, basis) == ("EUR", "month")
+        expected += (45.0 - mid) * 1800.0 * ((min(month_end, last) - start).days + 1)
+    assert item.after_plan == pytest.approx(expected, abs=0.01) and expected > 0
+
+    # Within the plan: the book planned once more without those lines, against the best plan.
+    from dataclasses import replace
+
+    without = replace(
+        composed.book,
+        inflows=tuple(
+            flow
+            for flow in composed.book.inflows
+            if not (flow.inflow_id == f"contract:{KESTREL}" and flow.day >= first)
+        ),
+        restrictions=tuple(
+            rule
+            for rule in composed.book.restrictions
+            if not (rule.target_id == f"contract:{KESTREL}" and rule.first_day >= first)
+        ),
+    )
+    within = optimise(without).best.value - result.best.value
+    assert row["within_plan"] == pytest.approx(within, abs=0.01) and within > 0
+    assert row["worth"] == pytest.approx(within + item.after_plan - item.fee, abs=0.02)
+    assert row["pays"] is True and row["short_mwh"] == 0.0
+    assert (row["contract"], row["label"]) == (KESTREL, "Kestrel supply (TTF)")
+    assert (row["first_day"], row["last_day"]) == (first.isoformat(), last.isoformat())
+
+    # The run keeps it beside the plan and tells the trader once; it is no step of a plan.
+    assert kept["status"] == "recorded" and kept["notified"] is True
+    assert again["status"] == "unchanged"
+    assert stored["endings"] == [row] and stored["idle"] is False
+    assert all(
+        step["kind"] in ("buy", "sell", "book_capacity")
+        for plan in stored["plans"]
+        for step in plan["actions"]
+    )
+    assert (
+        f"Ending Kestrel supply (TTF) from 19 Nov would add EUR {row['worth']:+,.0f} to this "
+        f"plan after its fee of EUR {row['fee']:,.0f} (2 days' notice; "
+        f"EUR {row['within_plan']:+,.0f} within the plan's gas days, "
+        f"EUR {row['after_plan']:+,.0f} after them to 30 Sep 2027)."
+    ) in told.body
+    assert "Ending a contract is the firm's own decision and is not a step of this plan." in (
+        told.body
+    )
+    assert shown["endings"] == [row]
+    assert any(text.startswith("Ending a contract is valued") for text in shown["assumptions"])
+    assert not any(
+        "No terms for ending" in text and "Kestrel supply (TTF)" in text
+        for text in shown["left_out"]
+    )
+
+
+def test_an_ending_that_stops_paying_is_a_changed_plan(engine) -> None:
+    with Session(engine) as session:
+        _can_end(session, KESTREL, price=45.0, ending_notice_days=2, ending_fee=0)
+        first = whole_book.rerun(session, trigger="first", now=NOW)
+        # The fee is corrected to more than ending could ever earn.
+        _can_end(session, KESTREL, ending_notice_days=2, ending_fee=50_000_000)
+        later = NOW + whole_book.COOLDOWN + timedelta(minutes=1)
+        second = whole_book.rerun(session, trigger="contract.changed contract:x", now=later)
+        runs = _runs(session)
+        bodies = [row.body for row in _told(session)]
+
+    assert first["status"] == second["status"] == "recorded"
+    assert first["digest"] != second["digest"]
+    (row,) = runs[-1].output_snapshot["endings"]
+    assert row["pays"] is False and row["worth"] < 0 and row["fee"] == 50_000_000.0
+    assert "Ending Kestrel supply (TTF)" in bodies[0]
+    assert all("Ending Kestrel supply (TTF)" not in body for body in bodies[1:])
+
+
+def test_an_ending_that_does_not_pay_is_kept_and_not_told(engine) -> None:
+    with Session(engine) as session:
+        # At its recorded EUR 36.80 the supply is cheaper than the hub: keeping it pays.
+        _can_end(session, KESTREL, ending_notice_days=2, ending_fee=0)
+        composed = whole_book.compose(session, now=NOW)
+        result = optimise(composed.book)
+        rows = whole_book.endings(composed, result)
+        kept = whole_book.rerun(session, trigger="first", now=NOW)
+        (told,) = _told(session)
+
+    (row,) = rows
+    assert row["pays"] is False and row["fee"] == 0.0
+    assert row["within_plan"] < 0 and row["after_plan"] < 0
+    assert row["worth"] == pytest.approx(row["within_plan"] + row["after_plan"], abs=0.02)
+    # It asks nothing of the desk: the plan is the same plan, and the message does not name it.
+    assert kept["digest"] == whole_book.plan_digest(result, composed.book.inflows)
+    assert "Ending" not in told.body
+
+
+def test_a_notice_longer_than_the_plan_values_the_rest_of_the_term_only(engine) -> None:
+    with Session(engine) as session:
+        # Brae North: 1,000 MWh/d at GBP 30.20 to 30 Sep 2027, thirty days' notice, GBP 1,000.
+        _can_end(session, "demo-brae-10", ending_notice_days=30, ending_fee=1000)
+        composed = whole_book.compose(session, now=NOW)
+        result = optimise(composed.book)
+        (row,) = whole_book.endings(composed, result)
+
+    (item,) = composed.endable
+    first = TODAY + timedelta(days=30)
+    assert item.first_day == first > DAYS[-1] and item.drop == ()
+    assert item.mwh == 1000.0 * ((date(2027, 9, 30) - first).days + 1)
+    # The fee is recorded in the contract's own currency and counted in EUR.
+    rate = whole_book._Money(composed.reader).rate("GBP", TODAY)
+    assert rate > 1 and item.fee == pytest.approx(1000.0 * rate, abs=0.01)
+    assert row["within_plan"] == 0.0
+    assert row["worth"] == pytest.approx(item.after_plan - item.fee, abs=0.01)
+
+
+def test_ending_a_contract_under_an_outage_takes_the_outage_with_it(engine) -> None:
+    from dataclasses import replace
+
+    ref = f"contract:{KESTREL}"
+    with Session(engine) as session:
+        # The export line Kestrel's gas comes down is cut today and tomorrow. With no notice
+        # to give, the first gas day without the agreement is tomorrow's: today's is nominated.
+        _can_end(session, KESTREL, ending_notice_days=0, ending_fee=0)
+        composed = whole_book.compose(session, now=NOW)
+        result = optimise(composed.book)
+        (row,) = whole_book.endings(composed, result)
+
+    (item,) = composed.endable
+    assert (item.notice_days, item.first_day) == (0, TODAY + timedelta(days=1))
+    cut_after = [
+        rule
+        for rule in composed.book.restrictions
+        if rule.target_id == ref and rule.last_day >= item.first_day
+    ]
+    assert cut_after, "the outage holds past the day the notice runs out"
+    # The same book with the lines gone and the outage left on them is not a book the engine
+    # plans: the restriction goes with the line.
+    without = replace(
+        composed.book,
+        inflows=tuple(
+            flow
+            for flow in composed.book.inflows
+            if not (flow.inflow_id == ref and flow.day >= item.first_day)
+        ),
+        restrictions=tuple(
+            rule
+            for rule in composed.book.restrictions
+            if not (rule.target_id == ref and rule.first_day >= item.first_day)
+        ),
+    )
+    assert row["within_plan"] == pytest.approx(
+        optimise(without).best.value - result.best.value, abs=0.01
+    )
+
+
+def test_what_cannot_be_valued_as_ended_is_named(engine, monkeypatch) -> None:
+    with Session(engine) as session:
+        # An agreement that runs with no end date ("2025+").
+        _can_end(session, "demo-haldor-24", ending_notice_days=30, ending_fee=0)
+        # A term that is over before the notice runs out.
+        _can_end(session, "demo-brae-10", ending_notice_days=400, ending_fee=0)
+        # A tender whose index the store holds no price of.
+        _tender_in_force(
+            session, index="PVB day-ahead", ending_notice_days=5, ending_fee=20000
+        )
+        # A month after the plan with no hub price held.
+        _can_end(session, KESTREL, ending_notice_days=2, ending_fee=0)
+        day_mid = whole_book._Money.day_mid
+
+        def no_march(self, hub, day):
+            return None if (day.year, day.month) == (2027, 3) else day_mid(self, hub, day)
+
+        monkeypatch.setattr(whole_book._Money, "day_mid", no_march)
+        composed = whole_book.compose(session, now=NOW)
+
+    assert composed.endable == ()
+    assert (
+        "Haldor supply (Easington): ending it is not valued (it runs with no end date "
+        "recorded, so the rest of its term has no value to compare)."
+    ) in composed.left_out
+    assert (
+        "Brae North supply (St Fergus): its term is over before a notice given today would "
+        "run out; ending it is not valued."
+    ) in composed.left_out
+    assert "Skarv West tender: ending it is not valued (its price is not read)." in (
+        composed.left_out
+    )
+    assert (
+        "Kestrel supply (TTF): ending it is not valued (no TTF price held for Mar 2027)."
+    ) in composed.left_out
+
+
+def test_a_tender_ended_early_is_valued_with_its_fee_in_its_own_currency(engine) -> None:
+    with Session(engine) as session:
+        _tender_in_force(
+            session, ending_notice_days=5, ending_fee=20000, ending_fee_per_mwh=0.1
+        )
+        composed = whole_book.compose(session, now=NOW)
+        result = optimise(composed.book)
+        (row,) = whole_book.endings(composed, result)
+
+    (item,) = composed.endable
+    first, last = TODAY + timedelta(days=5), date(2027, 2, 28)
+    assert (item.contract_id, item.first_day, item.last_day) == ("demo-tender-skarv", first, last)
+    # 17,000 th/d is 498.221 MWh/d; the fee is written in pounds (the price is in p/th).
+    mwh = 17000 * 0.0293071 * ((last - first).days + 1)
+    assert item.mwh == pytest.approx(mwh, rel=1e-6)
+    rate = whole_book._Money(composed.reader).rate("GBP", TODAY)
+    assert item.fee == pytest.approx((20000 + 0.1 * mwh) * rate, abs=0.05)
+    # Priced at the hub's own index less a little, it is worth about nothing either way: its
+    # fee decides.
+    assert abs(row["within_plan"] + row["after_plan"]) < 0.1 * row["fee"]
+    assert row["pays"] is False and row["worth"] < 0
+
+
 def test_an_empty_book_keeps_nothing(tmp_path, monkeypatch) -> None:
     url = f"sqlite+pysqlite:///{(tmp_path / 'empty.sqlite').as_posix()}"
     engine = create_engine(url, future=True)

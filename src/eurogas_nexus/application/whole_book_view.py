@@ -35,6 +35,20 @@ _SHORTFALL_FIELDS = (
     "amount",
 )
 _UNPLACED_FIELDS = ("node", "first_day", "last_day", "mwh_per_day")
+_ENDING_FIELDS = (
+    "contract",
+    "label",
+    "first_day",
+    "last_day",
+    "notice_days",
+    "mwh",
+    "fee",
+    "within_plan",
+    "after_plan",
+    "worth",
+    "short_mwh",
+    "pays",
+)
 
 
 def run_visible(session, run) -> bool:
@@ -234,6 +248,9 @@ def plan_view(session, *, now: datetime | None = None) -> dict[str, Any]:
             "idle": bool(out.get("idle")),
             # What the best plan gains by moving takes off their schedule; None when none moves.
             "takes_worth": out.get("takes_worth"),
+            # What ending each contract that can be ended is worth against the best plan,
+            # after its fee: beside the plan, never a step of it. Best first.
+            "endings": [_pick(item, _ENDING_FIELDS) for item in out.get("endings") or []],
             "simulated": bool(out.get("simulated")),
             "currency": out.get("currency"),
             "days": list(out.get("days") or []),
