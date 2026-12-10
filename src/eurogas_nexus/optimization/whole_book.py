@@ -29,7 +29,9 @@ constraint is answered for the whole book at once:
   constraint costs;
 - **bounds**: what the clock still lets a link's flow or a store's injection or withdrawal be
   on a gas day that is partly gone: no less than what has already flowed, no more than that
-  and what the hours left can carry.
+  and what the hours left can carry;
+- **limits**: the most the desk may still buy net, and still sell net, at a hub over a run of
+  gas days (the room its mandates leave in a delivery month). Every plan stays inside them.
 
 The result is never one answer (Decision 36): it is the complete plan at each level of new
 commitment, ranked. ``held`` uses only what the book already holds; ``trade`` adds hub
@@ -38,9 +40,9 @@ nothing against a lighter one is left out. Every new commitment is an action a p
 nothing here trades, books or nominates (AGENTS rule 8).
 
 Money is in one currency, stated on the result; the caller converts before the run. Gas days
-are solved one by one, or as one time-expanded network when a store links them, as a linear
-programme in HiGHS (Decision 42); without HiGHS the bounded circulation kernel solves the same
-network, to its size limit. The run is deterministic.
+are solved one by one, or as one time-expanded network when a store or a limit links them, as
+a linear programme in HiGHS (Decision 42); without HiGHS the bounded circulation kernel solves
+the same network, to its size limit. The run is deterministic.
 """
 
 from __future__ import annotations
@@ -271,6 +273,24 @@ class Bound:
 
 
 @dataclass(frozen=True, slots=True)
+class TradeLimit:
+    """The room for hub trades at ``node`` from ``first_day`` to ``last_day`` inclusive.
+
+    Over those gas days what a plan buys there less what it sells is at most
+    ``most_bought_mwh``, and what it sells less what it buys at most ``most_sold_mwh``
+    (``None``: that side is not held). A side at zero still lets a plan trade both ways,
+    as long as the two net off within the limit's days.
+    """
+
+    node: str
+    first_day: date
+    last_day: date
+    most_bought_mwh: float | None = None
+    most_sold_mwh: float | None = None
+    label: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class Restriction:
     """A changed constraint: ``target_id`` (an inflow, outflow or link) can carry at most
     ``maximum_mwh`` a day from ``first_day`` to ``last_day`` inclusive.
@@ -304,6 +324,7 @@ class Book:
     restrictions: tuple[Restriction, ...] = ()
     cash_out: tuple[CashOut, ...] = ()
     bounds: tuple[Bound, ...] = ()
+    limits: tuple[TradeLimit, ...] = ()
 
 
 # --------------------------------------------------------------------------------- the result
@@ -705,11 +726,19 @@ class _Run:
         self.has_bookable = any(
             link.level == "capacity" and link.capacity_mwh > 0 for link in book.links
         ) or any(store.level == "capacity" and store.maximum_mwh > 0 for store in book.stores)
-        # A store carries gas between gas days, so every day is one network; without one
-        # each gas day stands alone and is solved alone.
+        # A store carries gas between gas days, and a limit on hub trades counts them over
+        # several, so every day is one network; without either each gas day stands alone and
+        # is solved alone.
         self.groups: tuple[tuple[date, ...], ...] = (
-            (book.days,) if book.stores else tuple((day,) for day in book.days)
+            (book.days,) if book.stores or book.limits else tuple((day,) for day in book.days)
         )
+        # Per gas day and node, the limit its hub trades count against (its place in the book).
+        self.limit_at: dict[tuple[date, str], int] = {
+            (day, item.node): index
+            for index, item in enumerate(book.limits)
+            for day in book.days
+            if item.first_day <= day <= item.last_day
+        }
         self.must_serve = _must_serve_price(book)
         # Per gas day and node, what a long and a short imbalance settle at, and what the
         # run plans them at.
@@ -990,15 +1019,20 @@ class _Run:
                     )
                 )
         if MARKET in levers:
+            # Trades held to a limit pass through its account: what is bought leaves it and
+            # what is sold enters it, so only the net of the two draws on the limit's room.
+            open_to: dict[int, list[float]] = {}
             for item in book.markets:
                 if item.day not in wanted:
                     continue
                 hubs.add((item.day, item.node))
+                held_to = self.limit_at.get((item.day, item.node))
+                account = "source" if held_to is None else f"account:{held_to}"
                 if item.max_buy_mwh > 0:
                     arcs.append(
                         Arc(
                             f"buy:{item.day}:{item.node}",
-                            "source",
+                            account,
                             _hub(item.day, item.node),
                             0.0,
                             item.max_buy_mwh,
@@ -1010,10 +1044,40 @@ class _Run:
                         Arc(
                             f"sell:{item.day}:{item.node}",
                             _hub(item.day, item.node),
-                            "sink",
+                            "sink" if held_to is None else account,
                             0.0,
                             item.max_sell_mwh,
                             -item.sell_value + _COMMITMENT_BIAS,
+                        )
+                    )
+                if held_to is not None:
+                    sides = open_to.setdefault(held_to, [0.0, 0.0])
+                    sides[0] += item.max_buy_mwh
+                    sides[1] += item.max_sell_mwh
+            for held_to, (buys, sells) in sorted(open_to.items()):
+                limit = book.limits[held_to]
+                bought = buys if limit.most_bought_mwh is None else limit.most_bought_mwh
+                sold = sells if limit.most_sold_mwh is None else limit.most_sold_mwh
+                if min(bought, buys) > _QUANTITY:
+                    arcs.append(
+                        Arc(
+                            f"room:buy:{held_to}",
+                            "source",
+                            f"account:{held_to}",
+                            0.0,
+                            min(bought, buys),
+                            0.0,
+                        )
+                    )
+                if min(sold, sells) > _QUANTITY:
+                    arcs.append(
+                        Arc(
+                            f"room:sell:{held_to}",
+                            f"account:{held_to}",
+                            "sink",
+                            0.0,
+                            min(sold, sells),
+                            0.0,
                         )
                     )
         for item in book.links:
@@ -1903,6 +1967,22 @@ def _validate(book: Book) -> None:
     unique(
         [(item.target, item.target_id, item.day) for item in book.bounds],
         "bound on one gas day",
+    )
+    for item in book.limits:
+        named(item.node, "node")
+        if item.last_day < item.first_day:
+            raise ValueError(f"limit at {item.node}: ends before it starts")
+        for most, side in ((item.most_bought_mwh, "bought"), (item.most_sold_mwh, "sold")):
+            if most is not None:
+                number(most, f"limit at {item.node} most {side}")
+    unique(
+        [
+            (item.node, day)
+            for item in book.limits
+            for day in days
+            if item.first_day <= day <= item.last_day
+        ],
+        "limit at a node on one gas day",
     )
     for item in book.restrictions:
         named(item.restriction_id, "restriction id")

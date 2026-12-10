@@ -112,6 +112,16 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   outage assumed in a what-if takes today's hours left only. A plan that differs from the one
   last told only because hours have gone, with no step asking for more, is kept and not told
   again: the book planned for the hours left then must give that plan (2026-12-10).
+- The whole-book plan keeps to the traders' mandates the system of record sent: a hub trade is
+  planned on a gas day only where a mandate in force allows physical gas there, and what every
+  plan buys and sells at a hub over a delivery month stays inside the room the mandates'
+  monthly size leaves, on the Limits screen's own measure and counted as if the whole plan
+  were dealt now. Mandates over separate books add up; mandates that share a book count once.
+  A mandate's hedge band is not held: the plan deals no paper, and a gas day's hub sale is how
+  a hedge settled on that day's price is meant to end. A mandate speaks for its own books: a
+  hub where a book under no mandate has lines is not held, and the book is named; with no
+  mandate on record nothing is held, and the plan says so. Credit lines are not yet held
+  (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

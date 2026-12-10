@@ -9393,6 +9393,7 @@
   "wholebook.capped.rate": "the facility's daily rate",
   "wholebook.capped.right": "all the slot's rights send out",
   "wholebook.capped.hours_left": "the hours left in the gas day",
+  "wholebook.capped.mandate": "all the mandates allow that month",
   "wholebook.step.flow": "Flow on",
   "wholebook.step.no_flow": "No flow on",
   "wholebook.proof_next": "No better plan exists for these inputs: each plan is solved to its optimum, and the next complete plan ({{name}}) is {{amount}} worse.",

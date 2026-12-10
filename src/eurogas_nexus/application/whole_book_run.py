@@ -39,6 +39,12 @@ said once for the span:
   changes; capacity and send-out on offer today are planned for those hours only;
 * outages (REMIT) at a contract's source, at a pipeline supply and at a point of a route,
   each as a restriction;
+* the traders' mandates (``trader_mandates``, kept by risk in the system of record): a hub
+  trade is planned on a gas day only where a mandate in force allows physical gas there, and
+  what a plan buys and sells at a hub over a delivery month stays inside the room the
+  mandates' monthly size leaves (``application/whole_book_limits``). A hub where a book under
+  no mandate has lines is not held, and the book is named; with no mandate on record nothing
+  is held, and the plan says so. A mandate's hedge band is not a limit of the plan;
 * a contract's recorded terms for ending it early (``ending_*`` in its typed terms: notice in
   days, a lump sum, an amount per MWh not taken): the book is planned once more without the
   contract from the gas day its notice runs out, and what that is worth is kept beside the
@@ -991,6 +997,8 @@ class _Terminals:
     #: The gas-day lines (``lng:<slot>``) the run plans itself.
     planned: set[str] = field(default_factory=set)
     books: set[str] = field(default_factory=set)
+    #: Per hub, the books with a slot at a terminal there.
+    hub_books: dict[str, set[str]] = field(default_factory=dict)
     records: list[dict[str, Any]] = field(default_factory=list)
     #: Per cargo inflow of the run, the cargo it is.
     cargo_flows: dict[str, str] = field(default_factory=dict)
@@ -1292,6 +1300,7 @@ def _terminals(
     for record in by_node.values():
         if not record["slots"]:
             continue
+        out.hub_books.setdefault(str(record["hub"]), set()).update(record["books"])
         out.books |= record.pop("books")
         record["scheduled"] = {
             day.isoformat(): round(mwh, 3) for day, mwh in sorted(record["scheduled"].items())
@@ -1877,6 +1886,7 @@ def compose(
     )
     from eurogas_nexus.application.valuation_snapshot import open_valuation_snapshot
     from eurogas_nexus.application.whole_book_hedges import floating_indexes, paper_hedges
+    from eurogas_nexus.application.whole_book_limits import book_names, read_mandates
     from eurogas_nexus.db.models import LngDeliveryObligationRecord, PipelineSupplyRecord
     from eurogas_nexus.db.models.lng_positions import RegasSlotRecord
     from eurogas_nexus.domain.market.fx_forward import Delivery
@@ -1909,6 +1919,8 @@ def compose(
         outages = active_outages(session, caller, moment, days)
         # Where the organisation may act (WB-12). What it already holds is never asked.
         access = read_access(session)
+        # What the traders' mandates still allow at each hub (WB-19).
+        mandates = read_mandates(session, inputs, today)
         held_routes = held_capacity(session, [])
         # Imported bookings are the record of what is held: a route record over the same
         # crossing is the same capacity and is not counted beside them.
@@ -2022,6 +2034,11 @@ def compose(
         contract_refs: set[str] = set()
         # Per hub, the gas of each book there: whose cash-out assumptions are read first.
         hub_books: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+        # Per hub, every book with a line, a slot, a delivery or a supply there: whose
+        # mandates a trade at the hub is held to.
+        books_at: dict[str, set[str]] = defaultdict(set)
+        for hub, found in terminals.hub_books.items():
+            books_at[hub] |= found
         contracts = {str(row.contract_id): row for row in inputs.contracts}
         # Per contract, its lines in the run: (side, flow id, gas day, MWh, priced).
         contract_flows: dict[str, list[tuple[str, str, date, float, bool]]] = defaultdict(list)
@@ -2045,6 +2062,7 @@ def compose(
                     # show beside them.
                     if line.book_id:
                         books.add(line.book_id)
+                        books_at[hub].add(line.book_id)
                     move = scheduled.setdefault(
                         (store.store_id, day),
                         {
@@ -2072,6 +2090,7 @@ def compose(
             contract_refs.add(ref)
             if line.book_id:
                 books.add(line.book_id)
+                books_at[hub].add(line.book_id)
                 hub_books[hub][line.book_id] += entry["mwh"]
             price, why = (
                 money.line_price(legs[ref], hub, day)
@@ -2233,6 +2252,7 @@ def compose(
             if not row.hub or not row.mwh_per_day or row.mwh_per_day <= 0:
                 continue
             books.add(row.book_id)
+            books_at[str(row.hub)].add(row.book_id)
             label = f"Delivery to {row.counterparty}" if row.counterparty else row.obligation_id
             for day in days:
                 if not row.first_gas_day <= day <= row.last_gas_day:
@@ -2271,6 +2291,7 @@ def compose(
         held_links = links(session, [row.supply_id for row in supplies]) if supplies else {}
         for row in supplies:
             books.add(row.book_id)
+            books_at[str(row.hub)].add(row.book_id)
             identity = f"supply:{row.supply_id}"
             state = effective(row, held_links.get(row.supply_id, []))
             curtailed = dict(state.curtailed)
@@ -2405,11 +2426,20 @@ def compose(
         basis: dict[str, str] = {}
         no_depth: list[str] = []
         first_ask: dict[str, float] = {}
+        # A hub where a book under no mandate has lines is not held to the others' mandates.
+        unheld = {hub: found for hub in hubs if (found := mandates.unheld(books_at.get(hub, ())))}
         for hub in hubs:
             for day in days:
                 state = access.state("hub", hub, day)
                 if state != "in_force":
                     left_out.on(f"{hub}: {access.said(state)} on {{days}}; no trade planned", day)
+                    continue
+                if hub not in unheld and not mandates.allows(hub, day):
+                    left_out.on(
+                        f"{hub}: no trader's mandate in force allows a physical trade there "
+                        "for {days}; no trade planned",
+                        day,
+                    )
                     continue
                 if clock.closed(hub, day):
                     left_out.on(
@@ -2454,6 +2484,20 @@ def compose(
                     )
                 )
         fees.say(assumptions, left_out)
+        limits = [
+            limit
+            for hub in hubs
+            if hub not in unheld
+            for limit in mandates.limits(hub, [item.day for item in markets if item.node == hub])
+        ]
+        if markets and not mandates.recorded:
+            assumptions.add(
+                "No trader's mandate is held: hub trades are not limited to what one allows."
+            )
+        elif markets:
+            traded = {item.node for item in markets}
+            for said in book_names(session, unheld, traded):
+                assumptions.add(said)
 
         settled, cash_out_basis = _cash_out(
             session, money, hubs, days, today, hub_books, assumptions, left_out, fees.memo
@@ -2655,6 +2699,12 @@ def compose(
         )
     with firm_wide_scope():
         paper = paper_hedges(session, inputs, days)
+    if paper and markets and mandates.banded:
+        assumptions.add(
+            "A mandate's hedge band is not held against the plan: the plan deals no paper, "
+            "and the band is judged on the open positions, in Portfolio > Limits."
+        )
+    with firm_wide_scope():
         bounds = _hours_left(
             clock,
             today,
@@ -2694,6 +2744,7 @@ def compose(
         restrictions=tuple(restrictions),
         cash_out=tuple(settled),
         bounds=tuple(bounds),
+        limits=tuple(limits),
     )
     return Composed(
         book=book,
@@ -2785,6 +2836,7 @@ def book_event(session, *, now_utc: datetime):
     from eurogas_nexus.application.market_access import read_access
     from eurogas_nexus.application.position_inputs import ladder_inputs
     from eurogas_nexus.application.whole_book_hedges import paper_hedges
+    from eurogas_nexus.application.whole_book_limits import read_mandates
     from eurogas_nexus.db.models import (
         LngDeliveryObligationRecord,
         MarketEventRecord,
@@ -2867,6 +2919,9 @@ def book_event(session, *, now_utc: datetime):
         # A paper hedge moves no gas, but the plan is set against it: a hedge captured,
         # recorded or retired is a change of the book too.
         paper = paper_hedges(session, inputs, days)
+        # The mandates hold the plan's hub trades: one imported, changed or run out, or a
+        # deal that moves what a delivery month already carries, is a change of the book too.
+        mandates = read_mandates(session, inputs, today).digest_rows(days)
         # A cut-off that passes closes what the plan may still ask for that gas day: the
         # cut-offs passed at the hubs the book has a line at are part of the digest, so the
         # capture after one passes re-plans the book.
@@ -2910,6 +2965,7 @@ def book_event(session, *, now_utc: datetime):
                     *([capacity] if capacity or access else []),
                     *([access] if access else []),
                     *([{"paper": paper}] if paper else []),
+                    *([{"mandates": mandates}] if mandates else []),
                     *([{"passed": passed}] if passed else []),
                 ]
             ),
@@ -3418,6 +3474,7 @@ _CAPPED = {
     "rate": "the facility's daily rate",
     "right": "all the slot's rights send out",
     "hours_left": "the hours left in the gas day",
+    "mandate": "all the mandates allow that month",
 }
 
 

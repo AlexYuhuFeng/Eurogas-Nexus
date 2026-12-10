@@ -341,6 +341,9 @@ class MandateUsage:
     hedge_room_mwh: float | None = None
     var_95_1d: float | None = None
     daily_pnl: float | None = None
+    #: Per ``(hub, "YYYY-MM")``, the net flat-price MWh the size was measured on
+    #: (``trade_room`` reads it).
+    net: dict[tuple[str, str], float] = field(default_factory=dict, repr=False)
 
     @property
     def utilisation(self) -> float | None:
@@ -500,6 +503,7 @@ def mandate_usage(
                 net[(index, month)] -= mwh
                 side[(index, month)] -= mwh
             usage.furthest_month = max(usage.furthest_month, month)
+    usage.net = dict(net)
     if net:
         (hub, month), value = max(net.items(), key=lambda item: abs(item[1]))
         usage.largest_net_mwh, usage.largest_at = value, f"{hub} {_tenor(month)}"
@@ -605,6 +609,43 @@ def _check_hedge_policy(mandate, usage, physical, financial, breach) -> None:
         usage.lowest_hedge_pct, usage.highest_hedge_pct = min(ratios), max(ratios)
     if high is not None and ratios:
         usage.hedge_room_mwh = room
+
+
+def allows_physical(mandate: Mandate, hub: str, day: date, *, today: date) -> bool:
+    """Whether the mandate lets its trader deal physical gas at ``hub`` for delivery on ``day``:
+    in force that gas day, the hub on its list, physical supply an allowed product and the
+    delivery inside its tenor (the rules ``mandate_usage`` holds an open leg to)."""
+
+    if mandate.valid_until is not None and mandate.valid_until < day:
+        return False
+    if not mandate.physical_allowed:
+        return False
+    instruments = {item.casefold() for item in mandate.instruments}
+    if instruments and "physical" not in instruments:
+        return False
+    hubs = {item.upper() for item in mandate.hubs}
+    if hubs and hub.upper() not in hubs:
+        return False
+    if mandate.max_tenor_months is None:
+        return True
+    return day <= _add_months(today, mandate.max_tenor_months + 1) - timedelta(days=1)
+
+
+def trade_room(usage: MandateUsage, hub: str, month: str) -> tuple[float, float]:
+    """The gas the mandate's trader may still buy net, and still sell net, at ``hub`` for
+    delivery in ``month`` (``YYYY-MM``) before the net position there passes
+    ``max_net_mwh_per_month``: ``(most bought, most sold)`` in MWh, ``inf`` on a mandate with
+    no size. A position already over its size may come back, never go further out.
+
+    The hedge band is not part of it: the band is a rule on the paper held against a
+    position, judged on the open legs (``mandate_usage``).
+    """
+
+    limit = usage.mandate.max_net_mwh_per_month
+    if not limit:
+        return float("inf"), float("inf")
+    net = usage.net.get((hub.upper(), month), 0.0)
+    return max(0.0, limit - net), max(0.0, limit + net)
 
 
 def fx_lookup(eur_rates: Mapping[str, float]) -> Callable[[str, str], float | None]:

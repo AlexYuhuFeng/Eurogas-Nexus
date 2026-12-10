@@ -18,6 +18,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, timedelta
 from typing import Any
 
+from eurogas_nexus.application.whole_book_limits import binding
 from eurogas_nexus.optimization.whole_book import (
     CAPACITY,
     Hold,
@@ -160,6 +161,15 @@ def _by_day(composed: Any, plan: Plan, days: Iterable[date], flows: bool) -> lis
     }
     unread = set(getattr(composed, "depth_not_held", ()) or ())
     uncharged = set(composed.flow_charge_not_held)
+    # Per hub and gas day, the side of its trades the mandates leave no more room for.
+    limits = tuple(getattr(book, "limits", ()) or ())
+    full = binding(limits, plan.days) if limits else {}
+    room = {
+        (item.node, side): most
+        for item in limits
+        for side, most in (("buy", item.most_bought_mwh), ("sell", item.most_sold_mwh))
+        if most is not None
+    }
     rows: list[dict[str, Any]] = []
     for day in plan.days:
         if day.day not in wanted:
@@ -185,6 +195,11 @@ def _by_day(composed: Any, plan: Plan, days: Iterable[date], flows: bool) -> lis
                             most,
                             None,
                             "book_volume" if f"{node}:{text}" in unread else "depth",
+                        )
+                        or (
+                            {"code": "mandate", "mwh": round(room[(node, kind)], 3)}
+                            if full.get((node, day.day)) == kind
+                            else None
                         ),
                     )
                 )

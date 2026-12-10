@@ -9393,6 +9393,7 @@
   "wholebook.capped.rate": "设施的日速率",
   "wholebook.capped.right": "窗口的全部外输权",
   "wholebook.capped.hours_left": "该燃气日剩余的小时数",
+  "wholebook.capped.mandate": "交易授权当月允许的全部数量",
   "wholebook.step.flow": "路线输送",
   "wholebook.step.no_flow": "路线不输送",
   "wholebook.proof_next": "在这些输入下没有更优的方案：每个方案均已求得最优解，次优的完整方案（{{name}}）少 {{amount}}。",

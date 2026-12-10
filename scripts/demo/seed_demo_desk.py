@@ -904,8 +904,10 @@ def seed(session, now: datetime, history_days: int = HISTORY_DAYS) -> dict[str, 
             display_name="TTF desk trader",
             book_ids=["demo-nl-ttf"],
             # The continental desk may place its TTF gas at the neighbouring hubs, so a
-            # locational opportunity out of TTF passes the mandate's hub check.
-            hubs=["TTF", "THE", "ZTP", "PEG"],
+            # locational opportunity out of TTF passes the mandate's hub check, and may trade
+            # at CEGH, where the desk holds storage (the whole-book plan trades only where a
+            # mandate in force allows).
+            hubs=["TTF", "THE", "ZTP", "PEG", "CEGH"],
             # Room for the Operations cargo (9.6 GWh sent out over four days, whichever month
             # they fall in) on top of the desk's largest month, so the size stays below watch.
             max_net_mwh_per_month=90_000,

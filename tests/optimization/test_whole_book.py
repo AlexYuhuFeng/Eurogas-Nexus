@@ -21,6 +21,7 @@ from eurogas_nexus.optimization.whole_book import (
     Outflow,
     Restriction,
     Store,
+    TradeLimit,
     hold_costs,
     optimise,
     result_dict,
@@ -1638,4 +1639,130 @@ def test_the_kernel_without_highs_keeps_the_same_bounds(monkeypatch: pytest.Monk
 
 def test_a_book_with_bounds_is_plain_json() -> None:
     book = _book(**_desk(), bounds=(Bound("link", "held-route", D1, 100.0),))
+    json.dumps(result_dict(optimise(book)), allow_nan=False)
+
+
+# -------------------------------------------------------------------------- limits on trades
+
+
+def _needs(per_day: float = 500.0, days: tuple[date, ...] = (D1, D2, D3), **parts) -> Book:
+    """A firm delivery at TTF each gas day that only the hub can cover."""
+
+    return _book(
+        days,
+        outflows=tuple(
+            Outflow(
+                f"delivery-{index}",
+                "obligation",
+                "TTF",
+                day,
+                maximum_mwh=per_day,
+                firm_mwh=per_day,
+                value_per_mwh=30.0,
+                shortfall_cost_per_mwh=15.0,
+            )
+            for index, day in enumerate(days)
+        ),
+        markets=tuple(
+            Market("TTF", day, bid=24.9, ask=25.1 + index, max_buy_mwh=2000.0, max_sell_mwh=2000.0)
+            for index, day in enumerate(days)
+        ),
+        **parts,
+    )
+
+
+def _traded(plan: wb.Plan, side: str) -> list[float]:
+    return [sum(mwh for _node, mwh in getattr(day, side)) for day in plan.days]
+
+
+def test_a_limit_holds_what_is_bought_over_its_gas_days() -> None:
+    free = optimise(_needs()).best
+    assert _traded(free, "buys") == [500.0, 500.0, 500.0]
+
+    held = optimise(_needs(limits=(TradeLimit("TTF", D1, D3, most_bought_mwh=800.0),))).best
+    # The room goes where a MWh is cheapest, and the rest of the delivery goes short.
+    assert _traded(held, "buys") == [500.0, 300.0, 0.0]
+    assert held.short_mwh == 700.0
+    assert held.value == round(free.value - 200 * (30.0 + 15.0 - 26.1) - 500 * (45.0 - 27.1), 2)
+
+
+def test_a_limit_counts_only_its_own_node_and_gas_days() -> None:
+    limits = (TradeLimit("TTF", D2, D3, most_bought_mwh=0.0), TradeLimit("NBP", D1, D3, 0.0, 0.0))
+    plan = optimise(_needs(limits=limits)).best
+    assert _traded(plan, "buys") == [500.0, 0.0, 0.0]
+
+
+def test_a_sale_inside_a_limit_makes_room_to_buy() -> None:
+    spare = (Inflow("supply", "contract", "TTF", D1, maximum_mwh=400.0, minimum_mwh=400.0),)
+    book = _needs(0.0, inflows=spare, limits=(TradeLimit("TTF", D1, D3, 0.0, 0.0),))
+    book = replace(
+        book,
+        outflows=(Outflow("late", "obligation", "TTF", D3, 300.0, 300.0, 30.0, 15.0),),
+    )
+    plan = optimise(book).best
+    # Nothing may be bought or sold net: 300 MWh sold on the first gas day is 300 MWh of
+    # room for the last, and the rest of the supply has no buyer.
+    assert _traded(plan, "sells") == [300.0, 0.0, 0.0]
+    assert _traded(plan, "buys") == [0.0, 0.0, 300.0]
+
+
+def test_a_limit_holds_what_is_sold() -> None:
+    spare = tuple(
+        Inflow(f"supply-{index}", "contract", "TTF", day, maximum_mwh=400.0, minimum_mwh=400.0)
+        for index, day in enumerate((D1, D2, D3))
+    )
+    book = _needs(0.0, inflows=spare, limits=(TradeLimit("TTF", D1, D3, most_sold_mwh=500.0),))
+    plan = optimise(replace(book, outflows=()))
+    assert sum(_traded(plan.best, "sells")) == 500.0
+
+
+def test_no_limit_and_a_limit_out_of_reach_plan_the_same() -> None:
+    wide = (TradeLimit("TTF", D1, D1, 1e9, 1e9), TradeLimit("NBP", D1, D1))
+    plain, held = optimise(_book(**_desk())), optimise(_book(**_desk(), limits=wide))
+    assert [(plan.key, plan.value) for plan in held.plans] == [
+        (plan.key, plan.value) for plan in plain.plans
+    ]
+    assert [plan.days[0].buys for plan in held.plans] == [plan.days[0].buys for plan in plain.plans]
+
+
+def test_a_step_left_out_is_costed_inside_the_limit() -> None:
+    book = _needs(limits=(TradeLimit("TTF", D1, D3, most_bought_mwh=800.0),))
+    (cost,) = hold_costs(book, "trade", [(Hold("buy", "TTF", D1, 0.0),)])
+    # Without the first gas day's purchase its room buys the next days' gas instead.
+    assert cost.cost == round(500 * (45.0 - 25.1) - 200 * (45.0 - 26.1) - 300 * (45.0 - 27.1), 2)
+
+
+def test_the_kernel_without_highs_keeps_the_same_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    books = [
+        _needs(limits=(TradeLimit("TTF", D1, D3, most_bought_mwh=800.0),)),
+        _book(**_desk(), limits=(TradeLimit("NBP", D1, D1, most_sold_mwh=100.0),)),
+        replace(_store_case(), limits=(TradeLimit("TTF", D1, D3, 150.0, 50.0),)),
+    ]
+    expected = [optimise(book) for book in books]
+    monkeypatch.setattr(wb, "_highs", lambda: None)
+    for book, with_highs in zip(books, expected, strict=True):
+        result = optimise(book)
+        assert result.solver == "bounded-circulation/1"
+        assert [(plan.key, plan.value) for plan in result.plans] == [
+            (plan.key, plan.value) for plan in with_highs.plans
+        ]
+
+
+@pytest.mark.parametrize(
+    ("limits", "said"),
+    [
+        ((TradeLimit("TTF", D2, D1),), "ends before it starts"),
+        ((TradeLimit("TTF", D1, D1, most_bought_mwh=-1.0),), "most bought"),
+        ((TradeLimit("TTF", D1, D1, most_sold_mwh=float("nan")),), "most sold"),
+        ((TradeLimit("", D1, D1),), "node cannot be empty"),
+        ((TradeLimit("TTF", D1, D2), TradeLimit("TTF", D2, D3)), "duplicate limit"),
+    ],
+)
+def test_a_limit_that_cannot_be_read_is_refused(limits: tuple, said: str) -> None:
+    with pytest.raises(ValueError, match=said):
+        optimise(_needs(limits=limits))
+
+
+def test_a_book_with_limits_is_plain_json() -> None:
+    book = _needs(limits=(TradeLimit("TTF", D1, D3, most_bought_mwh=800.0),))
     json.dumps(result_dict(optimise(book)), allow_nan=False)
