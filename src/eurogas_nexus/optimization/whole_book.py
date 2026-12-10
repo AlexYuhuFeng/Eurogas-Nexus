@@ -5,8 +5,10 @@ take, a cargo). This run puts the book's physical gas in one network per gas day
 constraint is answered for the whole book at once:
 
 - **inflows**: gas the book receives at a node (a supply contract, a pipeline supply, a
-  cargo's send-out, a purchase). ``minimum_mwh`` is gas that arrives whatever is decided;
-- **outflows**: gas the book delivers (an obligation, a sale). The firm part not delivered
+  cargo's send-out, a purchase, a scheduled storage withdrawal). ``minimum_mwh`` is gas that
+  arrives whatever is decided;
+- **outflows**: gas the book delivers (an obligation, a sale, a scheduled storage
+  injection). The firm part not delivered
   costs its penalty, or, when no penalty is recorded, is served before anything else and
   reported as a shortfall with no money put on it (unknown is not zero);
 - **markets**: a hub the desk can buy and sell at, each side to a stated limit;
@@ -14,7 +16,9 @@ constraint is answered for the whole book at once:
   would have to book;
 - **stores**: storage the book holds, carrying gas from one gas day to the next;
 - **restrictions**: a changed constraint (an outage) as a cap on one inflow, outflow or link
-  for its days. The run applies every restriction and states what each one costs.
+  for its days. One constraint may have several parts (other days at another cap, other
+  targets): the parts share its id. The run applies every restriction and states what each
+  constraint costs.
 
 The result is never one answer (Decision 36): it is the complete plan at each level of new
 commitment, ranked. ``held`` uses only what the book already holds; ``trade`` adds hub
@@ -49,8 +53,8 @@ LEVELS: tuple[tuple[str, frozenset[str]], ...] = (
     ("book", frozenset({CAPACITY})),
     ("trade_and_book", frozenset({MARKET, CAPACITY})),
 )
-INFLOW_KINDS = frozenset({"contract", "pipeline", "lng", "purchase"})
-OUTFLOW_KINDS = frozenset({"obligation", "sale"})
+INFLOW_KINDS = frozenset({"contract", "pipeline", "lng", "purchase", "storage"})
+OUTFLOW_KINDS = frozenset({"obligation", "sale", "storage"})
 RESTRICTION_TARGETS = frozenset({"inflow", "outflow", "link"})
 #: A new commitment has to pay: it is not taken to break even (money per MWh, never reported).
 _COMMITMENT_BIAS = 1e-6
@@ -169,7 +173,11 @@ class Store:
 @dataclass(frozen=True, slots=True)
 class Restriction:
     """A changed constraint: ``target_id`` (an inflow, outflow or link) can carry at most
-    ``maximum_mwh`` a day from ``first_day`` to ``last_day`` inclusive."""
+    ``maximum_mwh`` a day from ``first_day`` to ``last_day`` inclusive.
+
+    Parts of one constraint (an outage that caps a route on some days and a supply on
+    others) carry the same ``restriction_id`` and are costed together.
+    """
 
     restriction_id: str
     target: str
@@ -312,9 +320,10 @@ class Plan:
 
 @dataclass(frozen=True, slots=True)
 class RestrictionCost:
-    """What one restriction costs the best plan: its value with every other restriction in
-    force less its value with this one too. ``costed`` false: beyond the number costed one by
-    one. ``short_mwh`` is the firm gas the restriction leaves undelivered in the best plan."""
+    """What one restriction (every part of it) costs the best plan: its value with every
+    other restriction in force less its value with this one too. ``costed`` false: beyond the
+    number costed one by one. ``short_mwh`` is the firm gas the restriction leaves undelivered
+    in the best plan."""
 
     restriction_id: str
     label: str
@@ -409,9 +418,7 @@ def optimise(book: Book) -> Result:
     best_levers = ordered[0][1]
     best = ordered[0][2]
     costs = []
-    for index, restriction in enumerate(
-        sorted(book.restrictions, key=lambda item: item.restriction_id)
-    ):
+    for index, restriction in enumerate(_constraints(book.restrictions)):
         if index >= MAX_COSTED_RESTRICTIONS:
             costs.append(
                 RestrictionCost(
@@ -502,7 +509,7 @@ class _Run:
         warnings = []
         if any(item.firm_mwh > 0 and item.shortfall_cost_per_mwh is None for item in book.outflows):
             warnings.append("PENALTY_NOT_RECORDED")
-        if len(book.restrictions) > MAX_COSTED_RESTRICTIONS:
+        if len(_constraints(book.restrictions)) > MAX_COSTED_RESTRICTIONS:
             warnings.append("RESTRICTIONS_NOT_ALL_COSTED")
         self.warnings = tuple(warnings)
 
@@ -1225,7 +1232,25 @@ def _validate(book: Book) -> None:
         if item.last_day < item.first_day:
             raise ValueError(f"restriction {item.restriction_id}: ends before it starts")
         number(item.maximum_mwh, f"restriction {item.restriction_id} maximum")
-    unique([item.restriction_id for item in book.restrictions], "restriction")
+    unique(
+        [
+            (item.restriction_id, item.target, item.target_id, item.first_day)
+            for item in book.restrictions
+        ],
+        "restriction part",
+    )
+
+
+def _constraints(restrictions: Sequence[Restriction]) -> list[Restriction]:
+    """One part of each constraint, by id: the part that names it (label, kind)."""
+
+    first: dict[str, Restriction] = {}
+    for item in sorted(
+        restrictions,
+        key=lambda item: (item.restriction_id, item.first_day, item.target, item.target_id),
+    ):
+        first.setdefault(item.restriction_id, item)
+    return list(first.values())
 
 
 def result_dict(result: Result) -> dict[str, Any]:

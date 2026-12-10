@@ -22,6 +22,10 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
 - The whole book is planned as one network; the options are the complete plan at each level of
   new commitment (what the book holds, plus hub trades, plus new capacity, plus both), ranked. A
   firm delivery with no recorded penalty is served first and never priced (2026-12-10).
+- Every changed input of the book (a price, an outage, a contract, a cargo, capacity, a tariff, a
+  line of the gas days) re-plans the whole book for today and tomorrow, once per batch of changes,
+  with no model call. A new plan is kept and the trader told once; nothing is traded or booked
+  (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

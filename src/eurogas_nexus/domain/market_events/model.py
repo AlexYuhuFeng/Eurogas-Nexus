@@ -77,6 +77,9 @@ INPUT_CLASS_OF_EVENT_TYPE: dict[str, str | None] = {
     "capacity.changed": "capacity",
     "contract.changed": "book",
     "cargo.changed": "book",
+    # WB-1: a line of the firm's gas days changed (a deal captured or cancelled, an import,
+    # a schedule line, a re-nomination). The payload is a digest; no opportunity stores it.
+    "book.changed": "book",
     "mark.changed": "marks",
     "assumption.changed": "assumptions",
     "limit.changed": "limits",
@@ -96,6 +99,7 @@ _PRIORITY = {
     "outage.published": 0,
     "contract.changed": 1,
     "cargo.changed": 1,
+    "book.changed": 1,
     "limit.changed": 1,
     "mark.changed": 1,
     "price.updated": 2,

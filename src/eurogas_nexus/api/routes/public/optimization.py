@@ -1175,6 +1175,8 @@ def get_optimization_run(run_id: str) -> dict:
 
         with get_session_factory()() as session:
             run = _get(session, run_id)
+            if run is not None and not _whole_book_run_visible(session, run):
+                run = None
     except _sqlalchemy_error_type() as exc:
         raise _db_unavailable(exc) from exc
     if run is None:
@@ -1194,6 +1196,21 @@ def get_optimization_run(run_id: str) -> dict:
             "warnings": [],
         },
     }
+
+
+def _whole_book_run_visible(session, run) -> bool:
+    """A whole-book run (WB-1) holds the lines of every book in it: it is read only by a
+    caller who may see each of those books (anyone else gets "not found")."""
+
+    if run.optimization_type != "whole_book":
+        return True
+    from eurogas_nexus.security.portfolio_scope import visible_book_ids
+
+    visible = visible_book_ids(session)
+    if visible is None:
+        return True
+    books = set((run.input_snapshot or {}).get("books") or [])
+    return bool(books) and books <= visible
 
 
 def _reject_runtime_decision(decision_context: str, endpoint: str) -> None:

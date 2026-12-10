@@ -432,6 +432,43 @@ def test_a_break_even_commitment_is_not_taken() -> None:
     assert result.best.actions == ()
 
 
+def test_the_parts_of_one_constraint_share_its_id_and_are_costed_together() -> None:
+    days = (D1, D2)
+    desk = {
+        key: tuple(replace(item, day=day) for day in days for item in items)
+        for key, items in _desk().items()
+    }
+    # One outage: the held route is down to 160 on the first day and shut on the second.
+    parts = (
+        Restriction("umm-1", "link", "held-route", D1, D1, maximum_mwh=160.0, label="BBL"),
+        Restriction("umm-1", "link", "held-route", D2, D2, maximum_mwh=0.0, label="BBL"),
+    )
+    result = optimise(_book(days, restrictions=parts, **desk))
+    clear = optimise(_book(days, **desk))
+
+    held = _plans(result)["held"]
+    assert [day.flows for day in held.days] == [(("held-route", 160.0),), ()]
+    (cost,) = result.restrictions
+    assert (cost.restriction_id, cost.label, cost.costed) == ("umm-1", "BBL", True)
+    assert cost.cost == round(clear.best.value - result.best.value, 2)
+    assert "RESTRICTIONS_NOT_ALL_COSTED" not in result.warnings
+
+    with pytest.raises(ValueError, match="duplicate restriction part"):
+        optimise(_book(days, restrictions=(parts[0], parts[0]), **desk))
+
+
+def test_scheduled_storage_moves_are_lines_like_any_other() -> None:
+    result = optimise(
+        _book(
+            inflows=(Inflow("withdrawal", "storage", "TTF", D1, 300.0, minimum_mwh=300.0),),
+            outflows=(Outflow("injection", "storage", "TTF", D1, 300.0, firm_mwh=300.0),),
+        )
+    )
+
+    assert result.best.days[0].deliveries == (("injection", 300.0),)
+    assert result.best.short_mwh == 0.0
+
+
 def test_only_the_first_restrictions_are_costed_and_the_rest_are_named() -> None:
     desk = _desk()
     restrictions = tuple(

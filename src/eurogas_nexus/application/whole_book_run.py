@@ -1,0 +1,1324 @@
+"""The whole book re-planned when a constraint changes (WB-1).
+
+Reads what the firm holds today and tomorrow (the gas days the desk nominates and can trade
+as single days) into one run of ``optimization/whole_book.py`` and keeps the result:
+
+* every line of the gas days (``application/gas_day``: contracts, trades, cargo send-out,
+  scheduled offtake and storage moves, every book) as gas in or gas out at its hub, at the
+  quantity the line states. A contract's outage cap is not applied to the line: the line
+  enters at its contract quantity and the outage is a restriction on it, so the run states
+  what the outage costs;
+* firm deliveries and pipeline supplies recorded for a book (``lng_delivery_obligations``,
+  ``pipeline_supplies``, with their curtailed days), unless a contract line already carries
+  them;
+* a market at each hub of the book on each gas day: the bid and the ask of the valuation
+  snapshot (the gas day's price, else the month's, said so), tradable to the depth the quote
+  holds, else to the book's own volume that day (an assumption, named);
+* routes on capacity the firm holds (``route_candidates`` with booked capacity) at what
+  flowing costs a holder, and daily capacity that would have to be booked between the book's
+  hubs at the public tariff (``application/route_tariff_cost``);
+* outages (REMIT) at a contract's source, at a pipeline supply and at a point of a route,
+  each as a restriction.
+
+A scheduled import and export that pair up on a held route are the plan the run replaces: they
+are left out of the fixed lines and the run sets the route's flow itself.
+
+Money is in EUR. A line whose price is not known in EUR (an index price, a prompt trade, a
+scheduled offtake) is taken as scheduled and named, never priced (AGENTS rule 19).
+
+The outbox consumer ``whole_book`` re-runs the book once per batch of changed inputs: an
+outage, a contract, a cargo, capacity, a tariff, an assumption, a price, or the book's own
+lines (``book.changed``, published by the event capture when any line of the horizon
+differs, so a captured or cancelled deal, an import or a re-nomination is a trigger too). A
+run row is kept (``optimization_runs``, type ``whole_book``) when the best plan or the
+constraints in force changed; the trader is told then, once per plan, and not again within
+:data:`COOLDOWN` when only prices moved. No model is called anywhere on this path.
+
+Nothing is traded, booked or nominated (AGENTS rule 8): every step of a plan is a person's.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import time as _time
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+from uuid import uuid4
+
+from eurogas_nexus.optimization.whole_book import (
+    Book,
+    Inflow,
+    Link,
+    Market,
+    NotSolved,
+    Outflow,
+    Plan,
+    Restriction,
+    Result,
+    optimise,
+    result_dict,
+)
+
+CONSUMER_NAME = "whole_book"
+OPTIMIZATION_TYPE = "whole_book"
+CURRENCY = "EUR"
+#: Today's gas day and tomorrow's: the days with a price of their own (within-day, day-ahead)
+#: and a schedule. Further days have neither yet, so a plan for them would sell or buy
+#: against lines that are not scheduled.
+HORIZON_DAYS = 2
+#: A plan that changed only because prices moved is not told again within this.
+COOLDOWN = timedelta(minutes=30)
+
+PRICE_EVENTS = frozenset({"price.updated", "fx.updated"})
+ACCEPTED = PRICE_EVENTS | frozenset(
+    {
+        "outage.published",
+        "contract.changed",
+        "cargo.changed",
+        "book.changed",
+        "capacity.changed",
+        "tariff.changed",
+        "assumption.changed",
+    }
+)
+
+BOOK_EVENT_SOURCE = "desk-book"
+BOOK_EVENT_SUBJECT = "book:gas-days"
+
+_IN, _OUT = "in", "out"
+#: Schedule lines that are a flow over a route, not gas entering or leaving the book.
+_ROUTE_KINDS = {"import": _IN, "export": _OUT}
+_INFLOW_KIND = {
+    "supply": "contract",
+    "upstream": "contract",
+    "purchase": "purchase",
+    "storage_withdrawal": "storage",
+    "import": "pipeline",
+}
+_OUTFLOW_KIND = {
+    "sale": "sale",
+    "storage_injection": "storage",
+    "customer_offtake": "obligation",
+    "export": "obligation",
+}
+_PAIRED = 1.0  # MWh: an import and an export this close are one scheduled route flow
+
+
+def _aware(value: datetime | None) -> datetime:
+    if value is None:
+        return datetime.now(UTC)
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def _digest(document: Any) -> str:
+    text = json.dumps(document, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(text.encode()).hexdigest()[:24]
+
+
+# ------------------------------------------------------------------------------ the book read
+
+
+@dataclass
+class Composed:
+    """One run's input and what was said about it."""
+
+    book: Book
+    today: date
+    #: Book ids with a line in the run (who may read the stored run).
+    books: tuple[str, ...] = ()
+    #: What the run assumed where the store holds no figure.
+    assumptions: list[str] = field(default_factory=list)
+    #: What the book holds that this run does not plan, and why.
+    left_out: list[str] = field(default_factory=list)
+    #: Scheduled route flows the run sets itself: ``{"route", "day", "mwh"}``.
+    replaced: list[dict[str, Any]] = field(default_factory=list)
+    #: Per restriction id: where the constraint was read.
+    restriction_sources: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: Per market ``hub:day``: the price basis (``gas day`` or ``month``).
+    market_basis: dict[str, str] = field(default_factory=dict)
+    #: Held routes (link ids) with no flow charge held for every point.
+    flow_charge_not_held: tuple[str, ...] = ()
+    reader: Any = None
+
+    @property
+    def empty(self) -> bool:
+        return not self.book.inflows and not self.book.outflows
+
+
+class _Notes:
+    """Sentences said once each, in the order first said."""
+
+    def __init__(self) -> None:
+        self._seen: dict[str, None] = {}
+
+    def add(self, text: str) -> None:
+        self._seen.setdefault(text, None)
+
+    def items(self) -> list[str]:
+        return list(self._seen)
+
+
+def _lines(view, days: Iterable[date]):
+    """Every desk line of the horizon: ``(day, line)``, another owner's gas left out."""
+
+    for day in days:
+        for hub in sorted(view.balances.get(day, {})):
+            for line in view.balances[day][hub].lines:
+                if line.owner or line.mwh <= 0:
+                    continue
+                yield day, line
+
+
+def _leg_prices(inputs) -> dict[str, list]:
+    legs: dict[str, list] = defaultdict(list)
+    for leg in inputs.legs:
+        if leg.from_cargo or not leg.reference:
+            continue
+        trade = leg.kind == "financial" or leg.source in {"trade", "capture"}
+        legs[f"{'trade' if trade else 'contract'}:{leg.reference}"].append(leg)
+    return legs
+
+
+class _Money:
+    """Prices and FX of one run, read from the valuation snapshot."""
+
+    def __init__(self, reader) -> None:
+        from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
+
+        self._reader = reader
+        self._period = DeliveryPeriod
+        self._rates: dict[tuple[str, date], float | None] = {}
+
+    def rate(self, currency: str, day: date) -> float | None:
+        """EUR per one unit of ``currency`` for the gas day, or ``None`` when not held."""
+
+        currency = (currency or "").upper()
+        if currency == CURRENCY:
+            return 1.0
+        key = (currency, day)
+        if key not in self._rates:
+            item = self._reader.fx(currency, CURRENCY, self._period.gas_day(day))
+            self._rates[key] = None if item.value is None else float(item.value)
+        return self._rates[key]
+
+    def quote(self, hub: str, day: date, side: str) -> tuple[float | None, float | None, str]:
+        """``(EUR per MWh, depth in MWh, basis)`` of one side at a hub for a gas day."""
+
+        item = self._reader.price(hub, self._period.gas_day(day), side)
+        basis = "gas day"
+        if item.value is None:
+            item = self._reader.price(hub, self._period.month(day.year, day.month), side)
+            basis = "month"
+        if item.value is None or not item.currency:
+            return None, None, basis
+        rate = self.rate(item.currency, day)
+        if rate is None:
+            return None, None, basis
+        depth = (item.detail or {}).get("depth_mwh")
+        return (
+            float(item.value) * rate,
+            float(depth) if isinstance(depth, int | float) and depth > 0 else None,
+            basis,
+        )
+
+    def line_price(self, legs: list, hub: str, day: date) -> tuple[float | None, str]:
+        """A contract's or trade's price in EUR per MWh on the day, or why there is none."""
+
+        from eurogas_nexus.domain.ontology.markets import quote_currency
+
+        leg = next((item for item in legs if item.first_gas_day <= day <= item.last_gas_day), None)
+        if leg is None:
+            return None, "no price recorded"
+        if leg.index_hub:
+            return None, f"priced at the {leg.index_hub} index"
+        if leg.price_native is not None and leg.price_currency:
+            amount, currency = float(leg.price_native), leg.price_currency
+        elif leg.price is not None:
+            amount, currency = float(leg.price), quote_currency(leg.hub or hub)
+        else:
+            return None, "no price recorded"
+        rate = self.rate(currency, day)
+        if rate is None:
+            return None, f"no {currency}/{CURRENCY} rate held"
+        return amount * rate, ""
+
+
+def _outage_cut(row: Mapping[str, Any], day: date) -> float:
+    """The share of an asset an outage takes off for one gas day (0 when none)."""
+
+    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+
+    technical, unavailable = row.get("technical_capacity"), row.get("unavailable_capacity")
+    if not technical or unavailable is None:
+        return 0.0
+    start_of_day = gas_day_start_for_date(day)
+    end_of_day = gas_day_start_for_date(day + timedelta(days=1))
+
+    def moment(value, default):
+        if value is None:
+            return default
+        if not isinstance(value, datetime):
+            value = datetime.fromisoformat(str(value))
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+    start = moment(row.get("start_utc"), start_of_day)
+    end = moment(row.get("end_utc"), end_of_day)
+    overlap = (min(end, end_of_day) - max(start, start_of_day)).total_seconds()
+    if overlap <= 0:
+        return 0.0
+    share = min(max(float(unavailable) / float(technical), 0.0), 1.0)
+    return share * overlap / (end_of_day - start_of_day).total_seconds()
+
+
+def _point_index() -> dict[str, tuple[str, str]]:
+    """Reference network points by key: ``(EIC, name key)``."""
+
+    from eurogas_nexus.reference_data.network_bundle import load_bundle
+    from eurogas_nexus.reference_data.outage_aliases import name_key
+
+    return {
+        str(node["point_key"]): (str(node.get("eic") or ""), name_key(node.get("name")))
+        for node in load_bundle().get("nodes", [])
+        if node.get("point_key")
+    }
+
+
+def _route_outages(
+    link_id: str,
+    capacity: Mapping[date, float],
+    points: Iterable[tuple[str, str]],
+    outages: Iterable[Mapping[str, Any]],
+    sources: dict[str, dict[str, Any]],
+) -> list[Restriction]:
+    """An outage at a point of the route (its EIC, or its exact name) caps the route."""
+
+    from eurogas_nexus.reference_data.outage_aliases import name_key
+
+    eics = {eic for eic, _name in points if eic}
+    names = {name for _eic, name in points if name}
+    found: list[Restriction] = []
+    for row in outages:
+        if not (
+            str(row.get("facility_id") or "") in eics
+            or name_key(str(row.get("facility_name") or "")) in names
+        ):
+            continue
+        for day, held in sorted(capacity.items()):
+            cut = _outage_cut(row, day)
+            if cut <= 0 or held <= 0:
+                continue
+            restriction_id = f"outage:{row.get('event_id')}"
+            found.append(
+                Restriction(
+                    restriction_id=restriction_id,
+                    target="link",
+                    target_id=link_id,
+                    first_day=day,
+                    last_day=day,
+                    maximum_mwh=round(held * (1.0 - cut), 3),
+                    kind="outage",
+                    label=str(row.get("facility_name") or ""),
+                    reference=str(row.get("source_reference") or ""),
+                )
+            )
+            sources.setdefault(restriction_id, _outage_source(row))
+    return found
+
+
+def _outage_source(row: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "source": str(row.get("source_system") or "REMIT"),
+        "message_id": str(row.get("event_id")),
+        "version": row.get("version"),
+        "asset": str(row.get("facility_name") or ""),
+        "reference": str(row.get("source_reference") or ""),
+    }
+
+
+def compose(
+    session,
+    *,
+    now: datetime,
+    demo_desk: bool | None = None,
+    horizon_days: int = HORIZON_DAYS,
+) -> Composed:
+    """Read the firm's whole book over the horizon into one run's input."""
+
+    from eurogas_nexus.application.caller import firm_caller
+    from eurogas_nexus.application.gas_day import active_outages, gas_day_view
+    from eurogas_nexus.application.opportunity_reads import held_capacity
+    from eurogas_nexus.application.pipeline_outages import effective, links
+    from eurogas_nexus.application.position_inputs import ladder_inputs
+    from eurogas_nexus.application.route_tariff_cost import (
+        load_route_capacity,
+        marginal_route_cost,
+        tariff_rows,
+    )
+    from eurogas_nexus.application.valuation_snapshot import open_valuation_snapshot
+    from eurogas_nexus.db.models import LngDeliveryObligationRecord, PipelineSupplyRecord
+    from eurogas_nexus.domain.market.fx_forward import Delivery
+    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_nexus.reference_data.outage_aliases import name_key
+    from eurogas_nexus.security.portfolio_scope import firm_wide_scope
+
+    moment = _aware(now)
+    assumptions, left_out = _Notes(), _Notes()
+    sources: dict[str, dict[str, Any]] = {}
+    inflows: list[Inflow] = []
+    outflows: list[Outflow] = []
+    restrictions: list[Restriction] = []
+    replaced: list[dict[str, Any]] = []
+    books: set[str] = set()
+    uncharged: list[str] = []
+    with firm_wide_scope():
+        caller = firm_caller(session=session)
+        today = date.fromisoformat(gas_day_label(moment))
+        days = [today + timedelta(days=offset) for offset in range(horizon_days)]
+        inputs = ladder_inputs(caller, today, today, days[-1], now=moment, prices=False)
+        view = gas_day_view(session, caller, now=moment, inputs=inputs, days=days, all_books=True)
+        reader = open_valuation_snapshot(
+            session, caller=caller, as_of_utc=moment, demo_desk=demo_desk
+        )
+        money = _Money(reader)
+        legs = _leg_prices(inputs)
+        outages = active_outages(session, caller, moment, days)
+        held_routes = held_capacity(session, [])
+
+        # ---- the gas days' lines: one fixed inflow or outflow per line and day
+        merged: dict[tuple[date, str, str, str], dict[str, Any]] = {}
+        for day, line in _lines(view, days):
+            entry = merged.setdefault(
+                (day, line.ref, line.hub, line.direction),
+                {"line": line, "mwh": 0.0, "taken": 0.0, "worst": None},
+            )
+            entry["mwh"] += float(line.mwh)
+            for item in line.adjustments:
+                if item.kind == "outage" and item.mwh > 0:
+                    entry["taken"] += float(item.mwh)
+                    entry["worst"] = item
+        # A scheduled import and export that pair up on a held route are that route's flow.
+        dropped: set[tuple[date, str, str, str]] = set()
+        for route in held_routes:
+            for day in days:
+                exports = [
+                    key
+                    for key, entry in merged.items()
+                    if key[0] == day
+                    and key[2] == route["from_hub"]
+                    and key[3] == _OUT
+                    and entry["line"].kind == "export"
+                    and key not in dropped
+                ]
+                imports = [
+                    key
+                    for key, entry in merged.items()
+                    if key[0] == day
+                    and key[2] == route["to_hub"]
+                    and key[3] == _IN
+                    and entry["line"].kind == "import"
+                    and key not in dropped
+                ]
+                sent = sum(merged[key]["mwh"] for key in exports)
+                received = sum(merged[key]["mwh"] for key in imports)
+                if exports and imports and abs(sent - received) <= _PAIRED:
+                    dropped.update(exports)
+                    dropped.update(imports)
+                    replaced.append(
+                        {
+                            "route": route["route_id"],
+                            "label": route["route_name"],
+                            "day": day.isoformat(),
+                            "mwh": round(sent, 3),
+                        }
+                    )
+        used: set[tuple[str, date]] = set()
+        contract_refs: set[str] = set()
+        for (day, ref, hub, direction), entry in sorted(
+            merged.items(), key=lambda item: (item[0][0], item[0][1], item[0][2], item[0][3])
+        ):
+            if (day, ref, hub, direction) in dropped:
+                continue
+            line = entry["line"]
+            if line.kind in _ROUTE_KINDS:
+                left_out.add(
+                    f"{line.label}: a scheduled {line.kind} with no matching flow on a held "
+                    "route; kept as scheduled"
+                )
+            identity = ref if (ref, day) not in used else f"{ref}@{hub}:{direction}"
+            used.add((identity, day))
+            contract_refs.add(ref)
+            if line.book_id:
+                books.add(line.book_id)
+            price, why = (
+                money.line_price(legs[ref], hub, day)
+                if ref in legs
+                else (None, "no price recorded")
+            )
+            if price is None:
+                left_out.add(f"{line.label or ref}: not priced ({why}); taken as scheduled")
+            quantity = round(entry["mwh"] + entry["taken"], 3)
+            if direction == _IN:
+                inflows.append(
+                    Inflow(
+                        inflow_id=identity,
+                        kind=(
+                            "lng"
+                            if ref.startswith("lng:")
+                            else _INFLOW_KIND.get(line.kind, "contract")
+                        ),
+                        node=hub,
+                        day=day,
+                        maximum_mwh=quantity,
+                        minimum_mwh=quantity,
+                        cost_per_mwh=round(price, 6) if price is not None else 0.0,
+                        priced=price is not None,
+                        label=line.label or ref,
+                        book_id=line.book_id or "",
+                    )
+                )
+                worst = entry["worst"]
+                if worst is not None and entry["taken"] > 0:
+                    restriction_id = f"outage:{worst.ref}"
+                    restrictions.append(
+                        Restriction(
+                            restriction_id=restriction_id,
+                            target="inflow",
+                            target_id=identity,
+                            first_day=day,
+                            last_day=day,
+                            maximum_mwh=round(entry["mwh"], 3),
+                            kind="outage",
+                            label=worst.label,
+                            reference=worst.source_reference or "",
+                        )
+                    )
+                    sources.setdefault(
+                        restriction_id,
+                        {
+                            "source": worst.source,
+                            "message_id": worst.ref,
+                            "version": worst.version,
+                            "asset": worst.label,
+                            "reference": worst.source_reference or "",
+                        },
+                    )
+            else:
+                outflows.append(
+                    Outflow(
+                        outflow_id=identity,
+                        kind=_OUTFLOW_KIND.get(line.kind, "obligation"),
+                        node=hub,
+                        day=day,
+                        maximum_mwh=quantity,
+                        firm_mwh=quantity,
+                        value_per_mwh=round(price, 6) if price is not None else 0.0,
+                        priced=price is not None,
+                        label=line.label or ref,
+                        book_id=line.book_id or "",
+                    )
+                )
+
+        # ---- firm deliveries and pipeline supplies recorded for a book
+        for row in (
+            session.query(LngDeliveryObligationRecord)
+            .filter(
+                LngDeliveryObligationRecord.first_gas_day <= days[-1],
+                LngDeliveryObligationRecord.last_gas_day >= days[0],
+            )
+            .order_by(LngDeliveryObligationRecord.obligation_id)
+        ):
+            if row.contract_id and f"contract:{row.contract_id}" in contract_refs:
+                continue
+            if not row.hub or not row.mwh_per_day or row.mwh_per_day <= 0:
+                continue
+            books.add(row.book_id)
+            label = f"Delivery to {row.counterparty}" if row.counterparty else row.obligation_id
+            for day in days:
+                if not row.first_gas_day <= day <= row.last_gas_day:
+                    continue
+                quantity = float(row.mwh_per_day)
+                outflows.append(
+                    Outflow(
+                        outflow_id=f"obligation:{row.obligation_id}",
+                        kind="obligation",
+                        node=row.hub,
+                        day=day,
+                        maximum_mwh=quantity,
+                        firm_mwh=quantity if row.firm else 0.0,
+                        shortfall_cost_per_mwh=(
+                            None if row.penalty_eur_mwh is None else float(row.penalty_eur_mwh)
+                        ),
+                        priced=False,
+                        label=label,
+                        book_id=row.book_id,
+                    )
+                )
+            left_out.add(f"{label}: no price recorded for the delivery; its firm part is planned")
+        supplies = [
+            row
+            for row in session.query(PipelineSupplyRecord)
+            .filter(
+                PipelineSupplyRecord.first_gas_day <= days[-1],
+                PipelineSupplyRecord.last_gas_day >= days[0],
+            )
+            .order_by(PipelineSupplyRecord.supply_id)
+            if not (row.contract_id and f"contract:{row.contract_id}" in contract_refs)
+            and row.hub
+            and row.mwh_per_day
+            and row.mwh_per_day > 0
+        ]
+        held_links = links(session, [row.supply_id for row in supplies]) if supplies else {}
+        for row in supplies:
+            books.add(row.book_id)
+            identity = f"supply:{row.supply_id}"
+            state = effective(row, held_links.get(row.supply_id, []))
+            curtailed = dict(state.curtailed)
+            asset = next(
+                (
+                    str(item.get("asset_name"))
+                    for item in row.depends_on or []
+                    if isinstance(item, Mapping) and item.get("asset_name")
+                ),
+                row.label,
+            )
+            if row.cost_eur_mwh is None:
+                left_out.add(f"{row.label}: no cost recorded; taken as scheduled")
+            for day in days:
+                if not row.first_gas_day <= day <= row.last_gas_day:
+                    continue
+                quantity = float(row.mwh_per_day)
+                inflows.append(
+                    Inflow(
+                        inflow_id=identity,
+                        kind="pipeline",
+                        node=row.hub,
+                        day=day,
+                        maximum_mwh=quantity,
+                        minimum_mwh=quantity,
+                        cost_per_mwh=float(row.cost_eur_mwh or 0.0),
+                        priced=row.cost_eur_mwh is not None,
+                        label=row.label,
+                        book_id=row.book_id,
+                    )
+                )
+                cut = float(curtailed.get(day, 0.0))
+                if cut <= 0:
+                    continue
+                said = state.by_day.get(day.isoformat(), "")
+                message = said.split()[1] if said.startswith("REMIT ") else ""
+                restriction_id = f"outage:{message}" if message else f"curtailment:{row.supply_id}"
+                restrictions.append(
+                    Restriction(
+                        restriction_id=restriction_id,
+                        target="inflow",
+                        target_id=identity,
+                        first_day=day,
+                        last_day=day,
+                        maximum_mwh=round(max(quantity - cut, 0.0), 3),
+                        kind="outage" if message else "curtailment",
+                        label=asset,
+                        reference=said,
+                    )
+                )
+                sources.setdefault(
+                    restriction_id,
+                    {
+                        "source": "REMIT" if message else "entered by hand",
+                        "message_id": message,
+                        "asset": asset,
+                        "reference": said,
+                    },
+                )
+
+        # ---- what the book could trade and move
+        volume: dict[date, float] = {}
+        for day in days:
+            received = sum(item.maximum_mwh for item in inflows if item.day == day)
+            delivered = sum(item.maximum_mwh for item in outflows if item.day == day)
+            volume[day] = round(max(received, delivered), 3)
+        hubs = (
+            sorted(
+                {item.node for item in inflows}
+                | {item.node for item in outflows}
+                | {route[end] for route in held_routes for end in ("from_hub", "to_hub")}
+            )
+            if inflows or outflows
+            else []
+        )
+        markets: list[Market] = []
+        basis: dict[str, str] = {}
+        first_ask: dict[str, float] = {}
+        for hub in hubs:
+            for day in days:
+                bid, bid_depth, bid_basis = money.quote(hub, day, "bid")
+                ask, ask_depth, ask_basis = money.quote(hub, day, "ask")
+                if bid is None or ask is None:
+                    left_out.add(f"{hub} {day.isoformat()}: no bid and ask held; no trade planned")
+                    continue
+                if bid > ask:
+                    left_out.add(f"{hub} {day.isoformat()}: bid above ask; no trade planned")
+                    continue
+                if bid_depth is None or ask_depth is None:
+                    assumptions.add(
+                        "Where a quote holds no depth, a hub trade is planned up to the book's "
+                        "own volume that gas day."
+                    )
+                if "month" in (bid_basis, ask_basis):
+                    assumptions.add(
+                        "A gas day with no price of its own is planned at the month's price."
+                    )
+                basis[f"{hub}:{day.isoformat()}"] = (
+                    "month" if "month" in (bid_basis, ask_basis) else "gas day"
+                )
+                first_ask.setdefault(hub, ask)
+                markets.append(
+                    Market(
+                        node=hub,
+                        day=day,
+                        bid=round(bid, 6),
+                        ask=round(ask, 6),
+                        max_buy_mwh=ask_depth if ask_depth is not None else volume[day],
+                        max_sell_mwh=bid_depth if bid_depth is not None else volume[day],
+                        label=hub,
+                    )
+                )
+
+        route_links: list[Link] = []
+        if hubs:
+            rows: dict[str, list] = {}
+
+            def rows_for(product: str):
+                if product not in rows:
+                    rows[product] = tariff_rows(session, product=product)
+                return rows[product]
+
+            bookings, orders = load_route_capacity(as_of=moment)
+            delivery = Delivery(first=days[0], last=days[0], kind="day_ahead", label="DA")
+            gbp = money.rate("GBP", days[0])
+            fx = {"GBP": gbp} if gbp else None
+            points = _point_index()
+            costs: dict[tuple[str, str], Any] = {}
+
+            def cost(source: str, target: str):
+                if (source, target) not in costs:
+                    try:
+                        costs[(source, target)] = marginal_route_cost(
+                            source,
+                            target,
+                            delivery,
+                            rows_for,
+                            fx=fx,
+                            reporting_currency=CURRENCY,
+                            bookings=bookings,
+                            orders=orders,
+                            gas_price=first_ask.get(source),
+                        )
+                    except (KeyError, ValueError):
+                        costs[(source, target)] = None
+                return costs[(source, target)]
+
+            for route in held_routes:
+                found = cost(route["from_hub"], route["to_hub"])
+                link_id = f"route:{route['route_id']}"
+                if found is None or found.flow_not_held:
+                    uncharged.append(link_id)
+                    assumptions.add(
+                        f"{route['route_name']}: no flow charge is held for every point; "
+                        "flowing on the held capacity is planned at what is held."
+                    )
+                capacity = float(route["capacity_mwh_per_day"])
+                for day in days:
+                    route_links.append(
+                        Link(
+                            link_id=link_id,
+                            source=route["from_hub"],
+                            target=route["to_hub"],
+                            day=day,
+                            capacity_mwh=capacity,
+                            cost_per_mwh=round(float(found.holder), 6)
+                            if found is not None
+                            else 0.0,
+                            level="held",
+                            label=route["route_name"],
+                        )
+                    )
+                restrictions.extend(
+                    _route_outages(
+                        link_id,
+                        dict.fromkeys(days, capacity),
+                        [points.get(key, ("", "")) for key in route["via_points"]],
+                        outages,
+                        sources,
+                    )
+                )
+            for source in hubs:
+                for target in hubs:
+                    if source == target:
+                        continue
+                    found = cost(source, target)
+                    chosen = None if found is None else found.choice.chosen
+                    if (
+                        found is None
+                        or found.total is None
+                        or chosen is None
+                        or not chosen.complete
+                        or chosen.currency != CURRENCY
+                    ):
+                        left_out.add(
+                            f"{source} to {target}: no complete tariff route in {CURRENCY}; "
+                            "new capacity not offered"
+                        )
+                        continue
+                    link_id = f"capacity:{source}>{target}"
+                    label = f"{source} to {target} daily capacity"
+                    for day in days:
+                        if volume[day] <= 0:
+                            continue
+                        route_links.append(
+                            Link(
+                                link_id=link_id,
+                                source=source,
+                                target=target,
+                                day=day,
+                                capacity_mwh=volume[day],
+                                cost_per_mwh=round(float(found.total), 6),
+                                level="capacity",
+                                label=label,
+                            )
+                        )
+                    restrictions.extend(
+                        _route_outages(
+                            link_id,
+                            {day: volume[day] for day in days if volume[day] > 0},
+                            [("", name_key(leg.point_name)) for leg in chosen.legs],
+                            outages,
+                            sources,
+                        )
+                    )
+            if any(item.level == "capacity" for item in route_links):
+                assumptions.add(
+                    "New daily capacity is priced at the public tariff of the first gas day and "
+                    "offered up to the book's own volume that gas day; what the operator still "
+                    "has on offer is not read."
+                )
+    left_out.add(
+        "Storage the book holds: only its scheduled injections and withdrawals are planned."
+    )
+    left_out.add(
+        "A contract's daily flexibility and the cost of ending a contract are not planned."
+    )
+    left_out.add("Financial hedges are not re-aligned to the plan.")
+    book = Book(
+        currency=CURRENCY,
+        days=tuple(days),
+        inflows=tuple(inflows),
+        outflows=tuple(outflows),
+        markets=tuple(markets),
+        links=tuple(route_links),
+        restrictions=tuple(restrictions),
+    )
+    return Composed(
+        book=book,
+        today=today,
+        books=tuple(sorted(books)),
+        assumptions=assumptions.items(),
+        left_out=left_out.items(),
+        replaced=replaced,
+        restriction_sources=sources,
+        market_basis=basis,
+        flow_charge_not_held=tuple(uncharged),
+        reader=reader,
+    )
+
+
+def book_dict(book: Book) -> dict[str, Any]:
+    """The run's input as plain JSON values."""
+
+    def plain(value: Any) -> Any:
+        if isinstance(value, date):
+            return value.isoformat()
+        if isinstance(value, tuple | list):
+            return [plain(item) for item in value]
+        if hasattr(value, "__dataclass_fields__"):
+            return {name: plain(getattr(value, name)) for name in value.__dataclass_fields__}
+        return value
+
+    return plain(book)
+
+
+# ------------------------------------------------------------------- the book's own changes
+
+
+def book_event(session, *, now_utc: datetime):
+    """The ``book.changed`` event of the firm's lines over the horizon.
+
+    The payload is a digest of every line (day, reference, hub, direction, quantity) and of
+    the recorded deliveries and pipeline supplies: any writer that changes one (a captured or
+    cancelled deal, an import, a schedule line, a re-nomination) changes the digest, and the
+    outbox publishes a revision. No quantity or price leaves the desk's own tables.
+
+    ``None`` while the book has never held a line: an empty book is not news.
+    """
+
+    from eurogas_nexus.application.caller import firm_caller
+    from eurogas_nexus.application.gas_day import gas_day_view
+    from eurogas_nexus.application.position_inputs import ladder_inputs
+    from eurogas_nexus.db.models import (
+        LngDeliveryObligationRecord,
+        MarketEventRecord,
+        PipelineSupplyRecord,
+    )
+    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_nexus.domain.market_events import MarketEvent
+    from eurogas_nexus.security.portfolio_scope import firm_wide_scope
+
+    moment = _aware(now_utc)
+    with firm_wide_scope():
+        caller = firm_caller(session=session)
+        today = date.fromisoformat(gas_day_label(moment))
+        days = [today + timedelta(days=offset) for offset in range(HORIZON_DAYS)]
+        inputs = ladder_inputs(caller, today, today, days[-1], now=moment, prices=False)
+        view = gas_day_view(session, caller, now=moment, inputs=inputs, days=days, all_books=True)
+        lines = sorted(
+            (
+                day.isoformat(),
+                line.ref,
+                line.hub,
+                line.direction,
+                line.kind,
+                round(float(line.mwh), 3),
+                line.book_id or "",
+            )
+            for day, line in _lines(view, days)
+        )
+        deliveries = sorted(
+            (
+                row.obligation_id,
+                row.hub,
+                str(row.first_gas_day),
+                str(row.last_gas_day),
+                float(row.mwh_per_day or 0.0),
+                bool(row.firm),
+                row.penalty_eur_mwh,
+            )
+            for row in session.query(LngDeliveryObligationRecord).filter(
+                LngDeliveryObligationRecord.first_gas_day <= days[-1],
+                LngDeliveryObligationRecord.last_gas_day >= days[0],
+            )
+        )
+        supplies = sorted(
+            (
+                row.supply_id,
+                row.hub,
+                str(row.first_gas_day),
+                str(row.last_gas_day),
+                float(row.mwh_per_day or 0.0),
+                row.cost_eur_mwh,
+                row.outage_mode,
+                sorted(str(item) for item in (row.curtailed or [])),
+            )
+            for row in session.query(PipelineSupplyRecord).filter(
+                PipelineSupplyRecord.first_gas_day <= days[-1],
+                PipelineSupplyRecord.last_gas_day >= days[0],
+            )
+        )
+    if not (lines or deliveries or supplies):
+        known = (
+            session.query(MarketEventRecord.event_id)
+            .filter(
+                MarketEventRecord.event_type == "book.changed",
+                MarketEventRecord.subject_key == BOOK_EVENT_SUBJECT,
+            )
+            .first()
+        )
+        if known is None:
+            return None
+    return MarketEvent(
+        source_id=BOOK_EVENT_SOURCE,
+        event_type="book.changed",
+        subject_key=BOOK_EVENT_SUBJECT,
+        ingested_at_utc=moment,
+        # The store's state at the capture instant is the fact (as for a contract's terms).
+        published_at_utc=moment,
+        payload={
+            "first_gas_day": days[0].isoformat(),
+            "gas_days": len(days),
+            "lines": len(lines) + len(deliveries) + len(supplies),
+            "lines_digest": _digest([lines, deliveries, supplies]),
+        },
+        identity=BOOK_EVENT_SUBJECT,
+    )
+
+
+# ------------------------------------------------------------------------- the run, kept
+
+
+def plan_digest(result: Result) -> str:
+    """What the best plan asks of a person and what holds it back (no price, no value)."""
+
+    best = result.best
+    return _digest(
+        {
+            "plan": best.key,
+            "actions": [
+                [
+                    a.kind,
+                    a.where,
+                    a.first_day.isoformat(),
+                    a.last_day.isoformat(),
+                    round(a.mwh_per_day, 1),
+                ]
+                for a in best.actions
+            ],
+            "short": [
+                [
+                    s.outflow_id,
+                    s.first_day.isoformat(),
+                    s.last_day.isoformat(),
+                    round(s.mwh_per_day, 1),
+                ]
+                for s in best.shortfalls
+            ],
+            "restrictions": sorted(item.restriction_id for item in result.restrictions),
+        }
+    )
+
+
+def _idle(result: Result) -> bool:
+    best = result.best
+    return not (best.actions or best.shortfalls or best.unplaced or result.restrictions)
+
+
+def _held_plan(result: Result) -> Plan | None:
+    return next((plan for plan in result.plans if plan.key == "held"), None)
+
+
+_PLAN_NAMES = {
+    "held": "nothing new",
+    "trade": "hub trades",
+    "book": "new capacity",
+    "trade_and_book": "hub trades and new capacity",
+}
+
+
+def _eur(amount: float) -> str:
+    return f"{CURRENCY} {amount:+,.0f}"
+
+
+def _span(first: date, last: date) -> str:
+    if first == last:
+        return f"{first:%d %b}"
+    return f"{first:%d %b} to {last:%d %b}"
+
+
+def _quantity(mwh_per_day: float, first: date, last: date) -> str:
+    return f"{mwh_per_day:,.0f} {'MWh' if first == last else 'MWh/d'}"
+
+
+def message(composed: Composed, result: Result, *, simulated: bool) -> tuple[str, str]:
+    """The notification's title and body, from the engine's figures alone."""
+
+    best = result.best
+    days = result.days
+    costed = [item for item in result.restrictions if item.costed]
+    if result.restrictions:
+        title = "Whole book re-planned: " + ", ".join(
+            sorted({item.label or item.restriction_id for item in result.restrictions})[:2]
+        )
+    else:
+        title = "Whole book re-planned"
+    lines = [
+        f"Gas days {_span(days[0], days[-1])}. Best plan: {_PLAN_NAMES.get(best.key, best.key)}."
+    ]
+    for action in best.actions[:12]:
+        verb = {"buy": "Buy", "sell": "Sell", "book_capacity": "Book"}.get(action.kind, action.kind)
+        where = action.label or action.where
+        basis = composed.market_basis.get(f"{action.where}:{action.first_day.isoformat()}")
+        lines.append(
+            f"- {verb} {_quantity(action.mwh_per_day, action.first_day, action.last_day)} "
+            f"{'on' if action.kind == 'book_capacity' else 'at'} {where}, "
+            f"{_span(action.first_day, action.last_day)}, at {action.price_per_mwh:,.3f}"
+            f"{' (month price)' if basis == 'month' else ''}: {_eur(action.amount)}"
+        )
+    if len(best.actions) > 12:
+        lines.append(f"- and {len(best.actions) - 12} more steps")
+    if not best.actions:
+        lines.append("- No new step: what the book holds covers it.")
+    names = {item.link_id: item.label or item.link_id for item in composed.book.links}
+    flowed = sorted({link for day in best.days for link, _mwh in day.flows})
+    for link in flowed:
+        mwh = [dict(day.flows).get(link, 0.0) for day in best.days]
+        said = f"Flow on {names.get(link, link)}: " + ", ".join(
+            f"{quantity:,.0f} MWh on {day.day:%d %b}"
+            for day, quantity in zip(best.days, mwh, strict=True)
+            if quantity > 0
+        )
+        if link in composed.flow_charge_not_held:
+            said += " (no flow charge is held for it, so none is counted)"
+        lines.append(said + ".")
+    held = _held_plan(result)
+    if held is not None and held.key != best.key:
+        gain = best.value - held.value
+        less = held.short_mwh - best.short_mwh
+        said = f"Against doing nothing new: {_eur(gain)}"
+        if less > 0.5:
+            said += f", {less:,.0f} MWh more firm gas delivered"
+        lines.append(said + ".")
+    for item in best.shortfalls[:6]:
+        amount = "no penalty recorded" if item.amount is None else _eur(item.amount)
+        lines.append(
+            f"Still short: {item.label or item.outflow_id}, "
+            f"{_quantity(item.mwh_per_day, item.first_day, item.last_day)}, "
+            f"{_span(item.first_day, item.last_day)} ({amount})."
+        )
+    for item in best.unplaced[:6]:
+        lines.append(
+            f"Left long at {item.node}: "
+            f"{_quantity(item.mwh_per_day, item.first_day, item.last_day)}, "
+            f"{_span(item.first_day, item.last_day)}."
+        )
+    for item in costed[:6]:
+        said = f"{item.label or item.restriction_id} costs the book {_eur(-(item.cost or 0.0))}"
+        if item.short_mwh:
+            said += f" and leaves {item.short_mwh:,.0f} MWh of firm gas short"
+        lines.append(said + ".")
+    others = [plan for plan in result.plans if plan.key != best.key]
+    if others:
+        lines.append(
+            "Other complete options: "
+            + "; ".join(
+                f"{_PLAN_NAMES.get(plan.key, plan.key)} ({_eur(plan.value_vs_best)}"
+                + (f", {plan.short_mwh:,.0f} MWh short" if plan.short_mwh else "")
+                + ")"
+                for plan in others
+            )
+            + "."
+        )
+    if result.not_priced:
+        lines.append(
+            f"{len(result.not_priced)} lines have no price in {CURRENCY} "
+            "and are taken as scheduled."
+        )
+    if simulated:
+        lines.append("Some inputs are simulated.")
+    lines.append("Nothing was traded or booked.")
+    return title, "\n".join(lines)
+
+
+def _runs(session, limit: int = 20) -> list:
+    from eurogas_nexus.db.models import OptimizationRunRecord
+
+    return (
+        session.query(OptimizationRunRecord)
+        .filter(OptimizationRunRecord.optimization_type == OPTIMIZATION_TYPE)
+        .order_by(OptimizationRunRecord.created_at_utc.desc())
+        .limit(limit)
+        .all()
+    )
+
+
+def latest(session) -> Any | None:
+    """The newest stored whole-book run, or ``None``."""
+
+    found = _runs(session, limit=1)
+    return found[0] if found else None
+
+
+def rerun(
+    session,
+    *,
+    trigger: str,
+    now: datetime,
+    price_only: bool = False,
+    demo_desk: bool | None = None,
+) -> dict[str, Any]:
+    """Plan the whole book now; keep a run row and tell the trader when the plan changed."""
+
+    from eurogas_nexus.application.alert_routing import addressed_line, route_for
+    from eurogas_nexus.application.notifications import queue_notification
+    from eurogas_nexus.application.valuation_snapshot import freeze_snapshot
+    from eurogas_nexus.db.repositories.optimization import persist_optimization_run
+
+    moment = _aware(now)
+    started = _time.perf_counter()
+    try:
+        composed = compose(session, now=moment, demo_desk=demo_desk)
+        read_ms = (_time.perf_counter() - started) * 1000.0
+        if composed.empty:
+            return {"status": "empty"}
+        result = optimise(composed.book)
+    except (ValueError, NotSolved) as exc:
+        return {"status": "skipped", "reason": f"{type(exc).__name__}: {exc}"[:300]}
+    solve_ms = (_time.perf_counter() - started) * 1000.0 - read_ms
+    timing = {"read_ms": round(read_ms, 1), "solve_ms": round(solve_ms, 1)}
+    digest = plan_digest(result)
+    runs = _runs(session)
+    last = runs[0] if runs else None
+    last_out = (last.output_snapshot or {}) if last is not None else {}
+    idle = _idle(result)
+    if idle and (last is None or last_out.get("idle")):
+        return {"status": "as_planned", "timing": timing}
+    same = last is not None and last_out.get("digest") == digest
+    # A plan kept during the cooldown and never told is told once the cooldown is over.
+    waiting = same and last_out.get("decision") == "cooldown"
+    if same and not waiting:
+        return {"status": "unchanged", "digest": digest, "timing": timing}
+    before = set(last_out.get("restriction_ids") or [])
+    now_ids = {item.restriction_id for item in result.restrictions}
+    change = "constraint" if last is None or before != now_ids else "plan"
+    told = next((row for row in runs if (row.output_snapshot or {}).get("notified")), None)
+    told_digest = None if told is None else (told.output_snapshot or {}).get("digest")
+    decision = "notified"
+    if told_digest == digest:
+        decision = "duplicate"
+    elif (
+        (price_only or waiting)
+        and change == "plan"
+        and told is not None
+        and moment - _aware(told.created_at_utc) < COOLDOWN
+    ):
+        decision = "cooldown"
+    if waiting and decision != "notified":
+        return {"status": "unchanged", "digest": digest, "timing": timing}
+    manifest = freeze_snapshot(
+        session, composed.reader, purpose=OPTIMIZATION_TYPE, created_by=CONSUMER_NAME
+    )
+    simulated = bool(getattr(manifest, "simulated", False))
+    notified = False
+    if decision == "notified":
+        title, body = message(composed, result, simulated=simulated)
+        physical = bool(result.restrictions or result.best.shortfalls)
+        route = route_for("physical" if physical else "opportunity")
+        notified = queue_notification(
+            session,
+            category=route.notification_category,
+            severity="warning" if physical else "info",
+            title=title,
+            body=body + "\n\n" + addressed_line(route),
+            # Once per plan and the plan it replaces: two workers on one change tell it once.
+            dedupe_key=f"whole_book:{digest}:{told_digest or 'first'}",
+            now=moment,
+        )
+    run_id = f"wb-{uuid4().hex[:24]}"
+    warnings = list(result.warnings)
+    persist_optimization_run(
+        session,
+        run_id=run_id,
+        optimization_type=OPTIMIZATION_TYPE,
+        decision_context="RUNTIME_DECISION",
+        status="COMPLETED",
+        input_snapshot={
+            "trigger": trigger[:160],
+            "as_of_utc": moment.isoformat(),
+            "snapshot_id": manifest.snapshot_id,
+            "books": list(composed.books),
+            "assumptions": composed.assumptions,
+            "left_out": composed.left_out,
+            "replaced": composed.replaced,
+            "market_basis": composed.market_basis,
+            "book": book_dict(composed.book),
+        },
+        output_snapshot=result_dict(result)
+        | {
+            "digest": digest,
+            "change": change,
+            "decision": decision,
+            "notified": notified,
+            "idle": idle,
+            "restriction_ids": sorted(now_ids),
+            "restriction_sources": composed.restriction_sources,
+            "simulated": simulated,
+            "timing": timing,
+        },
+        source_refs=[manifest.snapshot_id]
+        + sorted(
+            {
+                str(item.get("reference"))
+                for item in composed.restriction_sources.values()
+                if item.get("reference")
+            }
+        ),
+        warnings=warnings,
+        created_at_utc=moment,
+    )
+    return {
+        "status": "recorded",
+        "run_id": run_id,
+        "change": change,
+        "decision": decision,
+        "notified": notified,
+        "digest": digest,
+        "best": result.best.key,
+        "timing": timing,
+    }
+
+
+# --------------------------------------------------------------------------- the consumer
+
+
+class WholeBookConsumer:
+    """Re-plans the whole book once per batch of changed inputs."""
+
+    name = CONSUMER_NAME
+
+    def accepts(self, record) -> bool:
+        return record.event_type in ACCEPTED
+
+    def handle(self, session, records, *, now_utc: datetime) -> dict[str, Any]:
+        from eurogas_nexus.application.pipeline_outages import link_outages
+
+        # Link each REMIT message to the pipeline supplies it touches before the book is read
+        # (the same call the LNG consumer makes: a repeated or older version changes nothing).
+        outages = {
+            str((record.payload_json or {}).get("message_id")): record.event_id
+            for record in records
+            if record.event_type == "outage.published"
+            and (record.payload_json or {}).get("message_id")
+        }
+        if outages:
+            link_outages(session, message_ids=set(outages), event_ids=outages, now=now_utc)
+        first = min(records, key=lambda record: (record.priority, record.event_id))
+        trigger = f"{first.event_type} {first.subject_key}"
+        if len(records) > 1:
+            trigger += f" (+{len(records) - 1} more)"
+        summary = rerun(
+            session,
+            trigger=trigger,
+            now=now_utc,
+            price_only=all(record.event_type in PRICE_EVENTS for record in records),
+        )
+        return summary | {"events": len(records), "notified": bool(summary.get("notified"))}
+
+
+def register() -> WholeBookConsumer:
+    """Subscribe the consumer to the outbox (idempotent)."""
+
+    from eurogas_nexus.application import market_events
+
+    try:
+        return market_events.consumer(CONSUMER_NAME)  # type: ignore[return-value]
+    except KeyError:
+        return market_events.register_consumer(WholeBookConsumer())  # type: ignore[return-value]
+
+
+__all__ = [
+    "ACCEPTED",
+    "CONSUMER_NAME",
+    "COOLDOWN",
+    "HORIZON_DAYS",
+    "OPTIMIZATION_TYPE",
+    "Composed",
+    "WholeBookConsumer",
+    "book_dict",
+    "book_event",
+    "compose",
+    "latest",
+    "message",
+    "plan_digest",
+    "register",
+    "rerun",
+]
