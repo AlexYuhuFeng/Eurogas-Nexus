@@ -793,3 +793,229 @@ def test_the_kernel_without_highs_sets_the_same_take(monkeypatch: pytest.MonkeyP
     assert without.best.days[0].takes == with_highs.best.days[0].takes == (("tender", 600.0),)
     assert without.best.value == pytest.approx(with_highs.best.value)
     assert optimise(_swing(bid=20.0, ask=20.0)).best.days[0].takes == (("tender", 500.0),)
+
+
+# ------------------------------------------------------------------- a cargo at a terminal
+
+
+def _terminal(
+    berth: date = D1,
+    *,
+    offers: bool = False,
+    prices: tuple[float, float, float] = (25.0, 25.0, 25.0),
+) -> Book:
+    """A 300 MWh cargo into a slot's tank: 100 MWh a day of send-out right over three gas
+    days and a storage right that falls to nothing with them."""
+
+    days = (D1, D2, D3)
+    tank = Store(
+        "tank",
+        "Terminal",
+        opening_mwh=0.0,
+        maximum_mwh=300.0,
+        injection_limit_mwh=300.0,
+        withdrawal_limit_mwh=300.0,
+        closing_value_per_mwh=25.0,
+        stock_limits=((D1, 200.0), (D2, 100.0), (D3, 0.0)),
+        label="Terminal tank",
+    )
+    links = [Link("send-out", "Terminal", "TTF", day, capacity_mwh=100.0) for day in days]
+    stores = [tank]
+    if offers:
+        links += [
+            Link(
+                "extra-send-out",
+                "Terminal",
+                "TTF",
+                day,
+                capacity_mwh=50.0,
+                cost_per_mwh=0.15,
+                level="capacity",
+                label="Terminal extra send-out",
+            )
+            for day in days
+        ]
+        stores.append(
+            Store(
+                "extra-storage",
+                "Terminal",
+                opening_mwh=0.0,
+                maximum_mwh=100.0,
+                injection_limit_mwh=100.0,
+                withdrawal_limit_mwh=100.0,
+                closing_value_per_mwh=0.0,
+                stock_limits=((D3, 0.0),),
+                holding_cost_per_mwh=0.02,
+                level="capacity",
+                label="Terminal extra storage",
+            )
+        )
+    return _book(
+        days=days,
+        inflows=(Inflow("cargo", "lng", "Terminal", berth, 300.0, priced=False),),
+        markets=tuple(
+            Market("TTF", day, bid=price, ask=price + 0.2, max_buy_mwh=900.0, max_sell_mwh=900.0)
+            for day, price in zip(days, prices, strict=True)
+        ),
+        links=tuple(links),
+        stores=tuple(stores),
+    )
+
+
+def _sent(plan: wb.Plan, link: str = "send-out") -> list[float]:
+    return [dict(day.flows).get(link, 0.0) for day in plan.days]
+
+
+def test_a_declining_storage_right_sets_the_pace_out_of_the_tank() -> None:
+    # The last gas day pays most, but the storage right does not let the cargo wait for it.
+    result = optimise(_terminal(prices=(20.0, 25.0, 40.0)))
+
+    best = result.best
+    assert best.key == "trade"
+    assert _sent(best) == [100.0, 100.0, 100.0]
+    assert [dict(day.stock)["tank"] for day in best.days] == [200.0, 100.0, 0.0]
+    assert best.unplaced == ()
+    assert [(a.kind, a.first_day, a.mwh_per_day) for a in best.actions] == [
+        ("sell", D1, 100.0),
+        ("sell", D2, 100.0),
+        ("sell", D3, 100.0),
+    ]
+
+
+def test_a_storage_right_with_room_lets_the_cargo_wait_for_the_dearer_day() -> None:
+    book = _terminal(prices=(20.0, 25.0, 40.0))
+    roomy = replace(book.stores[0], stock_limits=((D3, 0.0),))
+    wide = tuple(replace(link, capacity_mwh=300.0) for link in book.links)
+
+    best = optimise(replace(book, stores=(roomy,), links=wide)).best
+
+    assert _sent(best) == [0.0, 0.0, 300.0]
+    assert best.money.sold_at_hubs == 12000.0
+
+
+def test_a_late_cargo_has_no_place_for_what_the_slot_no_longer_houses() -> None:
+    result = optimise(_terminal(berth=D2))
+
+    best = result.best
+    # 300 MWh berth a gas day late: 100 leaves that day, the right houses 100, 100 has no
+    # place at the terminal.
+    assert _sent(best) == [0.0, 100.0, 100.0]
+    assert [(item.node, item.first_day, item.mwh_per_day) for item in best.unplaced] == [
+        ("Terminal", D2, 100.0)
+    ]
+    assert best.unplaced_mwh == 100.0
+
+
+def test_offered_send_out_and_storage_house_a_late_cargo_at_their_price() -> None:
+    result = optimise(_terminal(berth=D2, offers=True))
+
+    plans = _plans(result)
+    best = result.best
+    assert best.key == "trade_and_book"
+    assert best.unplaced == ()
+    assert _sent(best) == [0.0, 100.0, 100.0]
+    assert _sent(best, "extra-send-out") == [0.0, 50.0, 50.0]
+    assert [dict(day.stock) for day in best.days] == [
+        {"extra-storage": 0.0, "tank": 0.0},
+        {"extra-storage": 50.0, "tank": 100.0},
+        {"extra-storage": 0.0, "tank": 0.0},
+    ]
+    booked = [
+        (a.kind, a.where, a.first_day, a.last_day, a.mwh_per_day, a.price_per_mwh, a.amount)
+        for a in best.actions
+        if a.kind != "sell"
+    ]
+    assert booked == [
+        ("book_capacity", "extra-send-out", D2, D3, 50.0, 0.15, -15.0),
+        ("book_storage", "extra-storage", D2, D2, 50.0, 0.02, -1.0),
+    ]
+    assert best.money.new_capacity == 16.0
+    assert best.money.storage == 0.0
+    # Hub trades alone leave the 100 MWh with no place; booking alone finds no buyer.
+    assert plans["trade"].unplaced_mwh == 100.0
+    assert best.value == pytest.approx(plans["trade"].value + 100 * 25.0 - 16.0)
+    assert all("extra-storage" not in dict(day.stock) for day in plans["trade"].days)
+
+
+def test_offered_storage_is_one_step_over_the_gas_days_it_holds_gas() -> None:
+    book = _terminal(berth=D1, offers=True)
+    # No send-out right on the first two gas days (an outage): the gas waits in storage.
+    closed = (Restriction("umm-9", "link", "send-out", D1, D2, 0.0, label="Terminal"),)
+    tank = replace(book.stores[0], stock_limits=((D1, 200.0), (D2, 200.0), (D3, 200.0)))
+    offered = replace(book.stores[1], stock_limits=())
+    links = tuple(link for link in book.links if link.link_id == "send-out")
+
+    with pytest.raises(ValueError, match="starts and ends empty"):
+        optimise(replace(book, stores=(tank, replace(offered, closing_minimum_mwh=1.0))))
+    result = optimise(
+        replace(
+            book,
+            stores=(tank, replace(offered, stock_limits=((D3, 0.0),))),
+            links=links,
+            restrictions=closed,
+        )
+    )
+
+    best = result.best
+    booked = [a for a in best.actions if a.kind == "book_storage"]
+    assert [(a.first_day, a.last_day, a.mwh_per_day, a.amount) for a in booked] == [
+        (D1, D2, 100.0, -4.0)
+    ]
+    assert [dict(day.stock)["tank"] for day in best.days] == [200.0, 200.0, 200.0]
+    assert _sent(best) == [0.0, 0.0, 100.0]
+    assert [(item.restriction_id, item.costed) for item in result.restrictions] == [("umm-9", True)]
+    assert result.restrictions[0].cost == pytest.approx(4.0)
+
+
+def test_holding_gas_in_the_books_own_store_is_a_storage_cost() -> None:
+    store = Store(
+        "cavern",
+        "TTF",
+        opening_mwh=100.0,
+        maximum_mwh=100.0,
+        injection_limit_mwh=100.0,
+        withdrawal_limit_mwh=100.0,
+        closing_minimum_mwh=100.0,
+        holding_cost_per_mwh=0.5,
+    )
+
+    best = optimise(_book(days=(D1, D2), stores=(store,))).best
+
+    assert best.money.storage == 100.0
+    assert best.actions == ()
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"stock_limits": ((D2, 1.0),)}, "limit outside the horizon"),
+        ({"stock_limits": ((D1, 1.0), (D1, 2.0))}, "duplicate store s limit day"),
+        (
+            {"stock_limits": ((D1, 0.5),), "minimum_mwh": 1.0, "closing_minimum_mwh": 1.0},
+            "below its minimum",
+        ),
+        ({"stock_limits": ((D1, 1.0),), "closing_minimum_mwh": 2.0}, "above the last limit"),
+        ({"holding_cost_per_mwh": -0.1}, "holding cost cannot be negative"),
+        ({"level": "borrowed"}, "unknown store level"),
+        ({"level": "capacity"}, "starts and ends empty"),
+    ],
+)
+def test_a_store_right_that_does_not_fit_is_refused(change: dict, message: str) -> None:
+    store = replace(Store("s", "TTF", 1.0, 4.0, 1.0, 1.0), **change)
+    with pytest.raises(ValueError, match=message):
+        optimise(_book(stores=(store,)))
+
+
+def test_the_kernel_without_highs_plans_the_terminal_alike(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    books = [_terminal(prices=(20.0, 25.0, 40.0)), _terminal(berth=D2, offers=True)]
+    with_highs = [optimise(book) for book in books]
+    monkeypatch.setattr(wb, "_highs", lambda: None)
+
+    for book, expected in zip(books, with_highs, strict=True):
+        result = optimise(book)
+        assert result.solver == "bounded-circulation/1"
+        assert [(plan.key, plan.value, plan.unplaced_mwh) for plan in result.plans] == [
+            (plan.key, plan.value, plan.unplaced_mwh) for plan in expected.plans
+        ]

@@ -140,7 +140,9 @@ def test_the_plan_in_force_is_read_as_stored(tmp_path, monkeypatch):
     assert haldor["costed"] and haldor["cost"] == stored["restrictions"][0]["cost"]
     assert plan["not_priced"] == len(stored["not_priced"]) > 0
     assert any("flow charge" in text for text in plan["assumptions"])
-    assert any("Storage at an LNG terminal" in text for text in plan["left_out"])
+    # The seeded cargo's slot records no terms: its send-out stays as the cargo plan has it.
+    assert any("No slot terms" in text for text in plan["left_out"])
+    assert all(item["send_out"] == [] for item in plan["plans"])
     assert all(item["storage"] == [] for item in plan["plans"])
     # No contract of the seeded horizon states a swing: no take is moved.
     assert all(item["takes"] == [] for item in plan["plans"]) and plan["takes_worth"] is None

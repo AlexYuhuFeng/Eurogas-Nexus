@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { WholeBookEndingDTO, WholeBookFlowDTO, WholeBookOptionDTO, WholeBookStorageMoveDTO } from "../src/api/wholeBook.ts";
+import type { WholeBookEndingDTO, WholeBookFlowDTO, WholeBookOptionDTO, WholeBookSendOutDTO, WholeBookStorageMoveDTO } from "../src/api/wholeBook.ts";
 import {
   daySpan,
   flowsByRoute,
@@ -11,10 +11,13 @@ import {
   planTone,
   priceText,
   quantityText,
+  sendOutStepKey,
+  sendOutSteps,
   signedMoney,
   splitEndings,
   splitPlans,
   stepKey,
+  stockText,
   storageStepKey,
   storageSteps,
   takeStepKey,
@@ -22,7 +25,7 @@ import {
 } from "../src/app/model/wholeBookModel.ts";
 
 function option(key: WholeBookOptionDTO["key"], rank: number, short = 0): WholeBookOptionDTO {
-  return { key, rank, value: 0, value_vs_best: 0, short_mwh: short, unpenalised_short_mwh: short, unplaced_mwh: 0, actions: [], shortfalls: [], unplaced: [], flows: [], storage: [], takes: [] };
+  return { key, rank, value: 0, value_vs_best: 0, short_mwh: short, unpenalised_short_mwh: short, unplaced_mwh: 0, actions: [], shortfalls: [], unplaced: [], flows: [], storage: [], send_out: [], takes: [] };
 }
 
 test("a trigger, a plan and a step are said through their own keys", () => {
@@ -108,4 +111,17 @@ test("an ending that pays is the desk's to weigh; one that does not is kept apar
   assert.equal(moneyText(289400.4, "EUR"), "EUR 289,400");
   // A plan stored before endings were valued has none.
   assert.deepEqual(splitEndings(undefined), { paying: [], others: [] });
+});
+
+test("a terminal's send-out is a step only on the gas days it differs from the cargo plan", () => {
+  const row = (day: string, mwh: number, scheduled: number): WholeBookSendOutDTO => ({ terminal: "Zeebrugge terminal", label: "Zeebrugge terminal", day, last_day: day, mwh, scheduled_mwh: scheduled, stock_mwh: 0 });
+  const rows = [row("2026-11-25", 150000, 75000), row("2026-11-26", 100000, 100000.2), row("2026-11-27", 0, 100000)];
+  assert.deepEqual(sendOutSteps(rows).map((item) => item.day), ["2026-11-25", "2026-11-27"]);
+  // A plan stored before terminals were planned holds no send-out rows.
+  assert.deepEqual(sendOutSteps(undefined), []);
+  assert.equal(sendOutStepKey(rows[0]), "wholebook.step.send_out");
+  assert.equal(sendOutStepKey(rows[2]), "wholebook.step.no_send_out");
+  assert.equal(stepKey("book_storage"), "wholebook.step.book_storage");
+  // Storage booked is a stock held, never a rate.
+  assert.equal(stockText(124106.375), "124,106 MWh");
 });

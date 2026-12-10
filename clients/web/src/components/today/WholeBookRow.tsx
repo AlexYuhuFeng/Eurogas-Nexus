@@ -18,10 +18,13 @@ import {
   planTone,
   priceText,
   quantityText,
+  sendOutStepKey,
+  sendOutSteps,
   signedMoney,
   splitEndings,
   splitPlans,
   stepKey,
+  stockText,
   storageStepKey,
   storageSteps,
   takeStepKey,
@@ -46,7 +49,8 @@ const TOPICS = ["prices", "outages", "cargoes", "book", "capacity", "tariffs"] a
 function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; currency: string; t: Translate; language: string }) {
   const moves = storageSteps(best.storage ?? []);
   const takes = best.takes ?? [];
-  if (best.actions.length === 0 && moves.length === 0 && takes.length === 0) return <p className="recon-text">{t("wholebook.no_step")}</p>;
+  const sent = sendOutSteps(best.send_out);
+  if (best.actions.length === 0 && moves.length === 0 && takes.length === 0 && sent.length === 0) return <p className="recon-text">{t("wholebook.no_step")}</p>;
   return (
     <div className="recon-scroll">
       <table className="recon-table" data-whole-book="steps">
@@ -67,10 +71,13 @@ function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; curr
                 {t(stepKey(step.kind))} <span className="recon-meta muted">{step.label || step.where}</span>
               </th>
               <td>{daySpan(step.first_day, step.last_day, language)}</td>
-              <td className="recon-num">{quantityText(step.mwh_per_day, step.first_day, step.last_day)}</td>
+              <td className="recon-num">
+                {step.kind === "book_storage" ? t("wholebook.up_to", { quantity: stockText(step.mwh_per_day) }) : quantityText(step.mwh_per_day, step.first_day, step.last_day)}
+              </td>
               <td className="recon-num">
                 {priceText(step.price_per_mwh)}
                 {step.price_basis === "month" && <span className="recon-meta muted"> {t("wholebook.month_price")}</span>}
+                {step.kind === "book_storage" && <span className="recon-meta muted"> {t("wholebook.per_day_held")}</span>}
               </td>
               <td className="recon-num">{signedMoney(step.amount, currency)}</td>
             </tr>
@@ -89,6 +96,22 @@ function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; curr
               </td>
               <td className="recon-num">{priceText(move.fee_per_mwh)}</td>
               <td className="recon-num">{signedMoney(move.amount, currency)}</td>
+            </tr>
+          ))}
+          {sent.map((row) => (
+            <tr key={`send|${row.terminal}|${row.day}`} data-step="send_out">
+              <th scope="row" className="recon-cell-name">
+                {t(sendOutStepKey(row))} <span className="recon-meta muted">{row.label}</span>
+              </th>
+              <td>{daySpan(row.day, row.last_day, language)}</td>
+              <td className="recon-num">
+                {quantityText(row.mwh, row.day, row.last_day)}{" "}
+                <span className="recon-meta muted">
+                  {row.scheduled_mwh > 0 ? t("wholebook.cargo_plan", { quantity: quantityText(row.scheduled_mwh, row.day, row.last_day) }) : t("wholebook.cargo_plan_none")}
+                </span>
+              </td>
+              <td className="recon-num" />
+              <td className="recon-num" />
             </tr>
           ))}
           {takes.map((take) => (
@@ -167,7 +190,12 @@ function Consequences({ plan, best, t, language }: { plan: WholeBookPlanDTO; bes
       ))}
       {best.unplaced.map((item) => (
         <li key={`${item.node}|${item.first_day}`} className="recon-text">
-          {t("wholebook.unplaced", { hub: item.node, quantity: quantityText(item.mwh_per_day, item.first_day, item.last_day), day: daySpan(item.first_day, item.last_day, language) })}
+          {t(item.terminal ? "wholebook.no_place" : "wholebook.unplaced", {
+            hub: item.terminal ?? item.node,
+            quantity: quantityText(item.mwh_per_day, item.first_day, item.last_day),
+            day: daySpan(item.first_day, item.last_day, language),
+          })}
+          {item.terminal && <span className="recon-meta muted"> {t("wholebook.no_place_why")}</span>}
         </li>
       ))}
       {plan.restrictions.map((item) => (

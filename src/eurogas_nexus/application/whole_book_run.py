@@ -38,7 +38,15 @@ said once for the span:
   best plan (``endings``): that plan against the best one, the rest of the term after the
   plan's last gas day at the hub's month prices, less the fee. It is never a step of a plan:
   ending a contract cannot be taken back and rests on prices beyond the plan. A contract
-  with no such terms recorded, or with no end date to value to, is named and not valued.
+  with no such terms recorded, or with no end date to value to, is named and not valued;
+* a cargo at an LNG terminal whose slot has its terms recorded (``lng_slot_terms``: gas days
+  of send-out and the storage right): the cargo lands in the slot's tank on the gas day the
+  cargo plan berths it, and when it is sent out is the run's choice, within the slot's daily
+  send-out right and its storage right day by day. Extra send-out and extra storage on offer
+  at the terminal (``lng_capacity_offers``) can be booked, at their price, in the plans that
+  book capacity. An outage at the terminal caps its send-out. Gas the terminal cannot house
+  or send out is left with no place there, and said so. A slot with no terms recorded is
+  named and its send-out stays as the cargo plan has it.
 
 A scheduled import and export that pair up on a held route are the plan the run replaces: they
 are left out of the fixed lines and the run sets the route's flow itself. So are the scheduled
@@ -139,6 +147,8 @@ _STORE_FEE_CURRENCY = "GBP"
 _MOVED = 0.5  # MWh: a planned quantity this close to the scheduled one is the same
 #: Contracts valued as ended in one run (each is one more plan of the book).
 MAX_ENDINGS = 6
+#: Terminal offers the run can book; the other kinds stay with the cargo's own options.
+_TERMINAL_OFFERS = ("send_out", "storage")
 
 
 def _aware(value: datetime | None) -> datetime:
@@ -201,11 +211,14 @@ class Composed:
     storage_scheduled: list[dict[str, Any]] = field(default_factory=list)
     #: Contracts with recorded terms for ending them early that could be valued.
     endable: tuple[Endable, ...] = ()
+    #: LNG terminals the run plans: ``{"node", "label", "hub", "slots", "links", "stores",
+    #: "scheduled"}`` (the send-out the cargo plan has, MWh by gas day).
+    terminals: list[dict[str, Any]] = field(default_factory=list)
     reader: Any = None
 
     @property
     def empty(self) -> bool:
-        return not self.book.inflows and not self.book.outflows
+        return not self.book.inflows and not self.book.outflows and not self.terminals
 
 
 def _span(first: date, last: date) -> str:
@@ -544,6 +557,303 @@ def _held_stores(
             )
         )
     return stores
+
+
+@dataclass(slots=True)
+class _Terminals:
+    """The LNG terminals of one run: what stands at them and the lines they replace."""
+
+    inflows: list[Inflow] = field(default_factory=list)
+    links: list[Link] = field(default_factory=list)
+    stores: list[Store] = field(default_factory=list)
+    restrictions: list[Restriction] = field(default_factory=list)
+    #: The gas-day lines (``lng:<slot>``) the run plans itself.
+    planned: set[str] = field(default_factory=set)
+    books: set[str] = field(default_factory=set)
+    records: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def nodes(self) -> set[str]:
+        return {str(item["node"]) for item in self.records}
+
+
+def _terminals(
+    session,
+    merged: Mapping[tuple[date, str, str, str], Mapping[str, Any]],
+    money: _Money,
+    days: list[date],
+    moment: datetime,
+    outages: Iterable[Mapping[str, Any]],
+    sources: dict[str, dict[str, Any]],
+    assumptions: _Notes,
+    left_out: _Notes,
+) -> _Terminals:
+    """Cargoes at LNG terminals as the run plans them: a tank, a send-out right, offers.
+
+    A slot is planned when it holds a cargo with a plan and its terms are recorded. Slots at
+    one terminal share the terminal: their rights add up. What is missing is named in
+    ``left_out`` and the slot's send-out stays the gas-day line it was.
+    """
+
+    from eurogas_nexus.application.lng_in_transit import CargoPlanError, send_out_plan
+    from eurogas_nexus.db.models import LngCapacityOfferRecord, LngSlotTermsRecord
+    from eurogas_nexus.db.models.lng_positions import RegasSlotRecord
+    from eurogas_nexus.domain.lng.disruption import DisruptionError, SlotTerms
+    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_nexus.reference_data.outage_aliases import name_key
+
+    out = _Terminals()
+    lines: dict[str, dict[str, Any]] = {}
+    for (day, ref, hub, direction), entry in merged.items():
+        if direction == _IN and ref.startswith("lng:") and entry["line"].basis == "cargo_plan":
+            found = lines.setdefault(ref, {"hub": hub, "by_day": {}})
+            found["by_day"][day] = found["by_day"].get(day, 0.0) + float(entry["mwh"])
+    if not lines:
+        return out
+    after = days[-1] + timedelta(days=1)
+    untermed: list[str] = []
+    by_node: dict[str, dict[str, Any]] = {}
+    for ref in sorted(lines):
+        slot = session.get(RegasSlotRecord, ref.split(":", 1)[1])
+        if slot is None or not slot.cargo_id or not slot.send_out_gwh_d:
+            continue
+        name, hub = str(slot.terminal_name), str(lines[ref]["hub"])
+        held = session.get(LngSlotTermsRecord, slot.slot_id)
+        if held is None:
+            untermed.append(name)
+            continue
+        try:
+            plan, at_slot = send_out_plan(session, slot.cargo_id, now=moment)
+            terms = SlotTerms(
+                slot.slot_id,
+                name,
+                hub,
+                date.fromisoformat(gas_day_label(_aware(slot.window_start_utc))),
+                int(held.slot_days),
+                float(slot.send_out_gwh_d) * 1000.0,
+                float(held.storage_mwh),
+                profile=str(held.storage_profile),
+            )
+        except (CargoPlanError, DisruptionError):
+            left_out.add(
+                f"{name}: its cargo plan or slot terms cannot be read; its send-out is taken "
+                "as scheduled"
+            )
+            continue
+        by_day: dict[date, float] = defaultdict(float)
+        for label, mwh in plan.send_out:
+            by_day[date.fromisoformat(label)] += float(mwh)
+        if at_slot != slot.slot_id or not by_day:
+            continue
+        berth, energy = min(by_day), round(sum(by_day.values()), 3)
+        node = name if name.upper() != hub.upper() else f"{name} terminal"
+        record = by_node.setdefault(
+            node,
+            {
+                "node": node,
+                "label": name,
+                "hub": hub,
+                "slots": [],
+                "links": [],
+                "stores": [],
+                "scheduled": defaultdict(float),
+                "books": set(),
+            },
+        )
+        if record["hub"] != hub:
+            left_out.add(f"{name}: its slots name two hubs; its send-out is taken as scheduled")
+            continue
+        opening = 0.0
+        if berth < days[0]:
+            opening = round(sum(mwh for day, mwh in by_day.items() if day >= days[0]), 3)
+            assumptions.add(
+                f"{name}: the tank is taken to hold what the cargo plan has still to send out; "
+                "no stock level at the terminal is read."
+            )
+        else:
+            out.inflows.append(
+                Inflow(
+                    inflow_id=f"cargo:{slot.cargo_id}",
+                    kind="lng",
+                    node=node,
+                    day=berth,
+                    maximum_mwh=energy,
+                    minimum_mwh=energy,
+                    priced=False,
+                    label=f"{name} cargo",
+                    book_id=slot.book_id or "",
+                )
+            )
+        # The slot's storage right at the end of each gas day; on the plan's last gas day no
+        # more than its send-out right can still send out afterwards.
+        last_k = (days[-1] - terms.start).days
+        still = terms.send_out_mwh_per_day * max(0, terms.days - 1 - last_k)
+        limits = []
+        for day in days:
+            most = terms.storage_cap_end((day - terms.start).days)
+            limits.append((day, round(min(most, still) if day == days[-1] else most, 3)))
+        if still > 0:
+            assumptions.add(
+                f"{name}: what the tank holds at the end of the plan is held to what the "
+                "slot's send-out right can still send out after it."
+            )
+        bid, _depth, basis = money.quote(hub, after, "bid")
+        if bid is None:
+            assumptions.add(
+                f"{name}: no {hub} price is held for {after:%d %b}, so gas left in the tank "
+                "at the end of the plan is not valued."
+            )
+        elif still > 0:
+            assumptions.add(
+                f"{name}: gas left in the tank at the end of the plan is valued at the {hub} "
+                f"{'month' if basis == 'month' else 'gas day'} bid for {after:%d %b}."
+            )
+        most_moved = max(energy, opening)
+        tank = f"tank:{slot.slot_id}"
+        out.stores.append(
+            Store(
+                store_id=tank,
+                node=node,
+                opening_mwh=opening,
+                maximum_mwh=max(terms.storage_mwh, opening),
+                injection_limit_mwh=most_moved,
+                withdrawal_limit_mwh=most_moved,
+                closing_value_per_mwh=None if bid is None else round(bid, 6),
+                label=f"{name} tank",
+                stock_limits=tuple(limits),
+            )
+        )
+        link_id = f"sendout:{slot.slot_id}"
+        rights = {
+            day: terms.right((day - terms.start).days)
+            for day in days
+            if terms.right((day - terms.start).days) > 0
+        }
+        for day, right in rights.items():
+            out.links.append(
+                Link(
+                    link_id=link_id,
+                    source=node,
+                    target=hub,
+                    day=day,
+                    capacity_mwh=round(right, 3),
+                    label=f"{name} send-out",
+                )
+            )
+        if rights:
+            record["links"].append(link_id)
+            out.restrictions.extend(
+                _route_outages(link_id, rights, [("", name_key(name))], outages, sources)
+            )
+        record["slots"].append(slot.slot_id)
+        record["stores"].append(tank)
+        if slot.book_id:
+            record["books"].add(slot.book_id)
+        for day, mwh in lines[ref]["by_day"].items():
+            record["scheduled"][day] += mwh
+        out.planned.add(ref)
+    if untermed:
+        names = sorted(set(untermed))
+        left_out.add(
+            f"No slot terms (gas days of send-out and the storage right) are recorded for "
+            f"{_names(names)}; {'its' if len(names) == 1 else 'their'} send-out is taken as "
+            "the cargo plan has it."
+        )
+    if not out.planned:
+        return out
+    assumptions.add(
+        "A cargo's own cost is not in the plan's money: it is the same whenever the gas is "
+        "sent out."
+    )
+    # ---- what the terminal has on offer
+    wanted = {name_key(record["label"]): record for record in by_node.values()}
+    offered_storage = False
+    for offer in session.query(LngCapacityOfferRecord).order_by(LngCapacityOfferRecord.offer_id):
+        record = wanted.get(name_key(offer.terminal_name))
+        if record is None or not record["slots"]:
+            continue
+        if offer.book_id is not None and offer.book_id not in record["books"]:
+            continue
+        if offer.last_gas_day < days[0] or offer.first_gas_day > days[-1]:
+            continue
+        if offer.valid_until_utc is not None and _aware(offer.valid_until_utc) < moment:
+            continue
+        name, node, hub = record["label"], record["node"], record["hub"]
+        covered = [day for day in days if offer.first_gas_day <= day <= offer.last_gas_day]
+        if offer.kind not in _TERMINAL_OFFERS:
+            if offer.kind in ("borrow", "interruptible"):
+                left_out.add(
+                    f"{name}: gas to borrow in the tank and interruptible capacity on offer "
+                    "are not planned here; they stay with the cargo's own options"
+                )
+            continue
+        offer_id = f"offer:{offer.offer_id}"
+        if offer.kind == "send_out":
+            per_day = float(offer.max_mwh_per_day or 0.0)
+            if per_day <= 0:
+                left_out.add(f"{name}: extra send-out on offer states no daily quantity")
+                continue
+            for day in covered:
+                out.links.append(
+                    Link(
+                        link_id=offer_id,
+                        source=node,
+                        target=hub,
+                        day=day,
+                        capacity_mwh=per_day,
+                        cost_per_mwh=round(float(offer.price_eur_mwh), 6),
+                        level="capacity",
+                        label=f"{name} extra send-out",
+                    )
+                )
+            record["links"].append(offer_id)
+            out.restrictions.extend(
+                _route_outages(
+                    offer_id,
+                    dict.fromkeys(covered, per_day),
+                    [("", name_key(name))],
+                    outages,
+                    sources,
+                )
+            )
+            continue
+        most = float(offer.max_mwh or 0.0)
+        if most <= 0:
+            left_out.add(f"{name}: extra storage on offer states no quantity")
+            continue
+        # Held only on the gas days the offer covers, and empty again by the plan's last.
+        closed = [day for day in days if day not in covered or day == days[-1]]
+        out.stores.append(
+            Store(
+                store_id=offer_id,
+                node=node,
+                opening_mwh=0.0,
+                maximum_mwh=most,
+                injection_limit_mwh=most,
+                withdrawal_limit_mwh=most,
+                closing_value_per_mwh=0.0,
+                label=f"{name} extra storage",
+                stock_limits=tuple((day, 0.0) for day in closed),
+                holding_cost_per_mwh=round(float(offer.price_eur_mwh), 6),
+                level="capacity",
+            )
+        )
+        record["stores"].append(offer_id)
+        offered_storage = True
+    if offered_storage:
+        assumptions.add(
+            "Storage on offer at a terminal is planned to be empty again by the plan's last "
+            "gas day."
+        )
+    for record in by_node.values():
+        if not record["slots"]:
+            continue
+        out.books |= record.pop("books")
+        record["scheduled"] = {
+            day.isoformat(): round(mwh, 3) for day, mwh in sorted(record["scheduled"].items())
+        }
+        out.records.append(record)
+    return out
 
 
 @dataclass(frozen=True, slots=True)
@@ -940,6 +1250,12 @@ def compose(
                             "mwh": round(sent, 3),
                         }
                     )
+        # ---- cargoes at LNG terminals: the run sets their send-out itself
+        terminals = _terminals(
+            session, merged, money, days, moment, outages, sources, assumptions, left_out
+        )
+        books |= terminals.books
+        restrictions.extend(terminals.restrictions)
         used: set[tuple[str, date]] = set()
         contract_refs: set[str] = set()
         contracts = {str(row.contract_id): row for row in inputs.contracts}
@@ -954,6 +1270,8 @@ def compose(
             merged.items(), key=lambda item: (item[0][0], item[0][1], item[0][2], item[0][3])
         ):
             if (day, ref, hub, direction) in dropped:
+                continue
+            if direction == _IN and ref in terminals.planned:
                 continue
             line = entry["line"]
             if line.kind in _STORE_MOVES:
@@ -1220,25 +1538,31 @@ def compose(
         # ---- what the book could trade and move
         volume: dict[date, float] = {}
         for day in days:
-            received = sum(item.maximum_mwh for item in inflows if item.day == day)
+            # A cargo reaches its hub through the terminal's send-out, not all at once.
+            received = sum(item.maximum_mwh for item in inflows if item.day == day) + sum(
+                item.capacity_mwh for item in terminals.links if item.day == day
+            )
             delivered = sum(item.maximum_mwh for item in outflows if item.day == day)
             stored = sum(
                 max(item.injection_limit_mwh, item.withdrawal_limit_mwh) for item in stores
             )
             volume[day] = round(max(received, delivered) + stored, 3)
-        if not (inflows or outflows):
+        lines_held = bool(inflows or outflows or terminals.records)
+        if not lines_held:
             # Storage alone is not a book to re-plan: with no line, nothing is planned.
             stores, scheduled = [], {}
         hubs = (
             sorted(
                 {item.node for item in inflows}
+                | {str(item["hub"]) for item in terminals.records}
                 | {item.node for item in outflows}
                 | {item.node for item in stores}
                 | {route[end] for route in held_routes for end in ("from_hub", "to_hub")}
             )
-            if inflows or outflows
+            if lines_held
             else []
         )
+        inflows.extend(terminals.inflows)
         markets: list[Market] = []
         basis: dict[str, str] = {}
         first_ask: dict[str, float] = {}
@@ -1403,7 +1727,6 @@ def compose(
             "contracts, cargoes and deliveries recorded for them, and the hub trades planned "
             "there are the ones the desk has still to make."
         )
-    left_out.add("Storage at an LNG terminal (when a cargo is sent out) is not planned.")
     left_out.add("Financial hedges are not re-aligned to the plan.")
     book = Book(
         currency=CURRENCY,
@@ -1411,8 +1734,8 @@ def compose(
         inflows=tuple(inflows),
         outflows=tuple(outflows),
         markets=tuple(markets),
-        links=tuple(route_links),
-        stores=tuple(stores),
+        links=(*route_links, *terminals.links),
+        stores=(*stores, *terminals.stores),
         restrictions=tuple(restrictions),
     )
     return Composed(
@@ -1427,6 +1750,7 @@ def compose(
         flow_charge_not_held=tuple(uncharged),
         storage_scheduled=[scheduled[key] for key in sorted(scheduled)],
         endable=endable,
+        terminals=terminals.records,
         reader=reader,
     )
 
@@ -1601,6 +1925,51 @@ def storage_moves(
             ):
                 rows.append(row)
     return rows
+
+
+def send_out_rows(
+    terminals: Iterable[Mapping[str, Any]], days: Iterable[Any]
+) -> list[dict[str, Any]]:
+    """A plan's send-out by LNG terminal and gas day, beside what the cargo plan has.
+
+    Args:
+        terminals: The terminals the run plans (``Composed.terminals``).
+        days: The plan's day plans (as the engine returns them or as stored).
+
+    Returns:
+        One row per terminal and gas day with a planned or a scheduled send-out: ``mwh``
+        through the slots' own right and any extra send-out booked, and ``stock_mwh``, what
+        the terminal holds for the book at the end of the gas day.
+    """
+
+    terminals = list(terminals)
+    rows: list[dict[str, Any]] = []
+    for day in days:
+        text = str(_part(day, "day"))
+        flows = {str(k): float(v) for k, v in _part(day, "flows")}
+        stock = {str(k): float(v) for k, v in _part(day, "stock")}
+        for item in terminals:
+            sent = sum(flows.get(str(link), 0.0) for link in item.get("links") or [])
+            was = float((item.get("scheduled") or {}).get(text) or 0.0)
+            if sent <= 0 and was <= 0:
+                continue
+            rows.append(
+                {
+                    "terminal": str(item["node"]),
+                    "label": str(item.get("label") or item["node"]),
+                    "day": text,
+                    "mwh": round(sent, 3),
+                    "scheduled_mwh": round(was, 3),
+                    "stock_mwh": round(
+                        sum(stock.get(str(store), 0.0) for store in item.get("stores") or []), 3
+                    ),
+                }
+            )
+    return rows
+
+
+def _sent_off_schedule(row: Mapping[str, Any]) -> bool:
+    return abs(float(row["mwh"]) - float(row["scheduled_mwh"])) > _MOVED
 
 
 def over_days(
@@ -1861,7 +2230,13 @@ def plan_digest(
 
 
 def _store_rows(composed: Composed, plan: Plan) -> list[dict[str, Any]]:
-    labels = {item.store_id: item.label or item.store_id for item in composed.book.stores}
+    # A terminal's tank is not a store the desk nominates: its send-out is told instead.
+    at_terminals = {str(store) for item in composed.terminals for store in item["stores"]}
+    labels = {
+        item.store_id: item.label or item.store_id
+        for item in composed.book.stores
+        if item.store_id not in at_terminals
+    }
     return storage_moves(labels, composed.storage_scheduled, plan.days)
 
 
@@ -1871,6 +2246,8 @@ def _idle(composed: Composed, result: Result) -> bool:
         return False
     # A storage move or a take that differs from the schedule is a step for the desk too.
     if take_changes(composed.book.inflows, best.days):
+        return False
+    if any(_sent_off_schedule(row) for row in send_out_rows(composed.terminals, best.days)):
         return False
     return not any(_moved(row) for row in _store_rows(composed, best))
 
@@ -1917,9 +2294,18 @@ def message(
     lines = [
         f"Gas days {_span(days[0], days[-1])}. Best plan: {_PLAN_NAMES.get(best.key, best.key)}."
     ]
-    for action in best.actions[:12]:
+    # What has to be booked comes first: it is the rarer step and the one with a deadline.
+    steps = sorted(best.actions, key=lambda action: not action.kind.startswith("book"))
+    for action in steps[:12]:
         verb = {"buy": "Buy", "sell": "Sell", "book_capacity": "Book"}.get(action.kind, action.kind)
         where = action.label or action.where
+        if action.kind == "book_storage":
+            lines.append(
+                f"- Book {where} for up to {action.mwh_per_day:,.0f} MWh, "
+                f"{_span(action.first_day, action.last_day)}, at {action.price_per_mwh:,.3f} "
+                f"per MWh and gas day: {_eur(action.amount)}"
+            )
+            continue
         basis = composed.market_basis.get(f"{action.where}:{action.first_day.isoformat()}")
         lines.append(
             f"- {verb} {_quantity(action.mwh_per_day, action.first_day, action.last_day)} "
@@ -1966,10 +2352,28 @@ def message(
         if takes_worth.get("more_delivered_mwh", 0.0) > _MOVED:
             said += f", {takes_worth['more_delivered_mwh']:,.0f} MWh more firm gas delivered"
         lines.append(said + ".")
-    if not best.actions and not moves and not takes:
+    sent = [row for row in send_out_rows(composed.terminals, best.days) if _sent_off_schedule(row)]
+    for row in over_days(sent, of=("terminal",), same=("mwh", "scheduled_mwh"))[:6]:
+        first, last = date.fromisoformat(row["day"]), date.fromisoformat(row["last_day"])
+        said = (
+            f"{_quantity(row['scheduled_mwh'], first, last)} in the cargo plan"
+            if row["scheduled_mwh"] > 0
+            else "none in the cargo plan"
+        )
+        start = (
+            f"Send out {_quantity(row['mwh'], first, last)} at"
+            if row["mwh"] > 0
+            else "No send-out at"
+        )
+        lines.append(f"- {start} {row['label']}, {_span(first, last)} ({said})")
+    if not best.actions and not moves and not takes and not sent:
         lines.append("- No new step: what the book holds covers it.")
     names = {item.link_id: item.label or item.link_id for item in composed.book.links}
-    flowed = sorted({link for day in best.days for link, _mwh in day.flows})
+    at_terminals = {str(link) for item in composed.terminals for link in item["links"]}
+    terminal_names = {str(item["node"]): str(item["label"]) for item in composed.terminals}
+    flowed = sorted(
+        {link for day in best.days for link, _mwh in day.flows if link not in at_terminals}
+    )
     for link in flowed:
         by_day = [
             {"link": link, "day": day.day.isoformat(), "mwh": round(mwh, 0)}
@@ -2005,6 +2409,14 @@ def message(
             f"{_span(item.first_day, item.last_day)} ({amount})."
         )
     for item in best.unplaced[:6]:
+        if item.node in terminal_names:
+            lines.append(
+                f"No place at {terminal_names[item.node]} for "
+                f"{_quantity(item.mwh_per_day, item.first_day, item.last_day)}, "
+                f"{_span(item.first_day, item.last_day)}: more than the slot's storage and "
+                "send-out rights take."
+            )
+            continue
         lines.append(
             f"Left long at {item.node}: "
             f"{_quantity(item.mwh_per_day, item.first_day, item.last_day)}, "
@@ -2136,9 +2548,7 @@ def rerun(
     simulated = bool(getattr(manifest, "simulated", False))
     notified = False
     if decision == "notified":
-        title, body = message(
-            composed, result, simulated=simulated, takes_worth=worth, ended=ended
-        )
+        title, body = message(composed, result, simulated=simulated, takes_worth=worth, ended=ended)
         physical = bool(result.restrictions or result.best.shortfalls)
         route = route_for("physical" if physical else "opportunity")
         notified = queue_notification(
@@ -2170,6 +2580,7 @@ def rerun(
             "market_basis": composed.market_basis,
             "flow_charge_not_held": list(composed.flow_charge_not_held),
             "storage_scheduled": composed.storage_scheduled,
+            "terminals": composed.terminals,
             "book": book_dict(composed.book),
         },
         output_snapshot=result_dict(result)

@@ -2,7 +2,7 @@
  * The whole-book plan (WB-2): presentation rules only. Every figure, step and cost is the
  * server's (`application/whole_book_view.py`); this file picks words, signs and grouping.
  */
-import type { WholeBookEndingDTO, WholeBookFlowDTO, WholeBookOptionDTO, WholeBookPlanDTO, WholeBookStorageMoveDTO, WholeBookTakeDTO } from "@/api/wholeBook";
+import type { WholeBookEndingDTO, WholeBookFlowDTO, WholeBookOptionDTO, WholeBookPlanDTO, WholeBookSendOutDTO, WholeBookStorageMoveDTO, WholeBookTakeDTO } from "@/api/wholeBook";
 import { formatGasDay } from "../time/timeFormat.ts";
 
 const TRIGGERS = new Set([
@@ -45,6 +45,16 @@ export function storageStepKey(move: Pick<WholeBookStorageMoveDTO, "kind" | "mwh
   return `wholebook.step.${move.mwh > SAME_MOVE_MWH ? "" : "no_"}${move.kind}`;
 }
 
+/** A terminal's send-out that is a step for the desk: the gas days the plan sends out other than the cargo plan has. */
+export function sendOutSteps(rows: readonly WholeBookSendOutDTO[] | undefined): WholeBookSendOutDTO[] {
+  return (rows ?? []).filter((row) => Math.abs(row.mwh - row.scheduled_mwh) > SAME_MOVE_MWH);
+}
+
+/** The i18n key of a send-out step's verb; gas days the plan sends nothing out say so. */
+export function sendOutStepKey(row: Pick<WholeBookSendOutDTO, "mwh">): string {
+  return `wholebook.step.${row.mwh > SAME_MOVE_MWH ? "send_out" : "no_send_out"}`;
+}
+
 /** The i18n key of a moved take's verb: more or less than scheduled under the contract. */
 export function takeStepKey(take: Pick<WholeBookTakeDTO, "mwh" | "scheduled_mwh">): string {
   return `wholebook.step.${take.mwh > take.scheduled_mwh ? "take_more" : "take_less"}`;
@@ -59,6 +69,11 @@ export function splitEndings(endings: readonly WholeBookEndingDTO[] | undefined)
 /** A whole number of MWh, grouped; a day's quantity is "MWh", a span's is "MWh/d". */
 export function quantityText(mwhPerDay: number, firstDay: string, lastDay: string): string {
   return `${Math.round(mwhPerDay).toLocaleString("en-GB")} ${firstDay === lastDay ? "MWh" : "MWh/d"}`;
+}
+
+/** A whole number of MWh held, grouped: a stock, never a rate. */
+export function stockText(mwh: number): string {
+  return `${Math.round(mwh).toLocaleString("en-GB")} MWh`;
 }
 
 /** One gas day, or the first and the last of a span. */

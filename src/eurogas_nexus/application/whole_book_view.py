@@ -35,6 +35,7 @@ _SHORTFALL_FIELDS = (
     "amount",
 )
 _UNPLACED_FIELDS = ("node", "first_day", "last_day", "mwh_per_day")
+_SEND_OUT_SAME = ("mwh", "scheduled_mwh")
 _ENDING_FIELDS = (
     "contract",
     "label",
@@ -136,9 +137,21 @@ def _plan(
     scheduled: list[dict[str, Any]],
     inflows: list[dict[str, Any]],
     basis: dict[str, str],
+    terminals: list[dict[str, Any]],
 ) -> dict:
-    from eurogas_nexus.application.whole_book_run import TAKE_SAME, over_days, take_changes
+    from eurogas_nexus.application.whole_book_run import (
+        TAKE_SAME,
+        over_days,
+        send_out_rows,
+        take_changes,
+    )
 
+    # What stands at an LNG terminal is told as the terminal's send-out, not as a route's
+    # flow or a store's moves.
+    at_terminals = {str(key) for item in terminals for key in item.get("links") or []}
+    tanks = {str(key) for item in terminals for key in item.get("stores") or []}
+    names = {str(item.get("node")): str(item.get("label") or "") for item in terminals}
+    stores = {key: item for key, item in stores.items() if key not in tanks}
     # A route's flow, one row per span of gas days with the same quantity.
     flows = over_days(
         [
@@ -152,7 +165,7 @@ def _plan(
             }
             for day in plan.get("days") or []
             for link, mwh in day.get("flows") or []
-            if mwh and mwh > 0
+            if mwh and mwh > 0 and link not in at_terminals
         ],
         of=("route",),
         same=("mwh",),
@@ -173,9 +186,21 @@ def _plan(
         "unplaced_mwh": plan.get("unplaced_mwh") or 0.0,
         "actions": actions,
         "shortfalls": [_pick(item, _SHORTFALL_FIELDS) for item in plan.get("shortfalls") or []],
-        "unplaced": [_pick(item, _UNPLACED_FIELDS) for item in plan.get("unplaced") or []],
+        # Gas with nowhere to go: left long at a hub, or (``terminal`` named) more than an
+        # LNG terminal's storage and send-out rights take.
+        "unplaced": [
+            _pick(item, _UNPLACED_FIELDS) | {"terminal": names.get(str(item.get("node")))}
+            for item in plan.get("unplaced") or []
+        ],
         "flows": flows,
         "storage": _storage(plan, stores, scheduled),
+        # An LNG terminal's send-out beside what the cargo plan has: one row per span of gas
+        # days with the same figures (``mwh`` a day; ``stock_mwh`` after the span's last day).
+        "send_out": over_days(
+            send_out_rows(terminals, plan.get("days") or []),
+            of=("terminal",),
+            same=_SEND_OUT_SAME,
+        ),
         # Takes the plan moves within a contract's swing, beside what is scheduled: one row
         # per span of gas days with the same take (``mwh`` a day, ``amount`` over the span).
         "takes": over_days(
@@ -214,6 +239,7 @@ def plan_view(session, *, now: datetime | None = None) -> dict[str, Any]:
         str(item.get("store_id")): item for item in (given.get("book") or {}).get("stores") or []
     }
     scheduled = list(given.get("storage_scheduled") or [])
+    terminals = list(given.get("terminals") or [])
     inflows = list((given.get("book") or {}).get("inflows") or [])
     basis = {str(key): str(value) for key, value in (given.get("market_basis") or {}).items()}
     sources = out.get("restriction_sources") or {}
@@ -255,7 +281,7 @@ def plan_view(session, *, now: datetime | None = None) -> dict[str, Any]:
             "currency": out.get("currency"),
             "days": list(out.get("days") or []),
             "plans": [
-                _plan(plan, links, uncharged, stores, scheduled, inflows, basis)
+                _plan(plan, links, uncharged, stores, scheduled, inflows, basis, terminals)
                 for plan in out.get("plans") or []
             ],
             "restrictions": restrictions,

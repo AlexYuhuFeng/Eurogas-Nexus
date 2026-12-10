@@ -8,7 +8,11 @@
 export type WholeBookPlanKey = "held" | "trade" | "book" | "trade_and_book";
 
 export interface WholeBookStepDTO {
-  kind: "buy" | "sell" | "book_capacity";
+  /**
+   * `book_storage` is storage on offer at an LNG terminal: `mwh_per_day` is the most held at
+   * the end of any of its gas days, `price_per_mwh` the price per MWh held over one gas day.
+   */
+  kind: "buy" | "sell" | "book_capacity" | "book_storage";
   where: string;
   label: string | null;
   first_day: string;
@@ -32,9 +36,26 @@ export interface WholeBookShortfallDTO {
 
 export interface WholeBookUnplacedDTO {
   node: string;
+  /** The LNG terminal whose storage and send-out rights the gas exceeds; null at a hub. */
+  terminal: string | null;
   first_day: string;
   last_day: string;
   mwh_per_day: number;
+}
+
+/**
+ * An LNG terminal's send-out on the gas days from `day` to `last_day` (the same quantity each
+ * day), beside what the cargo plan has. `stock_mwh` is what the terminal holds for the firm
+ * after the span's last day.
+ */
+export interface WholeBookSendOutDTO {
+  terminal: string;
+  label: string;
+  day: string;
+  last_day: string;
+  mwh: number;
+  scheduled_mwh: number;
+  stock_mwh: number;
 }
 
 /** A route's flow on the gas days from `day` to `last_day` (the same quantity each day). */
@@ -118,6 +139,7 @@ export interface WholeBookOptionDTO {
   unplaced: WholeBookUnplacedDTO[];
   flows: WholeBookFlowDTO[];
   storage: WholeBookStorageMoveDTO[];
+  send_out: WholeBookSendOutDTO[];
   takes: WholeBookTakeDTO[];
 }
 

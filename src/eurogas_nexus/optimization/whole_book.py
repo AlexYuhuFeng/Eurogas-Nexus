@@ -162,6 +162,12 @@ class Store:
     ``1 / withdrawal_efficiency`` out of it. The limits and the costs are per MWh at the hub.
     ``closing_value_per_mwh`` is what a MWh left at the end of the horizon is worth; ``None``
     leaves the closing stock out of the money (it is still reported).
+
+    ``stock_limits`` names the gas days at whose end the store may hold less than
+    ``maximum_mwh`` (a storage right that declines, or one that covers some gas days only).
+    ``holding_cost_per_mwh`` is charged on what is held at the end of each gas day. A store of
+    level ``capacity`` is storage on offer: it is part of a plan only at a level that books
+    capacity, starts and ends empty, and what it holds is a ``book_storage`` action.
     """
 
     store_id: str
@@ -178,6 +184,17 @@ class Store:
     label: str = ""
     injection_efficiency: float = 1.0
     withdrawal_efficiency: float = 1.0
+    stock_limits: tuple[tuple[date, float], ...] = ()
+    holding_cost_per_mwh: float = 0.0
+    level: Level = "held"
+
+    def limit(self, day: date) -> float:
+        """The most the store may hold at the end of ``day``."""
+
+        for named, most in self.stock_limits:
+            if named == day:
+                return min(most, self.maximum_mwh)
+        return self.maximum_mwh
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,8 +238,11 @@ class Book:
 class Action:
     """One new commitment a plan needs, over consecutive gas days at one daily quantity.
 
-    ``kind`` is ``buy`` or ``sell`` (at hub ``where``) or ``book_capacity`` (on link
-    ``where``). ``amount`` is the money over the days: a receipt positive, a cost negative.
+    ``kind`` is ``buy`` or ``sell`` (at hub ``where``), ``book_capacity`` (on link ``where``)
+    or ``book_storage`` (in the offered store ``where``). ``amount`` is the money over the
+    days: a receipt positive, a cost negative. For ``book_storage`` ``mwh_per_day`` is the
+    most held at the end of any of the gas days, ``price_per_mwh`` the price per MWh held over
+    one gas day, and ``amount`` what the stock held each day comes to.
     """
 
     kind: str
@@ -487,7 +507,7 @@ class _Run:
         self.has_markets = any(m.max_buy_mwh > 0 or m.max_sell_mwh > 0 for m in book.markets)
         self.has_bookable = any(
             link.level == "capacity" and link.capacity_mwh > 0 for link in book.links
-        )
+        ) or any(store.level == "capacity" and store.maximum_mwh > 0 for store in book.stores)
         # A store carries gas between gas days, so every day is one network; without one
         # each gas day stands alone and is solved alone.
         self.groups: tuple[tuple[date, ...], ...] = (
@@ -700,6 +720,8 @@ class _Run:
                 )
             )
         for store in book.stores:
+            if store.level == "capacity" and CAPACITY not in levers:
+                continue
             arrives += store.opening_mwh
             arcs.append(
                 Arc(
@@ -755,8 +777,8 @@ class _Run:
                         before,
                         _state(store, index + 1),
                         store.minimum_mwh,
-                        store.maximum_mwh,
-                        0.0,
+                        store.limit(day),
+                        store.holding_cost_per_mwh,
                     )
                 )
             arcs.append(
@@ -869,7 +891,10 @@ class _Run:
                 )
             else:
                 transport += moved * item.cost_per_mwh
+        held_rows: list[tuple[str, str, date, float, float]] = []
         for store in sorted(book.stores, key=lambda x: x.store_id):
+            if store.level == "capacity" and CAPACITY not in levers:
+                continue
             for day in book.days:
                 injected = flow(f"inject:{day}:{store.store_id}")
                 withdrawn = flow(f"withdraw:{day}:{store.store_id}") * store.withdrawal_efficiency
@@ -877,13 +902,27 @@ class _Run:
                     plans[day].injections.append((store.store_id, _quantity(injected)))
                 if withdrawn:
                     plans[day].withdrawals.append((store.store_id, _quantity(withdrawn)))
-                plans[day].stock.append(
-                    (store.store_id, _quantity(flows.get(f"stock:{day}:{store.store_id}", 0.0)))
-                )
-                storage += (
+                kept = flow(f"stock:{day}:{store.store_id}")
+                plans[day].stock.append((store.store_id, _quantity(kept)))
+                moved = (
                     injected * store.injection_cost_per_mwh
                     + withdrawn * store.withdrawal_cost_per_mwh
+                    + kept * store.holding_cost_per_mwh
                 )
+                if store.level == "capacity":
+                    capacity += moved
+                    if kept:
+                        held_rows.append(
+                            (
+                                store.store_id,
+                                store.label or store.store_id,
+                                day,
+                                kept,
+                                store.holding_cost_per_mwh,
+                            )
+                        )
+                else:
+                    storage += moved
             if store.closing_value_per_mwh is not None:
                 closing += flows.get(f"close:{store.store_id}", 0.0) * store.closing_value_per_mwh
         unplaced_rows: list[tuple[str, date, float]] = []
@@ -908,7 +947,7 @@ class _Run:
         )
         return _Outcome(
             money=money,
-            actions=_actions(action_rows),
+            actions=_ordered((*_actions(action_rows), *_storage_actions(held_rows))),
             shortfalls=_shortfalls(short_rows),
             unplaced=_unplaced(unplaced_rows),
             days=tuple(plans[day].freeze(day) for day in book.days),
@@ -1098,7 +1137,10 @@ def _must_serve_price(book: Book) -> float:
         by_day[item.day] = by_day.get(item.day, 0.0) + abs(item.cost_per_mwh)
     moving = max(by_day.values(), default=0.0) * max(len(book.days), 1)
     keeping = sum(
-        store.injection_cost_per_mwh + store.withdrawal_cost_per_mwh for store in book.stores
+        store.injection_cost_per_mwh
+        + store.withdrawal_cost_per_mwh
+        + store.holding_cost_per_mwh * len(book.days)
+        for store in book.stores
     )
     return 10.0 * (dearest_gas + dearest_use + moving + keeping) + 1.0
 
@@ -1148,8 +1190,46 @@ def _actions(rows: Sequence[tuple[str, str, str, date, float, float]]) -> tuple[
                 amount=_money(sign * quantity * price * _span(first, last)),
             )
         )
-    order = {"buy": 0, "sell": 1, "book_capacity": 2}
-    return tuple(sorted(actions, key=lambda a: (a.first_day, order[a.kind], a.where)))
+    return tuple(actions)
+
+
+def _storage_actions(rows: Sequence[tuple[str, str, date, float, float]]) -> tuple[Action, ...]:
+    """Offered storage a plan uses: one action per store and run of gas days it holds gas."""
+
+    actions: list[Action] = []
+    run: list[tuple[str, str, date, float, float]] = []
+
+    def close() -> None:
+        if not run:
+            return
+        store_id, label, first, _held, price = run[0]
+        actions.append(
+            Action(
+                kind="book_storage",
+                where=store_id,
+                label=label,
+                first_day=first,
+                last_day=run[-1][2],
+                mwh_per_day=_quantity(max(row[3] for row in run)),
+                price_per_mwh=round(price, 9),
+                amount=_money(-sum(row[3] * row[4] for row in run)),
+            )
+        )
+        run.clear()
+
+    for row in sorted(rows, key=lambda item: (item[0], item[2])):
+        if run and (run[-1][0] != row[0] or run[-1][2] + timedelta(days=1) != row[2]):
+            close()
+        run.append(row)
+    close()
+    return tuple(actions)
+
+
+_ACTION_ORDER = {"buy": 0, "sell": 1, "book_capacity": 2, "book_storage": 3}
+
+
+def _ordered(actions: Iterable[Action]) -> tuple[Action, ...]:
+    return tuple(sorted(actions, key=lambda a: (a.first_day, _ACTION_ORDER[a.kind], a.where)))
 
 
 def _shortfalls(
@@ -1286,6 +1366,22 @@ def _validate(book: Book) -> None:
             raise ValueError(f"store {store.store_id}: opening stock outside its bounds")
         if not store.minimum_mwh <= store.closing_minimum_mwh <= store.maximum_mwh:
             raise ValueError(f"store {store.store_id}: closing minimum outside its bounds")
+        number(store.holding_cost_per_mwh, f"store {store.store_id} holding cost")
+        if store.level not in ("held", "capacity"):
+            raise ValueError(f"unknown store level: {store.level}")
+        unique([day for day, _most in store.stock_limits], f"store {store.store_id} limit day")
+        for day, most in store.stock_limits:
+            if day not in days:
+                raise ValueError(f"store {store.store_id}: limit outside the horizon")
+            number(most, f"store {store.store_id} limit")
+            if most < store.minimum_mwh:
+                raise ValueError(f"store {store.store_id}: a day's limit is below its minimum")
+        if store.limit(book.days[-1]) < store.closing_minimum_mwh:
+            raise ValueError(f"store {store.store_id}: closing minimum above the last limit")
+        if store.level == "capacity" and (
+            store.opening_mwh > 0 or store.minimum_mwh > 0 or store.closing_minimum_mwh > 0
+        ):
+            raise ValueError(f"store {store.store_id}: storage on offer starts and ends empty")
     unique([store.store_id for store in book.stores], "store")
     known = {
         "inflow": {item.inflow_id for item in book.inflows},

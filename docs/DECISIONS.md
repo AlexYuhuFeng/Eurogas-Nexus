@@ -44,6 +44,13 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   day the notice runs out, adds the rest of the term at the hub's month prices and takes off the
   fee. A contract with no such terms recorded, or with no end date to value to, is named and not
   valued (2026-12-10).
+- A cargo at an LNG terminal is planned in the whole book only where its slot's terms are
+  recorded: it lands in the slot's tank on the gas day the cargo plan berths it, and when it is
+  sent out is the run's choice within the slot's daily send-out right and its storage right day
+  by day. Firm extra send-out and storage on offer there are steps of the plans that book
+  capacity; gas to borrow and interruptible capacity stay with the cargo's own options. Gas the
+  rights cannot take has no place at the terminal, said so. A slot with no terms recorded is
+  named and its send-out stays as the cargo plan has it (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

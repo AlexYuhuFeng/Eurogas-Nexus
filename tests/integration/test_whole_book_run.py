@@ -386,7 +386,7 @@ def test_a_firm_delivery_and_a_pipeline_supply_of_a_book_enter_the_run(engine) -
     # (PEG is a hub of the book because a cargo lands there later in the two weeks.)
     best = result.best
     assert best.key == "trade_and_book" and best.unplaced_mwh == 0
-    booked = [a for a in best.actions if a.kind == "book_capacity"]
+    booked = [a for a in best.actions if a.where.startswith("capacity:")]
     assert [(a.where, a.mwh_per_day, a.first_day, a.last_day) for a in booked] == [
         ("capacity:ZTP>PEG", 12000.0, TODAY, DAYS[1]),
         ("capacity:ZTP>TTF", 6000.0, TODAY, DAYS[1]),
@@ -970,9 +970,7 @@ def test_ending_a_contract_that_costs_more_than_the_hub_pays_is_told(engine) -> 
     first, last = TODAY + timedelta(days=2), date(2027, 9, 30)
     assert (item.first_day, item.last_day, item.notice_days) == (first, last, 2)
     # Its lines inside the plan from the day the notice runs out, and no other.
-    assert sorted(item.drop) == [
-        ("in", f"contract:{KESTREL}", day) for day in DAYS if day >= first
-    ]
+    assert sorted(item.drop) == [("in", f"contract:{KESTREL}", day) for day in DAYS if day >= first]
     days_left = (last - first).days + 1
     assert item.mwh == 1800.0 * days_left
     assert item.fee == 5000.0 + 0.5 * 1800.0 * days_left
@@ -1139,9 +1137,7 @@ def test_what_cannot_be_valued_as_ended_is_named(engine, monkeypatch) -> None:
         # A term that is over before the notice runs out.
         _can_end(session, "demo-brae-10", ending_notice_days=400, ending_fee=0)
         # A tender whose index the store holds no price of.
-        _tender_in_force(
-            session, index="PVB day-ahead", ending_notice_days=5, ending_fee=20000
-        )
+        _tender_in_force(session, index="PVB day-ahead", ending_notice_days=5, ending_fee=20000)
         # A month after the plan with no hub price held.
         _can_end(session, KESTREL, ending_notice_days=2, ending_fee=0)
         day_mid = whole_book._Money.day_mid
@@ -1171,9 +1167,7 @@ def test_what_cannot_be_valued_as_ended_is_named(engine, monkeypatch) -> None:
 
 def test_a_tender_ended_early_is_valued_with_its_fee_in_its_own_currency(engine) -> None:
     with Session(engine) as session:
-        _tender_in_force(
-            session, ending_notice_days=5, ending_fee=20000, ending_fee_per_mwh=0.1
-        )
+        _tender_in_force(session, ending_notice_days=5, ending_fee=20000, ending_fee_per_mwh=0.1)
         composed = whole_book.compose(session, now=NOW)
         result = optimise(composed.book)
         (row,) = whole_book.endings(composed, result)
@@ -1190,6 +1184,279 @@ def test_a_tender_ended_early_is_valued_with_its_fee_in_its_own_currency(engine)
     # fee decides.
     assert abs(row["within_plan"] + row["after_plan"]) < 0.1 * row["fee"]
     assert row["pays"] is False and row["worth"] < 0
+
+
+# ------------------------------------------------------------------ a cargo at a terminal
+
+ZEE = "Zeebrugge terminal"
+BERTH = date(2026, 11, 25)
+
+
+def _late_cargo(session) -> None:
+    """The seeded late cargo: it berths at Zeebrugge two gas days into its ten-day slot."""
+
+    _seed_module().seed_lng_disruption_case(session, NOW)
+    session.commit()
+
+
+def _at_terminal(plan) -> list[tuple]:
+    return [
+        (a.kind, a.where, a.first_day, a.last_day, a.mwh_per_day, a.price_per_mwh, a.amount)
+        for a in plan.actions
+        if a.where.startswith("offer:")
+    ]
+
+
+def test_a_slot_with_no_terms_recorded_is_named_and_its_send_out_stays(engine) -> None:
+    with Session(engine) as session:
+        composed = whole_book.compose(session, now=NOW)
+
+    assert composed.terminals == []
+    assert (
+        "No slot terms (gas days of send-out and the storage right) are recorded for Rotterdam "
+        "terminal; its send-out is taken as the cargo plan has it."
+    ) in composed.left_out
+    lines = [i for i in composed.book.inflows if i.inflow_id == "lng:demo-ops-slot-20261117"]
+    assert lines and all(i.node == "TTF" and i.minimum_mwh == i.maximum_mwh for i in lines)
+
+
+def test_a_cargo_lands_in_its_slots_tank_and_when_it_is_sent_out_is_the_runs_choice(
+    engine,
+) -> None:
+    with Session(engine) as session:
+        _late_cargo(session)
+        composed = whole_book.compose(session, now=NOW)
+        result = optimise(composed.book)
+    book = composed.book
+
+    (terminal,) = composed.terminals
+    assert (terminal["node"], terminal["hub"], terminal["slots"]) == (ZEE, "ZTP", ["demo-d1-zee"])
+    assert terminal["links"] == ["sendout:demo-d1-zee", "offer:demo-d1-send"]
+    assert terminal["stores"] == ["tank:demo-d1-zee", "offer:demo-d1-store"]
+    # What the cargo plan sends out, to read the run's choice against.
+    assert terminal["scheduled"]["2026-11-25"] == 75000.0
+    assert terminal["scheduled"]["2026-11-26"] == 100000.0
+    # The cargo is gas in at the terminal on the gas day it berths, whole; the cargo plan's
+    # send-out is no longer a fixed line at the hub.
+    (cargo,) = [i for i in book.inflows if i.node == ZEE]
+    assert (cargo.inflow_id, cargo.day, cargo.priced) == ("cargo:demo-lng-a", BERTH, False)
+    assert cargo.minimum_mwh == cargo.maximum_mwh == 974106.375
+    assert not any(i.inflow_id == "lng:demo-d1-zee" for i in book.inflows)
+    # The slot's own rights: 100 GWh of send-out on each of its gas days, and a storage right
+    # that declines from the slot's first gas day (23 Nov). At the plan's end the tank holds no
+    # more than the two slot days after it can send out.
+    tank = next(item for item in book.stores if item.store_id == "tank:demo-d1-zee")
+    assert (tank.node, tank.level, tank.opening_mwh) == (ZEE, "held", 0.0)
+    assert tank.limit(date(2026, 11, 22)) == 1000000.0
+    assert tank.limit(BERTH) == 700000.0 and tank.limit(date(2026, 11, 28)) == 400000.0
+    assert tank.limit(DAYS[-1]) == 200000.0
+    own = [item for item in book.links if item.link_id == "sendout:demo-d1-zee"]
+    assert [item.day for item in own] == list(DAYS[6:])
+    assert {(i.source, i.target, i.capacity_mwh, i.level) for i in own} == {
+        (ZEE, "ZTP", 100000.0, "held")
+    }
+    # What the terminal offers on top, to book: send-out by the day and storage by the MWh
+    # held over a gas day, empty again by the plan's last gas day.
+    extra = [item for item in book.links if item.link_id == "offer:demo-d1-send"]
+    assert {(i.capacity_mwh, i.cost_per_mwh, i.level) for i in extra} == {
+        (50000.0, 0.15, "capacity")
+    }
+    more = next(item for item in book.stores if item.store_id == "offer:demo-d1-store")
+    assert (more.level, more.maximum_mwh, more.holding_cost_per_mwh) == ("capacity", 300000.0, 0.02)
+    assert more.limit(DAYS[5]) == 0.0 and more.limit(BERTH) == 300000.0
+    assert more.limit(DAYS[-1]) == 0.0
+    assert (
+        "No slot terms (gas days of send-out and the storage right) are recorded for Huelva "
+        "terminal, Rotterdam terminal; their send-out is taken as the cargo plan has it."
+    ) in composed.left_out
+    assert (
+        f"{ZEE}: gas to borrow in the tank and interruptible capacity on offer are not planned "
+        "here; they stay with the cargo's own options"
+    ) in composed.left_out
+
+    # The cargo is two gas days late: 974 GWh arrive when the storage right is down to 700 GWh
+    # and the slot sends out 100 GWh a day. With hub trades alone 174 GWh has no place.
+    alone = next(plan for plan in result.plans if plan.key == "trade")
+    assert [(u.node, u.first_day, u.last_day, u.mwh_per_day) for u in alone.unplaced] == [
+        ("ZTP", TODAY, DAYS[1], 18000.0),
+        (ZEE, BERTH, BERTH, 174106.375),
+    ]
+    # The best plan books the extra send-out and, for what that still leaves over the right,
+    # the extra storage, until the declining right is met on 28 Nov.
+    best = result.best
+    assert best.key == "trade_and_book" and best.unplaced_mwh == 0
+    assert _at_terminal(best) == [
+        ("book_capacity", "offer:demo-d1-send", BERTH, date(2026, 11, 27), 50000.0, 0.15, -22500.0),
+        (
+            "book_storage",
+            "offer:demo-d1-store",
+            BERTH,
+            date(2026, 11, 27),
+            124106.375,
+            0.02,
+            -4446.38,
+        ),
+        (
+            "book_capacity",
+            "offer:demo-d1-send",
+            date(2026, 11, 28),
+            date(2026, 11, 28),
+            24106.375,
+            0.15,
+            -3615.96,
+        ),
+    ]
+    sent = whole_book.over_days(
+        whole_book.send_out_rows(composed.terminals, best.days),
+        of=("terminal",),
+        same=("mwh", "scheduled_mwh"),
+    )
+    assert [
+        (row["day"], row["last_day"], row["mwh"], row["scheduled_mwh"], row["stock_mwh"])
+        for row in sent
+    ] == [
+        ("2026-11-25", "2026-11-25", 150000.0, 75000.0, 824106.375),
+        ("2026-11-26", "2026-11-27", 150000.0, 100000.0, 524106.375),
+        ("2026-11-28", "2026-11-28", 124106.375, 100000.0, 400000.0),
+        ("2026-11-29", "2026-11-30", 100000.0, 100000.0, 200000.0),
+    ]
+
+
+def test_a_cargo_plan_changed_at_its_terminal_is_told_and_read_back(engine) -> None:
+    from eurogas_nexus.application import whole_book_view
+
+    with Session(engine) as session:
+        _late_cargo(session)
+        summary = _deliver(session)
+        run = _runs(session)[-1]
+        (told,) = _told(session)
+        view = whole_book_view.plan_view(session, now=NOW)
+
+    assert summary["result"]["decision"] == "notified"
+    assert [item["node"] for item in run.input_snapshot["terminals"]] == [ZEE]
+    for line in (
+        f"- Book 50,000 MWh/d on {ZEE} extra send-out, 25 Nov to 27 Nov, at 0.150: EUR -22,500",
+        f"- Book {ZEE} extra storage for up to 124,106 MWh, 25 Nov to 27 Nov, at 0.020 per MWh "
+        "and gas day: EUR -4,446",
+        f"- Send out 150,000 MWh at {ZEE}, 25 Nov (75,000 MWh in the cargo plan)",
+        f"- Send out 150,000 MWh/d at {ZEE}, 26 Nov to 27 Nov (100,000 MWh/d in the cargo plan)",
+    ):
+        assert line in told.body
+    # The terminal's own send-out is told as send-out, not as a flow on a route.
+    assert "Flow on Zeebrugge" not in told.body
+    plans = {item["key"]: item for item in view["plan"]["plans"]}
+    best = plans["trade_and_book"]
+    assert best["rank"] == 1
+    assert [
+        (row["terminal"], row["day"], row["last_day"], row["mwh"], row["scheduled_mwh"])
+        for row in best["send_out"]
+    ] == [
+        (ZEE, "2026-11-25", "2026-11-25", 150000.0, 75000.0),
+        (ZEE, "2026-11-26", "2026-11-27", 150000.0, 100000.0),
+        (ZEE, "2026-11-28", "2026-11-28", 124106.375, 100000.0),
+        (ZEE, "2026-11-29", "2026-11-30", 100000.0, 100000.0),
+    ]
+    # Neither the tank nor the terminal's send-out is shown as a store or a route of the desk.
+    assert not any(row["store"].startswith(("tank:", "offer:")) for row in best["storage"])
+    assert not any(row["route"].startswith(("sendout:", "offer:")) for row in best["flows"])
+    assert [step["where"] for step in best["actions"] if step["kind"] == "book_storage"] == [
+        "offer:demo-d1-store"
+    ]
+    # Gas with no place at the terminal says where: it is not gas left long at a hub.
+    left = [row for row in plans["trade"]["unplaced"] if row["terminal"]]
+    assert [(row["terminal"], row["first_day"], row["mwh_per_day"]) for row in left] == [
+        (ZEE, "2026-11-25", 174106.375)
+    ]
+    assert all(row["terminal"] is None for row in best["unplaced"])
+
+
+def test_an_outage_at_the_terminal_caps_its_send_out_own_and_offered(engine) -> None:
+    with Session(engine) as session:
+        _late_cargo(session)
+        row = session.query(RemitUmmRecord).filter(RemitUmmRecord.message_id == "demo-umm-2").one()
+        session.add(
+            RemitUmmRecord(
+                **{
+                    column.name: getattr(row, column.name)
+                    for column in row.__table__.columns
+                    if column.name
+                    not in {
+                        "record_id",
+                        "message_id",
+                        "asset_name",
+                        "asset_eic",
+                        "asset_type",
+                        "balancing_zone",
+                        "event_start_utc",
+                        "event_stop_utc",
+                        "technical_capacity",
+                        "available_capacity",
+                        "unavailable_capacity",
+                        "unavailable_gwh_d",
+                    }
+                },
+                record_id="demo-umm-9:1",
+                message_id="demo-umm-9",
+                asset_name=ZEE,
+                asset_eic="DEMO-demo-umm-9",
+                asset_type="lng",
+                balancing_zone="ZTP",
+                # Half the terminal's send-out, for the gas days of 26 and 27 Nov.
+                event_start_utc=datetime(2026, 11, 26, 5, tzinfo=UTC),
+                event_stop_utc=datetime(2026, 11, 28, 5, tzinfo=UTC),
+                technical_capacity=300.0,
+                available_capacity=150.0,
+                unavailable_capacity=150.0,
+                unavailable_gwh_d=150.0,
+            )
+        )
+        session.commit()
+        composed = whole_book.compose(session, now=NOW)
+        result = optimise(composed.book)
+
+    caps = {
+        (item.target_id, item.first_day): item.maximum_mwh
+        for item in composed.book.restrictions
+        if item.restriction_id == "outage:demo-umm-9"
+    }
+    assert caps == {
+        ("sendout:demo-d1-zee", date(2026, 11, 26)): 50000.0,
+        ("sendout:demo-d1-zee", date(2026, 11, 27)): 50000.0,
+        ("offer:demo-d1-send", date(2026, 11, 26)): 25000.0,
+        ("offer:demo-d1-send", date(2026, 11, 27)): 25000.0,
+    }
+    sent = {
+        row["day"]: row["mwh"]
+        for row in whole_book.send_out_rows(composed.terminals, result.best.days)
+    }
+    assert sent["2026-11-25"] == 150000.0
+    assert sent["2026-11-26"] == sent["2026-11-27"] == 75000.0
+    cost = next(i for i in result.restrictions if i.restriction_id == "outage:demo-umm-9")
+    assert cost.label == ZEE and cost.costed and cost.cost > 0
+
+
+def test_a_cargo_already_in_the_tank_is_what_its_plan_has_still_to_send_out(engine) -> None:
+    later = NOW + timedelta(days=10)
+    with Session(engine) as session:
+        _late_cargo(session)
+        composed = whole_book.compose(session, now=later)
+        result = optimise(composed.book)
+
+    # On 27 Nov the cargo berthed two gas days ago: no cargo arrives, the tank opens with what
+    # the cargo plan has left of it.
+    assert not any(item.node == ZEE for item in composed.book.inflows)
+    tank = next(item for item in composed.book.stores if item.store_id == "tank:demo-d1-zee")
+    assert tank.opening_mwh == 799106.375
+    assert (
+        f"{ZEE}: the tank is taken to hold what the cargo plan has still to send out; no stock "
+        "level at the terminal is read."
+    ) in composed.assumptions
+    # That is more than the day's storage right (500 GWh) and send-out take: without new
+    # capacity the rest has no place at the terminal on the first gas day.
+    alone = next(plan for plan in result.plans if plan.key == "trade")
+    first = date(2026, 11, 27)
+    (over,) = [u for u in alone.unplaced if u.node == ZEE]
+    assert (over.first_day, over.last_day) == (first, first) and over.mwh_per_day >= 199106.375
 
 
 def test_an_empty_book_keeps_nothing(tmp_path, monkeypatch) -> None:
