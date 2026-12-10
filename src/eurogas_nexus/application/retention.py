@@ -180,6 +180,7 @@ DATA_CLASSES: tuple[DataClass, ...] = (
             "observation_temporal_metadata",
             "national_gas_actual_demand",
             "remit_umm_messages",
+            "gassco_exit_nominations",
             "cost_observations",
             "news_items",
         ),

@@ -105,6 +105,9 @@ MACHINE_SURFACE: dict[str, str] = {
     "/api/cost-observations/values": "cost-observation bench read (SDK)",
     "/api/ingestion-runs": "ingestion history read (SDK/ops tooling)",
     "/api/lng/terminals": "LNG terminal reference read (SDK)",
+    "/api/physical/exit-nominations": (
+        "Gassco exit nominations read (SDK); its screen waits for the web client rebuild"
+    ),
     "/api/physical/outages": "outage read (SDK)",
     "/api/research/allocation": "research bench (SDK)",
     "/api/research/backtest": "research bench (SDK)",

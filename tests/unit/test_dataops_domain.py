@@ -59,7 +59,7 @@ def test_registry_is_canonical_and_classified() -> None:
     # 45 with the financial-institution connector type and the Societe Generale connector
     # (TAR-2, src-bank-rates and src-bank-socgen), and the simulated ICE Endex option settlements
     # (src-ice-endex-sim).
-    assert len(definitions) == 46
+    assert len(definitions) == 47
     assert definition_for_source("src-entsoe").source_class == SourceClass.PUBLIC
     assert definition_for_source("src-eex") is not None
     assert definition_for_provider("ENTSOG") is not None
@@ -79,6 +79,7 @@ def test_registry_is_canonical_and_classified() -> None:
         "src-remit-umm",
         "src-entsog-umm",
         "src-gassco-umm",
+        "src-gassco-nominations",
         "src-boe",
         "src-ecb-estr",
         "src-nyfed",

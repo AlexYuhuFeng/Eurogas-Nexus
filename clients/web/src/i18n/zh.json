@@ -4678,6 +4678,8 @@
   "setup.item.src-entsog-umm.purpose": "TSO 向 ENTSOG 发布的输气停运。",
   "setup.item.src-gassco-umm.name": "Gassco 紧急市场消息",
   "setup.item.src-gassco-umm.purpose": "挪威气田、处理厂和出口管道的停运。",
+  "setup.item.src-gassco-nominations.name": "Gassco 出口提名量",
+  "setup.item.src-gassco-nominations.purpose": "当前气日挪威管道气在各登陆点的提名出口量。",
   "setup.item.src-entsoe.name": "ENTSO-E 透明度平台",
   "setup.item.src-entsoe.purpose": "日前电价、负荷与分燃料发电：燃气发电需求与火花价差。",
   "setup.item.src-elexon.name": "Elexon（英国电力）",

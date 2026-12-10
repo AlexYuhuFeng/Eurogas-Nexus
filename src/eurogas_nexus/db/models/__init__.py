@@ -64,6 +64,7 @@ from eurogas_nexus.db.models.gas_day import (
     GasDayNominationEventRecord,
     GasDayScheduleLineRecord,
 )
+from eurogas_nexus.db.models.gassco_nominations import GasscoExitNominationRecord
 from eurogas_nexus.db.models.glossary import GlossaryTermRecord
 from eurogas_nexus.db.models.identity import (
     IdentityApiKeyRecord,
@@ -330,6 +331,7 @@ __all__ = [
     "GasDayDelegationRecord",
     "GasDayNominationEventRecord",
     "GasDayScheduleLineRecord",
+    "GasscoExitNominationRecord",
     "FunctionalDependencyRecord",
     "FunctionalRunRecord",
     "FunctionalModelRecord",

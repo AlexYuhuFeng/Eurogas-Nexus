@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Constructed for tests: the layout https://umm.gassco.no/realTimeAtom.xml answered on
+     2026-12-10 (feed title and id, entry title, author, id, updated, content), with invented
+     figures and identifiers. Not a copy of published data. -->
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Real-time nomination information at umm.gassco.no</title>
+  <id>tag:realtime.umm.gassco.no</id>
+  <updated>2026-12-10T06:08:10Z</updated>
+  <entry>
+    <title>Exit Nomination Dornum (MSm3)</title>
+    <author>
+      <name>Gassco AS</name>
+    </author>
+    <id>urn:uuid:00000000-0000-4000-8000-000000000001</id>
+    <updated>2026-12-10T06:08:10Z</updated>
+    <content>61.5</content>
+  </entry>
+  <entry>
+    <title>Exit Nomination Emden (MSm3)</title>
+    <author>
+      <name>Gassco AS</name>
+    </author>
+    <id>urn:uuid:00000000-0000-4000-8000-000000000002</id>
+    <updated>2026-12-10T06:08:10Z</updated>
+    <content>58.25</content>
+  </entry>
+  <entry>
+    <title>Exit Nomination St.Fergus (MSm3)</title>
+    <author>
+      <name>Gassco AS</name>
+    </author>
+    <id>urn:uuid:00000000-0000-4000-8000-000000000003</id>
+    <updated>2026-12-10T06:08:10Z</updated>
+    <content>4.09</content>
+  </entry>
+  <entry>
+    <title>Exit Nomination Fields Delivering into SEGAL (MSm3)</title>
+    <author>
+      <name>Gassco AS</name>
+    </author>
+    <id>urn:uuid:00000000-0000-4000-8000-000000000004</id>
+    <updated>2026-12-10T06:08:10Z</updated>
+    <content>9.6</content>
+  </entry>
+  <entry>
+    <title>Exit Nomination Other Exit Nominations (MSm3)</title>
+    <author>
+      <name>Gassco AS</name>
+    </author>
+    <id>urn:uuid:00000000-0000-4000-8000-000000000005</id>
+    <updated>2026-12-10T06:08:10Z</updated>
+    <content>0.4</content>
+  </entry>
+  <entry>
+    <title>Exit Nomination Sum Exit Nominations NCS (MSm3)</title>
+    <author>
+      <name>Gassco AS</name>
+    </author>
+    <id>urn:uuid:00000000-0000-4000-8000-000000000006</id>
+    <updated>2026-12-10T06:08:10Z</updated>
+    <content>133.84</content>
+  </entry>
+</feed>
