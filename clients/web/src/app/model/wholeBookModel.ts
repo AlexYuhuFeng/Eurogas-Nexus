@@ -3,6 +3,7 @@
  * server's (`application/whole_book_view.py`); this file picks words, signs and grouping.
  */
 import type {
+  WholeBookBilateralRoomDTO,
   WholeBookEndingDTO,
   WholeBookFlowDTO,
   WholeBookHedgeDTO,
@@ -11,6 +12,7 @@ import type {
   WholeBookNowStepDTO,
   WholeBookOptionDTO,
   WholeBookPlanDTO,
+  WholeBookRoomRowDTO,
   WholeBookSendOutDTO,
   WholeBookStorageMoveDTO,
   WholeBookTakeDTO,
@@ -152,6 +154,24 @@ export function stockText(mwh: number): string {
 }
 
 /** One gas day, or the first and the last of a span. */
+/**
+ * What a sell step is worth, to ask who it could be dealt with bilaterally; `null` for any
+ * other step. A sale over an exchange uses no credit line, so nothing is asked unasked.
+ */
+export function bilateralAsk(step: Pick<WholeBookNowStepDTO, "kind" | "amount">): number | null {
+  return step.kind === "sell" && step.amount !== null && step.amount >= 0.5 ? step.amount : null;
+}
+
+/** How a credit line stands against the sale: it fits, it is short, or it cannot be judged. */
+export function roomKey(row: Pick<WholeBookRoomRowDTO, "fits">): string {
+  return row.fits === null ? "wholebook.room.unknown" : row.fits ? "wholebook.room.fits" : "wholebook.room.short";
+}
+
+/** The lines not given, as one count (not onboarded, or expired). */
+export function roomLeftOut(found: Pick<WholeBookBilateralRoomDTO, "left_out">): number {
+  return found.left_out.not_onboarded + found.left_out.expired;
+}
+
 export function daySpan(firstDay: string, lastDay: string, language: string): string {
   const first = formatGasDay(firstDay, language);
   return firstDay === lastDay ? first : `${first} – ${formatGasDay(lastDay, language)}`;

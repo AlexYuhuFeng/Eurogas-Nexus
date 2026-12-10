@@ -4,6 +4,7 @@ import test from "node:test";
 
 import type { WholeBookEndingDTO, WholeBookFlowDTO, WholeBookHedgeDTO, WholeBookNowStepDTO, WholeBookOptionDTO, WholeBookSendOutDTO, WholeBookStorageMoveDTO } from "../src/api/wholeBook.ts";
 import {
+  bilateralAsk,
   daySpan,
   flowsByRoute,
   cashOutKey,
@@ -15,6 +16,8 @@ import {
   planTone,
   priceText,
   quantityText,
+  roomKey,
+  roomLeftOut,
   sendOutStepKey,
   sendOutSteps,
   signedMoney,
@@ -226,4 +229,22 @@ test("paper hedges are said only where one has no gas behind it or gas stays ope
   assert.equal(cashOutKey({ side: "long" }), "wholebook.cash_out_long");
   // A plan stored before hedges were set against it has none.
   assert.deepEqual(splitHedges(undefined), { flagged: [], matched: [] });
+});
+
+test("only a sell step with a worth asks who it could be dealt with bilaterally", () => {
+  assert.equal(bilateralAsk(nowStep("sell", { amount: 15000.4 })), 15000.4);
+  // A buy pays the seller: it leaves no one owing the firm.
+  assert.equal(bilateralAsk(nowStep("buy", { amount: -15000 })), null);
+  assert.equal(bilateralAsk(nowStep("sell", { amount: null })), null);
+  assert.equal(bilateralAsk(nowStep("sell", { amount: 0.2 })), null);
+  assert.equal(bilateralAsk(nowStep("take", { amount: 900 })), null);
+});
+
+test("a credit line fits the sale, is short for it, or cannot be judged", () => {
+  assert.equal(roomKey({ fits: true }), "wholebook.room.fits");
+  assert.equal(roomKey({ fits: false }), "wholebook.room.short");
+  // The sale cannot be put in the line's currency: never read as enough or as nothing.
+  assert.equal(roomKey({ fits: null }), "wholebook.room.unknown");
+  assert.equal(roomLeftOut({ left_out: { not_onboarded: 2, expired: 1 } }), 3);
+  assert.equal(roomLeftOut({ left_out: { not_onboarded: 0, expired: 0 } }), 0);
 });

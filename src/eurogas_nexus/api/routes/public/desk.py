@@ -1,7 +1,8 @@
 """The Today read: ``GET /api/desk/today`` (UX-05, STAB-02, FRESH-02), the gas day's status
 writes, its reconciliation (``GET /api/desk/gas-day/{gas_day}/reconciliation``, SCHED-1), the
 whole-book plan in force (``GET /api/desk/whole-book``, WB-2), a what-if on the whole book
-(``POST /api/desk/whole-book/what-if``, WB-10) and the Operations timeline
+(``POST /api/desk/whole-book/what-if``, WB-10), who a sale of the plan could be dealt with
+bilaterally (``GET /api/desk/whole-book/bilateral-room``, WB-21) and the Operations timeline
 (``GET /api/desk/operations/timeline``).
 
 What changed and does it touch us, from the data that exists, computed once on the server
@@ -419,6 +420,62 @@ def post_whole_book_what_if(body: WholeBookWhatIfRequest, request: Request) -> d
     warnings = ["A what-if: nothing is stored, traded, booked or nominated."]
     warnings += list((found.get("plan") or {}).get("warnings") or [])
     return _env(payload, request, "runtime-postgresql:desk-whole-book-what-if", warnings)
+
+
+@router.get("/api/desk/whole-book/bilateral-room")
+def get_whole_book_bilateral_room(
+    request: Request,
+    amount: float = Query(gt=0, le=1e12, description="The sale's worth, in `currency`."),
+    currency: str = Query(pattern="^[A-Z]{3}$", description="The plan's currency."),
+) -> dict:
+    """Who a hub sale of the plan could be dealt with bilaterally: the room on each
+    onboarded counterparty's credit line before and after the sale (WB-21).
+
+    计划中的卖出若以双边方式成交：已准入交易对手的信用额度余额（只读）。
+
+    A sell step names no buyer, and a sale over an exchange uses no credit line, so this is
+    asked for one step, on request, and is never part of the plan
+    (``application/whole_book_credit``). ``counterparties`` are those on the ETRM's access
+    list in force today that hold a credit line, each with ``room`` (the Limits page's
+    headroom), ``sale`` (the worth in the line's currency) and ``room_after``; ``fits`` is
+    ``null`` where the sale cannot be converted to the line's currency. ``access_listed`` is
+    ``false`` while the access list names no counterparty: every line is then given.
+    Needs ``portfolio.read`` and ``risk.limits.read``. Read only: nothing deals.
+    """
+
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from eurogas_nexus.application import whole_book_credit
+    from eurogas_nexus.application.caller import caller_of
+    from eurogas_nexus.db.session import resolve_database_url
+    from eurogas_nexus.security.authorization import Permission, authorize
+
+    principal = getattr(request.state, "identity", None)
+    for needed in (Permission.PORTFOLIO_READ, Permission.RISK_LIMITS_READ):
+        if principal is None or not authorize(principal, needed).allowed:
+            raise HTTPException(
+                status_code=403,
+                detail={"code": "permission_denied", "permission": needed.value},
+            )
+    if resolve_database_url() is None:
+        raise HTTPException(status_code=503, detail={"code": "runtime_db_not_configured"})
+    try:
+        payload = whole_book_credit.bilateral_room(
+            caller_of(request), whole_book_credit.clock().date(),
+            amount=amount, currency=currency,
+        )
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "runtime_db_unavailable", "error_class": exc.__class__.__name__},
+        ) from exc
+    if payload is None:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "permission_denied",
+                    "permission": Permission.RISK_LIMITS_READ.value},
+        )
+    return _env(payload, request, "runtime-postgresql:desk-whole-book-bilateral-room", [])
 
 
 @router.get("/api/desk/operations/timeline")

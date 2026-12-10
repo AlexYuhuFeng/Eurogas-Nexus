@@ -208,6 +208,44 @@ export interface WholeBookNowDTO {
   later: number;
 }
 
+/**
+ * One onboarded counterparty's credit line against one hub sale dealt bilaterally (WB-21).
+ * `room` is the Limits page's headroom, `sale` the sale's worth in the line's currency and
+ * `room_after` the room once it is owed; all three in `currency`. `fits` is `null` (with
+ * `sale` and `room_after`) where the sale cannot be put in the line's currency.
+ */
+export interface WholeBookRoomRowDTO {
+  counterparty_id: string;
+  counterparty: string;
+  rating: string | null;
+  currency: string;
+  limit: number;
+  room: number;
+  sale: number | null;
+  room_after: number | null;
+  fits: boolean | null;
+  /** Deals facing the counterparty that could not be valued: they are not in `room`. */
+  unvalued_legs: number;
+  valid_until: string | null;
+}
+
+/**
+ * Who a hub sale of the plan could be dealt with bilaterally
+ * (`GET /api/desk/whole-book/bilateral-room`, `application/whole_book_credit.py`). Read on
+ * request for one step; never part of the plan. `access_listed` is `false` while the access
+ * list names no counterparty: every credit line is then given.
+ */
+export interface WholeBookBilateralRoomDTO {
+  amount: number;
+  currency: string;
+  as_of: string;
+  marks_as_of: string | null;
+  estimate_label: string | null;
+  access_listed: boolean;
+  counterparties: WholeBookRoomRowDTO[];
+  left_out: { not_onboarded: number; expired: number };
+}
+
 export interface WholeBookOptionDTO {
   key: WholeBookPlanKey;
   rank: number;

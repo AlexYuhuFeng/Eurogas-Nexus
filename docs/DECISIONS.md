@@ -120,8 +120,8 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   A mandate's hedge band is not held: the plan deals no paper, and a gas day's hub sale is how
   a hedge settled on that day's price is meant to end. A mandate speaks for its own books: a
   hub where a book under no mandate has lines is not held, and the book is named; with no
-  mandate on record nothing is held, and the plan says so. Credit lines are not yet held
-  (2026-12-10).
+  mandate on record nothing is held, and the plan says so. Credit lines do not cap the plan:
+  the entry on a sale dealt bilaterally says why (2026-12-10).
 - The share of its daily quantity a tender obliges the firm to lift is held over the plan's
   gas days together, not as each gas day's least: a take may dip where that pays and be made
   up on another gas day. The plan keeps the firm on a straight line to what the period
@@ -134,6 +134,16 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   none is priced: the share is kept as far as the gas days can carry it, and the rest is said.
   Where a move is worth the same on several gas days the later ones move. A storage's
   ratchets are not planned: no record holds a facility's ratchet table (2026-12-10).
+- A credit line does not cap the whole-book plan. A sell step names a hub, a gas day and a
+  quantity, never a buyer; over an exchange the sale uses no line, and no record says
+  beforehand whether a sale will be dealt bilaterally. So the step names no counterparty, and
+  one press away from a sell step the desk reads who it could deal with bilaterally: the
+  counterparties on the access list in force today that hold a credit line not expired, each
+  with the Limits screen's own room and the room left once the sale's worth (its quantity at
+  the plan's price, owed from delivery until paid) is taken off it. While the access list
+  names no counterparty every line is given, and the answer says so. A sale that cannot be
+  put in a line's currency is not judged. Read on request, outside the run; nothing deals or
+  picks a counterparty (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

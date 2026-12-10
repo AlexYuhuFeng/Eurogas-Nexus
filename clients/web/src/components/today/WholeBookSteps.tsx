@@ -3,9 +3,12 @@
  * by the plan in force (`WholeBookRow`) and a what-if's answer (`WholeBookWhatIf`). Every
  * figure is the run's own; nothing is worked out here.
  */
+import { useState } from "react";
+
 import type { WholeBookHedgeDTO, WholeBookNowDTO, WholeBookNowStepDTO, WholeBookOptionDTO, WholeBookPlanDTO } from "@/api/wholeBook";
 import { useInstantFormatter } from "@/app/time/useInstant";
-import { cashOutKey, daySpan, hedgeKey, leftOut, moneyText, nowStepKey, priceText, quantityText, signedMoney, signedMwh, splitHedges, splitNow, stockText } from "@/app/model/wholeBookModel";
+import { bilateralAsk, cashOutKey, daySpan, hedgeKey, leftOut, moneyText, nowStepKey, priceText, quantityText, signedMoney, signedMwh, splitHedges, splitNow, stockText } from "@/app/model/wholeBookModel";
+import { BilateralRoom, useMayReadRoom } from "@/components/today/WholeBookBilateral";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -23,6 +26,10 @@ function LeftOut({ step, currency, t }: { step: WholeBookNowStepDTO; currency: s
 
 function NowStep({ step, currency, t, language, nowMs }: { step: WholeBookNowStepDTO; currency: string; t: Translate; language: string; nowMs: number }) {
   const formatInstant = useInstantFormatter();
+  // A sell step names no buyer: who it could be dealt with bilaterally is one press away.
+  const [roomOpen, setRoomOpen] = useState(false);
+  const mayAsk = useMayReadRoom();
+  const sale = mayAsk ? bilateralAsk(step) : null;
   // A cut-off that has passed since the plan was made says nothing to act on.
   const by = step.by && Date.parse(step.by.at_utc) > nowMs ? step.by : null;
   const due = by ? formatInstant(by.at_utc, { nowMs }) : null;
@@ -39,35 +46,52 @@ function NowStep({ step, currency, t, language, nowMs }: { step: WholeBookNowSte
           ? t("wholebook.scheduled", { quantity: quantityText(step.scheduled_mwh, step.day, step.last_day) })
           : t("wholebook.scheduled_none");
   return (
-    <tr data-step={step.kind} data-status={step.status ?? undefined}>
-      <th scope="row" className="recon-cell-name">
-        {t(nowStepKey(step))} <span className="recon-meta muted">{step.label}</span>
-        {(step.status === "new" || step.status === "changed") && <span className="recon-meta"> {t(`wholebook.now.${step.status}`)}</span>}
-      </th>
-      <td>
-        {daySpan(step.day, step.last_day, language)}
-        {by && due && (
-          <span className="recon-meta muted" title={`${due.title} · ${t(`today.gas_day.basis_of.${by.basis}`, { source: by.source })}`}>
-            {" "}
-            {t("wholebook.by", { time: due.text })}
-          </span>
-        )}
-      </td>
-      <td className="recon-num">
-        {step.kind === "book_storage" ? t("wholebook.up_to", { quantity: stockText(step.mwh) }) : quantityText(step.mwh, step.day, step.last_day)}
-        {stands && <span className="recon-meta muted"> {stands}</span>}
-        {limit && <span className="recon-meta muted"> {t("wholebook.capped", { limit })}</span>}
-      </td>
-      <td className="recon-num">
-        {step.price_per_mwh !== null && priceText(step.price_per_mwh)}
-        {step.price_basis === "month" && <span className="recon-meta muted"> {t("wholebook.month_price")}</span>}
-        {step.kind === "book_storage" && <span className="recon-meta muted"> {t("wholebook.per_day_held")}</span>}
-      </td>
-      <td className="recon-num">{step.amount !== null && signedMoney(step.amount, currency)}</td>
-      <td className="recon-num">
-        <LeftOut step={step} currency={currency} t={t} />
-      </td>
-    </tr>
+    <>
+      <tr data-step={step.kind} data-status={step.status ?? undefined}>
+        <th scope="row" className="recon-cell-name">
+          {t(nowStepKey(step))} <span className="recon-meta muted">{step.label}</span>
+          {(step.status === "new" || step.status === "changed") && <span className="recon-meta"> {t(`wholebook.now.${step.status}`)}</span>}
+          {sale !== null && (
+            <>
+              {" "}
+              <button type="button" className="gasday-link" aria-expanded={roomOpen} onClick={() => setRoomOpen((open) => !open)}>
+                {t("wholebook.room.ask")}
+              </button>
+            </>
+          )}
+        </th>
+        <td>
+          {daySpan(step.day, step.last_day, language)}
+          {by && due && (
+            <span className="recon-meta muted" title={`${due.title} · ${t(`today.gas_day.basis_of.${by.basis}`, { source: by.source })}`}>
+              {" "}
+              {t("wholebook.by", { time: due.text })}
+            </span>
+          )}
+        </td>
+        <td className="recon-num">
+          {step.kind === "book_storage" ? t("wholebook.up_to", { quantity: stockText(step.mwh) }) : quantityText(step.mwh, step.day, step.last_day)}
+          {stands && <span className="recon-meta muted"> {stands}</span>}
+          {limit && <span className="recon-meta muted"> {t("wholebook.capped", { limit })}</span>}
+        </td>
+        <td className="recon-num">
+          {step.price_per_mwh !== null && priceText(step.price_per_mwh)}
+          {step.price_basis === "month" && <span className="recon-meta muted"> {t("wholebook.month_price")}</span>}
+          {step.kind === "book_storage" && <span className="recon-meta muted"> {t("wholebook.per_day_held")}</span>}
+        </td>
+        <td className="recon-num">{step.amount !== null && signedMoney(step.amount, currency)}</td>
+        <td className="recon-num">
+          <LeftOut step={step} currency={currency} t={t} />
+        </td>
+      </tr>
+      {sale !== null && roomOpen && (
+        <tr data-whole-book="bilateral">
+          <td colSpan={6}>
+            <BilateralRoom amount={sale} currency={currency} t={t} />
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
 
