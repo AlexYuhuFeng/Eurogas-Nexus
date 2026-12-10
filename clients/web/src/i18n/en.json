@@ -7728,6 +7728,8 @@
   "warning.required_demand_not_deliverable": "Required demand the network cannot deliver at any price",
   "warning.required_demand_uneconomic": "Required demand the network can deliver only at a loss: left unserved by the value-maximising plan",
   "warning.signal_study_decision_time_margin": "Signal study: the P&L is the margin at the decision price, not a realised P&L",
+  "warning.penalty_not_recorded": "A firm delivery has no penalty recorded: it is served first and a shortfall carries no amount",
+  "warning.restrictions_not_all_costed": "More constraints than are costed one by one: the rest are applied and named, with no cost each",
   "auth.mfa_title": "Second factor",
   "auth.mfa_intro": "{{name}}, enter the six-digit code from your authenticator app.",
   "auth.mfa_recovery_intro": "{{name}}, enter one of your recovery codes. Each works once.",

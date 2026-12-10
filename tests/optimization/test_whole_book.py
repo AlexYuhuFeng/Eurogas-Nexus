@@ -1,0 +1,584 @@
+"""The whole-book run: one network per gas day, ranked complete plans, restrictions costed."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from datetime import date, timedelta
+
+import pytest
+
+from eurogas_nexus.optimization import whole_book as wb
+from eurogas_nexus.optimization.whole_book import (
+    Book,
+    Inflow,
+    Link,
+    Market,
+    Outflow,
+    Restriction,
+    Store,
+    optimise,
+    result_dict,
+)
+
+D1 = date(2026, 12, 14)
+D2 = D1 + timedelta(days=1)
+D3 = D1 + timedelta(days=2)
+
+
+def _desk(day: date = D1) -> dict:
+    """A contract at TTF, a firm delivery at NBP, a held route and a bookable one, two hubs."""
+
+    return {
+        "inflows": (
+            Inflow("supply", "contract", "TTF", day, maximum_mwh=1000.0, cost_per_mwh=20.0),
+        ),
+        "outflows": (
+            Outflow(
+                "delivery",
+                "obligation",
+                "NBP",
+                day,
+                maximum_mwh=800.0,
+                firm_mwh=800.0,
+                value_per_mwh=30.0,
+                shortfall_cost_per_mwh=15.0,
+            ),
+        ),
+        "markets": (
+            Market("TTF", day, bid=24.9, ask=25.1, max_buy_mwh=2000.0, max_sell_mwh=2000.0),
+            Market("NBP", day, bid=28.4, ask=28.6, max_buy_mwh=2000.0, max_sell_mwh=2000.0),
+        ),
+        "links": (
+            Link("held-route", "TTF", "NBP", day, capacity_mwh=660.0, cost_per_mwh=1.0),
+            Link(
+                "new-route",
+                "TTF",
+                "NBP",
+                day,
+                capacity_mwh=500.0,
+                cost_per_mwh=3.0,
+                level="capacity",
+            ),
+        ),
+    }
+
+
+def _book(days: tuple[date, ...] = (D1,), **parts) -> Book:
+    return Book(currency="EUR", days=days, **parts)
+
+
+def _plans(result: wb.Result) -> dict[str, wb.Plan]:
+    return {plan.key: plan for plan in result.plans}
+
+
+def test_every_level_of_new_commitment_is_a_complete_plan_ranked_by_value() -> None:
+    result = optimise(_book(**_desk()))
+
+    assert [plan.key for plan in result.plans] == ["trade_and_book", "trade", "book", "held"]
+    assert [plan.rank for plan in result.plans] == [1, 2, 3, 4]
+    plans = _plans(result)
+
+    # What the book holds: 660 over the held route, 140 of the firm delivery short.
+    held = plans["held"]
+    assert held.needs == ()
+    assert held.actions == ()
+    assert held.value == 3840.0
+    assert held.money.delivered == 19800.0
+    assert held.money.supply == 13200.0
+    assert held.money.transport == 660.0
+    assert held.money.penalties == 2100.0
+    assert [(s.outflow_id, s.mwh_per_day, s.amount) for s in held.shortfalls] == [
+        ("delivery", 140.0, -2100.0)
+    ]
+
+    # Hub trades: buy the missing 140 at NBP, sell the 340 the route cannot carry at TTF.
+    trade = plans["trade"]
+    assert trade.needs == ("market",)
+    assert trade.value == 7802.0
+    assert trade.shortfalls == ()
+    assert [(a.kind, a.where, a.mwh_per_day, a.price_per_mwh, a.amount) for a in trade.actions] == [
+        ("buy", "NBP", 140.0, 28.6, -4004.0),
+        ("sell", "TTF", 340.0, 24.9, 8466.0),
+    ]
+
+    # New capacity alone: 140 over the bookable route closes the delivery.
+    book = plans["book"]
+    assert book.needs == ("capacity",)
+    assert book.value == 6920.0
+    assert book.shortfalls == ()
+    assert [(a.kind, a.where, a.mwh_per_day, a.amount) for a in book.actions] == [
+        ("book_capacity", "new-route", 140.0, -420.0)
+    ]
+
+    # Both: every MWh of both routes pays, 160 bought at TTF and 360 sold at NBP on top.
+    both = plans["trade_and_book"]
+    assert both.needs == ("capacity", "market")
+    assert both.value == 8048.0
+    assert both.value_vs_best == 0.0
+    assert trade.value_vs_best == -246.0
+    assert {(a.kind, a.where): a.mwh_per_day for a in both.actions} == {
+        ("buy", "TTF"): 160.0,
+        ("sell", "NBP"): 360.0,
+        ("book_capacity", "new-route"): 500.0,
+    }
+    assert both.money.value == both.value
+    assert result.best is both
+    assert result.currency == "EUR"
+    assert result.human_review_required is True
+
+
+def test_an_outage_is_applied_and_costed_against_the_same_plan_without_it() -> None:
+    desk = _desk()
+    outage = Restriction("umm-1", "link", "held-route", D1, D1, maximum_mwh=160.0, label="BBL")
+    result = optimise(_book(restrictions=(outage,), **desk))
+    clear = optimise(_book(**desk))
+
+    held = _plans(result)["held"]
+    assert held.days[0].flows == (("held-route", 160.0),)
+    assert held.short_mwh == 640.0
+    # The best plan re-routes round the outage; what the outage costs is the difference.
+    assert result.best.key == "trade_and_book"
+    assert result.best.shortfalls == ()
+    (cost,) = result.restrictions
+    assert cost.restriction_id == "umm-1"
+    assert cost.costed is True
+    assert cost.cost == round(clear.best.value - result.best.value, 2)
+    assert cost.cost > 0
+    assert cost.short_mwh == 0.0
+
+
+def test_ids_may_carry_the_references_the_book_already_uses() -> None:
+    desk = _desk()
+    renamed = {
+        **desk,
+        "inflows": tuple(replace(item, inflow_id="contract:c-1") for item in desk["inflows"]),
+        "outflows": tuple(replace(item, outflow_id="trade:t-1:nbp") for item in desk["outflows"]),
+        "links": tuple(replace(item, link_id=f"route:{item.link_id}") for item in desk["links"]),
+    }
+    outage = Restriction("outage:umm-1:2", "link", "route:held-route", D1, D1, maximum_mwh=160.0)
+    plain = optimise(_book(restrictions=(replace(outage, target_id="held-route"),), **desk))
+    result = optimise(_book(restrictions=(outage,), **renamed))
+
+    assert [(plan.key, plan.value) for plan in result.plans] == [
+        (plan.key, plan.value) for plan in plain.plans
+    ]
+    held = _plans(result)["held"]
+    assert held.days[0].takes == (("contract:c-1", 160.0),)
+    assert held.days[0].flows == (("route:held-route", 160.0),)
+    assert held.shortfalls[0].outflow_id == "trade:t-1:nbp"
+    assert result.restrictions[0].restriction_id == "outage:umm-1:2"
+
+
+def test_a_restriction_outside_its_days_changes_nothing_and_costs_nothing() -> None:
+    desk_1, desk_2 = _desk(D1), _desk(D2)
+    parts = {key: desk_1[key] + desk_2[key] for key in desk_1}
+    outage = Restriction("umm-2", "link", "held-route", D2, D2, maximum_mwh=0.0)
+    result = optimise(_book(days=(D1, D2), restrictions=(outage,), **parts))
+
+    held = _plans(result)["held"]
+    assert held.days[0].flows == (("held-route", 660.0),)
+    assert held.days[1].flows == ()
+    # Day one is solved once per level; the costing re-solves only the day the outage is on.
+    levels = 4
+    assert result.solves == levels * 2 + 1
+
+
+def test_a_firm_delivery_with_no_recorded_penalty_is_served_first_and_never_priced() -> None:
+    result = optimise(
+        _book(
+            inflows=(Inflow("supply", "contract", "TTF", D1, 100.0, cost_per_mwh=20.0),),
+            outflows=(
+                Outflow("firm", "obligation", "TTF", D1, 100.0, firm_mwh=100.0, priced=False),
+                Outflow("spot", "sale", "TTF", D1, 100.0, value_per_mwh=500.0),
+            ),
+        )
+    )
+
+    plan = result.best
+    assert plan.days[0].deliveries == (("firm", 100.0),)
+    assert plan.shortfalls == ()
+    assert plan.money.delivered == 0.0
+    assert plan.value == -2000.0
+    assert "PENALTY_NOT_RECORDED" in result.warnings
+    assert result.not_priced == ("outflow firm",)
+
+
+def test_less_unpenalised_shortfall_ranks_first_whatever_the_money_says() -> None:
+    result = optimise(
+        _book(
+            outflows=(
+                Outflow("firm", "obligation", "NBP", D1, 100.0, firm_mwh=100.0, value_per_mwh=30.0),
+            ),
+            markets=(Market("NBP", D1, bid=90.0, ask=95.0, max_buy_mwh=60.0, max_sell_mwh=0.0),),
+        )
+    )
+
+    assert [plan.key for plan in result.plans] == ["trade", "held"]
+    trade, held = result.plans
+    assert trade.unpenalised_short_mwh == 40.0
+    assert held.unpenalised_short_mwh == 100.0
+    assert trade.value == round(60 * 30 - 60 * 95, 2)
+    assert held.value == 0.0
+    assert trade.value < held.value
+    (short,) = trade.shortfalls
+    assert (short.mwh_per_day, short.penalty_per_mwh, short.amount) == (40.0, None, None)
+
+
+def test_gas_that_must_be_taken_is_left_long_until_a_level_can_place_it() -> None:
+    result = optimise(
+        _book(
+            inflows=(
+                Inflow("cargo", "lng", "ZEE", D1, 500.0, minimum_mwh=500.0, cost_per_mwh=18.0),
+            ),
+            markets=(Market("ZEE", D1, bid=24.0, ask=24.2, max_buy_mwh=0.0, max_sell_mwh=300.0),),
+        )
+    )
+
+    plans = _plans(result)
+    held = plans["held"]
+    assert held.unplaced_mwh == 500.0
+    assert [(u.node, u.mwh_per_day) for u in held.unplaced] == [("ZEE", 500.0)]
+    assert held.value == -9000.0
+    trade = plans["trade"]
+    assert trade.unplaced_mwh == 200.0
+    assert trade.value == round(300 * 24.0 - 9000.0, 2)
+    assert result.best is trade
+
+
+def test_an_unpriced_inflow_flows_as_scheduled_and_stays_out_of_the_money() -> None:
+    result = optimise(
+        _book(
+            inflows=(Inflow("pipe", "pipeline", "NBP", D1, 400.0, priced=False, label="Langeled"),),
+            outflows=(
+                Outflow(
+                    "firm",
+                    "obligation",
+                    "NBP",
+                    D1,
+                    300.0,
+                    firm_mwh=300.0,
+                    value_per_mwh=31.0,
+                    shortfall_cost_per_mwh=5.0,
+                ),
+            ),
+        )
+    )
+
+    plan = result.best
+    assert plan.days[0].takes == (("pipe", 400.0),)
+    assert plan.money.supply == 0.0
+    assert plan.money.delivered == 9300.0
+    assert plan.unplaced_mwh == 100.0
+    assert result.not_priced == ("inflow Langeled",)
+
+
+def test_a_restriction_on_an_inflow_curtails_what_must_arrive() -> None:
+    result = optimise(
+        _book(
+            inflows=(Inflow("pipe", "pipeline", "NBP", D1, 400.0, minimum_mwh=400.0),),
+            outflows=(
+                Outflow(
+                    "firm",
+                    "obligation",
+                    "NBP",
+                    D1,
+                    400.0,
+                    firm_mwh=400.0,
+                    value_per_mwh=30.0,
+                    shortfall_cost_per_mwh=12.0,
+                ),
+            ),
+            restrictions=(Restriction("umm-3", "inflow", "pipe", D1, D1, maximum_mwh=150.0),),
+        )
+    )
+
+    plan = result.best
+    assert plan.days[0].takes == (("pipe", 150.0),)
+    assert plan.short_mwh == 250.0
+    assert plan.money.penalties == 3000.0
+    (cost,) = result.restrictions
+    assert cost.cost == round(250 * 30 + 3000, 2)
+    assert cost.short_mwh == 250.0
+
+
+def test_a_store_carries_gas_to_the_dearer_day_in_one_time_expanded_solve() -> None:
+    store = Store(
+        "cavern",
+        "TTF",
+        opening_mwh=100.0,
+        maximum_mwh=1000.0,
+        injection_limit_mwh=300.0,
+        withdrawal_limit_mwh=300.0,
+        injection_cost_per_mwh=0.5,
+        withdrawal_cost_per_mwh=0.25,
+        closing_minimum_mwh=100.0,
+    )
+    result = optimise(
+        _book(
+            days=(D1, D2),
+            inflows=(Inflow("supply", "contract", "TTF", D1, 500.0, cost_per_mwh=20.0),),
+            markets=(
+                Market("TTF", D1, bid=21.0, ask=21.2, max_buy_mwh=0.0, max_sell_mwh=1000.0),
+                Market("TTF", D2, bid=26.0, ask=26.2, max_buy_mwh=0.0, max_sell_mwh=1000.0),
+            ),
+            stores=(store,),
+        )
+    )
+
+    plan = _plans(result)["trade"]
+    assert plan.days[0].injections == (("cavern", 300.0),)
+    assert plan.days[0].stock == (("cavern", 400.0),)
+    assert plan.days[1].withdrawals == (("cavern", 300.0),)
+    assert plan.days[1].stock == (("cavern", 100.0),)
+    assert plan.days[0].sells == (("TTF", 200.0),)
+    assert plan.days[1].sells == (("TTF", 300.0),)
+    assert plan.money.storage == round(300 * 0.5 + 300 * 0.25, 2)
+    assert plan.value == round(200 * 21 + 300 * 26 - 500 * 20 - 225, 2)
+    assert plan.money.closing_stock == 0.0
+    assert result.not_priced == ("closing stock cavern",)
+    # One network for both days, once per level.
+    assert result.solves == 2
+
+
+def test_closing_stock_is_valued_only_when_its_value_is_given() -> None:
+    store = Store(
+        "tank",
+        "ZEE",
+        opening_mwh=0.0,
+        maximum_mwh=500.0,
+        injection_limit_mwh=500.0,
+        withdrawal_limit_mwh=500.0,
+        closing_value_per_mwh=22.0,
+    )
+    result = optimise(
+        _book(
+            inflows=(
+                Inflow("cargo", "lng", "ZEE", D1, 400.0, minimum_mwh=400.0, cost_per_mwh=18.0),
+            ),
+            stores=(store,),
+        )
+    )
+
+    plan = result.best
+    assert plan.days[0].stock == (("tank", 400.0),)
+    assert plan.unplaced_mwh == 0.0
+    assert plan.money.closing_stock == 8800.0
+    assert plan.value == 1600.0
+
+
+def test_a_level_that_changes_nothing_is_left_out() -> None:
+    desk = _desk()
+    # Trading cannot pay at these prices, and the held route already carries the delivery.
+    desk["links"] = (replace(desk["links"][0], capacity_mwh=1000.0), desk["links"][1])
+    desk["markets"] = (Market("TTF", D1, bid=5.0, ask=90.0, max_buy_mwh=100.0, max_sell_mwh=100.0),)
+    result = optimise(_book(**desk))
+
+    assert [plan.key for plan in result.plans] == ["held"]
+    assert result.best.shortfalls == ()
+
+
+def test_levels_with_nothing_to_use_are_not_tried() -> None:
+    desk = _desk()
+    result = optimise(
+        _book(inflows=desk["inflows"], outflows=desk["outflows"], links=desk["links"][:1])
+    )
+
+    assert [plan.key for plan in result.plans] == ["held"]
+    assert result.solves == 1
+
+
+def test_actions_and_shortfalls_merge_over_consecutive_gas_days() -> None:
+    days = (D1, D2, D3)
+    parts: dict[str, tuple] = {"outflows": (), "markets": ()}
+    for day, quantity in zip(days, (100.0, 100.0, 60.0), strict=True):
+        parts["outflows"] += (
+            Outflow(
+                "firm",
+                "obligation",
+                "NBP",
+                day,
+                quantity,
+                firm_mwh=quantity,
+                value_per_mwh=30.0,
+                shortfall_cost_per_mwh=10.0,
+            ),
+        )
+        parts["markets"] += (
+            Market("NBP", day, bid=28.0, ask=28.5, max_buy_mwh=500.0, max_sell_mwh=0.0),
+        )
+    result = optimise(_book(days=days, **parts))
+
+    trade, held = result.plans
+    assert [(a.first_day, a.last_day, a.mwh_per_day, a.amount) for a in trade.actions] == [
+        (D1, D2, 100.0, -5700.0),
+        (D3, D3, 60.0, -1710.0),
+    ]
+    assert [(s.first_day, s.last_day, s.mwh_per_day, s.amount) for s in held.shortfalls] == [
+        (D1, D2, 100.0, -2000.0),
+        (D3, D3, 60.0, -600.0),
+    ]
+
+
+def test_a_break_even_commitment_is_not_taken() -> None:
+    result = optimise(
+        _book(
+            inflows=(Inflow("supply", "contract", "TTF", D1, 100.0, cost_per_mwh=20.0),),
+            markets=(Market("TTF", D1, bid=20.0, ask=20.0, max_buy_mwh=100.0, max_sell_mwh=100.0),),
+        )
+    )
+
+    assert [plan.key for plan in result.plans] == ["held"]
+    assert result.best.actions == ()
+
+
+def test_only_the_first_restrictions_are_costed_and_the_rest_are_named() -> None:
+    desk = _desk()
+    restrictions = tuple(
+        Restriction(f"r{index:02d}", "link", "held-route", D1, D1, maximum_mwh=600.0 - index)
+        for index in range(wb.MAX_COSTED_RESTRICTIONS + 2)
+    )
+    result = optimise(_book(restrictions=restrictions, **desk))
+
+    assert [item.costed for item in result.restrictions] == [True] * 8 + [False] * 2
+    assert result.restrictions[-1].cost is None
+    assert "RESTRICTIONS_NOT_ALL_COSTED" in result.warnings
+    # Only the tightest cap binds, so lifting any other one changes nothing.
+    assert {item.cost for item in result.restrictions[:8]} == {0.0}
+
+
+def test_the_run_is_deterministic_and_its_result_is_plain_json() -> None:
+    desk = _desk()
+    outage = Restriction("umm-1", "link", "held-route", D1, D1, maximum_mwh=100.0)
+    first = optimise(_book(restrictions=(outage,), **desk))
+    shuffled = {key: tuple(reversed(value)) for key, value in desk.items()}
+    second = optimise(_book(restrictions=(outage,), **shuffled))
+
+    assert result_dict(first) == result_dict(second)
+    data = json.loads(json.dumps(result_dict(first)))
+    assert data["model"] == "whole-book/1"
+    assert data["days"] == ["2026-12-14"]
+    assert data["plans"][0]["money"]["value"] == data["plans"][0]["value"]
+    assert data["plans"][0]["actions"][0]["first_day"] == "2026-12-14"
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"currency": " "}, "currency"),
+        ({"days": ()}, "at least one gas day"),
+        ({"days": (D1, D3)}, "consecutive"),
+        ({"inflows": (Inflow("a", "contract", "TTF", D2, 1.0),)}, "outside the horizon"),
+        ({"inflows": (Inflow("a", "gift", "TTF", D1, 1.0),)}, "unknown inflow kind"),
+        ({"inflows": (Inflow("a", "contract", "TTF", D1, 1.0, minimum_mwh=2.0),)}, "minimum above"),
+        ({"inflows": (Inflow(" ", "contract", "TTF", D1, 1.0),)}, "cannot be empty"),
+        ({"inflows": (Inflow("a", "contract", "TTF", D1, float("nan")),)}, "finite"),
+        (
+            {"inflows": (Inflow("a", "contract", "TTF", D1, 1.0),) * 2},
+            "duplicate inflow",
+        ),
+        (
+            {"outflows": (Outflow("o", "sale", "TTF", D1, 1.0, firm_mwh=2.0),)},
+            "firm quantity above",
+        ),
+        (
+            {"markets": (Market("TTF", D1, bid=2.0, ask=1.0, max_buy_mwh=1.0, max_sell_mwh=1.0),)},
+            "bid above ask",
+        ),
+        ({"links": (Link("l", "TTF", "TTF", D1, 1.0),)}, "same node"),
+        ({"links": (Link("l", "TTF", "NBP", D1, 1.0, cost_per_mwh=-1.0),)}, "cannot be negative"),
+        (
+            {"stores": (Store("s", "TTF", 5.0, 4.0, 1.0, 1.0),)},
+            "opening stock outside",
+        ),
+        (
+            {"restrictions": (Restriction("r", "link", "nowhere", D1, D1, 0.0),)},
+            "no link nowhere",
+        ),
+        (
+            {"restrictions": (Restriction("r", "store", "s", D1, D1, 0.0),)},
+            "unknown restriction target",
+        ),
+    ],
+)
+def test_invalid_input_is_refused(change: dict, message: str) -> None:
+    parts = {"currency": "EUR", "days": (D1,)} | change
+    with pytest.raises(ValueError, match=message):
+        optimise(Book(**parts))
+
+
+def test_a_store_whose_bounds_cannot_be_met_is_refused() -> None:
+    store = Store(
+        "cavern",
+        "TTF",
+        opening_mwh=0.0,
+        maximum_mwh=100.0,
+        injection_limit_mwh=10.0,
+        withdrawal_limit_mwh=10.0,
+        closing_minimum_mwh=50.0,
+    )
+    with pytest.raises(ValueError, match="store's bounds cannot be met"):
+        optimise(_book(stores=(store,)))
+
+
+def _store_case() -> Book:
+    store = Store(
+        "cavern",
+        "TTF",
+        opening_mwh=100.0,
+        maximum_mwh=1000.0,
+        injection_limit_mwh=300.0,
+        withdrawal_limit_mwh=300.0,
+        injection_cost_per_mwh=0.5,
+        withdrawal_cost_per_mwh=0.25,
+        closing_minimum_mwh=100.0,
+    )
+    desk_1, desk_2 = _desk(D1), _desk(D2)
+    parts = {key: desk_1[key] + desk_2[key] for key in desk_1}
+    parts["markets"] = tuple(
+        replace(market, bid=market.bid + 3.0, ask=market.ask + 3.0) if market.day == D2 else market
+        for market in parts["markets"]
+    )
+    outage = Restriction("umm-1", "link", "held-route", D2, D2, maximum_mwh=200.0)
+    return _book(days=(D1, D2), stores=(store,), restrictions=(outage,), **parts)
+
+
+def test_the_kernel_without_highs_gives_the_same_money(monkeypatch: pytest.MonkeyPatch) -> None:
+    books = [_book(**_desk()), _store_case()]
+    with_highs = [optimise(book) for book in books]
+    assert {result.solver for result in with_highs} == {"highs-lp"}
+
+    monkeypatch.setattr(wb, "_highs", lambda: None)
+    for book, expected in zip(books, with_highs, strict=True):
+        result = optimise(book)
+        assert result.solver == "bounded-circulation/1"
+        assert [(plan.key, plan.value) for plan in result.plans] == [
+            (plan.key, plan.value) for plan in expected.plans
+        ]
+        assert [item.cost for item in result.restrictions] == [
+            item.cost for item in expected.restrictions
+        ]
+
+
+def test_without_highs_a_network_larger_than_the_kernel_takes_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    days = tuple(D1 + timedelta(days=offset) for offset in range(120))
+    store = Store("cavern", "TTF", 0.0, 100.0, 10.0, 10.0)
+    inflows = tuple(
+        Inflow(f"supply-{index}", "contract", "TTF", day, 10.0, cost_per_mwh=20.0)
+        for day in days
+        for index in range(20)
+    )
+    book = _book(days=days, inflows=inflows, stores=(store,))
+    assert optimise(book).best.value == 0.0
+
+    monkeypatch.setattr(wb, "_highs", lambda: None)
+    with pytest.raises(ValueError, match="the solver takes at most"):
+        optimise(book)
+
+
+def test_a_solve_that_runs_out_of_time_is_not_a_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(wb, "TIME_LIMIT_SECONDS", 0.0)
+    with pytest.raises(wb.NotSolved, match="not solved"):
+        optimise(_store_case())

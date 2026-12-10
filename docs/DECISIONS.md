@@ -19,6 +19,9 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   not zero; margin, cash, NPV, collateral and realised P&L stay separate.
 - Optimisation lists ranked complete options with their consequences and full cost, never a single
   answer; a terminal's berth access rule is a hard constraint (D36, D37, 2026-11-25).
+- The whole book is planned as one network; the options are the complete plan at each level of
+  new commitment (what the book holds, plus hub trades, plus new capacity, plus both), ranked. A
+  firm delivery with no recorded penalty is served first and never priced (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

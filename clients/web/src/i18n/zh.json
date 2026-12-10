@@ -7728,6 +7728,8 @@
   "warning.required_demand_not_deliverable": "网络在任何价格下都无法交付的必需需求",
   "warning.required_demand_uneconomic": "网络只能亏损交付的必需需求：价值最大化方案未予供应",
   "warning.signal_study_decision_time_margin": "信号研究：损益为决策时价格下的边际，并非已实现损益",
+  "warning.penalty_not_recorded": "有确定交付未记录违约金：优先供应，短缺量不计金额",
+  "warning.restrictions_not_all_costed": "约束数量超过逐项计价的上限：其余约束已生效并列出，但未单独计价",
   "auth.mfa_title": "第二重验证",
   "auth.mfa_intro": "{{name}}，请输入身份验证器应用中的六位数验证码。",
   "auth.mfa_recovery_intro": "{{name}}，请输入一个恢复码。每个恢复码只能使用一次。",

@@ -37,6 +37,27 @@ def engine_catalog():
             ],
         },
         {
+            "engine": "whole-book",
+            "scope": "multi-day whole book: supplies, deliveries, hub trades, routes, stores",
+            "constraints": [
+                "must-take supply",
+                "firm deliveries with or without a recorded penalty",
+                "held and bookable route capacity",
+                "hub trade limits",
+                "inventory continuity",
+                "restrictions (outage caps) applied and costed",
+            ],
+            "solver": "highs-lp (bounded-circulation/1 without HiGHS)",
+            "shared_network": True,
+            "returns": "ranked complete plans by level of new commitment",
+            "unsupported": [
+                "multiplicative losses",
+                "stochastic optimization",
+                "integer commitments",
+                "financial hedge re-alignment",
+            ],
+        },
+        {
             "engine": "storage-grid",
             "scope": "single-facility dispatch",
             "constraints": ["injection/withdrawal efficiency", "inventory", "terminal inventory"],

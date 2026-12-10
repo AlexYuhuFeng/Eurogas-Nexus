@@ -1,0 +1,1246 @@
+"""One run over the whole book: every supply, delivery, route and store, by gas day.
+
+The single-purpose engines each answer one question (a route, a capacity product, a contract's
+take, a cargo). This run puts the book's physical gas in one network per gas day, so a changed
+constraint is answered for the whole book at once:
+
+- **inflows**: gas the book receives at a node (a supply contract, a pipeline supply, a
+  cargo's send-out, a purchase). ``minimum_mwh`` is gas that arrives whatever is decided;
+- **outflows**: gas the book delivers (an obligation, a sale). The firm part not delivered
+  costs its penalty, or, when no penalty is recorded, is served before anything else and
+  reported as a shortfall with no money put on it (unknown is not zero);
+- **markets**: a hub the desk can buy and sell at, each side to a stated limit;
+- **links**: transport between two nodes, on capacity the book holds or on capacity it
+  would have to book;
+- **stores**: storage the book holds, carrying gas from one gas day to the next;
+- **restrictions**: a changed constraint (an outage) as a cap on one inflow, outflow or link
+  for its days. The run applies every restriction and states what each one costs.
+
+The result is never one answer (Decision 36): it is the complete plan at each level of new
+commitment, ranked. ``held`` uses only what the book already holds; ``trade`` adds hub
+trades; ``book`` adds new capacity; ``trade_and_book`` adds both. A level that changes
+nothing against a lighter one is left out. Every new commitment is an action a person takes;
+nothing here trades, books or nominates (AGENTS rule 8).
+
+Money is in one currency, stated on the result; the caller converts before the run. Gas days
+are solved one by one, or as one time-expanded network when a store links them, as a linear
+programme in HiGHS (Decision 42); without HiGHS the bounded circulation kernel solves the same
+network, to its size limit. The run is deterministic.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from typing import Any, Literal
+
+from .circulation import MAX_ARCS, MAX_NODES, Arc, solve_circulation
+from .circulation import VERSION as _KERNEL
+
+MODEL = "whole-book/1"
+#: New commitments a plan may need, lightest first.
+MARKET, CAPACITY = "market", "capacity"
+#: The plan levels, in the order they are tried: what each adds to what the book holds.
+LEVELS: tuple[tuple[str, frozenset[str]], ...] = (
+    ("held", frozenset()),
+    ("trade", frozenset({MARKET})),
+    ("book", frozenset({CAPACITY})),
+    ("trade_and_book", frozenset({MARKET, CAPACITY})),
+)
+INFLOW_KINDS = frozenset({"contract", "pipeline", "lng", "purchase"})
+OUTFLOW_KINDS = frozenset({"obligation", "sale"})
+RESTRICTION_TARGETS = frozenset({"inflow", "outflow", "link"})
+#: A new commitment has to pay: it is not taken to break even (money per MWh, never reported).
+_COMMITMENT_BIAS = 1e-6
+#: Two plans whose value differs by less than this are the same plan for ranking.
+_SAME_VALUE = 0.005
+_QUANTITY = 1e-6
+#: How many restrictions are costed one by one; the rest are named as not costed.
+MAX_COSTED_RESTRICTIONS = 8
+#: The largest network one linear programme takes, and how long it may run.
+MAX_LP_ARCS = 200_000
+TIME_LIMIT_SECONDS = 10.0
+LP_SOLVER = "highs-lp"
+
+Level = Literal["held", "capacity"]
+
+
+@dataclass(frozen=True, slots=True)
+class Inflow:
+    """Gas the book receives at ``node`` on ``day``.
+
+    ``minimum_mwh`` arrives whatever is decided (a take-or-pay floor, a cargo's send-out, a
+    purchase); the rest up to ``maximum_mwh`` is the book's choice. An inflow whose cost is
+    not known (``priced`` false) is taken as scheduled, in full, and left out of the money.
+    """
+
+    inflow_id: str
+    kind: str
+    node: str
+    day: date
+    maximum_mwh: float
+    minimum_mwh: float = 0.0
+    cost_per_mwh: float = 0.0
+    priced: bool = True
+    label: str = ""
+    book_id: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Outflow:
+    """Gas the book delivers at ``node`` on ``day``.
+
+    ``firm_mwh`` must be delivered: each MWh short costs ``shortfall_cost_per_mwh``, or, when
+    that is ``None`` (no penalty recorded), is served ahead of every other use and reported
+    with no amount. The rest up to ``maximum_mwh`` is delivered when it pays. An outflow
+    whose price is not known (``priced`` false) delivers its firm part only, with no revenue.
+    """
+
+    outflow_id: str
+    kind: str
+    node: str
+    day: date
+    maximum_mwh: float
+    firm_mwh: float = 0.0
+    value_per_mwh: float = 0.0
+    shortfall_cost_per_mwh: float | None = None
+    priced: bool = True
+    label: str = ""
+    book_id: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Market:
+    """A hub the desk can trade at on ``day``: sell at ``bid``, buy at ``ask``, each side to
+    its limit (zero closes that side)."""
+
+    node: str
+    day: date
+    bid: float
+    ask: float
+    max_buy_mwh: float
+    max_sell_mwh: float
+    label: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Link:
+    """Transport from ``source`` to ``target`` on ``day``.
+
+    ``level`` says what moving gas over it takes: ``held`` capacity is the book's already
+    (``cost_per_mwh`` is what flowing costs a holder); ``capacity`` has to be booked first
+    (``cost_per_mwh`` then includes the booking).
+    """
+
+    link_id: str
+    source: str
+    target: str
+    day: date
+    capacity_mwh: float
+    cost_per_mwh: float = 0.0
+    level: Level = "held"
+    label: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Store:
+    """Storage the book holds at ``node`` over the whole horizon (energy-conserving).
+
+    ``closing_value_per_mwh`` is what a MWh left at the end of the horizon is worth; ``None``
+    leaves the closing stock out of the money (it is still reported).
+    """
+
+    store_id: str
+    node: str
+    opening_mwh: float
+    maximum_mwh: float
+    injection_limit_mwh: float
+    withdrawal_limit_mwh: float
+    minimum_mwh: float = 0.0
+    injection_cost_per_mwh: float = 0.0
+    withdrawal_cost_per_mwh: float = 0.0
+    closing_minimum_mwh: float = 0.0
+    closing_value_per_mwh: float | None = None
+    label: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Restriction:
+    """A changed constraint: ``target_id`` (an inflow, outflow or link) can carry at most
+    ``maximum_mwh`` a day from ``first_day`` to ``last_day`` inclusive."""
+
+    restriction_id: str
+    target: str
+    target_id: str
+    first_day: date
+    last_day: date
+    maximum_mwh: float
+    kind: str = "outage"
+    label: str = ""
+    reference: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Book:
+    """Everything one run reads. ``days`` are consecutive gas days, in order."""
+
+    currency: str
+    days: tuple[date, ...]
+    inflows: tuple[Inflow, ...] = ()
+    outflows: tuple[Outflow, ...] = ()
+    markets: tuple[Market, ...] = ()
+    links: tuple[Link, ...] = ()
+    stores: tuple[Store, ...] = ()
+    restrictions: tuple[Restriction, ...] = ()
+
+
+# --------------------------------------------------------------------------------- the result
+
+
+@dataclass(frozen=True, slots=True)
+class Action:
+    """One new commitment a plan needs, over consecutive gas days at one daily quantity.
+
+    ``kind`` is ``buy`` or ``sell`` (at hub ``where``) or ``book_capacity`` (on link
+    ``where``). ``amount`` is the money over the days: a receipt positive, a cost negative.
+    """
+
+    kind: str
+    where: str
+    label: str
+    first_day: date
+    last_day: date
+    mwh_per_day: float
+    price_per_mwh: float
+    amount: float
+
+
+@dataclass(frozen=True, slots=True)
+class Shortfall:
+    """Firm gas not delivered, over consecutive gas days at one daily quantity. ``amount`` is
+    the penalty over the days (negative), or ``None`` when no penalty is recorded."""
+
+    outflow_id: str
+    label: str
+    first_day: date
+    last_day: date
+    mwh_per_day: float
+    penalty_per_mwh: float | None
+    amount: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class Unplaced:
+    """Gas that arrives and has nowhere to go at this level: left long at ``node``, not
+    valued (what a long imbalance settles at is not an input of this run)."""
+
+    node: str
+    first_day: date
+    last_day: date
+    mwh_per_day: float
+
+
+@dataclass(frozen=True, slots=True)
+class DayPlan:
+    """What flows on one gas day: ``(id, MWh)`` pairs; zero quantities are left out."""
+
+    day: date
+    takes: tuple[tuple[str, float], ...] = ()
+    deliveries: tuple[tuple[str, float], ...] = ()
+    flows: tuple[tuple[str, float], ...] = ()
+    buys: tuple[tuple[str, float], ...] = ()
+    sells: tuple[tuple[str, float], ...] = ()
+    injections: tuple[tuple[str, float], ...] = ()
+    withdrawals: tuple[tuple[str, float], ...] = ()
+    stock: tuple[tuple[str, float], ...] = ()
+    unplaced: tuple[tuple[str, float], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Money:
+    """A plan's money by part (every figure positive as named; ``value`` is the net)."""
+
+    delivered: float = 0.0
+    sold_at_hubs: float = 0.0
+    closing_stock: float = 0.0
+    supply: float = 0.0
+    transport: float = 0.0
+    new_capacity: float = 0.0
+    bought_at_hubs: float = 0.0
+    storage: float = 0.0
+    penalties: float = 0.0
+
+    @property
+    def value(self) -> float:
+        return _money(
+            self.delivered
+            + self.sold_at_hubs
+            + self.closing_stock
+            - self.supply
+            - self.transport
+            - self.new_capacity
+            - self.bought_at_hubs
+            - self.storage
+            - self.penalties
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Plan:
+    """The complete plan at one level of new commitment.
+
+    ``unpenalised_short_mwh`` is firm gas not delivered that has no recorded penalty: it is
+    not in ``value``, so a plan with less of it ranks first whatever the money says.
+    """
+
+    key: str
+    needs: tuple[str, ...]
+    rank: int
+    value: float
+    value_vs_best: float
+    money: Money
+    actions: tuple[Action, ...]
+    shortfalls: tuple[Shortfall, ...]
+    unplaced: tuple[Unplaced, ...]
+    days: tuple[DayPlan, ...]
+    short_mwh: float
+    unpenalised_short_mwh: float
+    unplaced_mwh: float
+
+
+@dataclass(frozen=True, slots=True)
+class RestrictionCost:
+    """What one restriction costs the best plan: its value with every other restriction in
+    force less its value with this one too. ``costed`` false: beyond the number costed one by
+    one. ``short_mwh`` is the firm gas the restriction leaves undelivered in the best plan."""
+
+    restriction_id: str
+    label: str
+    kind: str
+    costed: bool
+    cost: float | None = None
+    short_mwh: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Result:
+    """The ranked plans (best first) and what each restriction costs."""
+
+    model: str
+    currency: str
+    days: tuple[date, ...]
+    plans: tuple[Plan, ...]
+    restrictions: tuple[RestrictionCost, ...] = ()
+    not_priced: tuple[str, ...] = ()
+    warnings: tuple[str, ...] = ()
+    solver: str = ""
+    solves: int = 0
+    human_review_required: bool = True
+
+    @property
+    def best(self) -> Plan:
+        return self.plans[0]
+
+
+# ------------------------------------------------------------------------------------ the run
+
+
+def optimise(book: Book) -> Result:
+    """Plan the whole book at every level of new commitment and rank the plans.
+
+    Args:
+        book: The inflows, outflows, markets, links, stores and restrictions of the horizon.
+
+    Returns:
+        The plans, best first (least firm gas short with no recorded penalty, then the
+        highest value, then the fewest new commitments), and each restriction's cost.
+
+    Raises:
+        ValueError: An input is invalid, the network is larger than the solver takes, or a
+            store's own bounds cannot be met.
+        NotSolved: The solver ran out of time or stopped without a plan.
+    """
+
+    _validate(book)
+    run = _Run(book)
+    candidates: list[tuple[str, frozenset[str], _Outcome]] = []
+    for key, levers in LEVELS:
+        if MARKET in levers and not run.has_markets:
+            continue
+        if CAPACITY in levers and not run.has_bookable:
+            continue
+        candidates.append((key, levers, run.outcome(levers, skip=None)))
+    kept: list[tuple[str, frozenset[str], _Outcome]] = []
+    for key, levers, outcome in candidates:
+        # A level that changes nothing against a lighter one adds a commitment for nothing.
+        if any(lighter < levers and _same(outcome, other) for _key, lighter, other in kept):
+            continue
+        kept.append((key, levers, outcome))
+    ordered = sorted(
+        kept,
+        key=lambda item: (
+            round(item[2].unpenalised_short_mwh, 6),
+            -item[2].money.value,
+            len(item[1]),
+            item[0],
+        ),
+    )
+    best_value = ordered[0][2].money.value
+    plans = tuple(
+        Plan(
+            key=key,
+            needs=tuple(sorted(levers)),
+            rank=index + 1,
+            value=outcome.money.value,
+            value_vs_best=_money(outcome.money.value - best_value),
+            money=outcome.money,
+            actions=outcome.actions,
+            shortfalls=outcome.shortfalls,
+            unplaced=outcome.unplaced,
+            days=outcome.days,
+            short_mwh=_quantity(outcome.short_mwh),
+            unpenalised_short_mwh=_quantity(outcome.unpenalised_short_mwh),
+            unplaced_mwh=_quantity(outcome.unplaced_mwh),
+        )
+        for index, (key, levers, outcome) in enumerate(ordered)
+    )
+    best_levers = ordered[0][1]
+    best = ordered[0][2]
+    costs = []
+    for index, restriction in enumerate(
+        sorted(book.restrictions, key=lambda item: item.restriction_id)
+    ):
+        if index >= MAX_COSTED_RESTRICTIONS:
+            costs.append(
+                RestrictionCost(
+                    restriction.restriction_id, restriction.label, restriction.kind, False
+                )
+            )
+            continue
+        without = run.outcome(best_levers, skip=restriction.restriction_id)
+        costs.append(
+            RestrictionCost(
+                restriction.restriction_id,
+                restriction.label,
+                restriction.kind,
+                True,
+                cost=_money(without.money.value - best.money.value),
+                short_mwh=_quantity(best.short_mwh - without.short_mwh),
+            )
+        )
+    return Result(
+        model=MODEL,
+        currency=book.currency,
+        days=book.days,
+        plans=plans,
+        restrictions=tuple(costs),
+        not_priced=run.not_priced,
+        warnings=run.warnings,
+        solver=run.solver,
+        solves=run.solves,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _Outcome:
+    money: Money
+    actions: tuple[Action, ...]
+    shortfalls: tuple[Shortfall, ...]
+    unplaced: tuple[Unplaced, ...]
+    days: tuple[DayPlan, ...]
+    short_mwh: float
+    unpenalised_short_mwh: float
+    unplaced_mwh: float
+
+
+def _same(a: _Outcome, b: _Outcome) -> bool:
+    return (
+        abs(a.money.value - b.money.value) < _SAME_VALUE
+        and abs(a.unpenalised_short_mwh - b.unpenalised_short_mwh) < _QUANTITY
+    )
+
+
+class _Run:
+    """The book as arcs, solved per group of gas days and per level, each solve kept once."""
+
+    def __init__(self, book: Book) -> None:
+        self.book = book
+        self.has_markets = any(m.max_buy_mwh > 0 or m.max_sell_mwh > 0 for m in book.markets)
+        self.has_bookable = any(
+            link.level == "capacity" and link.capacity_mwh > 0 for link in book.links
+        )
+        # A store carries gas between gas days, so every day is one network; without one
+        # each gas day stands alone and is solved alone.
+        self.groups: tuple[tuple[date, ...], ...] = (
+            (book.days,) if book.stores else tuple((day,) for day in book.days)
+        )
+        self.must_serve = _must_serve_price(book)
+        self.solver = ""
+        self.solves = 0
+        self._solved: dict[tuple[int, frozenset[str], str | None], dict[str, float]] = {}
+        self.not_priced = tuple(
+            sorted(
+                {
+                    f"inflow {item.label or item.inflow_id}"
+                    for item in book.inflows
+                    if not item.priced
+                }
+                | {
+                    f"outflow {item.label or item.outflow_id}"
+                    for item in book.outflows
+                    if not item.priced
+                }
+                | {
+                    f"closing stock {item.label or item.store_id}"
+                    for item in book.stores
+                    if item.closing_value_per_mwh is None
+                }
+            )
+        )
+        warnings = []
+        if any(item.firm_mwh > 0 and item.shortfall_cost_per_mwh is None for item in book.outflows):
+            warnings.append("PENALTY_NOT_RECORDED")
+        if len(book.restrictions) > MAX_COSTED_RESTRICTIONS:
+            warnings.append("RESTRICTIONS_NOT_ALL_COSTED")
+        self.warnings = tuple(warnings)
+
+    # ------------------------------------------------------------------------------ limits
+
+    def _cap(self, target: str, target_id: str, day: date, skip: str | None) -> float:
+        cap = math.inf
+        for item in self.book.restrictions:
+            if (
+                item.restriction_id != skip
+                and item.target == target
+                and item.target_id == target_id
+                and item.first_day <= day <= item.last_day
+            ):
+                cap = min(cap, item.maximum_mwh)
+        return cap
+
+    def _touches(self, restriction_id: str | None, days: tuple[date, ...]) -> bool:
+        if restriction_id is None:
+            return False
+        return any(
+            item.restriction_id == restriction_id
+            and item.first_day <= days[-1]
+            and item.last_day >= days[0]
+            for item in self.book.restrictions
+        )
+
+    # ------------------------------------------------------------------------------- solve
+
+    def _flows(self, index: int, levers: frozenset[str], skip: str | None) -> dict[str, float]:
+        days = self.groups[index]
+        # A restriction outside these gas days cannot change them: reuse the solve.
+        key = (index, levers, skip if self._touches(skip, days) else None)
+        if key not in self._solved:
+            flows, self.solver = _solve(self._arcs(days, levers, key[2]))
+            self.solves += 1
+            self._solved[key] = flows
+        return self._solved[key]
+
+    def _arcs(self, days: tuple[date, ...], levers: frozenset[str], skip: str | None) -> list[Arc]:
+        book = self.book
+        wanted = set(days)
+        arcs: list[Arc] = []
+        arrives = 0.0
+        hubs: set[tuple[date, str]] = set()
+        for item in book.inflows:
+            if item.day not in wanted:
+                continue
+            cap = self._cap("inflow", item.inflow_id, item.day, skip)
+            upper = min(item.maximum_mwh, cap)
+            lower = min(item.minimum_mwh if item.priced else item.maximum_mwh, upper)
+            arrives += lower
+            hubs.add((item.day, item.node))
+            arcs.append(
+                Arc(
+                    _inflow_arc(item),
+                    "source",
+                    _hub(item.day, item.node),
+                    lower,
+                    upper,
+                    item.cost_per_mwh if item.priced else 0.0,
+                )
+            )
+        for item in book.outflows:
+            if item.day not in wanted:
+                continue
+            cap = self._cap("outflow", item.outflow_id, item.day, skip)
+            upper = min(item.maximum_mwh, cap)
+            firm = min(item.firm_mwh, upper)
+            value = item.value_per_mwh if item.priced else 0.0
+            penalty = (
+                self.must_serve
+                if item.shortfall_cost_per_mwh is None
+                else item.shortfall_cost_per_mwh
+            )
+            hubs.add((item.day, item.node))
+            if firm > 0:
+                arcs.append(
+                    Arc(
+                        _outflow_arc(item, "firm"),
+                        _hub(item.day, item.node),
+                        "sink",
+                        0.0,
+                        firm,
+                        -(value + penalty),
+                    )
+                )
+            if item.priced and upper - firm > 0:
+                arcs.append(
+                    Arc(
+                        _outflow_arc(item, "flex"),
+                        _hub(item.day, item.node),
+                        "sink",
+                        0.0,
+                        upper - firm,
+                        -value,
+                    )
+                )
+        if MARKET in levers:
+            for item in book.markets:
+                if item.day not in wanted:
+                    continue
+                hubs.add((item.day, item.node))
+                if item.max_buy_mwh > 0:
+                    arcs.append(
+                        Arc(
+                            f"buy:{item.day}:{item.node}",
+                            "source",
+                            _hub(item.day, item.node),
+                            0.0,
+                            item.max_buy_mwh,
+                            item.ask + _COMMITMENT_BIAS,
+                        )
+                    )
+                if item.max_sell_mwh > 0:
+                    arcs.append(
+                        Arc(
+                            f"sell:{item.day}:{item.node}",
+                            _hub(item.day, item.node),
+                            "sink",
+                            0.0,
+                            item.max_sell_mwh,
+                            -item.bid + _COMMITMENT_BIAS,
+                        )
+                    )
+        for item in book.links:
+            if item.day not in wanted or (item.level == "capacity" and CAPACITY not in levers):
+                continue
+            upper = min(item.capacity_mwh, self._cap("link", item.link_id, item.day, skip))
+            if upper <= 0:
+                continue
+            hubs.add((item.day, item.source))
+            hubs.add((item.day, item.target))
+            arcs.append(
+                Arc(
+                    _link_arc(item),
+                    _hub(item.day, item.source),
+                    _hub(item.day, item.target),
+                    0.0,
+                    upper,
+                    item.cost_per_mwh + (_COMMITMENT_BIAS if item.level == "capacity" else 0.0),
+                )
+            )
+        for store in book.stores:
+            arrives += store.opening_mwh
+            arcs.append(
+                Arc(
+                    f"open:{store.store_id}",
+                    "source",
+                    _state(store, 0),
+                    store.opening_mwh,
+                    store.opening_mwh,
+                    0.0,
+                )
+            )
+            for index, day in enumerate(days):
+                before = f"before:{store.store_id}:{index}"
+                hubs.add((day, store.node))
+                arcs.append(
+                    Arc(
+                        f"held:{day}:{store.store_id}",
+                        _state(store, index),
+                        before,
+                        0.0,
+                        store.maximum_mwh,
+                        0.0,
+                    )
+                )
+                if store.injection_limit_mwh > 0:
+                    arcs.append(
+                        Arc(
+                            f"inject:{day}:{store.store_id}",
+                            _hub(day, store.node),
+                            before,
+                            0.0,
+                            store.injection_limit_mwh,
+                            store.injection_cost_per_mwh,
+                        )
+                    )
+                if store.withdrawal_limit_mwh > 0:
+                    arcs.append(
+                        Arc(
+                            f"withdraw:{day}:{store.store_id}",
+                            before,
+                            _hub(day, store.node),
+                            0.0,
+                            store.withdrawal_limit_mwh,
+                            store.withdrawal_cost_per_mwh,
+                        )
+                    )
+                arcs.append(
+                    Arc(
+                        f"stock:{day}:{store.store_id}",
+                        before,
+                        _state(store, index + 1),
+                        store.minimum_mwh,
+                        store.maximum_mwh,
+                        0.0,
+                    )
+                )
+            arcs.append(
+                Arc(
+                    f"close:{store.store_id}",
+                    _state(store, len(days)),
+                    "sink",
+                    store.closing_minimum_mwh,
+                    store.maximum_mwh,
+                    -(store.closing_value_per_mwh or 0.0),
+                )
+            )
+        if arrives > 0:
+            # Gas that arrives whatever is decided always has somewhere to go: left long,
+            # at no value, when nothing better is open at this level.
+            for day, node in sorted(hubs):
+                arcs.append(
+                    Arc(
+                        f"unplaced:{day}:{node}",
+                        _hub(day, node),
+                        "sink",
+                        0.0,
+                        arrives,
+                        _COMMITMENT_BIAS,
+                    )
+                )
+        total = sum(arc.upper for arc in arcs if arc.source == "source")
+        if total > 0:
+            arcs.append(Arc("return", "sink", "source", 0.0, total, 0.0))
+        return arcs
+
+    # ----------------------------------------------------------------------------- outcome
+
+    def outcome(self, levers: frozenset[str], *, skip: str | None) -> _Outcome:
+        book = self.book
+        flows: dict[str, float] = {}
+        for index in range(len(self.groups)):
+            flows.update(self._flows(index, levers, skip))
+
+        def flow(arc_id: str) -> float:
+            value = flows.get(arc_id, 0.0)
+            return value if value > _QUANTITY else 0.0
+
+        plans = {day: _DayLists() for day in book.days}
+        delivered = supply = transport = capacity = 0.0
+        bought = sold = storage = closing = penalties = 0.0
+        short_total = short_unpenalised = 0.0
+        short_rows: list[tuple[str, str, date, float, float | None]] = []
+        action_rows: list[tuple[str, str, str, date, float, float]] = []
+        for item in sorted(book.inflows, key=lambda x: (x.day, x.inflow_id)):
+            taken = flow(_inflow_arc(item))
+            if taken:
+                plans[item.day].takes.append((item.inflow_id, _quantity(taken)))
+                if item.priced:
+                    supply += taken * item.cost_per_mwh
+        for item in sorted(book.outflows, key=lambda x: (x.day, x.outflow_id)):
+            cap = self._cap("outflow", item.outflow_id, item.day, skip)
+            firm = min(item.firm_mwh, item.maximum_mwh, cap)
+            served_firm = flow(_outflow_arc(item, "firm"))
+            served = served_firm + flow(_outflow_arc(item, "flex"))
+            if served:
+                plans[item.day].deliveries.append((item.outflow_id, _quantity(served)))
+                if item.priced:
+                    delivered += served * item.value_per_mwh
+            # A restriction on the outflow itself lowers what is owed that day: what is
+            # short is measured against what can be taken, not the contract's full quantity.
+            short = firm - served_firm
+            if short > _QUANTITY:
+                short_total += short
+                if item.shortfall_cost_per_mwh is None:
+                    short_unpenalised += short
+                else:
+                    penalties += short * item.shortfall_cost_per_mwh
+                short_rows.append(
+                    (
+                        item.outflow_id,
+                        item.label or item.outflow_id,
+                        item.day,
+                        short,
+                        item.shortfall_cost_per_mwh,
+                    )
+                )
+        for item in sorted(book.markets, key=lambda x: (x.day, x.node)):
+            buy, sell = flow(f"buy:{item.day}:{item.node}"), flow(f"sell:{item.day}:{item.node}")
+            label = item.label or item.node
+            if buy:
+                plans[item.day].buys.append((item.node, _quantity(buy)))
+                bought += buy * item.ask
+                action_rows.append(("buy", item.node, label, item.day, buy, item.ask))
+            if sell:
+                plans[item.day].sells.append((item.node, _quantity(sell)))
+                sold += sell * item.bid
+                action_rows.append(("sell", item.node, label, item.day, sell, item.bid))
+        for item in sorted(book.links, key=lambda x: (x.day, x.link_id)):
+            moved = flow(_link_arc(item))
+            if not moved:
+                continue
+            plans[item.day].flows.append((item.link_id, _quantity(moved)))
+            if item.level == "capacity":
+                capacity += moved * item.cost_per_mwh
+                action_rows.append(
+                    (
+                        "book_capacity",
+                        item.link_id,
+                        item.label or item.link_id,
+                        item.day,
+                        moved,
+                        item.cost_per_mwh,
+                    )
+                )
+            else:
+                transport += moved * item.cost_per_mwh
+        for store in sorted(book.stores, key=lambda x: x.store_id):
+            for day in book.days:
+                injected = flow(f"inject:{day}:{store.store_id}")
+                withdrawn = flow(f"withdraw:{day}:{store.store_id}")
+                if injected:
+                    plans[day].injections.append((store.store_id, _quantity(injected)))
+                if withdrawn:
+                    plans[day].withdrawals.append((store.store_id, _quantity(withdrawn)))
+                plans[day].stock.append(
+                    (store.store_id, _quantity(flows.get(f"stock:{day}:{store.store_id}", 0.0)))
+                )
+                storage += (
+                    injected * store.injection_cost_per_mwh
+                    + withdrawn * store.withdrawal_cost_per_mwh
+                )
+            if store.closing_value_per_mwh is not None:
+                closing += flows.get(f"close:{store.store_id}", 0.0) * store.closing_value_per_mwh
+        unplaced_rows: list[tuple[str, date, float]] = []
+        unplaced_total = 0.0
+        for arc_id, value in sorted(flows.items()):
+            if arc_id.startswith("unplaced:") and value > _QUANTITY:
+                _tag, day_text, node = arc_id.split(":", 2)
+                day = date.fromisoformat(day_text)
+                plans[day].unplaced.append((node, _quantity(value)))
+                unplaced_rows.append((node, day, value))
+                unplaced_total += value
+        money = Money(
+            delivered=_money(delivered),
+            sold_at_hubs=_money(sold),
+            closing_stock=_money(closing),
+            supply=_money(supply),
+            transport=_money(transport),
+            new_capacity=_money(capacity),
+            bought_at_hubs=_money(bought),
+            storage=_money(storage),
+            penalties=_money(penalties),
+        )
+        return _Outcome(
+            money=money,
+            actions=_actions(action_rows),
+            shortfalls=_shortfalls(short_rows),
+            unplaced=_unplaced(unplaced_rows),
+            days=tuple(plans[day].freeze(day) for day in book.days),
+            short_mwh=short_total,
+            unpenalised_short_mwh=short_unpenalised,
+            unplaced_mwh=unplaced_total,
+        )
+
+
+@dataclass(slots=True)
+class _DayLists:
+    takes: list = field(default_factory=list)
+    deliveries: list = field(default_factory=list)
+    flows: list = field(default_factory=list)
+    buys: list = field(default_factory=list)
+    sells: list = field(default_factory=list)
+    injections: list = field(default_factory=list)
+    withdrawals: list = field(default_factory=list)
+    stock: list = field(default_factory=list)
+    unplaced: list = field(default_factory=list)
+
+    def freeze(self, day: date) -> DayPlan:
+        return DayPlan(
+            day,
+            tuple(self.takes),
+            tuple(self.deliveries),
+            tuple(self.flows),
+            tuple(self.buys),
+            tuple(self.sells),
+            tuple(self.injections),
+            tuple(self.withdrawals),
+            tuple(self.stock),
+            tuple(self.unplaced),
+        )
+
+
+# ---------------------------------------------------------------------------------- solver
+
+
+class NotSolved(RuntimeError):
+    """The solver did not return a plan (out of time, or it stopped): there is no result,
+    which is not the same as there being no plan."""
+
+
+def _highs() -> Any | None:
+    try:
+        import highspy
+    except ImportError:  # pragma: no cover - HiGHS is a core dependency
+        return None
+    return highspy
+
+
+def _solve(arcs: list[Arc]) -> tuple[dict[str, float], str]:
+    """The cheapest flow over ``arcs`` that keeps every node in balance, and the solver."""
+
+    arcs = sorted(arcs, key=lambda arc: arc.arc_id)
+    if not arcs:
+        return {}, LP_SOLVER
+    highspy = _highs()
+    if highspy is None:
+        nodes = {node for arc in arcs for node in (arc.source, arc.target)}
+        if len(arcs) > MAX_ARCS or len(nodes) > MAX_NODES:
+            raise ValueError(
+                f"whole-book network has {len(arcs)} arcs and {len(nodes)} nodes; without "
+                f"HiGHS the solver takes at most {MAX_ARCS} arcs and {MAX_NODES} nodes"
+            )
+        solved = solve_circulation(arcs)
+        if solved["status"] != "optimal":
+            raise ValueError(_STORE_BOUNDS)
+        return solved["flows"], _KERNEL
+    if len(arcs) > MAX_LP_ARCS:
+        raise ValueError(
+            f"whole-book network has {len(arcs)} arcs; the solver takes at most {MAX_LP_ARCS}"
+        )
+    from eurogas_nexus.core.numeric_threads import highs_threads
+
+    rows: dict[str, int] = {}
+    starts, indices, values = [], [], []
+    for arc in arcs:
+        starts.append(len(indices))
+        indices.extend(
+            (rows.setdefault(arc.source, len(rows)), rows.setdefault(arc.target, len(rows)))
+        )
+        values.extend((-1.0, 1.0))
+    model = highspy.Highs()
+    model.setOptionValue("output_flag", False)
+    model.setOptionValue("threads", highs_threads())
+    model.setOptionValue("time_limit", TIME_LIMIT_SECONDS)
+    zeros = [0.0] * len(rows)
+    model.addRows(len(rows), zeros, zeros, 0, [], [], [])
+    model.addCols(
+        len(arcs),
+        [arc.cost for arc in arcs],
+        [arc.lower for arc in arcs],
+        [arc.upper for arc in arcs],
+        len(indices),
+        starts,
+        indices,
+        values,
+    )
+    model.run()
+    status = model.getModelStatus()
+    if status in (
+        highspy.HighsModelStatus.kInfeasible,
+        highspy.HighsModelStatus.kUnboundedOrInfeasible,
+    ):
+        raise ValueError(_STORE_BOUNDS)
+    if status != highspy.HighsModelStatus.kOptimal:
+        raise NotSolved(f"whole-book run not solved: {status.name.removeprefix('k')}")
+    solution = model.getSolution().col_value
+    return {arc.arc_id: float(solution[index]) for index, arc in enumerate(arcs)}, LP_SOLVER
+
+
+_STORE_BOUNDS = (
+    "a store's bounds cannot be met over the horizon (opening stock, limits and closing "
+    "minimum do not fit together)"
+)
+
+
+# --------------------------------------------------------------------------------- helpers
+
+
+def _hub(day: date, node: str) -> str:
+    return f"hub:{day}:{node}"
+
+
+def _state(store: Store, index: int) -> str:
+    return f"state:{store.store_id}:{index}"
+
+
+def _inflow_arc(item: Inflow) -> str:
+    return f"in:{item.day}:{item.inflow_id}"
+
+
+def _outflow_arc(item: Outflow, part: str) -> str:
+    return f"out:{item.day}:{item.outflow_id}:{part}"
+
+
+def _link_arc(item: Link) -> str:
+    return f"link:{item.day}:{item.link_id}"
+
+
+def _money(value: float) -> float:
+    rounded = round(value, 2)
+    return 0.0 if rounded == 0 else rounded
+
+
+def _quantity(value: float) -> float:
+    rounded = round(value, 6)
+    return 0.0 if rounded == 0 else rounded
+
+
+def _must_serve_price(book: Book) -> float:
+    """A price per MWh above anything serving a firm delivery can cost, so a firm delivery
+    with no recorded penalty is served ahead of every other use of the gas."""
+
+    dearest_gas = max(
+        [0.0]
+        + [abs(item.cost_per_mwh) for item in book.inflows]
+        + [abs(item.ask) for item in book.markets]
+    )
+    dearest_use = max(
+        [0.0]
+        + [
+            abs(item.value_per_mwh) + abs(item.shortfall_cost_per_mwh or 0.0)
+            for item in book.outflows
+        ]
+        + [abs(item.bid) for item in book.markets]
+        + [abs(item.closing_value_per_mwh or 0.0) for item in book.stores]
+    )
+    by_day: dict[date, float] = {}
+    for item in book.links:
+        by_day[item.day] = by_day.get(item.day, 0.0) + abs(item.cost_per_mwh)
+    moving = max(by_day.values(), default=0.0) * max(len(book.days), 1)
+    keeping = sum(
+        store.injection_cost_per_mwh + store.withdrawal_cost_per_mwh for store in book.stores
+    )
+    return 10.0 * (dearest_gas + dearest_use + moving + keeping) + 1.0
+
+
+def _runs(
+    rows: Iterable[tuple[tuple, date, float, tuple]],
+) -> list[tuple[tuple, date, date, float, tuple]]:
+    """Merge rows of one key into runs of consecutive gas days at one quantity and price."""
+
+    out: list[tuple[tuple, date, date, float, tuple]] = []
+    for key, day, quantity, extra in sorted(rows, key=lambda row: (row[0], row[1])):
+        if out:
+            last_key, first, last, last_quantity, last_extra = out[-1]
+            if (
+                last_key == key
+                and last + timedelta(days=1) == day
+                and abs(last_quantity - quantity) < _QUANTITY
+                and last_extra == extra
+            ):
+                out[-1] = (key, first, day, last_quantity, extra)
+                continue
+        out.append((key, day, day, quantity, extra))
+    return out
+
+
+def _span(first: date, last: date) -> int:
+    return (last - first).days + 1
+
+
+def _actions(rows: Sequence[tuple[str, str, str, date, float, float]]) -> tuple[Action, ...]:
+    merged = _runs(
+        ((kind, where, label), day, quantity, (round(price, 9),))
+        for kind, where, label, day, quantity, price in rows
+    )
+    actions = []
+    for (kind, where, label), first, last, quantity, (price,) in merged:
+        sign = 1.0 if kind == "sell" else -1.0
+        actions.append(
+            Action(
+                kind=kind,
+                where=where,
+                label=label,
+                first_day=first,
+                last_day=last,
+                mwh_per_day=_quantity(quantity),
+                price_per_mwh=price,
+                amount=_money(sign * quantity * price * _span(first, last)),
+            )
+        )
+    order = {"buy": 0, "sell": 1, "book_capacity": 2}
+    return tuple(sorted(actions, key=lambda a: (a.first_day, order[a.kind], a.where)))
+
+
+def _shortfalls(
+    rows: Sequence[tuple[str, str, date, float, float | None]],
+) -> tuple[Shortfall, ...]:
+    merged = _runs(
+        ((outflow_id, label), day, quantity, (penalty,))
+        for outflow_id, label, day, quantity, penalty in rows
+    )
+    return tuple(
+        Shortfall(
+            outflow_id=outflow_id,
+            label=label,
+            first_day=first,
+            last_day=last,
+            mwh_per_day=_quantity(quantity),
+            penalty_per_mwh=penalty,
+            amount=None if penalty is None else _money(-quantity * penalty * _span(first, last)),
+        )
+        for (outflow_id, label), first, last, quantity, (penalty,) in merged
+    )
+
+
+def _unplaced(rows: Sequence[tuple[str, date, float]]) -> tuple[Unplaced, ...]:
+    merged = _runs(((node,), day, quantity, ()) for node, day, quantity in rows)
+    return tuple(
+        Unplaced(node, first, last, _quantity(quantity))
+        for (node,), first, last, quantity, _extra in merged
+    )
+
+
+def _validate(book: Book) -> None:
+    if not book.currency or not book.currency.strip():
+        raise ValueError("the run needs the currency its money is in")
+    if not book.days:
+        raise ValueError("the run needs at least one gas day")
+    if any(b - a != timedelta(days=1) for a, b in zip(book.days, book.days[1:], strict=False)):
+        raise ValueError("gas days must be consecutive and in order")
+    days = set(book.days)
+
+    def number(value: float, name: str, *, negative: bool = False) -> None:
+        if not isinstance(value, int | float) or not math.isfinite(value):
+            raise ValueError(f"{name} must be a finite number")
+        if not negative and value < 0:
+            raise ValueError(f"{name} cannot be negative")
+
+    def unique(keys: list, name: str) -> None:
+        if len(set(keys)) != len(keys):
+            raise ValueError(f"duplicate {name}")
+
+    def named(value: str, name: str) -> None:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{name} cannot be empty")
+
+    for item in book.inflows:
+        named(item.inflow_id, "inflow id")
+        named(item.node, "node")
+        if item.kind not in INFLOW_KINDS:
+            raise ValueError(f"unknown inflow kind: {item.kind}")
+        if item.day not in days:
+            raise ValueError(f"inflow {item.inflow_id}: gas day outside the horizon")
+        number(item.maximum_mwh, f"inflow {item.inflow_id} maximum")
+        number(item.minimum_mwh, f"inflow {item.inflow_id} minimum")
+        number(item.cost_per_mwh, f"inflow {item.inflow_id} cost", negative=True)
+        if item.minimum_mwh > item.maximum_mwh:
+            raise ValueError(f"inflow {item.inflow_id}: minimum above maximum")
+    unique([(item.inflow_id, item.day) for item in book.inflows], "inflow on one gas day")
+    for item in book.outflows:
+        named(item.outflow_id, "outflow id")
+        named(item.node, "node")
+        if item.kind not in OUTFLOW_KINDS:
+            raise ValueError(f"unknown outflow kind: {item.kind}")
+        if item.day not in days:
+            raise ValueError(f"outflow {item.outflow_id}: gas day outside the horizon")
+        number(item.maximum_mwh, f"outflow {item.outflow_id} maximum")
+        number(item.firm_mwh, f"outflow {item.outflow_id} firm quantity")
+        number(item.value_per_mwh, f"outflow {item.outflow_id} value", negative=True)
+        if item.shortfall_cost_per_mwh is not None:
+            number(item.shortfall_cost_per_mwh, f"outflow {item.outflow_id} penalty")
+        if item.firm_mwh > item.maximum_mwh:
+            raise ValueError(f"outflow {item.outflow_id}: firm quantity above maximum")
+    unique([(item.outflow_id, item.day) for item in book.outflows], "outflow on one gas day")
+    for item in book.markets:
+        named(item.node, "node")
+        if item.day not in days:
+            raise ValueError(f"market {item.node}: gas day outside the horizon")
+        number(item.bid, f"market {item.node} bid", negative=True)
+        number(item.ask, f"market {item.node} ask", negative=True)
+        number(item.max_buy_mwh, f"market {item.node} buy limit")
+        number(item.max_sell_mwh, f"market {item.node} sell limit")
+        if item.bid > item.ask:
+            raise ValueError(f"market {item.node}: bid above ask")
+    unique([(item.node, item.day) for item in book.markets], "market on one gas day")
+    for item in book.links:
+        named(item.link_id, "link id")
+        named(item.source, "node")
+        named(item.target, "node")
+        if item.level not in ("held", "capacity"):
+            raise ValueError(f"unknown link level: {item.level}")
+        if item.source == item.target:
+            raise ValueError(f"link {item.link_id}: source and target are the same node")
+        if item.day not in days:
+            raise ValueError(f"link {item.link_id}: gas day outside the horizon")
+        number(item.capacity_mwh, f"link {item.link_id} capacity")
+        number(item.cost_per_mwh, f"link {item.link_id} cost")
+    unique([(item.link_id, item.day) for item in book.links], "link on one gas day")
+    for store in book.stores:
+        named(store.store_id, "store id")
+        named(store.node, "node")
+        for value, name in (
+            (store.opening_mwh, "opening stock"),
+            (store.maximum_mwh, "maximum"),
+            (store.minimum_mwh, "minimum"),
+            (store.injection_limit_mwh, "injection limit"),
+            (store.withdrawal_limit_mwh, "withdrawal limit"),
+            (store.injection_cost_per_mwh, "injection cost"),
+            (store.withdrawal_cost_per_mwh, "withdrawal cost"),
+            (store.closing_minimum_mwh, "closing minimum"),
+        ):
+            number(value, f"store {store.store_id} {name}")
+        if store.closing_value_per_mwh is not None:
+            number(
+                store.closing_value_per_mwh, f"store {store.store_id} closing value", negative=True
+            )
+        if not store.minimum_mwh <= store.opening_mwh <= store.maximum_mwh:
+            raise ValueError(f"store {store.store_id}: opening stock outside its bounds")
+        if not store.minimum_mwh <= store.closing_minimum_mwh <= store.maximum_mwh:
+            raise ValueError(f"store {store.store_id}: closing minimum outside its bounds")
+    unique([store.store_id for store in book.stores], "store")
+    known = {
+        "inflow": {item.inflow_id for item in book.inflows},
+        "outflow": {item.outflow_id for item in book.outflows},
+        "link": {item.link_id for item in book.links},
+    }
+    for item in book.restrictions:
+        named(item.restriction_id, "restriction id")
+        if item.target not in RESTRICTION_TARGETS:
+            raise ValueError(f"unknown restriction target: {item.target}")
+        if item.target_id not in known[item.target]:
+            raise ValueError(
+                f"restriction {item.restriction_id}: no {item.target} {item.target_id}"
+            )
+        if item.last_day < item.first_day:
+            raise ValueError(f"restriction {item.restriction_id}: ends before it starts")
+        number(item.maximum_mwh, f"restriction {item.restriction_id} maximum")
+    unique([item.restriction_id for item in book.restrictions], "restriction")
+
+
+def result_dict(result: Result) -> dict[str, Any]:
+    """The result as plain JSON values (dates as ISO text), for storing and for the API."""
+
+    def plain(value: Any) -> Any:
+        if isinstance(value, date):
+            return value.isoformat()
+        if isinstance(value, tuple | list):
+            return [plain(item) for item in value]
+        if hasattr(value, "__dataclass_fields__"):
+            data = {name: plain(getattr(value, name)) for name in value.__dataclass_fields__}
+            if isinstance(value, Money):
+                data["value"] = value.value
+            return data
+        return value
+
+    return plain(result)
