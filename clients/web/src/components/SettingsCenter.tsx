@@ -29,6 +29,7 @@ import { OrganisationDefaultsPanel, PersonalPreferencesPanel } from "@/component
 import { PanelHelp } from "@/components/ui/PanelHelp";
 import { PersonalApiKeysPanel } from "@/components/PersonalApiKeysPanel";
 import { AiSettingsPanel } from "@/components/AiSettingsPanel";
+import { MarketAccessPanel } from "@/components/MarketAccessPanel";
 
 type Translate = (key: string) => string;
 
@@ -174,6 +175,7 @@ export function SettingsCenter({
         {group === "organisation" && (
           <>
             <OrganisationDefaultsPanel t={t} canManage={canManageOrganisation} />
+            <MarketAccessPanel t={t} />
             {canManageOrganisation && <AiSettingsPanel t={t} />}
             {canManageOrganisation && (
               <div className="workspace-panel">

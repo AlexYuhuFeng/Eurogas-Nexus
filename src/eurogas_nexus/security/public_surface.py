@@ -300,6 +300,8 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/research/allocation",
         "/api/research/backtest",
         "/api/settings/organisation",
+        # WB-12: the organisation's market access list as imported (read only).
+        "/api/settings/market-access",
         "/api/settings/ai",
         "/api/setup",
         "/api/research/spread-analysis",

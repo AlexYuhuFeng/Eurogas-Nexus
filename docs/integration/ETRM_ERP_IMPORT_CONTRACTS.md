@@ -145,6 +145,31 @@ released at a TSO or terminal from here.
 | `price`, `price_unit`, `currency` | no | The contracted price in a tariff unit (`EUR/(kWh/h)/y`, `p/kWh/d`, `EUR/MWh`, ...) or `<CCY>/slot` for slots; the currency defaults to the unit's |
 | `operator`, `facility_name`, `product`, `firmness`, `book_id`, `counterparty`, `status` | no | `firmness` `FIRM` (default) or `INTERRUPTIBLE` (`firmness_invalid`); a blank `book_id` holds the capacity at firm level |
 
+### `etrm.market_access.v1`: where the organisation may act (WB-12)
+
+Lands in `erp_references` under the kind `access` (no table of its own). The key is the sending
+system and `access_id`. The ETRM is the record of the list: where the organisation is registered
+as a shipper, a terminal user, a storage customer, a hub trader or a platform member, and which
+counterparties it has onboarded. Until the organisation's ETRM holds it, the list is kept, checked
+and exported by the EurogasETRM project (`eurogas_etrm.access`), in these columns. Core keeps a
+read copy only: `GET /api/settings/market-access` and Settings show it, and nothing edits it.
+
+The whole-book plan (`application/whole_book_run.py`) trades only at the hubs, books new capacity
+only with the TSOs (every operator of the crossing) and takes offers only at the terminals whose
+access is in force on the gas day. A kind with no row at all is not limited, and the plan says
+so. What the firm already holds (a booking, a slot, a contract) is planned whatever the list
+says. `storage`, `platform` and `counterparty` rows are kept and shown; the plan does not draw on
+them yet. A key never leaves the list: an access that is over is sent with `status` `ended`.
+
+| Column | Required | Content |
+|---|---|---|
+| `access_id`, `kind`, `party`, `status` | yes | `access_id`: 3 to 64 of `A-Z`, `0-9`, `_`, `.`, `-` (`key_invalid`). `kind`: `tso`, `terminal`, `storage`, `hub`, `platform`, `counterparty` (`kind_invalid`). `party`: a hub's code for a hub (`party_invalid`), else the name the organisation uses. `status`: `active`, `pending`, `suspended`, `ended` (`status_invalid`) |
+| `valid_from`, `valid_to` | no | First and last gas day in force, `YYYY-MM-DD`; blank is open (`date_invalid`, `dates_reversed`) |
+| `party_name`, `reference` | no | `party_name`: the operator or terminal as this platform names it, where `party` differs. The plan looks a TSO up by either name, and Settings marks a name the shipped network does not use. `reference`: a shipper code or membership number, never a sign-in |
+
+A file with a column that could carry a sign-in secret (a password, token, key or certificate) is
+refused whole (`column_forbidden`), as for bank details.
+
 ### `bank.fx_rates.v1` and `bank.interest_rates.v1`: the firm's own bank (TAR-2)
 
 The firm's clearing or account bank's FX and interest rates, from the bank's own export or typed
@@ -255,6 +280,7 @@ configuration, so confirm every mapping with the system's administrator.
 | `etrm.nominations.v1` | the ETRM's scheduling module or the nominations agent's confirmations | Nomination and renomination quantities per gas day and point, with a status that moves from submitted to confirmed or matched, and confirmation times. TSO confirmations follow the Edig@s message flow, which the scheduler typically records |
 | `etrm.cargo_schedule.v1` | the ETRM's LNG or shipping module | A cargo or voyage id, vessel, load port, laycan or loading window, discharge terminal, ETA, and volume (m3) or energy |
 | `etrm.capacity_bookings.v1` | the ETRM's transport or capacity module, or a download from the booking platform (PRISMA, a terminal's portal) | A capacity contract or booking number, point or terminal, direction, product, period, booked quantity (often kWh/h), auction premium or contracted price, and the platform it was bought on |
+| `etrm.market_access.v1` | the ETRM's master data, or the export of the EurogasETRM project's access list | A shipper registration per TSO, a terminal or storage user agreement, hub and platform memberships, and onboarded counterparties, each with a status and dates |
 | `bank.fx_rates.v1`, `bank.interest_rates.v1` | the bank's own rate export or the treasury system | A currency pair or rate name, value date, rate and its type (mid, buy, sell), and the bank's reference |
 | `erp.counterparties.v1` | SAP S/4HANA or ECC, and other ERPs | A business partner or customer/vendor number, legal name, country, company code, payment terms and a posting or payment block flag. Bank details and tax numbers are also held there, and they are deliberately not taken |
 | `erp.invoices.v1` | SAP S/4HANA or ECC (accounts receivable and payable), and other ERPs | Document number, company code, customer or vendor number, document and due dates, gross amount and currency, clearing status, and a reference or assignment field that often carries the ETRM's deal number |

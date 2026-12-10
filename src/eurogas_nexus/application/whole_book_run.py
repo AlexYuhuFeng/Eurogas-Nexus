@@ -224,6 +224,9 @@ class Composed:
     #: LNG terminals the run plans: ``{"node", "label", "hub", "slots", "links", "stores",
     #: "scheduled"}`` (the send-out the cargo plan has, MWh by gas day).
     terminals: list[dict[str, Any]] = field(default_factory=list)
+    #: The organisation's access list as the plan used it: ``{"limited", "not_recorded"}``,
+    #: the kinds (hub, tso, terminal) the plan is limited by and those with no row held.
+    access: dict[str, list[str]] = field(default_factory=dict)
     reader: Any = None
 
     @property
@@ -720,6 +723,7 @@ def _terminals(
     sources: dict[str, dict[str, Any]],
     assumptions: _Notes,
     left_out: _Notes,
+    access: Any = None,
 ) -> _Terminals:
     """Cargoes at LNG terminals as the run plans them: a tank, a send-out right, offers.
 
@@ -913,6 +917,19 @@ def _terminals(
             continue
         name, node, hub = record["label"], record["node"], record["hub"]
         covered = [day for day in days if offer.first_gas_day <= day <= offer.last_gas_day]
+        if access is not None and offer.kind in _TERMINAL_OFFERS:
+            # What a terminal offers is taken only where the organisation is its user.
+            for day in covered:
+                state = access.state("terminal", name, day)
+                if state != "in_force":
+                    left_out.on(
+                        f"{name}: {access.said(state)} on {{days}}; what the terminal has "
+                        "on offer is not planned",
+                        day,
+                    )
+            covered = [day for day in covered if access.open("terminal", name, day)]
+            if not covered:
+                continue
         if offer.kind not in _TERMINAL_OFFERS:
             if offer.kind in ("borrow", "interruptible"):
                 left_out.add(
@@ -1292,6 +1309,7 @@ def compose(
 
     from eurogas_nexus.application.caller import firm_caller
     from eurogas_nexus.application.gas_day import active_outages, gas_day_view
+    from eurogas_nexus.application.market_access import PLANNED_KINDS, read_access
     from eurogas_nexus.application.opportunity_reads import held_capacity
     from eurogas_nexus.application.pipeline_outages import effective, links
     from eurogas_nexus.application.position_inputs import ladder_inputs
@@ -1333,6 +1351,8 @@ def compose(
         money = _Money(reader)
         legs = _leg_prices(inputs)
         outages = active_outages(session, caller, moment, days)
+        # Where the organisation may act (WB-12). What it already holds is never asked.
+        access = read_access(session)
         held_routes = held_capacity(session, [])
         # Imported bookings are the record of what is held: a route record over the same
         # crossing is the same capacity and is not counted beside them.
@@ -1406,7 +1426,7 @@ def compose(
                     )
         # ---- cargoes at LNG terminals: the run sets their send-out itself
         terminals = _terminals(
-            session, merged, money, days, moment, outages, sources, assumptions, left_out
+            session, merged, money, days, moment, outages, sources, assumptions, left_out, access
         )
         books |= terminals.books
         restrictions.extend(terminals.restrictions)
@@ -1723,6 +1743,10 @@ def compose(
         first_ask: dict[str, float] = {}
         for hub in hubs:
             for day in days:
+                state = access.state("hub", hub, day)
+                if state != "in_force":
+                    left_out.on(f"{hub}: {access.said(state)} on {{days}}; no trade planned", day)
+                    continue
                 bid, bid_depth, bid_basis = money.quote(hub, day, "bid")
                 ask, ask_depth, ask_basis = money.quote(hub, day, "ask")
                 if bid is None or ask is None:
@@ -1879,9 +1903,34 @@ def compose(
                         continue
                     link_id = f"capacity:{source}>{target}"
                     label = f"{source} to {target} daily capacity"
+                    offered: dict[date, float] = {}
                     for day in days:
                         if volume[day] <= 0:
                             continue
+                        # New capacity is booked only with operators the organisation is
+                        # registered with: every leg's, the pipeline's own included.
+                        shut = next(
+                            (
+                                (leg.tso, state)
+                                for leg in chosen.legs
+                                if leg.tso
+                                and (
+                                    state := access.state(
+                                        "tso", [leg.tso, *leg.tso.split("/")], day
+                                    )
+                                )
+                                != "in_force"
+                            ),
+                            None,
+                        )
+                        if shut is not None:
+                            left_out.on(
+                                f"{source} to {target}: new capacity not offered on {{days}} "
+                                f"({shut[0]}: {access.said(shut[1])})",
+                                day,
+                            )
+                            continue
+                        offered[day] = volume[day]
                         route_links.append(
                             Link(
                                 link_id=link_id,
@@ -1897,7 +1946,7 @@ def compose(
                     restrictions.extend(
                         _route_outages(
                             link_id,
-                            {day: volume[day] for day in days if volume[day] > 0},
+                            offered,
                             [("", name_key(leg.point_name)) for leg in chosen.legs],
                             outages,
                             sources,
@@ -1915,6 +1964,17 @@ def compose(
             f"Gas days from {min(ahead):%d %b} have no schedule yet: they are planned from the "
             "contracts, cargoes and deliveries recorded for them, and the hub trades planned "
             "there are the ones the desk has still to make."
+        )
+    not_recorded = access.not_recorded()
+    if not_recorded and (inflows or outflows or terminals.records):
+        said = [
+            {"hub": "hubs", "tso": "TSOs", "terminal": "LNG terminals"}[kind]
+            for kind in not_recorded
+        ]
+        listed = said[0] if len(said) == 1 else f"{', '.join(said[:-1])} and {said[-1]}"
+        assumptions.add(
+            f"No access list is held for {listed}: the plan is not limited there to where "
+            "the organisation is registered."
         )
     left_out.add("Financial hedges are not re-aligned to the plan.")
     book = Book(
@@ -1941,6 +2001,10 @@ def compose(
         storage_scheduled=[scheduled[key] for key in sorted(scheduled)],
         endable=endable,
         terminals=terminals.records,
+        access={
+            "limited": [kind for kind in PLANNED_KINDS if access.recorded(kind)],
+            "not_recorded": not_recorded,
+        },
         reader=reader,
     )
 
@@ -1976,6 +2040,7 @@ def given_document(composed: Composed) -> dict[str, Any]:
         "flow_charge_not_held": list(composed.flow_charge_not_held),
         "storage_scheduled": composed.storage_scheduled,
         "terminals": composed.terminals,
+        "access": composed.access,
         "book": book_dict(composed.book),
     }
 
@@ -1984,10 +2049,11 @@ def book_event(session, *, now_utc: datetime):
     """The ``book.changed`` event of the firm's lines over the horizon.
 
     The payload is a digest of every line (day, reference, hub, direction, quantity), of the
-    recorded deliveries and pipeline supplies and of the capacity booked at pipeline points:
-    any writer that changes one (a captured or cancelled deal, an import, a schedule line, a
-    re-nomination, a booking imported or released) changes the digest, and the outbox
-    publishes a revision. No quantity or price leaves the desk's own tables.
+    recorded deliveries and pipeline supplies, of the capacity booked at pipeline points and
+    of the organisation's access list: any writer that changes one (a captured or cancelled
+    deal, an import, a schedule line, a re-nomination, a booking imported or released, an
+    access started, suspended or ended) changes the digest, and the outbox publishes a
+    revision. No quantity or price leaves the desk's own tables.
 
     ``None`` while the book has never held a line: an empty book is not news.
     """
@@ -1995,6 +2061,7 @@ def book_event(session, *, now_utc: datetime):
     from eurogas_nexus.application.caller import firm_caller
     from eurogas_nexus.application.capacity_costs import bookings_as_of
     from eurogas_nexus.application.gas_day import gas_day_view
+    from eurogas_nexus.application.market_access import read_access
     from eurogas_nexus.application.position_inputs import ladder_inputs
     from eurogas_nexus.db.models import (
         LngDeliveryObligationRecord,
@@ -2072,6 +2139,9 @@ def book_event(session, *, now_utc: datetime):
             for row in bookings_as_of(session, as_of=moment, kinds=("entry", "exit"))
             if row.first_gas_day <= days[-1] and row.last_gas_day >= days[0]
         )
+        # Where the organisation may act limits what the plan may do: a changed access list
+        # is a change of the book too.
+        access = read_access(session).digest_rows()
     if not (lines or deliveries or supplies):
         known = (
             session.query(MarketEventRecord.event_id)
@@ -2094,9 +2164,16 @@ def book_event(session, *, now_utc: datetime):
             "first_gas_day": days[0].isoformat(),
             "gas_days": len(days),
             "lines": len(lines) + len(deliveries) + len(supplies),
-            # With no booking the digest is the one a store held before bookings counted.
+            # With no booking and no access list the digest is the one a store held before
+            # either counted.
             "lines_digest": _digest(
-                [lines, deliveries, supplies, *([capacity] if capacity else [])]
+                [
+                    lines,
+                    deliveries,
+                    supplies,
+                    *([capacity] if capacity or access else []),
+                    *([access] if access else []),
+                ]
             ),
         },
         identity=BOOK_EVENT_SUBJECT,

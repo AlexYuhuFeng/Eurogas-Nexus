@@ -69,6 +69,11 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   them each gas day, firm bookings only. A route record over the same crossing is the same
   capacity and is not counted beside them; a crossing booked on part only is named. A booking
   imported, changed or released runs the book again like a changed line (2026-12-10).
+- Where the organisation may act (TSOs, terminals, storage, hubs, platforms, onboarded
+  counterparties) is the ETRM's list; core holds a read copy by import and edits nothing. The
+  whole-book plan trades, books new capacity and takes terminal offers only where an access is
+  in force on the gas day. A kind with no row is not limited and the plan says so; what is
+  already held is never asked. A changed list runs the book again (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

@@ -9,6 +9,7 @@ import type {
 } from "./comparablePrices";
 import type { EvaluationDTO, InterpretationDTO, SpreadBoardDTO, StrategySpecDTO } from "./spreads";
 import type { PromptMarketDTO } from "./promptMarket";
+import type { MarketAccessDTO } from "./marketAccess";
 import type { WholeBookReadDTO, WholeBookWhatIfBody, WholeBookWhatIfReadDTO } from "./wholeBook";
 import type {
   CloseDayInput,
@@ -2096,6 +2097,8 @@ export const api = {
     ),
   updateSupportReport: (reportId: string, body: { status: string; assignee?: string | null; resolution?: string | null }) =>
     patch<SupportReportDTO>(`/support/reports/${encodeURIComponent(reportId)}`, body),
+  /** Where the organisation is registered to act (WB-12): the imported list, read only. */
+  marketAccess: (options?: ApiRequestOptions) => get<MarketAccessDTO>("/settings/market-access", undefined, options),
   notificationChannels: (options?: ApiRequestOptions) =>
     get<{ rows: NotificationChannelDTO[] }>("/settings/notification-channels", undefined, options),
   saveNotificationChannel: (channelId: string, body: NotificationChannelInput) =>

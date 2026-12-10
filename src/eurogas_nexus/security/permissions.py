@@ -77,6 +77,9 @@ ROUTE_PERMISSIONS: tuple[tuple[str, Permission], ...] = (
     # A person's own read and dismissed marks on alerts; the shared alert status is untouched.
     ("/api/me/alert-state", Permission.READ),
     ("/api/settings/organisation", Permission.READ),
+    # WB-12: where the organisation is registered to act, the read copy of the ETRM's list.
+    # It limits what the whole-book plan may do; nothing is edited or sent here.
+    ("/api/settings/market-access", Permission.READ),
     # AI settings in force (provider, time limits, what may be sent): administration only.
     ("/api/settings/ai", Permission.ADMIN),
     ("/api/access/groups", Permission.ADMIN),
