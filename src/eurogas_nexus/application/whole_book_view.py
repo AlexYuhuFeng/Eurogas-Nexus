@@ -113,7 +113,10 @@ def _plan(
     uncharged: set[str],
     stores: dict[str, dict[str, Any]],
     scheduled: list[dict[str, Any]],
+    inflows: list[dict[str, Any]],
 ) -> dict:
+    from eurogas_nexus.application.whole_book_run import take_changes
+
     flows = [
         {
             "route": link,
@@ -140,6 +143,8 @@ def _plan(
         "unplaced": [_pick(item, _UNPLACED_FIELDS) for item in plan.get("unplaced") or []],
         "flows": flows,
         "storage": _storage(plan, stores, scheduled),
+        # Takes the plan moves within a contract's swing, beside what is scheduled.
+        "takes": take_changes(inflows, plan.get("days") or []),
     }
 
 
@@ -170,6 +175,7 @@ def plan_view(session, *, now: datetime | None = None) -> dict[str, Any]:
         str(item.get("store_id")): item for item in (given.get("book") or {}).get("stores") or []
     }
     scheduled = list(given.get("storage_scheduled") or [])
+    inflows = list((given.get("book") or {}).get("inflows") or [])
     sources = out.get("restriction_sources") or {}
     created = run.created_at_utc
     if created is not None and created.tzinfo is None:
@@ -200,11 +206,14 @@ def plan_view(session, *, now: datetime | None = None) -> dict[str, Any]:
             "trigger": _trigger(str(given.get("trigger") or "")),
             "change": out.get("change"),
             "idle": bool(out.get("idle")),
+            # What the best plan gains by moving takes off their schedule; None when none moves.
+            "takes_worth": out.get("takes_worth"),
             "simulated": bool(out.get("simulated")),
             "currency": out.get("currency"),
             "days": list(out.get("days") or []),
             "plans": [
-                _plan(plan, links, uncharged, stores, scheduled) for plan in out.get("plans") or []
+                _plan(plan, links, uncharged, stores, scheduled, inflows)
+                for plan in out.get("plans") or []
             ],
             "restrictions": restrictions,
             "not_priced": len(out.get("not_priced") or []),

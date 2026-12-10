@@ -15,11 +15,12 @@ import {
   stepKey,
   storageStepKey,
   storageSteps,
+  takeStepKey,
   triggerKey,
 } from "../src/app/model/wholeBookModel.ts";
 
 function option(key: WholeBookOptionDTO["key"], rank: number, short = 0): WholeBookOptionDTO {
-  return { key, rank, value: 0, value_vs_best: 0, short_mwh: short, unpenalised_short_mwh: short, unplaced_mwh: 0, actions: [], shortfalls: [], unplaced: [], flows: [], storage: [] };
+  return { key, rank, value: 0, value_vs_best: 0, short_mwh: short, unpenalised_short_mwh: short, unplaced_mwh: 0, actions: [], shortfalls: [], unplaced: [], flows: [], storage: [], takes: [] };
 }
 
 test("a trigger, a plan and a step are said through their own keys", () => {
@@ -83,4 +84,9 @@ test("a storage move is a step only where the plan sets it other than scheduled"
   assert.equal(storageStepKey(steps[1]), "wholebook.step.no_inject");
   assert.equal(storageStepKey(move("inject", 120, 0)), "wholebook.step.inject");
   assert.equal(storageStepKey(move("withdraw", 0, 40)), "wholebook.step.no_withdraw");
+});
+
+test("a moved take says whether the contract is taken more or less than scheduled", () => {
+  assert.equal(takeStepKey({ mwh: 598, scheduled_mwh: 498 }), "wholebook.step.take_more");
+  assert.equal(takeStepKey({ mwh: 448, scheduled_mwh: 498 }), "wholebook.step.take_less");
 });

@@ -22,6 +22,7 @@ import {
   stepKey,
   storageStepKey,
   storageSteps,
+  takeStepKey,
   triggerKey,
 } from "@/app/model/wholeBookModel";
 import { formatGasDay } from "@/app/time/timeFormat";
@@ -42,7 +43,8 @@ const TOPICS = ["prices", "outages", "cargoes", "book", "capacity", "tariffs"] a
 
 function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; currency: string; t: Translate; language: string }) {
   const moves = storageSteps(best.storage ?? []);
-  if (best.actions.length === 0 && moves.length === 0) return <p className="recon-text">{t("wholebook.no_step")}</p>;
+  const takes = best.takes ?? [];
+  if (best.actions.length === 0 && moves.length === 0 && takes.length === 0) return <p className="recon-text">{t("wholebook.no_step")}</p>;
   return (
     <div className="recon-scroll">
       <table className="recon-table" data-whole-book="steps">
@@ -84,6 +86,20 @@ function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; curr
               <td className="recon-num">{signedMoney(move.amount, currency)}</td>
             </tr>
           ))}
+          {takes.map((take) => (
+            <tr key={`take|${take.inflow}|${take.day}`} data-step="take">
+              <th scope="row" className="recon-cell-name">
+                {t(takeStepKey(take))} <span className="recon-meta muted">{take.label}</span>
+              </th>
+              <td>{formatGasDay(take.day, language)}</td>
+              <td className="recon-num">
+                {quantityText(take.mwh, take.day, take.day)}{" "}
+                <span className="recon-meta muted">{t("wholebook.scheduled", { mwh: Math.round(take.scheduled_mwh).toLocaleString("en-GB") })}</span>
+              </td>
+              <td className="recon-num">{priceText(take.price_per_mwh)}</td>
+              <td className="recon-num">{signedMoney(take.amount, currency)}</td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>
@@ -93,6 +109,11 @@ function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; curr
 function Consequences({ plan, best, t, language }: { plan: WholeBookPlanDTO; best: WholeBookOptionDTO; t: Translate; language: string }) {
   return (
     <ul className="recon-breaks" data-whole-book="consequences">
+      {plan.takes_worth && (best.takes ?? []).length > 0 && (
+        <li className="recon-text" data-whole-book="takes-worth">
+          {t("wholebook.takes_worth", { amount: signedMoney(plan.takes_worth.amount, plan.currency) })}
+        </li>
+      )}
       {flowsByRoute(best.flows).map((flow) => (
         <li key={flow.route} className="recon-text">
           {t("wholebook.flow", {

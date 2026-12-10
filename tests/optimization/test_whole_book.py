@@ -511,6 +511,10 @@ def test_the_run_is_deterministic_and_its_result_is_plain_json() -> None:
         ({"inflows": (Inflow(" ", "contract", "TTF", D1, 1.0),)}, "cannot be empty"),
         ({"inflows": (Inflow("a", "contract", "TTF", D1, float("nan")),)}, "finite"),
         (
+            {"inflows": (Inflow("a", "contract", "TTF", D1, 1.0, scheduled_mwh=-1.0),)},
+            "scheduled take cannot be negative",
+        ),
+        (
             {"inflows": (Inflow("a", "contract", "TTF", D1, 1.0),) * 2},
             "duplicate inflow",
         ),
@@ -701,3 +705,91 @@ def test_a_solve_that_runs_out_of_time_is_not_a_result(monkeypatch: pytest.Monke
     monkeypatch.setattr(wb, "TIME_LIMIT_SECONDS", 0.0)
     with pytest.raises(wb.NotSolved, match="not solved"):
         optimise(_store_case())
+
+
+def _swing(scheduled: float = 500.0, **market) -> Book:
+    quote = {"bid": 22.0, "ask": 22.2} | market
+    return _book(
+        inflows=(
+            Inflow(
+                "tender",
+                "contract",
+                "NBP",
+                D1,
+                maximum_mwh=600.0,
+                minimum_mwh=400.0,
+                cost_per_mwh=20.0,
+                scheduled_mwh=scheduled,
+            ),
+        ),
+        outflows=(
+            Outflow(
+                "sale", "sale", "NBP", D1, maximum_mwh=500.0, firm_mwh=500.0, value_per_mwh=25.0
+            ),
+        ),
+        markets=(Market("NBP", D1, max_buy_mwh=1000.0, max_sell_mwh=1000.0, **quote),),
+    )
+
+
+def test_a_take_within_the_swing_goes_up_when_the_hub_pays_more() -> None:
+    result = optimise(_swing())
+
+    best = result.best
+    assert best.key == "trade"
+    assert best.days[0].takes == (("tender", 600.0),)
+    assert [(a.kind, a.mwh_per_day) for a in best.actions] == [("sell", 100.0)]
+    assert best.money.supply == 12_000.0
+    # With no trade allowed the take stays where it is scheduled.
+    assert _plans(result)["held"].days[0].takes == (("tender", 500.0),)
+
+
+def test_a_take_within_the_swing_goes_down_when_the_hub_is_cheaper() -> None:
+    result = optimise(_swing(bid=18.0, ask=18.2))
+
+    best = result.best
+    assert best.days[0].takes == (("tender", 400.0),)
+    assert [(a.kind, a.mwh_per_day) for a in best.actions] == [("buy", 100.0)]
+    assert best.value == pytest.approx(500 * 25.0 - 400 * 20.0 - 100 * 18.2)
+
+
+def test_a_take_that_gains_nothing_stays_at_the_schedule() -> None:
+    result = optimise(_swing(bid=20.0, ask=20.0))
+
+    assert [plan.key for plan in result.plans] == ["held"]
+    assert result.best.days[0].takes == (("tender", 500.0),)
+    assert result.best.actions == ()
+
+
+def test_an_outage_caps_the_take_below_the_schedule() -> None:
+    book = replace(
+        _swing(),
+        restrictions=(Restriction("outage", "inflow", "tender", D1, D1, 300.0, kind="outage"),),
+    )
+
+    result = optimise(book)
+
+    best = result.best
+    assert best.days[0].takes == (("tender", 300.0),)
+    assert [(a.kind, a.mwh_per_day) for a in best.actions] == [("buy", 200.0)]
+
+
+def test_a_schedule_outside_the_swing_is_brought_inside_it() -> None:
+    book = _swing(scheduled=350.0, bid=19.0, ask=21.0)
+    book = replace(book, outflows=(replace(book.outflows[0], maximum_mwh=300.0, firm_mwh=300.0),))
+
+    result = optimise(book)
+
+    # 400 is the least the contract lets the book take, whatever was scheduled.
+    assert {plan.days[0].takes for plan in result.plans} == {(("tender", 400.0),)}
+    assert _plans(result)["held"].unplaced_mwh == 100.0
+
+
+def test_the_kernel_without_highs_sets_the_same_take(monkeypatch: pytest.MonkeyPatch) -> None:
+    with_highs = optimise(_swing())
+    monkeypatch.setattr(wb, "_highs", lambda: None)
+
+    without = optimise(_swing())
+
+    assert without.best.days[0].takes == with_highs.best.days[0].takes == (("tender", 600.0),)
+    assert without.best.value == pytest.approx(with_highs.best.value)
+    assert optimise(_swing(bid=20.0, ask=20.0)).best.days[0].takes == (("tender", 500.0),)

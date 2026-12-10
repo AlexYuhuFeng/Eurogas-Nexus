@@ -30,6 +30,11 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   its injections and withdrawals from the recorded stock level. Stock left at the end is worth the
   hub's price for the first gas day after the plan; with no such price the stock is left as it is.
   A facility with no stock level recorded is named and not planned (2026-12-10).
+- A tender's daily swing is a choice of every whole-book plan: the take moves between the least
+  and the most the contract allows, never below the share it obliges the firm to lift, and only
+  when moving it pays. Its cost is the contract's own formula plus entry cost; a day-ahead index
+  not published yet is read as the middle of that hub's bid and ask for the gas day, said so.
+  Other contracts' tolerances are operational and are not a choice (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

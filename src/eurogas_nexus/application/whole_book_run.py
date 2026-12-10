@@ -22,6 +22,10 @@ as single days) into one run of ``optimization/whole_book.py`` and keeps the res
   within the facility's limits, fees and losses. A facility with no stock level recorded is
   named and not planned. Stock left at the end is valued at the hub's price for the first gas
   day after the plan; with no such price the plan leaves at least today's stock in it;
+* a tender contract's daily swing (``upstream-tender`` terms: least and most a day): the
+  take is the run's choice between the two, never below the share the contract obliges the
+  firm to lift, and stays where it is scheduled unless moving it pays. Today's take stays as
+  scheduled under day-ahead nomination, and moves only for the hours still to come otherwise;
 * outages (REMIT) at a contract's source, at a pipeline supply and at a point of a route,
   each as a restriction.
 
@@ -50,7 +54,7 @@ import json
 import time as _time
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -117,6 +121,7 @@ _PAIRED = 1.0  # MWh: an import and an export this close are one scheduled route
 _STORE_MOVES = {"storage_injection": "injection_mwh", "storage_withdrawal": "withdrawal_mwh"}
 #: The currency the storage register states its fees in (its columns are named so).
 _STORE_FEE_CURRENCY = "GBP"
+_MOVED = 0.5  # MWh: a planned quantity this close to the scheduled one is the same
 
 
 def _aware(value: datetime | None) -> datetime:
@@ -238,6 +243,19 @@ class _Money:
             float(depth) if isinstance(depth, int | float) and depth > 0 else None,
             basis,
         )
+
+    def day_mid(self, hub: str, day: date) -> tuple[float, str] | None:
+        """The middle of a hub's bid and ask for the gas day itself, in the quote's currency
+        per MWh; ``None`` when the gas day has no bid and ask of its own."""
+
+        sides = [
+            self._reader.price(hub, self._period.gas_day(day), side) for side in ("bid", "ask")
+        ]
+        if any(item.value is None or not item.currency for item in sides):
+            return None
+        if sides[0].currency != sides[1].currency:
+            return None
+        return (float(sides[0].value) + float(sides[1].value)) / 2, str(sides[0].currency)
 
     def line_price(self, legs: list, hub: str, day: date) -> tuple[float | None, str]:
         """A contract's or trade's price in EUR per MWh on the day, or why there is none."""
@@ -450,6 +468,154 @@ def _held_stores(
     return stores
 
 
+@dataclass(frozen=True, slots=True)
+class _Swing:
+    """A contract's take as a choice on one gas day."""
+
+    least: float
+    most: float
+    #: What was assumed to say so.
+    said: tuple[str, ...]
+    #: What lifting one MWh costs on top of the price: ``(amount, currency)``.
+    lifting: tuple[float, str] | None
+
+
+def _swing(
+    contract: Any,
+    scheduled: float,
+    day: date,
+    today: date,
+    moment: datetime,
+    assumptions: _Notes,
+) -> _Swing | None:
+    """The least and the most the firm may take under ``contract`` on ``day``.
+
+    ``None`` when the take is not a choice: the contract states no daily swing (only a tender
+    does; a supply agreement's tolerances are operational, an LNG contract's are per cargo or
+    per year), the day is outside its period, or the day's nomination is closed.
+    """
+
+    from eurogas_nexus.domain.contracts import kinds
+    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+
+    if contract is None:
+        return None
+    terms = kinds.terms_of(contract.contract_kind, contract.kind_terms)
+    if not isinstance(terms, kinds.UpstreamTenderTerms):
+        return None
+    if not terms.period_start <= day <= terms.period_end:
+        return None
+    low, high = terms.min_mwh(), terms.max_mwh()
+    if high - low <= _MOVED:
+        return None
+    name = str(contract.contract_name or contract.contract_id)
+    if day == today and terms.nomination == "day_ahead":
+        assumptions.add(f"{name}: nominated the day before, so today's take stays as scheduled.")
+        return None
+    said: list[str] = []
+    obliged = terms.offtake_obligation_pct
+    if obliged is not None and terms.dcq_mwh() * obliged / 100 > low:
+        low = terms.dcq_mwh() * obliged / 100
+        said.append(
+            f"{name}: taken no lower than {obliged:g}% of its daily quantity, the share the "
+            "contract obliges the firm to lift over its period; the period total is not tracked."
+        )
+    if day == today:
+        start, end = gas_day_start_for_date(day), gas_day_start_for_date(day + timedelta(days=1))
+        left = min(max((end - moment) / (end - start), 0.0), 1.0)
+        low = scheduled - max(scheduled - low, 0.0) * left
+        high = scheduled + max(high - scheduled, 0.0) * left
+        said.append(
+            f"{name}: today's take can move only for the hours of the gas day still to come; "
+            "how long a re-nomination takes to apply is not read."
+        )
+    low, high = round(low, 3), round(high, 3)
+    if high - low <= _MOVED:
+        return None
+    said.append(
+        f"{name}: the take for {day:%d %b} is planned between {low:,.0f} and {high:,.0f} MWh "
+        "(its swing); whether its nomination deadline has passed is not read."
+    )
+    lifting = None
+    if terms.entry_cost_per_mwh:
+        lifting = (float(terms.entry_cost_per_mwh), kinds.price_per_mwh(0.0, terms.price_unit)[1])
+        said.append(
+            f"{name}: its entry cost of {lifting[0]:g} {lifting[1]} per MWh is counted in what "
+            "a take costs."
+        )
+    return _Swing(low, high, tuple(said), lifting)
+
+
+def _formula_price(
+    session, caller, money: _Money, contract: Any, day: date, today: date
+) -> tuple[float | None, str]:
+    """A contract's price for one gas day by its own formula, in EUR per MWh, and what to say
+    about it: how it was read, or why there is none.
+
+    A day-ahead index of the delivery day is not published when the take is chosen: it is
+    read as the middle of that hub's bid and ask for the gas day, in the same snapshot the
+    plan trades at. Every other index is read as the contract pricing reads it
+    (``application/contract_pricing``): its published closes over the formula's window.
+    """
+
+    import json
+
+    from eurogas_nexus.application.contract_pricing import IndexLookup
+    from eurogas_nexus.domain.contracts import kinds
+    from eurogas_nexus.domain.contracts.price_terms import IndexPoint, evaluate
+
+    name = str(contract.contract_name or contract.contract_id)
+    terms = kinds.terms_of(contract.contract_kind, contract.kind_terms)
+    try:
+        notes = json.loads(contract.notes or "{}")
+    except ValueError:
+        notes = {}
+    formula, why = kinds.price_terms_for(
+        contract.contract_kind,
+        terms,
+        contract_price=contract.contract_price_gbp_mwh,
+        currency=contract.contract_price_currency,
+        index_basis=notes.get("index_basis") if isinstance(notes, dict) else None,
+    )
+    if formula is None:
+        return None, str(why or "no price recorded")
+    published = IndexLookup(session, caller, today=today)
+    estimated: list[str] = []
+
+    def lookup(index, first: date, last: date):
+        hub = index.index.upper()
+        if index.product == "day_ahead" and index.averaging == "delivery_day" and first == last:
+            mid = money.day_mid(hub, first)
+            if mid is None:
+                return None
+            estimated.append(hub)
+            return IndexPoint(
+                value=mid[0],
+                unit=f"{mid[1]}/MWh",
+                input_class="indicative",
+                source_ref=f"valuation snapshot: {hub} bid and ask for {first.isoformat()}",
+                as_of=today.isoformat(),
+            )
+        return published(index, first, last)
+
+    result = evaluate(formula, day, day, lookup)
+    if result.value is None:
+        return None, "; ".join(result.missing) or "no price recorded"
+    amount, currency = kinds.price_per_mwh(float(result.value), result.unit)
+    rate = money.rate(currency, day)
+    if rate is None:
+        return None, f"no {currency}/{CURRENCY} rate held"
+    if estimated:
+        said = (
+            f"{name}: its price follows the {estimated[0]} day-ahead index, not published yet "
+            f"for {day:%d %b}; planned at the middle of {estimated[0]}'s bid and ask for that "
+            "gas day, with the contract's premium or discount."
+        )
+    else:
+        said = f"{name}: priced by its formula for {day:%d %b} ({result.words})."
+    return amount * rate, said
+
+
 def compose(
     session,
     *,
@@ -554,6 +720,12 @@ def compose(
                     )
         used: set[tuple[str, date]] = set()
         contract_refs: set[str] = set()
+        contracts = {str(row.contract_id): row for row in inputs.contracts}
+        # A contract with one line in on a gas day: that line is its whole take.
+        lines_in: dict[tuple[str, date], int] = defaultdict(int)
+        for key in merged:
+            if key[3] == _IN and key not in dropped:
+                lines_in[(key[1], key[0])] += 1
         for (day, ref, hub, direction), entry in sorted(
             merged.items(), key=lambda item: (item[0][0], item[0][1], item[0][2], item[0][3])
         ):
@@ -599,10 +771,38 @@ def compose(
                 if ref in legs
                 else (None, "no price recorded")
             )
+            quantity = round(entry["mwh"] + entry["taken"], 3)
+            # What the desk expects to flow now (an outage already taken off).
+            expected = round(entry["mwh"], 3)
+            swing = None
+            if direction == _IN and ref.startswith("contract:") and lines_in[(ref, day)] == 1:
+                contract = contracts.get(ref.split(":", 1)[1])
+                swing = _swing(contract, expected, day, today, moment, assumptions)
+                if swing is not None:
+                    # A take that is a choice needs what one more MWh costs: the contract's
+                    # price (by its formula where it floats) and what lifting it costs.
+                    cost, said = price, ""
+                    if cost is None:
+                        cost, said = _formula_price(session, caller, money, contract, day, today)
+                    if cost is not None and swing.lifting is not None:
+                        rate = money.rate(swing.lifting[1], day)
+                        cost, said = (
+                            (None, f"no {swing.lifting[1]}/{CURRENCY} rate held")
+                            if rate is None
+                            else (cost + swing.lifting[0] * rate, said)
+                        )
+                    if cost is None:
+                        left_out.add(f"{line.label or ref}: its swing is not planned ({said})")
+                        swing = None
+                    else:
+                        price = cost
+                        for sentence in (said, *swing.said):
+                            if sentence:
+                                assumptions.add(sentence)
             if price is None:
                 left_out.add(f"{line.label or ref}: not priced ({why}); taken as scheduled")
-            quantity = round(entry["mwh"] + entry["taken"], 3)
             if direction == _IN:
+                least, most = (swing.least, swing.most) if swing else (quantity, quantity)
                 inflows.append(
                     Inflow(
                         inflow_id=identity,
@@ -613,12 +813,13 @@ def compose(
                         ),
                         node=hub,
                         day=day,
-                        maximum_mwh=quantity,
-                        minimum_mwh=quantity,
+                        maximum_mwh=max(most, least),
+                        minimum_mwh=least,
                         cost_per_mwh=round(price, 6) if price is not None else 0.0,
                         priced=price is not None,
                         label=line.label or ref,
                         book_id=line.book_id or "",
+                        scheduled_mwh=expected if swing else None,
                     )
                 )
                 worst = entry["worst"]
@@ -955,9 +1156,7 @@ def compose(
                     "has on offer is not read."
                 )
     left_out.add("Storage at an LNG terminal (when a cargo is sent out) is not planned.")
-    left_out.add(
-        "A contract's daily flexibility and the cost of ending a contract are not planned."
-    )
+    left_out.add("Ending a contract and what that would cost is not planned.")
     left_out.add("Financial hedges are not re-aligned to the plan.")
     book = Book(
         currency=CURRENCY,
@@ -1156,21 +1355,103 @@ def storage_moves(
     return rows
 
 
+def take_changes(inflows: Iterable[Any], days: Iterable[Any]) -> list[dict[str, Any]]:
+    """A plan's takes that differ from what is scheduled, where the take is a choice.
+
+    Args:
+        inflows: The run's inflows (as the engine takes them or as stored).
+        days: The plan's day plans (as the engine returns them or as stored).
+
+    Returns:
+        One row per contract and gas day whose planned take is not the scheduled one.
+        ``amount`` is what the difference costs (negative) or saves at the contract's price.
+    """
+
+    def part(item: Any, name: str) -> Any:
+        return item.get(name) if isinstance(item, Mapping) else getattr(item, name)
+
+    taken = {
+        (str(_part(day, "day")), str(key)): float(mwh)
+        for day in days
+        for key, mwh in _part(day, "takes")
+    }
+    rows: list[dict[str, Any]] = []
+    for item in inflows:
+        scheduled = part(item, "scheduled_mwh")
+        if scheduled is None:
+            continue
+        day, inflow = str(part(item, "day")), str(part(item, "inflow_id"))
+        mwh = round(taken.get((day, inflow), 0.0), 3)
+        if abs(mwh - float(scheduled)) <= _MOVED:
+            continue
+        price = float(part(item, "cost_per_mwh") or 0.0)
+        rows.append(
+            {
+                "inflow": inflow,
+                "label": str(part(item, "label") or inflow),
+                "day": day,
+                "mwh": mwh,
+                "scheduled_mwh": float(scheduled),
+                "minimum_mwh": float(part(item, "minimum_mwh") or 0.0),
+                "maximum_mwh": float(part(item, "maximum_mwh") or 0.0),
+                "price_per_mwh": price,
+                "amount": round(-(mwh - float(scheduled)) * price, 2),
+            }
+        )
+    return sorted(rows, key=lambda row: (row["day"], row["inflow"]))
+
+
+def _takes_worth(composed: Composed, result: Result) -> dict[str, float] | None:
+    """What the best plan gains by moving takes off their schedule.
+
+    The same book is planned once more with every take left as scheduled; ``amount`` is the
+    best plan's value less that plan's, ``more_delivered_mwh`` the firm gas it delivers on
+    top. ``None`` when the best plan moves no take, or that second plan cannot be solved.
+    """
+
+    best = result.best
+    if not take_changes(composed.book.inflows, best.days):
+        return None
+    inflows = []
+    for item in composed.book.inflows:
+        if item.scheduled_mwh is not None:
+            held = min(max(item.scheduled_mwh, item.minimum_mwh), item.maximum_mwh)
+            item = replace(item, minimum_mwh=held, maximum_mwh=held, scheduled_mwh=None)
+        inflows.append(item)
+    try:
+        as_scheduled = optimise(replace(composed.book, inflows=tuple(inflows))).best
+    except (ValueError, NotSolved):
+        return None
+    return {
+        "amount": round(best.value - as_scheduled.value, 2),
+        "more_delivered_mwh": round(max(as_scheduled.short_mwh - best.short_mwh, 0.0), 3),
+    }
+
+
 def _moved(row: Mapping[str, Any]) -> bool:
     """Whether a storage row's plan differs from its schedule."""
 
     return (
-        abs(row["injection_mwh"] - row["scheduled_injection_mwh"]) > 0.5
-        or abs(row["withdrawal_mwh"] - row["scheduled_withdrawal_mwh"]) > 0.5
+        abs(row["injection_mwh"] - row["scheduled_injection_mwh"]) > _MOVED
+        or abs(row["withdrawal_mwh"] - row["scheduled_withdrawal_mwh"]) > _MOVED
     )
 
 
-def plan_digest(result: Result) -> str:
-    """What the best plan asks of a person and what holds it back (no price, no value)."""
+def plan_digest(result: Result, inflows: Iterable[Any] = ()) -> str:
+    """What the best plan asks of a person and what holds it back (no price, no value).
+
+    ``inflows`` are the run's own: a take the plan moves off its schedule is part of what it
+    asks.
+    """
 
     best = result.best
+    takes = [
+        [row["day"], row["inflow"], round(row["mwh"], 0)]
+        for row in take_changes(inflows, best.days)
+    ]
     return _digest(
-        {
+        ({"takes": takes} if takes else {})
+        | {
             "plan": best.key,
             "storage": [
                 [day.day.isoformat(), store, round(mwh, 0), side]
@@ -1211,7 +1492,9 @@ def _idle(composed: Composed, result: Result) -> bool:
     best = result.best
     if best.actions or best.shortfalls or best.unplaced or result.restrictions:
         return False
-    # A storage move that differs from the schedule is a step for the desk too.
+    # A storage move or a take that differs from the schedule is a step for the desk too.
+    if take_changes(composed.book.inflows, best.days):
+        return False
     return not any(_moved(row) for row in _store_rows(composed, best))
 
 
@@ -1241,7 +1524,13 @@ def _quantity(mwh_per_day: float, first: date, last: date) -> str:
     return f"{mwh_per_day:,.0f} {'MWh' if first == last else 'MWh/d'}"
 
 
-def message(composed: Composed, result: Result, *, simulated: bool) -> tuple[str, str]:
+def message(
+    composed: Composed,
+    result: Result,
+    *,
+    simulated: bool,
+    takes_worth: Mapping[str, float] | None = None,
+) -> tuple[str, str]:
     """The notification's title and body, from the engine's figures alone."""
 
     best = result.best
@@ -1292,7 +1581,20 @@ def message(composed: Composed, result: Result, *, simulated: bool) -> tuple[str
             said = f"{was:,.0f} MWh scheduled" if was > 0 else "none scheduled"
             start = f"{verb} {mwh:,.0f} MWh" if mwh > 0 else none
             lines.append(f"- {start} {link} {row['label']}, {day:%d %b} ({said})")
-    if not best.actions and not moves:
+    takes = take_changes(composed.book.inflows, best.days)
+    for row in takes[:6]:
+        day = date.fromisoformat(row["day"])
+        lines.append(
+            f"- Take {row['mwh']:,.0f} MWh under {row['label']}, {day:%d %b} "
+            f"({row['scheduled_mwh']:,.0f} MWh scheduled; its swing allows "
+            f"{row['minimum_mwh']:,.0f} to {row['maximum_mwh']:,.0f})"
+        )
+    if takes and takes_worth is not None:
+        said = f"  Against leaving every take as scheduled: {_eur(takes_worth['amount'])}"
+        if takes_worth.get("more_delivered_mwh", 0.0) > _MOVED:
+            said += f", {takes_worth['more_delivered_mwh']:,.0f} MWh more firm gas delivered"
+        lines.append(said + ".")
+    if not best.actions and not moves and not takes:
         lines.append("- No new step: what the book holds covers it.")
     names = {item.link_id: item.label or item.link_id for item in composed.book.links}
     flowed = sorted({link for day in best.days for link, _mwh in day.flows})
@@ -1397,11 +1699,12 @@ def rerun(
         if composed.empty:
             return {"status": "empty"}
         result = optimise(composed.book)
+        worth = _takes_worth(composed, result)
     except (ValueError, NotSolved) as exc:
         return {"status": "skipped", "reason": f"{type(exc).__name__}: {exc}"[:300]}
     solve_ms = (_time.perf_counter() - started) * 1000.0 - read_ms
     timing = {"read_ms": round(read_ms, 1), "solve_ms": round(solve_ms, 1)}
-    digest = plan_digest(result)
+    digest = plan_digest(result, composed.book.inflows)
     runs = _runs(session)
     last = runs[0] if runs else None
     last_out = (last.output_snapshot or {}) if last is not None else {}
@@ -1436,7 +1739,7 @@ def rerun(
     simulated = bool(getattr(manifest, "simulated", False))
     notified = False
     if decision == "notified":
-        title, body = message(composed, result, simulated=simulated)
+        title, body = message(composed, result, simulated=simulated, takes_worth=worth)
         physical = bool(result.restrictions or result.best.shortfalls)
         route = route_for("physical" if physical else "opportunity")
         notified = queue_notification(
@@ -1477,6 +1780,7 @@ def rerun(
             "decision": decision,
             "notified": notified,
             "idle": idle,
+            "takes_worth": worth,
             "restriction_ids": sorted(now_ids),
             "restriction_sources": composed.restriction_sources,
             "simulated": simulated,
@@ -1569,4 +1873,5 @@ __all__ = [
     "plan_digest",
     "register",
     "rerun",
+    "take_changes",
 ]

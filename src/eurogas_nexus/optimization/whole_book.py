@@ -58,6 +58,8 @@ OUTFLOW_KINDS = frozenset({"obligation", "sale", "storage"})
 RESTRICTION_TARGETS = frozenset({"inflow", "outflow", "link"})
 #: A new commitment has to pay: it is not taken to break even (money per MWh, never reported).
 _COMMITMENT_BIAS = 1e-6
+#: A take moved off its schedule has to pay too, by less than a new commitment does.
+_SCHEDULE_BIAS = _COMMITMENT_BIAS / 2
 #: Two plans whose value differs by less than this are the same plan for ranking.
 _SAME_VALUE = 0.005
 _QUANTITY = 1e-6
@@ -78,6 +80,8 @@ class Inflow:
     ``minimum_mwh`` arrives whatever is decided (a take-or-pay floor, a cargo's send-out, a
     purchase); the rest up to ``maximum_mwh`` is the book's choice. An inflow whose cost is
     not known (``priced`` false) is taken as scheduled, in full, and left out of the money.
+    ``scheduled_mwh`` is the take nominated now, where the take is a choice (a contract's
+    swing): a different take has to pay, so a plan that gains nothing leaves it there.
     """
 
     inflow_id: str
@@ -90,6 +94,7 @@ class Inflow:
     priced: bool = True
     label: str = ""
     book_id: str = ""
+    scheduled_mwh: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -578,6 +583,32 @@ class _Run:
             lower = min(item.minimum_mwh if item.priced else item.maximum_mwh, upper)
             arrives += lower
             hubs.add((item.day, item.node))
+            if item.priced and item.scheduled_mwh is not None:
+                # The take up to the schedule, then the take above it: moving off the
+                # schedule either way has to pay.
+                held = min(max(item.scheduled_mwh, lower), upper)
+                arcs.append(
+                    Arc(
+                        _inflow_arc(item),
+                        "source",
+                        _hub(item.day, item.node),
+                        lower,
+                        held,
+                        item.cost_per_mwh - _SCHEDULE_BIAS,
+                    )
+                )
+                if upper - held > _QUANTITY:
+                    arcs.append(
+                        Arc(
+                            _inflow_arc(item) + "+",
+                            "source",
+                            _hub(item.day, item.node),
+                            0.0,
+                            upper - held,
+                            item.cost_per_mwh + _SCHEDULE_BIAS,
+                        )
+                    )
+                continue
             arcs.append(
                 Arc(
                     _inflow_arc(item),
@@ -776,7 +807,7 @@ class _Run:
         short_rows: list[tuple[str, str, date, float, float | None]] = []
         action_rows: list[tuple[str, str, str, date, float, float]] = []
         for item in sorted(book.inflows, key=lambda x: (x.day, x.inflow_id)):
-            taken = flow(_inflow_arc(item))
+            taken = flow(_inflow_arc(item)) + flow(_inflow_arc(item) + "+")
             if taken:
                 plans[item.day].takes.append((item.inflow_id, _quantity(taken)))
                 if item.priced:
@@ -1185,6 +1216,8 @@ def _validate(book: Book) -> None:
         number(item.cost_per_mwh, f"inflow {item.inflow_id} cost", negative=True)
         if item.minimum_mwh > item.maximum_mwh:
             raise ValueError(f"inflow {item.inflow_id}: minimum above maximum")
+        if item.scheduled_mwh is not None:
+            number(item.scheduled_mwh, f"inflow {item.inflow_id} scheduled take")
     unique([(item.inflow_id, item.day) for item in book.inflows], "inflow on one gas day")
     for item in book.outflows:
         named(item.outflow_id, "outflow id")

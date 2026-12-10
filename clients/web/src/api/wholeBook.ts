@@ -57,6 +57,20 @@ export interface WholeBookStorageMoveDTO {
   stock_mwh: number;
 }
 
+/** A take the plan moves within a contract's swing, beside what is scheduled. */
+export interface WholeBookTakeDTO {
+  inflow: string;
+  label: string;
+  day: string;
+  mwh: number;
+  scheduled_mwh: number;
+  minimum_mwh: number;
+  maximum_mwh: number;
+  price_per_mwh: number;
+  /** What the difference to the schedule costs (negative) or saves at the contract's price. */
+  amount: number;
+}
+
 export interface WholeBookOptionDTO {
   key: WholeBookPlanKey;
   rank: number;
@@ -70,6 +84,7 @@ export interface WholeBookOptionDTO {
   unplaced: WholeBookUnplacedDTO[];
   flows: WholeBookFlowDTO[];
   storage: WholeBookStorageMoveDTO[];
+  takes: WholeBookTakeDTO[];
 }
 
 export interface WholeBookRestrictionDTO {
@@ -91,6 +106,8 @@ export interface WholeBookPlanDTO {
   trigger: { event_type: string; subject: string; more: number };
   change: "constraint" | "plan" | null;
   idle: boolean;
+  /** What the best plan gains by moving takes off their schedule; null when it moves none. */
+  takes_worth: { amount: number; more_delivered_mwh: number } | null;
   simulated: boolean;
   currency: string;
   days: string[];

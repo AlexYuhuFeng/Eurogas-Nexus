@@ -540,6 +540,150 @@ def test_with_no_price_after_the_plan_the_stock_is_kept(engine, monkeypatch) -> 
     assert "closing stock CEGH storage" in result.not_priced
 
 
+TENDER = "contract:demo-tender-skarv"
+
+
+def _tender_in_force(session, **changes) -> None:
+    """The seeded tender (17,000 th/d, swing 13,600 to 20,400, lift at least 90%, NBP
+    day-ahead less 0.4 p/th, entry cost 0.15 GBP/MWh) with its period begun."""
+
+    from eurogas_nexus.db.models import UpstreamResourceContractRecord
+    from eurogas_nexus.domain.contracts import kinds
+
+    row = session.get(UpstreamResourceContractRecord, "demo-tender-skarv")
+    terms = kinds.parse_terms(
+        "UPSTREAM_TENDER", {**row.kind_terms, "period_start": "2026-11-01", **changes}
+    )
+    base = kinds.derive_base_fields("UPSTREAM_TENDER", terms)
+    row.kind_terms = kinds.canonical_terms(terms)
+    row.gas_year = base["gas_year"]
+    row.contract_price_gbp_mwh = base["contract_price_gbp_mwh"]
+    session.commit()
+
+
+def _takes(composed) -> dict[date, tuple]:
+    return {
+        item.day: (item.minimum_mwh, item.scheduled_mwh, item.maximum_mwh, item.priced)
+        for item in composed.book.inflows
+        if item.inflow_id == TENDER
+    }
+
+
+def test_a_tender_take_moves_within_its_swing_when_that_pays(engine) -> None:
+    from eurogas_nexus.application import whole_book_view
+    from eurogas_nexus.security.portfolio_scope import firm_wide_scope
+
+    with Session(engine) as session:
+        _tender_in_force(session)
+        composed = whole_book.compose(session, now=NOW)
+        kept = whole_book.rerun(session, trigger="contract.changed", now=NOW)
+        session.commit()
+        run = whole_book.latest(session)
+        with firm_wide_scope():
+            view = whole_book_view.plan_view(session, now=NOW)["plan"]
+        body = _told(session)[-1].body
+
+    tomorrow = TODAY + timedelta(days=1)
+    # 17,000 th/d is 498.221 MWh/d. Day-ahead nomination: today's take is closed; tomorrow's
+    # is a choice from 90% of the daily quantity (the share the firm has to lift) to the most
+    # the swing allows.
+    assert _takes(composed) == {
+        TODAY: (498.221, None, 498.221, False),
+        tomorrow: (448.399, 498.221, 597.865, True),
+    }
+    said = "\n".join(composed.assumptions)
+    assert "Skarv West tender: nominated the day before, so today's take stays" in said
+    assert "Skarv West tender: the take for 18 Nov is planned between 448 and 598 MWh" in said
+    assert "taken no lower than 90% of its daily quantity" in said
+    assert "its price follows the NBP day-ahead index, not published yet for 18 Nov" in said
+    assert "its entry cost of 0.15 GBP per MWh is counted" in said
+    assert not any("daily flexibility" in text for text in composed.left_out)
+    # What one more MWh costs: the middle of NBP's bid and ask, less the discount, plus entry.
+    line = next(i for i in composed.book.inflows if i.inflow_id == TENDER and i.day == tomorrow)
+    nbp = next(m for m in composed.book.markets if m.node == "NBP" and m.day == tomorrow)
+    assert nbp.bid < line.cost_per_mwh < nbp.ask
+    assert line.cost_per_mwh == pytest.approx((nbp.bid + nbp.ask) / 2 + 0.0158, abs=0.002)
+    # It costs more than NBP pays: the best plan takes the least it may and sells less.
+    assert kept["status"] == "recorded" and kept["notified"]
+    out = run.output_snapshot
+    best = next(plan for plan in out["plans"] if plan["rank"] == 1)
+    assert dict(best["days"][1]["takes"])[TENDER] == 448.399
+    assert out["takes_worth"]["amount"] == pytest.approx(
+        (498.221 - 448.399) * (line.cost_per_mwh - nbp.bid), abs=0.02
+    )
+    assert out["idle"] is False
+    assert (
+        "- Take 448 MWh under Skarv West tender, 18 Nov "
+        "(498 MWh scheduled; its swing allows 448 to 598)\n"
+        "  Against leaving every take as scheduled: EUR +3."
+    ) in body
+    assert view["takes_worth"] == out["takes_worth"]
+    (row,) = view["plans"][0]["takes"]
+    assert (row["inflow"], row["label"], row["day"]) == (TENDER, "Skarv West tender", "2026-11-18")
+    assert (row["mwh"], row["scheduled_mwh"]) == (448.399, 498.221)
+    assert (row["minimum_mwh"], row["maximum_mwh"]) == (448.399, 597.865)
+    assert row["amount"] == pytest.approx(49.822 * line.cost_per_mwh, abs=0.01)
+
+
+def test_a_fixed_price_tender_below_the_hub_is_taken_to_its_most(engine) -> None:
+    with Session(engine) as session:
+        _tender_in_force(
+            session,
+            price_type="fixed",
+            fixed_price=80.0,
+            index=None,
+            offtake_obligation_pct=None,
+            entry_cost_per_mwh=None,
+        )
+        composed = whole_book.compose(session, now=NOW)
+        result = optimise(composed.book)
+
+    tomorrow = TODAY + timedelta(days=1)
+    # 80 p/th is about EUR 32 per MWh, well below NBP: every extra MWh is sold at the hub.
+    assert _takes(composed)[tomorrow] == (398.577, 498.221, 597.865, True)
+    line = next(i for i in composed.book.inflows if i.inflow_id == TENDER and i.day == tomorrow)
+    assert line.cost_per_mwh == pytest.approx(32.0, abs=0.5)
+    assert dict(result.best.days[1].takes)[TENDER] == 597.865
+    held = next(plan for plan in result.plans if plan.key == "held")
+    # With no hub trade the extra gas has nowhere to go: the take is not raised.
+    assert dict(held.days[1].takes)[TENDER] <= 498.221
+    assert whole_book._takes_worth(composed, result)["amount"] > 600
+    # A moved take is part of what the plan asks of the desk: it is in the plan's digest.
+    assert whole_book.plan_digest(result) != whole_book.plan_digest(result, composed.book.inflows)
+
+
+def test_a_within_day_tender_moves_today_only_for_the_hours_left(engine) -> None:
+    with Session(engine) as session:
+        _tender_in_force(session, nomination="within_day", offtake_obligation_pct=None)
+        composed = whole_book.compose(session, now=NOW)
+
+    # 09:42 UTC on a gas day from 05:00 UTC: 19.3 of its 24 hours are still to come.
+    left = (24 - 4.7) / 24
+    least, scheduled, most, priced = _takes(composed)[TODAY]
+    assert (scheduled, priced) == (498.221, True)
+    assert least == pytest.approx(498.221 - (498.221 - 398.577) * left, abs=0.002)
+    assert most == pytest.approx(498.221 + (597.865 - 498.221) * left, abs=0.002)
+    assert _takes(composed)[TODAY + timedelta(days=1)][:3] == (398.577, 498.221, 597.865)
+    assert any(
+        text.startswith("Skarv West tender: today's take can move only for the hours")
+        for text in composed.assumptions
+    )
+
+
+def test_a_swing_whose_price_cannot_be_read_stays_as_scheduled(engine) -> None:
+    with Session(engine) as session:
+        # An index the store holds no price of for the gas day.
+        _tender_in_force(session, index="PVB day-ahead")
+        composed = whole_book.compose(session, now=NOW)
+
+    tomorrow = TODAY + timedelta(days=1)
+    assert _takes(composed)[tomorrow] == (498.221, None, 498.221, False)
+    assert any(
+        text.startswith("Skarv West tender: its swing is not planned (")
+        for text in composed.left_out
+    )
+
+
 def test_an_empty_book_keeps_nothing(tmp_path, monkeypatch) -> None:
     url = f"sqlite+pysqlite:///{(tmp_path / 'empty.sqlite').as_posix()}"
     engine = create_engine(url, future=True)

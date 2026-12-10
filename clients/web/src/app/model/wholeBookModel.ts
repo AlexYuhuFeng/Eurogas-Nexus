@@ -2,7 +2,7 @@
  * The whole-book plan (WB-2): presentation rules only. Every figure, step and cost is the
  * server's (`application/whole_book_view.py`); this file picks words, signs and grouping.
  */
-import type { WholeBookFlowDTO, WholeBookOptionDTO, WholeBookPlanDTO, WholeBookStorageMoveDTO } from "@/api/wholeBook";
+import type { WholeBookFlowDTO, WholeBookOptionDTO, WholeBookPlanDTO, WholeBookStorageMoveDTO, WholeBookTakeDTO } from "@/api/wholeBook";
 import { formatGasDay } from "../time/timeFormat.ts";
 
 const TRIGGERS = new Set([
@@ -43,6 +43,11 @@ export function storageSteps(moves: readonly WholeBookStorageMoveDTO[]): WholeBo
 /** The i18n key of a storage step's verb; a scheduled move the plan drops says so. */
 export function storageStepKey(move: Pick<WholeBookStorageMoveDTO, "kind" | "mwh">): string {
   return `wholebook.step.${move.mwh > SAME_MOVE_MWH ? "" : "no_"}${move.kind}`;
+}
+
+/** The i18n key of a moved take's verb: more or less than scheduled under the contract. */
+export function takeStepKey(take: Pick<WholeBookTakeDTO, "mwh" | "scheduled_mwh">): string {
+  return `wholebook.step.${take.mwh > take.scheduled_mwh ? "take_more" : "take_less"}`;
 }
 
 /** A whole number of MWh, grouped; a day's quantity is "MWh", a span's is "MWh/d". */
