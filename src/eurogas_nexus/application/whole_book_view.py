@@ -264,7 +264,27 @@ def plan_view(session, *, now: datetime | None = None) -> dict[str, Any]:
     run = next((row for row in runs if run_visible(session, row)), None)
     if run is None:
         return {"plan": None, "empty": {"code": "not_in_scope"}}
-    given, out = run.input_snapshot or {}, run.output_snapshot or {}
+    created = run.created_at_utc
+    if created is not None and created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    plan = plan_document(run.input_snapshot or {}, run.output_snapshot or {})
+    return {
+        "plan": {
+            "run_id": run.run_id,
+            "planned_at_utc": created.isoformat() if created is not None else None,
+            "age_seconds": (
+                max(0, int((moment - created).total_seconds())) if created is not None else None
+            ),
+        }
+        | plan,
+        "empty": None,
+    }
+
+
+def plan_document(given: dict[str, Any], out: dict[str, Any]) -> dict[str, Any]:
+    """A run's input and output as the plan the desk reads (a stored run's, or a what-if's
+    that was never stored)."""
+
     links: dict[str, dict[str, Any]] = {}
     for link in (given.get("book") or {}).get("links") or []:
         links.setdefault(str(link.get("link_id")), link)
@@ -277,9 +297,6 @@ def plan_view(session, *, now: datetime | None = None) -> dict[str, Any]:
     inflows = list((given.get("book") or {}).get("inflows") or [])
     basis = {str(key): str(value) for key, value in (given.get("market_basis") or {}).items()}
     sources = out.get("restriction_sources") or {}
-    created = run.created_at_utc
-    if created is not None and created.tzinfo is None:
-        created = created.replace(tzinfo=UTC)
     restrictions = []
     for item in out.get("restrictions") or []:
         source = sources.get(item.get("restriction_id")) or {}
@@ -297,40 +314,32 @@ def plan_view(session, *, now: datetime | None = None) -> dict[str, Any]:
             }
         )
     return {
-        "plan": {
-            "run_id": run.run_id,
-            "planned_at_utc": created.isoformat() if created is not None else None,
-            "age_seconds": (
-                max(0, int((moment - created).total_seconds())) if created is not None else None
-            ),
-            "trigger": _trigger(str(given.get("trigger") or "")),
-            "change": out.get("change"),
-            "idle": bool(out.get("idle")),
-            # The best plan's steps for the gas days that have a schedule and the bookings it
-            # makes ahead: each a difference from what the book holds or has scheduled, with
-            # what leaving it out would cost and the limit of its own it stands at.
-            "now": _now(out.get("now")),
-            # What the best plan gains by moving takes off their schedule; None when none moves.
-            "takes_worth": out.get("takes_worth"),
-            # What ending each contract that can be ended is worth against the best plan,
-            # after its fee: beside the plan, never a step of it. Best first.
-            "endings": [_pick(item, _ENDING_FIELDS) for item in out.get("endings") or []],
-            "simulated": bool(out.get("simulated")),
-            "currency": out.get("currency"),
-            "days": list(out.get("days") or []),
-            "plans": [
-                _plan(plan, links, uncharged, stores, scheduled, inflows, basis, terminals)
-                for plan in out.get("plans") or []
-            ],
-            "restrictions": restrictions,
-            "not_priced": len(out.get("not_priced") or []),
-            "assumptions": list(given.get("assumptions") or []),
-            "left_out": list(given.get("left_out") or []),
-            "replaced": list(given.get("replaced") or []),
-            "warnings": list(out.get("warnings") or []),
-        },
-        "empty": None,
+        "trigger": _trigger(str(given.get("trigger") or "")),
+        "change": out.get("change"),
+        "idle": bool(out.get("idle")),
+        # The best plan's steps for the gas days that have a schedule and the bookings it
+        # makes ahead: each a difference from what the book holds or has scheduled, with
+        # what leaving it out would cost and the limit of its own it stands at.
+        "now": _now(out.get("now")),
+        # What the best plan gains by moving takes off their schedule; None when none moves.
+        "takes_worth": out.get("takes_worth"),
+        # What ending each contract that can be ended is worth against the best plan,
+        # after its fee: beside the plan, never a step of it. Best first.
+        "endings": [_pick(item, _ENDING_FIELDS) for item in out.get("endings") or []],
+        "simulated": bool(out.get("simulated")),
+        "currency": out.get("currency"),
+        "days": list(out.get("days") or []),
+        "plans": [
+            _plan(plan, links, uncharged, stores, scheduled, inflows, basis, terminals)
+            for plan in out.get("plans") or []
+        ],
+        "restrictions": restrictions,
+        "not_priced": len(out.get("not_priced") or []),
+        "assumptions": list(given.get("assumptions") or []),
+        "left_out": list(given.get("left_out") or []),
+        "replaced": list(given.get("replaced") or []),
+        "warnings": list(out.get("warnings") or []),
     }
 
 
-__all__ = ["plan_view", "run_visible"]
+__all__ = ["plan_document", "plan_view", "run_visible"]

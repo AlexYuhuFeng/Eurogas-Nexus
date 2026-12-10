@@ -74,6 +74,8 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/desk/operations/timeline",
         # WB-2: the whole-book plan in force, as stored by the latest run (read only).
         "/api/desk/whole-book",
+        # WB-10: a what-if on the whole book (a read: nothing is stored).
+        "/api/desk/whole-book/what-if",
         # Deal capture (SMALL_DESK_PLAN step 1-2): imports, blotter, ETRM sheet, the
         # end-of-day check and close, and the daily pack.
         "/api/desk/deals",

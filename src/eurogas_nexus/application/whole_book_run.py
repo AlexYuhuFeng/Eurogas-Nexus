@@ -1786,6 +1786,23 @@ def book_dict(book: Book) -> dict[str, Any]:
 # ------------------------------------------------------------------- the book's own changes
 
 
+def given_document(composed: Composed) -> dict[str, Any]:
+    """What a run read, as plain JSON values: the part of a stored run's input that the plan
+    the desk reads is built from."""
+
+    return {
+        "books": list(composed.books),
+        "assumptions": list(composed.assumptions),
+        "left_out": list(composed.left_out),
+        "replaced": composed.replaced,
+        "market_basis": composed.market_basis,
+        "flow_charge_not_held": list(composed.flow_charge_not_held),
+        "storage_scheduled": composed.storage_scheduled,
+        "terminals": composed.terminals,
+        "book": book_dict(composed.book),
+    }
+
+
 def book_event(session, *, now_utc: datetime):
     """The ``book.changed`` event of the firm's lines over the horizon.
 
@@ -2669,16 +2686,8 @@ def rerun(
             "trigger": trigger[:160],
             "as_of_utc": moment.isoformat(),
             "snapshot_id": manifest.snapshot_id,
-            "books": list(composed.books),
-            "assumptions": composed.assumptions,
-            "left_out": composed.left_out,
-            "replaced": composed.replaced,
-            "market_basis": composed.market_basis,
-            "flow_charge_not_held": list(composed.flow_charge_not_held),
-            "storage_scheduled": composed.storage_scheduled,
-            "terminals": composed.terminals,
-            "book": book_dict(composed.book),
-        },
+        }
+        | given_document(composed),
         output_snapshot=result_dict(result)
         | {
             "digest": digest,
@@ -2781,6 +2790,7 @@ __all__ = [
     "book_event",
     "compose",
     "endings",
+    "given_document",
     "latest",
     "message",
     "over_days",

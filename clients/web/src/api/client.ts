@@ -9,7 +9,7 @@ import type {
 } from "./comparablePrices";
 import type { EvaluationDTO, InterpretationDTO, SpreadBoardDTO, StrategySpecDTO } from "./spreads";
 import type { PromptMarketDTO } from "./promptMarket";
-import type { WholeBookReadDTO } from "./wholeBook";
+import type { WholeBookReadDTO, WholeBookWhatIfBody, WholeBookWhatIfReadDTO } from "./wholeBook";
 import type {
   CloseDayInput,
   CloseDayResultDTO,
@@ -1669,6 +1669,9 @@ export const api = {
     get<GasDayReconciliationDTO>(`/desk/gas-day/${encodeURIComponent(gasDay)}/reconciliation`, reconciliationParams(filters), options),
   /** The whole-book plan in force (WB-2): the latest stored run's ranked options. A read. */
   wholeBookPlan: (options?: ApiRequestOptions) => get<WholeBookReadDTO>("/desk/whole-book", undefined, options),
+  /** A what-if on the whole book (WB-10): read-only; an empty body returns what can be asked. */
+  wholeBookWhatIf: (body: WholeBookWhatIfBody | Record<string, never>, options?: ApiRequestOptions) =>
+    postRead<WholeBookWhatIfReadDTO>("/desk/whole-book/what-if", body, options),
 
   /** Operations: every flow per hub and gas day from today's, with its recorded status (read only). */
   operationsTimeline: (days = 8, options?: ApiRequestOptions) =>

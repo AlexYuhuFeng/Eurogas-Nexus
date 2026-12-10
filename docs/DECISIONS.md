@@ -57,6 +57,13 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   and the limit of its own it stands at. A notice lists only the steps new or changed since the
   last one and names those the plan dropped; later gas days are counted, and the whole plan
   stays one step away on the screen (2026-12-10).
+- A what-if on the whole book is the live book planned twice by the same engine, without and
+  with what the desk names: a line cancelled or delayed, an outage on a line or a route, and
+  limits on what the plan may use (the hubs to trade at, the books planned, no new trade, no
+  new capacity, takes as nominated). With a change, both plans keep the limits; limits alone are
+  costed against the plan without them. The answer is the difference and the steps it adds,
+  changes or drops; a line with no price held is named, a cancellation's own fee is not counted,
+  and nothing is stored, told or sent. The caller must see every book in the plan (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

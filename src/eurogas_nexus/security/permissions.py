@@ -153,6 +153,9 @@ ROUTE_PERMISSIONS: tuple[tuple[str, Permission], ...] = (
     # WB-2: the whole-book plan in force, a read of the stored run when the caller sees every
     # book in it (portfolio.read held in the handler); nothing is planned, traded or booked.
     ("/api/desk/whole-book", Permission.READ),
+    # WB-10: a what-if on the whole book: it reads the book and plans it twice, stores and
+    # tells nothing (portfolio.read held in the handler, every book in it visible).
+    ("/api/desk/whole-book/what-if", Permission.READ),
     # Deal capture: reads of the caller's own books (portfolio.read in the handler; the risk
     # pack also risk.limits.read). The end-of-day check reads an uploaded ETRM export and
     # stores nothing. Writes are declared per method below.

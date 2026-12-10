@@ -1,6 +1,7 @@
 """The Today read: ``GET /api/desk/today`` (UX-05, STAB-02, FRESH-02), the gas day's status
 writes, its reconciliation (``GET /api/desk/gas-day/{gas_day}/reconciliation``, SCHED-1), the
-whole-book plan in force (``GET /api/desk/whole-book``, WB-2) and the Operations timeline
+whole-book plan in force (``GET /api/desk/whole-book``, WB-2), a what-if on the whole book
+(``POST /api/desk/whole-book/what-if``, WB-10) and the Operations timeline
 (``GET /api/desk/operations/timeline``).
 
 What changed and does it touch us, from the data that exists, computed once on the server
@@ -12,6 +13,7 @@ the caller may already see on its own page.
 from __future__ import annotations
 
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -319,6 +321,104 @@ def get_whole_book_plan(request: Request) -> dict:
         ) from exc
     warnings = list((payload.get("plan") or {}).get("warnings") or [])
     return _env(payload, request, "runtime-postgresql:desk-whole-book", warnings)
+
+
+class WholeBookChange(BaseModel):
+    """One change a what-if assumes: a line of the book goes, arrives later, or a line or a
+    route is out."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    kind: Literal["cancel", "delay", "outage"]
+    #: ``in:<id>`` or ``out:<id>`` (a line of the book) or ``link:<id>`` (a route), as the
+    #: read's ``choices`` name them.
+    target: str = Field(min_length=4, max_length=200)
+    #: cancel: the first gas day the line is gone (the plan's first gas day when not given).
+    from_day: date | None = None
+    #: delay: gas days later.
+    days: int | None = Field(default=None, ge=1, le=31)
+    #: outage: its gas days (one gas day when ``last_day`` is not given) and what is left.
+    first_day: date | None = None
+    last_day: date | None = None
+    available_pct: float | None = Field(default=None, ge=0, le=100)
+
+
+class WholeBookLimits(BaseModel):
+    """What the plan may use: only these hubs to trade at, only these books' lines, and what
+    is left alone (``trades``, ``capacity``, ``takes``)."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    hubs: list[str] | None = Field(default=None, max_length=40)
+    books: list[str] | None = Field(default=None, max_length=200)
+    fixed: list[Literal["trades", "capacity", "takes"]] = Field(default_factory=list)
+
+
+class WholeBookWhatIfRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    changes: list[WholeBookChange] = Field(default_factory=list, max_length=12)
+    limits: WholeBookLimits = Field(default_factory=WholeBookLimits)
+
+
+@router.post("/api/desk/whole-book/what-if")
+def post_whole_book_what_if(body: WholeBookWhatIfRequest, request: Request) -> dict:
+    """What a change the caller names would do to the whole book, and the steps that answer it
+    (WB-10).
+
+    全账簿假设分析：取消或推迟一条业务线、假设一次停运，或限定可用的枢纽与账簿；返回影响与应对步骤（只读，不保存）。
+
+    The book is read as the live run reads it and planned by the same engine without and with
+    what was asked (``application/whole_book_what_if``): ``changes`` cancel a line (a cargo, a
+    supply contract, a delivery), delay it by gas days, or cap a line or a route for some gas
+    days; ``limits`` name the only hubs to trade at, the only books to plan, and what to leave
+    alone (new hub trades, new capacity, nominated takes). The answer is the money and the
+    firm gas the change costs with the best plan, and that plan with its steps to take now,
+    each marked against the plan without the change. With nothing asked it returns only
+    ``choices``: the lines, routes, hubs and books that can be named. ``what_if`` is ``null``
+    with ``empty.code`` when no line is in the plan's gas days (``no_book``) or the caller does
+    not see every book in it (``not_in_scope``). Needs ``portfolio.read``. Nothing is stored,
+    told, traded, booked or nominated, and no model is called.
+    """
+
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from eurogas_nexus.application.whole_book_what_if import WhatIfError, what_if
+    from eurogas_nexus.db.session import get_session_factory, resolve_database_url
+    from eurogas_nexus.optimization.whole_book import NotSolved
+    from eurogas_nexus.security.authorization import Permission, authorize
+
+    principal = getattr(request.state, "identity", None)
+    if principal is None or not authorize(principal, Permission.PORTFOLIO_READ).allowed:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "permission_denied", "permission": Permission.PORTFOLIO_READ.value},
+        )
+    if resolve_database_url() is None:
+        raise HTTPException(status_code=503, detail={"code": "runtime_db_not_configured"})
+    limits = body.limits.model_dump()
+    changes = [item.model_dump(exclude_none=True) for item in body.changes]
+    try:
+        with get_session_factory()() as session:
+            payload = what_if(session, changes=changes, limits=limits)
+    except WhatIfError as exc:
+        raise HTTPException(
+            status_code=422, detail={"code": "what_if_not_possible", "message": str(exc)}
+        ) from exc
+    except (ValueError, NotSolved) as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "what_if_not_planned", "message": f"{type(exc).__name__}: {exc}"[:300]},
+        ) from exc
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "runtime_db_unavailable", "error_class": exc.__class__.__name__},
+        ) from exc
+    found = payload.get("what_if") or {}
+    warnings = ["A what-if: nothing is stored, traded, booked or nominated."]
+    warnings += list((found.get("plan") or {}).get("warnings") or [])
+    return _env(payload, request, "runtime-postgresql:desk-whole-book-what-if", warnings)
 
 
 @router.get("/api/desk/operations/timeline")

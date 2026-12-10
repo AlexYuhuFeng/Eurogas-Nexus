@@ -229,3 +229,126 @@ export interface WholeBookReadDTO {
   plan: WholeBookPlanDTO | null;
   empty: { code: "no_plan" | "not_in_scope" } | null;
 }
+
+/**
+ * Wire types of the what-if on the whole book (`POST /api/desk/whole-book/what-if`, WB-10).
+ *
+ * The book is read as the live run reads it and planned without and with what was asked
+ * (`application/whole_book_what_if.py`). Nothing is stored, told, traded, booked or nominated.
+ */
+
+/** A line of the book that can be named: `target` is what a change carries back. */
+export interface WholeBookLineChoiceDTO {
+  target: string;
+  side: "in" | "out";
+  kind: string;
+  label: string;
+  at: string;
+  book: string;
+  first_day: string;
+  last_day: string;
+  mwh: number;
+}
+
+export interface WholeBookRouteChoiceDTO {
+  target: string;
+  label: string;
+  from: string;
+  to: string;
+  level: string;
+  first_day: string;
+  last_day: string;
+  mwh_per_day: number;
+}
+
+export type WholeBookFixed = "trades" | "capacity" | "takes";
+
+export interface WholeBookChoicesDTO {
+  days: string[];
+  lines: WholeBookLineChoiceDTO[];
+  routes: WholeBookRouteChoiceDTO[];
+  hubs: string[];
+  books: string[];
+  fixed: WholeBookFixed[];
+}
+
+/** One change to assume: a line goes, arrives gas days later, or a line or a route is out. */
+export type WholeBookChangeBody =
+  | { kind: "cancel"; target: string; from_day?: string }
+  | { kind: "delay"; target: string; days: number }
+  | { kind: "outage"; target: string; first_day: string; last_day: string; available_pct: number };
+
+export interface WholeBookLimitsBody {
+  /** The only hubs to trade at; null for every hub. */
+  hubs: string[] | null;
+  /** The only books whose lines are planned; null for every book. */
+  books: string[] | null;
+  fixed: WholeBookFixed[];
+}
+
+export interface WholeBookWhatIfBody {
+  changes: WholeBookChangeBody[];
+  limits: WholeBookLimitsBody;
+}
+
+/**
+ * A change as it was applied. `mwh` is the gas that goes (cancel), moves (delay) or is lost
+ * (outage) inside the plan's gas days; `priced` false means no price is held for the line, so
+ * the money of the answer leaves it out. `ending` is what the contract's recorded terms for
+ * ending it early say: a fee the answer does not count.
+ */
+export interface WholeBookAppliedChangeDTO {
+  kind: "cancel" | "delay" | "outage";
+  target: string;
+  label: string;
+  priced?: boolean;
+  first_day?: string;
+  last_day?: string;
+  mwh: number;
+  days?: number;
+  after_plan_mwh?: number;
+  available_pct?: number;
+  ending?: { fee: number; notice_days: number; first_day: string };
+}
+
+export interface WholeBookLevelDTO {
+  key: WholeBookPlanKey;
+  value: number;
+  short_mwh: number;
+  unpenalised_short_mwh: number;
+  unplaced_mwh: number;
+}
+
+/** One plan against another: money (negative is a loss), firm gas more short, gas more with no place. */
+export interface WholeBookAgainstDTO {
+  amount: number;
+  short_mwh: number;
+  unpenalised_short_mwh: number;
+  unplaced_mwh: number;
+}
+
+/** The plan with what was asked, as the desk reads a plan; its steps are marked against the plan before. */
+export type WholeBookWhatIfPlanDTO = Pick<
+  WholeBookPlanDTO,
+  "now" | "simulated" | "currency" | "days" | "plans" | "restrictions" | "not_priced" | "assumptions" | "left_out" | "replaced" | "warnings"
+>;
+
+export interface WholeBookWhatIfDTO {
+  as_of_utc: string;
+  timing: { read_ms: number; solve_ms: number };
+  asked: { changes: WholeBookAppliedChangeDTO[]; limits: WholeBookLimitsBody };
+  before: WholeBookLevelDTO;
+  after: WholeBookLevelDTO;
+  impact: WholeBookAgainstDTO;
+  /** With changes and limits both: what the limits alone cost against the plan without them. */
+  limits_cost: WholeBookAgainstDTO | null;
+  plan: WholeBookWhatIfPlanDTO;
+  /** Steps the plan before asked for that this one does not. */
+  gone: WholeBookNowStepDTO[];
+}
+
+export interface WholeBookWhatIfReadDTO {
+  what_if: WholeBookWhatIfDTO | null;
+  choices: WholeBookChoicesDTO | null;
+  empty: { code: "no_book" | "not_in_scope" } | null;
+}
