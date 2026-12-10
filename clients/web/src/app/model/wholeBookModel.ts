@@ -5,6 +5,7 @@
 import type {
   WholeBookEndingDTO,
   WholeBookFlowDTO,
+  WholeBookHedgeDTO,
   WholeBookNowDTO,
   WholeBookNowStepDTO,
   WholeBookOptionDTO,
@@ -112,6 +113,26 @@ export function leftOut(step: Pick<WholeBookNowStepDTO, "costed" | "needed" | "w
 export function splitEndings(endings: readonly WholeBookEndingDTO[] | undefined): { paying: WholeBookEndingDTO[]; others: WholeBookEndingDTO[] } {
   const ranked = [...(endings ?? [])].sort((a, b) => b.worth - a.worth);
   return { paying: ranked.filter((item) => item.pays), others: ranked.filter((item) => !item.pays) };
+}
+
+/** Hedged hubs and months the desk has to look at (no gas behind the hedge first) and those that match. */
+export function splitHedges(hedges: readonly WholeBookHedgeDTO[] | undefined): { flagged: WholeBookHedgeDTO[]; matched: WholeBookHedgeDTO[] } {
+  const rows = [...(hedges ?? [])].sort((a, b) => a.hub.localeCompare(b.hub) || a.month.localeCompare(b.month));
+  const flagged = rows.filter((row) => row.state !== "matched").sort((a, b) => Number(b.state === "over") - Number(a.state === "over"));
+  return { flagged, matched: rows.filter((row) => row.state === "matched") };
+}
+
+/** How a flagged row is said: a hedge with no gas behind it by its own side, open gas by the plan's. */
+export function hedgeKey(row: Pick<WholeBookHedgeDTO, "state" | "hedged_mwh" | "open_mwh">): string {
+  if (row.state === "over") return row.hedged_mwh < 0 ? "wholebook.hedge_over_sold" : "wholebook.hedge_over_bought";
+  return row.open_mwh > 0 ? "wholebook.hedge_open_long" : "wholebook.hedge_open_short";
+}
+
+/** A position in MWh with its sign always shown (short is "−", long is "+"); zero carries none. */
+export function signedMwh(mwh: number): string {
+  const whole = Math.round(Math.abs(mwh));
+  const sign = whole === 0 ? "" : mwh < 0 ? "−" : "+";
+  return `${sign}${whole.toLocaleString("en-GB")} MWh`;
 }
 
 /** A whole number of MWh, grouped; a day's quantity is "MWh", a span's is "MWh/d". */

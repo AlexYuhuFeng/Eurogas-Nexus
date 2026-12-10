@@ -37,7 +37,7 @@ import {
 import { formatGasDay } from "@/app/time/timeFormat";
 import { useInstantFormatter } from "@/app/time/useInstant";
 import { warningLabel } from "@/app/warningLabel";
-import { Exceptions, Now } from "@/components/today/WholeBookSteps";
+import { Exceptions, Hedges, Now } from "@/components/today/WholeBookSteps";
 import { WholeBookWhatIf } from "@/components/today/WholeBookWhatIf";
 import { EmptyState, Skeleton, StatusBadge } from "@/components/ui";
 
@@ -279,6 +279,7 @@ export function WholeBookRow({ t, language, nowMs }: WholeBookRowProps) {
             </p>
           )}
           <Exceptions plan={plan} best={best} t={t} language={language} />
+          <Hedges hedges={plan.hedges} currency={plan.currency} t={t} language={language} />
           {plan.now ? (
             <details data-whole-book="whole-plan">
               <summary className="recon-text">{t("wholebook.whole_plan", { days: daySpan(plan.days[0] ?? "", plan.days[plan.days.length - 1] ?? "", language) })}</summary>

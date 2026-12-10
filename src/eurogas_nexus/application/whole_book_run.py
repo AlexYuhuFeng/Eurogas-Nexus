@@ -227,6 +227,13 @@ class Composed:
     #: The organisation's access list as the plan used it: ``{"limited", "not_recorded"}``,
     #: the kinds (hub, tso, terminal) the plan is limited by and those with no row held.
     access: dict[str, list[str]] = field(default_factory=dict)
+    #: Paper hedges over the plan's gas days (a cash-settled swap, a hedge recorded against a
+    #: cargo): ``{"reference", "kind", "label", "hub", "first_day", "last_day", "mwh_per_day",
+    #: "book_id"}``. A booked hub trade delivers gas and is a line of the plan instead.
+    paper: list[dict[str, Any]] = field(default_factory=list)
+    #: Lines priced at a hub index not published yet: ``{"side", "flow", "day", "hub",
+    #: "weight"}`` (``side`` ``in`` or ``out``).
+    indexed: list[dict[str, Any]] = field(default_factory=list)
     reader: Any = None
 
     @property
@@ -1324,6 +1331,7 @@ def compose(
         tariff_rows,
     )
     from eurogas_nexus.application.valuation_snapshot import open_valuation_snapshot
+    from eurogas_nexus.application.whole_book_hedges import floating_indexes, paper_hedges
     from eurogas_nexus.db.models import LngDeliveryObligationRecord, PipelineSupplyRecord
     from eurogas_nexus.domain.market.fx_forward import Delivery
     from eurogas_nexus.domain.market.gas_day import gas_day_label
@@ -1339,6 +1347,7 @@ def compose(
     replaced: list[dict[str, Any]] = []
     books: set[str] = set()
     uncharged: list[str] = []
+    indexed: list[dict[str, Any]] = []
     with firm_wide_scope():
         caller = firm_caller(session=session)
         today = date.fromisoformat(gas_day_label(moment))
@@ -1520,6 +1529,19 @@ def compose(
             if ref.startswith("contract:"):
                 side = "in" if direction == _IN else "out"
                 contract_flows[ref].append((side, identity, day, quantity, price is not None))
+                priced_by = contracts.get(ref.split(":", 1)[1])
+                if priced_by is not None:
+                    # Gas at an index not published yet moves with that hub's price.
+                    for index_hub, weight in floating_indexes(priced_by, day, today):
+                        indexed.append(
+                            {
+                                "side": side,
+                                "flow": identity,
+                                "day": day.isoformat(),
+                                "hub": index_hub,
+                                "weight": weight,
+                            }
+                        )
             if direction == _IN:
                 least, most = (swing.least, swing.most) if swing else (quantity, quantity)
                 inflows.append(
@@ -1976,7 +1998,15 @@ def compose(
             f"No access list is held for {listed}: the plan is not limited there to where "
             "the organisation is registered."
         )
-    left_out.add("Financial hedges are not re-aligned to the plan.")
+    with firm_wide_scope():
+        paper = paper_hedges(session, inputs, days)
+    books.update(item["book_id"] for item in paper if item["book_id"])
+    if paper:
+        assumptions.add(
+            "Paper hedges (cash-settled swaps and hedges recorded against a cargo) are set "
+            "against what the plan still trades at prices not fixed; a hub trade that "
+            "delivers gas is a line of the plan."
+        )
     book = Book(
         currency=CURRENCY,
         days=tuple(days),
@@ -2001,6 +2031,8 @@ def compose(
         storage_scheduled=[scheduled[key] for key in sorted(scheduled)],
         endable=endable,
         terminals=terminals.records,
+        paper=paper,
+        indexed=indexed,
         access={
             "limited": [kind for kind in PLANNED_KINDS if access.recorded(kind)],
             "not_recorded": not_recorded,
@@ -2042,7 +2074,7 @@ def given_document(composed: Composed) -> dict[str, Any]:
         "terminals": composed.terminals,
         "access": composed.access,
         "book": book_dict(composed.book),
-    }
+    } | ({"paper": composed.paper, "indexed": composed.indexed} if composed.paper else {})
 
 
 def book_event(session, *, now_utc: datetime):
@@ -2050,9 +2082,10 @@ def book_event(session, *, now_utc: datetime):
 
     The payload is a digest of every line (day, reference, hub, direction, quantity), of the
     recorded deliveries and pipeline supplies, of the capacity booked at pipeline points and
-    of the organisation's access list: any writer that changes one (a captured or cancelled
-    deal, an import, a schedule line, a re-nomination, a booking imported or released, an
-    access started, suspended or ended) changes the digest, and the outbox publishes a
+    of the organisation's access list and of the paper hedges held: any writer that changes
+    one (a captured or cancelled deal, an import, a schedule line, a re-nomination, a booking
+    imported or released, an access started, suspended or ended, a swap captured, a hedge
+    recorded against a cargo or retired) changes the digest, and the outbox publishes a
     revision. No quantity or price leaves the desk's own tables.
 
     ``None`` while the book has never held a line: an empty book is not news.
@@ -2063,6 +2096,7 @@ def book_event(session, *, now_utc: datetime):
     from eurogas_nexus.application.gas_day import gas_day_view
     from eurogas_nexus.application.market_access import read_access
     from eurogas_nexus.application.position_inputs import ladder_inputs
+    from eurogas_nexus.application.whole_book_hedges import paper_hedges
     from eurogas_nexus.db.models import (
         LngDeliveryObligationRecord,
         MarketEventRecord,
@@ -2142,6 +2176,9 @@ def book_event(session, *, now_utc: datetime):
         # Where the organisation may act limits what the plan may do: a changed access list
         # is a change of the book too.
         access = read_access(session).digest_rows()
+        # A paper hedge moves no gas, but the plan is set against it: a hedge captured,
+        # recorded or retired is a change of the book too.
+        paper = paper_hedges(session, inputs, days)
     if not (lines or deliveries or supplies):
         known = (
             session.query(MarketEventRecord.event_id)
@@ -2164,8 +2201,8 @@ def book_event(session, *, now_utc: datetime):
             "first_gas_day": days[0].isoformat(),
             "gas_days": len(days),
             "lines": len(lines) + len(deliveries) + len(supplies),
-            # With no booking and no access list the digest is the one a store held before
-            # either counted.
+            # With no booking, no access list and no paper hedge the digest is the one a
+            # store held before any of them counted.
             "lines_digest": _digest(
                 [
                     lines,
@@ -2173,6 +2210,7 @@ def book_event(session, *, now_utc: datetime):
                     supplies,
                     *([capacity] if capacity or access else []),
                     *([access] if access else []),
+                    *([{"paper": paper}] if paper else []),
                 ]
             ),
         },
@@ -2485,14 +2523,20 @@ def _moved(row: Mapping[str, Any]) -> bool:
 
 
 def plan_digest(
-    result: Result, inflows: Iterable[Any] = (), ended: Iterable[Mapping[str, Any]] = ()
+    result: Result,
+    inflows: Iterable[Any] = (),
+    ended: Iterable[Mapping[str, Any]] = (),
+    hedges: Iterable[Mapping[str, Any]] = (),
 ) -> str:
     """What the best plan asks of a person and what holds it back (no price, no value).
 
     ``inflows`` are the run's own: a take the plan moves off its schedule is part of what it
     asks. ``ended`` are the run's ``endings``: a contract whose ending starts or stops paying
-    is news for the desk, whatever the amount.
+    is news for the desk, whatever the amount. ``hedges`` are the run's hedge rows: a paper
+    hedge that starts or stops standing with no gas behind it is news the same way.
     """
+
+    from eurogas_nexus.application.whole_book_hedges import over_hedged
 
     best = result.best
     takes = [
@@ -2500,9 +2544,11 @@ def plan_digest(
         for row in take_changes(inflows, best.days)
     ]
     paying = sorted(str(row["contract"]) for row in ended if row.get("pays"))
+    over = over_hedged(hedges)
     return _digest(
         ({"takes": takes} if takes else {})
         | ({"endings": paying} if paying else {})
+        | ({"hedges": over} if over else {})
         | {
             "plan": best.key,
             "storage": [
@@ -2664,6 +2710,7 @@ def message(
     takes_worth: Mapping[str, float] | None = None,
     ended: Iterable[Mapping[str, Any]] = (),
     now: Mapping[str, Any] | None = None,
+    hedges: Iterable[Mapping[str, Any]] = (),
 ) -> tuple[str, str]:
     """The notification's title and body, from the engine's figures alone.
 
@@ -2830,6 +2877,9 @@ def message(
         )
     if paying:
         lines.append("Ending a contract is the firm's own decision and is not a step of this plan.")
+    from eurogas_nexus.application.whole_book_hedges import hedge_lines
+
+    lines.extend(hedge_lines(hedges))
     if result.not_priced:
         lines.append(
             f"{len(result.not_priced)} lines have no price in {CURRENCY} "
@@ -2873,6 +2923,7 @@ def rerun(
     from eurogas_nexus.application.alert_routing import addressed_line, route_for
     from eurogas_nexus.application.notifications import queue_notification
     from eurogas_nexus.application.valuation_snapshot import freeze_snapshot
+    from eurogas_nexus.application.whole_book_hedges import hedge_digest, hedge_rows
     from eurogas_nexus.application.whole_book_steps import marked, steps_now
     from eurogas_nexus.db.repositories.optimization import persist_optimization_run
 
@@ -2887,22 +2938,32 @@ def rerun(
         worth = _takes_worth(composed, result)
         ended = endings(composed, result)
         steps = steps_now(composed, result)
+        hedges = hedge_rows(composed, result.best)
     except (ValueError, NotSolved) as exc:
         return {"status": "skipped", "reason": f"{type(exc).__name__}: {exc}"[:300]}
     solve_ms = (_time.perf_counter() - started) * 1000.0 - read_ms
     timing = {"read_ms": round(read_ms, 1), "solve_ms": round(solve_ms, 1)}
-    digest = plan_digest(result, composed.book.inflows, ended)
+    digest = plan_digest(result, composed.book.inflows, ended, hedges)
+    # What is open against the paper hedges, to the MWh: the plan the desk reads is kept
+    # current on it, and the desk is told only when a hedge loses or regains its gas.
+    hedged = hedge_digest(hedges) or None
     runs = _runs(session)
     last = runs[0] if runs else None
     last_out = (last.output_snapshot or {}) if last is not None else {}
-    # An ending that pays is something for the desk to decide, so the plan is not idle.
-    idle = _idle(composed, result) and not any(row["pays"] for row in ended)
-    if idle and (last is None or last_out.get("idle")):
+    # An ending that pays, or a hedge with no gas behind it, is something for the desk to
+    # decide, so the plan is not idle.
+    idle = (
+        _idle(composed, result)
+        and not any(row["pays"] for row in ended)
+        and not any(row["state"] == "over" for row in hedges)
+    )
+    if idle and (last is None or (last_out.get("idle") and last_out.get("hedge_digest") == hedged)):
         return {"status": "as_planned", "timing": timing}
     same = last is not None and last_out.get("digest") == digest
     # A plan kept during the cooldown and never told is told once the cooldown is over.
     waiting = same and last_out.get("decision") == "cooldown"
-    if same and not waiting:
+    hedges_moved = same and last_out.get("hedge_digest") != hedged
+    if same and not waiting and not hedges_moved:
         return {"status": "unchanged", "digest": digest, "timing": timing}
     before = set(last_out.get("restriction_ids") or [])
     now_ids = {item.restriction_id for item in result.restrictions}
@@ -2919,7 +2980,10 @@ def rerun(
         and moment - _aware(told.created_at_utc) < COOLDOWN
     ):
         decision = "cooldown"
-    if waiting and decision != "notified":
+    if hedges_moved and decision == "notified" and not waiting:
+        # The same plan with another amount open against its hedges is kept, not told again.
+        decision = "duplicate"
+    if waiting and decision != "notified" and not hedges_moved:
         return {"status": "unchanged", "digest": digest, "timing": timing}
     manifest = freeze_snapshot(
         session, composed.reader, purpose=OPTIMIZATION_TYPE, created_by=CONSUMER_NAME
@@ -2937,6 +3001,7 @@ def rerun(
             takes_worth=worth,
             ended=ended,
             now=marked(steps, told_now),
+            hedges=hedges,
         )
         physical = bool(result.restrictions or result.best.shortfalls)
         route = route_for("physical" if physical else "opportunity")
@@ -2973,6 +3038,8 @@ def rerun(
             "idle": idle,
             "takes_worth": worth,
             "endings": ended,
+            "hedges": hedges,
+            "hedge_digest": hedged,
             # The steps of the gas days that have a schedule, each against the plan before.
             "now": marked(steps, last_out.get("now") if last is not None else None),
             "restriction_ids": sorted(now_ids),

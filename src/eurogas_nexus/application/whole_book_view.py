@@ -326,6 +326,9 @@ def plan_document(given: dict[str, Any], out: dict[str, Any]) -> dict[str, Any]:
         # What ending each contract that can be ended is worth against the best plan,
         # after its fee: beside the plan, never a step of it. Best first.
         "endings": [_pick(item, _ENDING_FIELDS) for item in out.get("endings") or []],
+        # Per hub and month with a paper hedge: what the best plan leaves open against it.
+        # Beside the plan like an ending: a hedge moves risk, not what the gas is worth.
+        "hedges": list(out.get("hedges") or []),
         "simulated": bool(out.get("simulated")),
         "currency": out.get("currency"),
         "days": list(out.get("days") or []),

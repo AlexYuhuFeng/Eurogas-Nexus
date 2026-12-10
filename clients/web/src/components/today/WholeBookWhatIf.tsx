@@ -28,7 +28,7 @@ import {
 } from "@/app/model/wholeBookWhatIfModel";
 import { formatGasDay } from "@/app/time/timeFormat";
 import { useInstantFormatter } from "@/app/time/useInstant";
-import { Exceptions, Now } from "@/components/today/WholeBookSteps";
+import { Exceptions, Hedges, Now } from "@/components/today/WholeBookSteps";
 import { Button, EmptyState, Field, Select, Skeleton, StatusBadge, Toolbar } from "@/components/ui";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -101,6 +101,7 @@ function Answer({ found, t, language, nowMs }: { found: WholeBookWhatIfDTO; t: T
         </p>
       )}
       {best && (short !== 0 || unplaced !== 0) && <Exceptions plan={plan} best={best} t={t} language={language} />}
+      <Hedges hedges={plan.hedges} currency={plan.currency} t={t} language={language} />
       <p className="recon-note muted">
         {t("wholebook.whatif.as_of", { time: formatInstant(found.as_of_utc, { nowMs })?.text ?? "" })}
         {plan.simulated ? ` · ${t("wholebook.simulated")}` : ""}

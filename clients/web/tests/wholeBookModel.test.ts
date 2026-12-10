@@ -2,10 +2,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { WholeBookEndingDTO, WholeBookFlowDTO, WholeBookNowStepDTO, WholeBookOptionDTO, WholeBookSendOutDTO, WholeBookStorageMoveDTO } from "../src/api/wholeBook.ts";
+import type { WholeBookEndingDTO, WholeBookFlowDTO, WholeBookHedgeDTO, WholeBookNowStepDTO, WholeBookOptionDTO, WholeBookSendOutDTO, WholeBookStorageMoveDTO } from "../src/api/wholeBook.ts";
 import {
   daySpan,
   flowsByRoute,
+  hedgeKey,
   leftOut,
   moneyText,
   nowStepKey,
@@ -16,7 +17,9 @@ import {
   sendOutStepKey,
   sendOutSteps,
   signedMoney,
+  signedMwh,
   splitEndings,
+  splitHedges,
   splitNow,
   splitPlans,
   stepKey,
@@ -186,4 +189,37 @@ test("what leaving a step out does is the run's costing, in the words that fit i
   // Beyond the steps the run costs one by one, nothing is claimed.
   assert.deepEqual(leftOut(nowStep("sell", { costed: false, worth: null })), { kind: "not_costed" });
   assert.deepEqual(leftOut(nowStep("sell", { costed: true, worth: null })), { kind: "not_costed" });
+});
+
+test("paper hedges are said only where one has no gas behind it or gas stays open", () => {
+  const row = (hub: string, month: string, state: WholeBookHedgeDTO["state"], hedged: number, open: number): WholeBookHedgeDTO => ({
+    hub,
+    month,
+    first_day: `${month}-17`,
+    last_day: `${month}-30`,
+    traded_mwh: open - hedged,
+    indexed_mwh: 0,
+    exposure_mwh: open - hedged,
+    hedged_mwh: hedged,
+    open_mwh: open,
+    state,
+    excess_mwh: state === "over" ? Math.abs(open) : 0,
+    close: state === "matched" ? null : { side: open > 0 ? "sell" : "buy", mwh: Math.abs(open), cost: null },
+    hedges: [],
+  });
+  const rows = [row("TTF", "2026-11", "open", -14000, 5561.5), row("NBP", "2026-11", "matched", -48440, 0), row("ZTP", "2026-11", "over", -1800000, -840000), row("CEGH", "2026-11", "open", 9000, -5000)];
+  const { flagged, matched } = splitHedges(rows);
+  // A hedge with no gas behind it comes first, then open gas by hub.
+  assert.deepEqual(flagged.map((item) => item.hub), ["ZTP", "CEGH", "TTF"]);
+  assert.deepEqual(matched.map((item) => item.hub), ["NBP"]);
+  assert.equal(hedgeKey(rows[2]), "wholebook.hedge_over_sold");
+  assert.equal(hedgeKey(row("TTF", "2026-11", "over", 9000, 9000)), "wholebook.hedge_over_bought");
+  assert.equal(hedgeKey(rows[0]), "wholebook.hedge_open_long");
+  assert.equal(hedgeKey(rows[3]), "wholebook.hedge_open_short");
+  // A position always carries its sign; nothing is neither long nor short.
+  assert.equal(signedMwh(-14000.2), "−14,000 MWh");
+  assert.equal(signedMwh(19561.5), "+19,562 MWh");
+  assert.equal(signedMwh(0.2), "0 MWh");
+  // A plan stored before hedges were set against it has none.
+  assert.deepEqual(splitHedges(undefined), { flagged: [], matched: [] });
 });

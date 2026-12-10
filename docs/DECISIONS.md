@@ -74,6 +74,12 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   whole-book plan trades, books new capacity and takes terminal offers only where an access is
   in force on the gas day. A kind with no row is not limited and the plan says so; what is
   already held is never asked. A changed list runs the book again (2026-12-10).
+- A hub trade that delivers gas is a line of the whole-book plan; a paper hedge (a cash-settled
+  swap, a hedge recorded against a cargo) is set against it per hub and month over the plan's
+  gas days: what the plan trades at the hub plus its gas priced on a hub index not published
+  yet. The plan says what stays open and tells the desk only when a hedge loses the gas behind
+  it; it never trades a hedge or hedges to a target, which is the mandate's band and the desk's
+  decision. A paper hedge recorded or retired runs the book again (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

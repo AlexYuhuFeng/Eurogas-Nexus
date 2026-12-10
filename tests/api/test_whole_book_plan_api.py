@@ -148,6 +148,8 @@ def test_the_plan_in_force_is_read_as_stored(tmp_path, monkeypatch):
     assert all(item["takes"] == [] for item in plan["plans"]) and plan["takes_worth"] is None
     # No contract of the seeded desk records terms for ending it early: none is valued.
     assert plan["endings"] == [] and any("No terms for ending" in t for t in plan["left_out"])
+    # No paper hedge is recorded on this desk, so nothing is set against the plan.
+    assert plan["hedges"] == []
     assert "PENALTY_NOT_RECORDED" in body.json()["meta"]["warnings"]
 
     # The steps to take now are the stored run's: the gas days that have a schedule, each

@@ -3,8 +3,8 @@
  * by the plan in force (`WholeBookRow`) and a what-if's answer (`WholeBookWhatIf`). Every
  * figure is the run's own; nothing is worked out here.
  */
-import type { WholeBookNowDTO, WholeBookNowStepDTO, WholeBookOptionDTO, WholeBookPlanDTO } from "@/api/wholeBook";
-import { daySpan, leftOut, nowStepKey, priceText, quantityText, signedMoney, splitNow, stockText } from "@/app/model/wholeBookModel";
+import type { WholeBookHedgeDTO, WholeBookNowDTO, WholeBookNowStepDTO, WholeBookOptionDTO, WholeBookPlanDTO } from "@/api/wholeBook";
+import { daySpan, hedgeKey, leftOut, moneyText, nowStepKey, priceText, quantityText, signedMoney, signedMwh, splitHedges, splitNow, stockText } from "@/app/model/wholeBookModel";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -131,5 +131,37 @@ export function Exceptions({ plan, best, t, language }: { plan: Pick<WholeBookPl
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * Paper hedges against the plan, by hub and month: only where a hedge has no gas behind it or
+ * gas stays open beyond the hedges. The desk's own decision, so it reads beside the plan.
+ */
+export function Hedges({ hedges, currency, t, language }: { hedges: readonly WholeBookHedgeDTO[] | undefined; currency: string; t: Translate; language: string }) {
+  const { flagged, matched } = splitHedges(hedges);
+  if (flagged.length === 0 && matched.length === 0) return null;
+  return (
+    <div data-whole-book="hedges">
+      {flagged.length > 0 && (
+        <ul className="recon-breaks">
+          {flagged.map((row) => (
+            <li key={`${row.hub}|${row.month}`} className="recon-text" data-whole-book={`hedge-${row.state}`}>
+              {t(hedgeKey(row), { hub: row.hub, day: daySpan(row.first_day, row.last_day, language), quantity: stockText(row.state === "over" ? row.excess_mwh : Math.abs(row.open_mwh)) })}
+              <span className="recon-meta muted">
+                {" "}
+                {t("wholebook.hedge_parts", { exposure: signedMwh(row.exposure_mwh), hedged: signedMwh(row.hedged_mwh) })}
+                {row.state === "open" && row.close && row.close.cost !== null && ` · ${t("wholebook.hedge_cost", { amount: moneyText(row.close.cost, currency) })}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {matched.length > 0 && (
+        <p className="recon-note muted" data-whole-book="hedges-matched">
+          {t("wholebook.hedges_matched")} {matched.map((row) => `${row.hub} ${daySpan(row.first_day, row.last_day, language)}`).join("; ")}
+        </p>
+      )}
+    </div>
   );
 }

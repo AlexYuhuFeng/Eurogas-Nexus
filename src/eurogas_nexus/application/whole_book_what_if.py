@@ -475,6 +475,7 @@ def answer(
         ValueError, NotSolved: A book could not be planned.
     """
 
+    from eurogas_nexus.application.whole_book_hedges import hedge_rows
     from eurogas_nexus.application.whole_book_steps import marked, steps_now
     from eurogas_nexus.application.whole_book_view import plan_document
 
@@ -496,6 +497,9 @@ def answer(
     steps = marked(steps_now(after, result), steps_now(base, before, cost=False))
     out = result_dict(result) | {
         "now": steps,
+        # The paper hedges against the plan with what was asked: a cancelled cargo's hedge
+        # has no gas behind it.
+        "hedges": hedge_rows(after, result.best),
         "restriction_sources": after.restriction_sources,
         "simulated": simulated,
     }

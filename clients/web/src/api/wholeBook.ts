@@ -126,6 +126,30 @@ export interface WholeBookEndingDTO {
   pays: boolean;
 }
 
+/**
+ * A hub and month with a paper hedge (a cash-settled swap, a hedge recorded against a cargo)
+ * set against the best plan, in MWh over the plan's gas days, long positive. `exposure_mwh` is
+ * what the plan trades at the hub plus its gas priced on the hub's index not published yet;
+ * `open_mwh` is that with `hedged_mwh`. `over` means `excess_mwh` of hedge has no such gas
+ * behind it. `close` is the paper trade that would bring the row to nothing and what trading
+ * it costs. The desk's own decision, never a step of the plan.
+ */
+export interface WholeBookHedgeDTO {
+  hub: string;
+  month: string;
+  first_day: string;
+  last_day: string;
+  traded_mwh: number;
+  indexed_mwh: number;
+  exposure_mwh: number;
+  hedged_mwh: number;
+  open_mwh: number;
+  state: "matched" | "open" | "over";
+  excess_mwh: number;
+  close: { side: "buy" | "sell"; mwh: number; cost: number | null } | null;
+  hedges: Array<{ label: string; mwh: number }>;
+}
+
 /** The limit of its own a step stands at: `mwh` is the limit; an outage carries its `label`. */
 export interface WholeBookCappedDTO {
   code: "depth" | "book_volume" | "offered" | "held" | "contract_most" | "contract_least" | "rate" | "right" | "outage";
@@ -213,6 +237,8 @@ export interface WholeBookPlanDTO {
   takes_worth: { amount: number; more_delivered_mwh: number } | null;
   /** Contracts with recorded terms for ending them early, best first. */
   endings: WholeBookEndingDTO[];
+  /** Hubs and months with a paper hedge, set against the best plan; absent on a plan stored before. */
+  hedges?: WholeBookHedgeDTO[];
   simulated: boolean;
   currency: string;
   days: string[];
@@ -330,7 +356,7 @@ export interface WholeBookAgainstDTO {
 /** The plan with what was asked, as the desk reads a plan; its steps are marked against the plan before. */
 export type WholeBookWhatIfPlanDTO = Pick<
   WholeBookPlanDTO,
-  "now" | "simulated" | "currency" | "days" | "plans" | "restrictions" | "not_priced" | "assumptions" | "left_out" | "replaced" | "warnings"
+  "now" | "hedges" | "simulated" | "currency" | "days" | "plans" | "restrictions" | "not_priced" | "assumptions" | "left_out" | "replaced" | "warnings"
 >;
 
 export interface WholeBookWhatIfDTO {
