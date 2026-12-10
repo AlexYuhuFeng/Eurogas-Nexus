@@ -64,6 +64,11 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   costed against the plan without them. The answer is the difference and the steps it adds,
   changes or drops; a line with no price held is named, a cancellation's own fee is not counted,
   and nothing is stored, told or sent. The caller must see every book in the plan (2026-12-10).
+- Capacity the whole-book plan holds between two market areas is what the imported bookings
+  cover on every leg of the crossing (exit, the pipeline's own capacity, entry): the least of
+  them each gas day, firm bookings only. A route record over the same crossing is the same
+  capacity and is not counted beside them; a crossing booked on part only is named. A booking
+  imported, changed or released runs the book again like a changed line (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

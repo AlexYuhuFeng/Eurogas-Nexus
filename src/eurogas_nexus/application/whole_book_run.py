@@ -420,6 +420,129 @@ def _point_index() -> dict[str, tuple[str, str]]:
     }
 
 
+def _booked_routes(
+    session, days: list[date], moment: datetime, left_out: _Notes
+) -> list[dict[str, Any]]:
+    """Capacity between two neighbouring market areas that the imported bookings cover.
+
+    A crossing is held on a gas day for the least its legs are booked for (``capacity_bookings``,
+    TAR-2): the exit from the first market area, the pipeline's own capacity where there is
+    one, and the entry to the second. Firm bookings only. A crossing with a leg that is not
+    booked is not held, and is named when a booking states its operator. The rows have the
+    shape of ``opportunity_reads.held_capacity`` with the capacity of each gas day beside.
+    """
+
+    from eurogas_nexus.application.capacity_costs import bookings_as_of, per_day_mwh
+    from eurogas_nexus.application.route_tariff_cost import LegBooking
+    from eurogas_nexus.domain.tariffs import precedence
+    from eurogas_nexus.reference_data.network_adjacency import shipped_market_area_graph
+
+    firm: list[tuple[LegBooking, Any]] = []
+    for record in bookings_as_of(session, as_of=moment, kinds=("entry", "exit")):
+        if record.last_gas_day < days[0] or record.first_gas_day > days[-1]:
+            continue
+        quantity = per_day_mwh(record)
+        if quantity is None or quantity <= 0:
+            continue
+        name = record.facility_name or record.facility_id
+        if str(record.firmness or "").upper() != "FIRM":
+            left_out.add(f"{name}: the capacity booked is not firm; not planned as held")
+            continue
+        firm.append(
+            (
+                LegBooking(
+                    point_key=record.facility_id,
+                    direction=str(record.direction or record.kind).upper(),
+                    operator=record.operator,
+                    held=precedence.Held(
+                        booking_id=record.booking_id,
+                        first=record.first_gas_day,
+                        last=record.last_gas_day,
+                        quantity=quantity,
+                        unit_cost=None,
+                        currency=None,
+                    ),
+                ),
+                record,
+            )
+        )
+    if not firm:
+        return []
+    graph = shipped_market_area_graph()
+    booked_points = {booking.point_key for booking, _record in firm}
+    pairs: set[tuple[str, str]] = set()
+    for point in booked_points:
+        near = set(graph.point_hubs.get(point, {}))
+        far = set(near)
+        for ends in graph.pipelines.values():
+            if point in ends:
+                other = ends[1] if ends[0] == point else ends[0]
+                far |= set(graph.point_hubs.get(other, {}))
+        pairs |= {(a, b) for a in near | far for b in near | far if a != b}
+    routes: list[dict[str, Any]] = []
+    for a, b in sorted(pairs):
+        for crossing in graph.crossings(a, b):
+            if not booked_points & set(crossing.points):
+                continue
+            specs = graph.legs(crossing)
+            covering = [
+                [(booking, record) for booking, record in firm if booking.applies_to(spec)]
+                for spec in specs
+            ]
+            by_day: dict[date, float] = {}
+            for day in days:
+                least = min(
+                    sum(booking.held.quantity for booking, _r in found if booking.held.covers(day))
+                    for found in covering
+                )
+                if least > 0:
+                    by_day[day] = round(least, 3)
+            from_hub, to_hub = graph.hub_names[a], graph.hub_names[b]
+            name = f"{from_hub} to {to_hub} booked at {specs[-1].point_name}"
+            if not by_day:
+                named = any(record.operator for found in covering for _b, record in found)
+                bare = [spec for spec, found in zip(specs, covering, strict=True) if not found]
+                if named and bare and len(bare) < len(specs):
+                    missing = ", ".join(
+                        f"{spec.direction.lower()} at {spec.point_name} ({spec.tso})"
+                        for spec in bare
+                    )
+                    left_out.add(
+                        f"{name}: capacity is booked on part of the crossing only "
+                        f"(not booked: {missing}); not planned as held"
+                    )
+                continue
+            records = [record for found in covering for _b, record in found]
+            routes.append(
+                {
+                    "route_id": f"booked-{from_hub}-{to_hub}-{crossing.via}",
+                    "route_name": name,
+                    "from_hub": from_hub,
+                    "to_hub": to_hub,
+                    "via_points": list(crossing.points),
+                    "capacity_mwh_per_day": max(by_day.values()),
+                    "capacity_by_day": by_day,
+                    "legs": tuple(specs),
+                    "book_ids": sorted({r.book_id for r in records if r.book_id}),
+                    "book_id": None,
+                    "contract_id": None,
+                }
+            )
+    return routes
+
+
+def _same_crossing(route: Mapping[str, Any], booked: Mapping[str, Any]) -> bool:
+    """Whether a route record names points of the crossing the bookings cover."""
+
+    via = set(route["via_points"])
+    return bool(
+        via
+        and route["from_hub"] == booked["from_hub"]
+        and route["to_hub"] == booked["to_hub"]
+        and via <= set(booked["via_points"])
+    )
+
+
 def _route_outages(
     link_id: str,
     capacity: Mapping[date, float],
@@ -1173,6 +1296,11 @@ def compose(
     from eurogas_nexus.application.pipeline_outages import effective, links
     from eurogas_nexus.application.position_inputs import ladder_inputs
     from eurogas_nexus.application.route_tariff_cost import (
+        COMMODITY_PRODUCT,
+        FUEL_PRODUCT,
+        RouteCost,
+        RouteLeg,
+        flow_charges,
         load_route_capacity,
         marginal_route_cost,
         tariff_rows,
@@ -1206,6 +1334,22 @@ def compose(
         legs = _leg_prices(inputs)
         outages = active_outages(session, caller, moment, days)
         held_routes = held_capacity(session, [])
+        # Imported bookings are the record of what is held: a route record over the same
+        # crossing is the same capacity and is not counted beside them.
+        booked_routes = _booked_routes(session, days, moment, left_out)
+        for booked in booked_routes:
+            books.update(booked["book_ids"])
+            for route in held_routes:
+                if _same_crossing(route, booked):
+                    assumptions.add(
+                        f"{route['route_name']}: the imported capacity bookings cover this "
+                        "crossing; the plan takes them as the capacity held."
+                    )
+        held_routes = [
+            route
+            for route in held_routes
+            if not any(_same_crossing(route, booked) for booked in booked_routes)
+        ] + booked_routes
         stores = _held_stores(session, money, days, moment, today, assumptions, left_out)
         # A hub with exactly one planned facility: the scheduled moves there are its plan.
         store_at: dict[str, Store | None] = {}
@@ -1648,27 +1792,60 @@ def compose(
                         costs[(source, target)] = None
                 return costs[(source, target)]
 
+            flow_rows: list = []
+
+            def own_flow(route: Mapping[str, Any]) -> tuple[float, bool]:
+                """A booked crossing's flow charges on its own points: (cost, all held)."""
+
+                if not flow_rows:
+                    flow_rows.extend([*rows_for(COMMODITY_PRODUCT), *rows_for(FUEL_PRODUCT)])
+                crossing = RouteCost(
+                    route["from_hub"],
+                    route["to_hub"],
+                    True,
+                    legs=tuple(
+                        RouteLeg(leg.point_key, leg.point_name, leg.tso, leg.direction, leg.role)
+                        for leg in route["legs"]
+                    ),
+                )
+                commodity, _pct, fuel, not_held = flow_charges(
+                    crossing,
+                    flow_rows,
+                    days[0],
+                    fx=fx,
+                    reporting_currency=CURRENCY,
+                    gas_price=first_ask.get(route["from_hub"]),
+                )
+                return (commodity or 0.0) + (fuel or 0.0), not not_held
+
             for route in held_routes:
-                found = cost(route["from_hub"], route["to_hub"])
                 link_id = f"route:{route['route_id']}"
-                if found is None or found.flow_not_held:
+                if "legs" in route:
+                    flow_cost, charged = own_flow(route)
+                else:
+                    found = cost(route["from_hub"], route["to_hub"])
+                    flow_cost = float(found.holder) if found is not None else 0.0
+                    charged = found is not None and not found.flow_not_held
+                if not charged:
                     uncharged.append(link_id)
                     assumptions.add(
                         f"{route['route_name']}: no flow charge is held for every point; "
                         "flowing on the held capacity is planned at what is held."
                     )
-                capacity = float(route["capacity_mwh_per_day"])
+                by_day = route.get("capacity_by_day") or dict.fromkeys(
+                    days, float(route["capacity_mwh_per_day"])
+                )
                 for day in days:
+                    if by_day.get(day, 0.0) <= 0:
+                        continue
                     route_links.append(
                         Link(
                             link_id=link_id,
                             source=route["from_hub"],
                             target=route["to_hub"],
                             day=day,
-                            capacity_mwh=capacity,
-                            cost_per_mwh=round(float(found.holder), 6)
-                            if found is not None
-                            else 0.0,
+                            capacity_mwh=by_day[day],
+                            cost_per_mwh=round(flow_cost, 6),
                             level="held",
                             label=route["route_name"],
                         )
@@ -1676,7 +1853,7 @@ def compose(
                 restrictions.extend(
                     _route_outages(
                         link_id,
-                        dict.fromkeys(days, capacity),
+                        {day: mwh for day, mwh in by_day.items() if mwh > 0},
                         [points.get(key, ("", "")) for key in route["via_points"]],
                         outages,
                         sources,
@@ -1806,15 +1983,17 @@ def given_document(composed: Composed) -> dict[str, Any]:
 def book_event(session, *, now_utc: datetime):
     """The ``book.changed`` event of the firm's lines over the horizon.
 
-    The payload is a digest of every line (day, reference, hub, direction, quantity) and of
-    the recorded deliveries and pipeline supplies: any writer that changes one (a captured or
-    cancelled deal, an import, a schedule line, a re-nomination) changes the digest, and the
-    outbox publishes a revision. No quantity or price leaves the desk's own tables.
+    The payload is a digest of every line (day, reference, hub, direction, quantity), of the
+    recorded deliveries and pipeline supplies and of the capacity booked at pipeline points:
+    any writer that changes one (a captured or cancelled deal, an import, a schedule line, a
+    re-nomination, a booking imported or released) changes the digest, and the outbox
+    publishes a revision. No quantity or price leaves the desk's own tables.
 
     ``None`` while the book has never held a line: an empty book is not news.
     """
 
     from eurogas_nexus.application.caller import firm_caller
+    from eurogas_nexus.application.capacity_costs import bookings_as_of
     from eurogas_nexus.application.gas_day import gas_day_view
     from eurogas_nexus.application.position_inputs import ladder_inputs
     from eurogas_nexus.db.models import (
@@ -1876,6 +2055,23 @@ def book_event(session, *, now_utc: datetime):
                 PipelineSupplyRecord.last_gas_day >= days[0],
             )
         )
+        # Capacity booked at pipeline points is what the book may flow on: a booking
+        # imported, changed or released is a change of the book like a changed line.
+        capacity = sorted(
+            (
+                row.booking_id,
+                row.facility_id,
+                str(row.direction or row.kind),
+                row.operator or "",
+                str(row.first_gas_day),
+                str(row.last_gas_day),
+                float(row.quantity),
+                row.quantity_unit,
+                str(row.firmness or ""),
+            )
+            for row in bookings_as_of(session, as_of=moment, kinds=("entry", "exit"))
+            if row.first_gas_day <= days[-1] and row.last_gas_day >= days[0]
+        )
     if not (lines or deliveries or supplies):
         known = (
             session.query(MarketEventRecord.event_id)
@@ -1898,7 +2094,10 @@ def book_event(session, *, now_utc: datetime):
             "first_gas_day": days[0].isoformat(),
             "gas_days": len(days),
             "lines": len(lines) + len(deliveries) + len(supplies),
-            "lines_digest": _digest([lines, deliveries, supplies]),
+            # With no booking the digest is the one a store held before bookings counted.
+            "lines_digest": _digest(
+                [lines, deliveries, supplies, *([capacity] if capacity else [])]
+            ),
         },
         identity=BOOK_EVENT_SUBJECT,
     )
