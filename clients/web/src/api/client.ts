@@ -9,6 +9,7 @@ import type {
 } from "./comparablePrices";
 import type { EvaluationDTO, InterpretationDTO, SpreadBoardDTO, StrategySpecDTO } from "./spreads";
 import type { PromptMarketDTO } from "./promptMarket";
+import type { WholeBookReadDTO } from "./wholeBook";
 import type {
   CloseDayInput,
   CloseDayResultDTO,
@@ -1666,6 +1667,8 @@ export const api = {
   /** Why the gas day's trades, confirmations and nominations disagree (SCHED-1; read only). */
   gasDayReconciliation: (gasDay: string, filters: GasDayReconciliationFilters = {}, options?: ApiRequestOptions) =>
     get<GasDayReconciliationDTO>(`/desk/gas-day/${encodeURIComponent(gasDay)}/reconciliation`, reconciliationParams(filters), options),
+  /** The whole-book plan in force (WB-2): the latest stored run's ranked options. A read. */
+  wholeBookPlan: (options?: ApiRequestOptions) => get<WholeBookReadDTO>("/desk/whole-book", undefined, options),
 
   /** Operations: every flow per hub and gas day from today's, with its recorded status (read only). */
   operationsTimeline: (days = 8, options?: ApiRequestOptions) =>

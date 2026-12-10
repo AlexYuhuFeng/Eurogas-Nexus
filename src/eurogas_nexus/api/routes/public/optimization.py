@@ -1202,15 +1202,9 @@ def _whole_book_run_visible(session, run) -> bool:
     """A whole-book run (WB-1) holds the lines of every book in it: it is read only by a
     caller who may see each of those books (anyone else gets "not found")."""
 
-    if run.optimization_type != "whole_book":
-        return True
-    from eurogas_nexus.security.portfolio_scope import visible_book_ids
+    from eurogas_nexus.application.whole_book_view import run_visible
 
-    visible = visible_book_ids(session)
-    if visible is None:
-        return True
-    books = set((run.input_snapshot or {}).get("books") or [])
-    return bool(books) and books <= visible
+    return run_visible(session, run)
 
 
 def _reject_runtime_decision(decision_context: str, endpoint: str) -> None:

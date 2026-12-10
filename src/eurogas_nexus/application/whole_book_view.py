@@ -1,0 +1,169 @@
+"""The whole-book plan as the desk reads it (WB-2): ``GET /api/desk/whole-book``.
+
+The newest stored run of ``application/whole_book_run`` the caller may see, shaped for the
+screen. Nothing is planned here: every figure is the stored run's own, so the screen, the
+notification and the run row cannot disagree. A stored row is the plan still in force: the
+run keeps a new row only when the best plan or the constraints in force change.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+from eurogas_nexus.application.whole_book_run import OPTIMIZATION_TYPE
+
+#: Stored runs looked at, newest first, to find one the caller may see.
+_LOOKBACK = 20
+_ACTION_FIELDS = (
+    "kind",
+    "where",
+    "label",
+    "first_day",
+    "last_day",
+    "mwh_per_day",
+    "price_per_mwh",
+    "amount",
+)
+_SHORTFALL_FIELDS = (
+    "outflow_id",
+    "label",
+    "first_day",
+    "last_day",
+    "mwh_per_day",
+    "penalty_per_mwh",
+    "amount",
+)
+_UNPLACED_FIELDS = ("node", "first_day", "last_day", "mwh_per_day")
+
+
+def run_visible(session, run) -> bool:
+    """A whole-book run holds the lines of every book in it: it is read only by a caller who
+    may see each of those books."""
+
+    if run.optimization_type != OPTIMIZATION_TYPE:
+        return True
+    from eurogas_nexus.security.portfolio_scope import visible_book_ids
+
+    visible = visible_book_ids(session)
+    if visible is None:
+        return True
+    books = set((run.input_snapshot or {}).get("books") or [])
+    return bool(books) and books <= visible
+
+
+def _trigger(text: str) -> dict[str, Any]:
+    """``"outage.published outage:x (+3 more)"`` as its parts."""
+
+    head, _, tail = (text or "").partition(" (+")
+    event_type, _, subject = head.partition(" ")
+    more = tail.split(" ", 1)[0] if tail else ""
+    return {
+        "event_type": event_type,
+        "subject": subject,
+        "more": int(more) if more.isdigit() else 0,
+    }
+
+
+def _pick(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
+    return {name: row.get(name) for name in fields}
+
+
+def _plan(plan: dict[str, Any], links: dict[str, dict[str, Any]], uncharged: set[str]) -> dict:
+    flows = [
+        {
+            "route": link,
+            "label": (links.get(link) or {}).get("label") or link,
+            "level": (links.get(link) or {}).get("level") or "",
+            "day": day.get("day"),
+            "mwh": mwh,
+            "flow_charge_held": link not in uncharged,
+        }
+        for day in plan.get("days") or []
+        for link, mwh in day.get("flows") or []
+        if mwh and mwh > 0
+    ]
+    return {
+        "key": plan.get("key"),
+        "rank": plan.get("rank"),
+        "value": plan.get("value"),
+        "value_vs_best": plan.get("value_vs_best"),
+        "short_mwh": plan.get("short_mwh") or 0.0,
+        "unpenalised_short_mwh": plan.get("unpenalised_short_mwh") or 0.0,
+        "unplaced_mwh": plan.get("unplaced_mwh") or 0.0,
+        "actions": [_pick(item, _ACTION_FIELDS) for item in plan.get("actions") or []],
+        "shortfalls": [_pick(item, _SHORTFALL_FIELDS) for item in plan.get("shortfalls") or []],
+        "unplaced": [_pick(item, _UNPLACED_FIELDS) for item in plan.get("unplaced") or []],
+        "flows": flows,
+    }
+
+
+def plan_view(session, *, now: datetime | None = None) -> dict[str, Any]:
+    """The plan in force for the caller's books, or why there is none to show."""
+
+    from eurogas_nexus.db.models import OptimizationRunRecord
+
+    moment = now or datetime.now(UTC)
+    runs = (
+        session.query(OptimizationRunRecord)
+        .filter(OptimizationRunRecord.optimization_type == OPTIMIZATION_TYPE)
+        .order_by(OptimizationRunRecord.created_at_utc.desc())
+        .limit(_LOOKBACK)
+        .all()
+    )
+    if not runs:
+        return {"plan": None, "empty": {"code": "no_plan"}}
+    run = next((row for row in runs if run_visible(session, row)), None)
+    if run is None:
+        return {"plan": None, "empty": {"code": "not_in_scope"}}
+    given, out = run.input_snapshot or {}, run.output_snapshot or {}
+    links: dict[str, dict[str, Any]] = {}
+    for link in (given.get("book") or {}).get("links") or []:
+        links.setdefault(str(link.get("link_id")), link)
+    uncharged = {str(item) for item in given.get("flow_charge_not_held") or []}
+    sources = out.get("restriction_sources") or {}
+    created = run.created_at_utc
+    if created is not None and created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    restrictions = []
+    for item in out.get("restrictions") or []:
+        source = sources.get(item.get("restriction_id")) or {}
+        restrictions.append(
+            {
+                "restriction_id": item.get("restriction_id"),
+                "label": item.get("label") or source.get("asset") or item.get("restriction_id"),
+                "kind": item.get("kind"),
+                "costed": bool(item.get("costed")),
+                "cost": item.get("cost"),
+                "short_mwh": item.get("short_mwh") or 0.0,
+                "source": source.get("source") or "",
+                "message_id": source.get("message_id") or "",
+                "version": source.get("version"),
+            }
+        )
+    return {
+        "plan": {
+            "run_id": run.run_id,
+            "planned_at_utc": created.isoformat() if created is not None else None,
+            "age_seconds": (
+                max(0, int((moment - created).total_seconds())) if created is not None else None
+            ),
+            "trigger": _trigger(str(given.get("trigger") or "")),
+            "change": out.get("change"),
+            "idle": bool(out.get("idle")),
+            "simulated": bool(out.get("simulated")),
+            "currency": out.get("currency"),
+            "days": list(out.get("days") or []),
+            "plans": [_plan(plan, links, uncharged) for plan in out.get("plans") or []],
+            "restrictions": restrictions,
+            "not_priced": len(out.get("not_priced") or []),
+            "assumptions": list(given.get("assumptions") or []),
+            "left_out": list(given.get("left_out") or []),
+            "replaced": list(given.get("replaced") or []),
+            "warnings": list(out.get("warnings") or []),
+        },
+        "empty": None,
+    }
+
+
+__all__ = ["plan_view", "run_visible"]

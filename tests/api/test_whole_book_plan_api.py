@@ -1,0 +1,154 @@
+"""``GET /api/desk/whole-book`` (WB-2): the stored whole-book plan as the desk reads it.
+
+The demo desk, planned once: the route returns the stored run's own figures, shaped for the
+screen. Nothing is planned by the read.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from eurogas_nexus.api.app import create_app
+from eurogas_nexus.application import whole_book_run, whole_book_view
+from eurogas_nexus.db.base import Base
+from eurogas_nexus.db.models import OptimizationRunRecord
+from eurogas_nexus.db.repositories.identity import (
+    create_identity_api_key,
+    create_identity_principal,
+)
+
+PUBLIC_TOKEN = "test-public-api-token"
+DEMO = Path(__file__).resolve().parents[2] / "scripts" / "demo"
+PATH = "/api/desk/whole-book"
+
+
+def _seed_module():
+    spec = importlib.util.spec_from_file_location(
+        "seed_demo_desk_whole_book_api", DEMO / "seed_demo_desk.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _client(tmp_path, monkeypatch, *, seeded: bool = True):
+    url = f"sqlite+pysqlite:///{(tmp_path / 'whole_book.sqlite').as_posix()}"
+    monkeypatch.setenv("RUNTIME_STORE_DATABASE_URL", url)
+    monkeypatch.setenv("EUROGAS_NEXUS_DEMO_MARKS", "true")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("EUROGAS_NEXUS_DB_DSN", raising=False)
+    engine = create_engine(url, future=True)
+    Base.metadata.create_all(engine)
+    who = {}
+    kept = None
+    with Session(engine) as session:
+        if seeded:
+            now = datetime.now(UTC)
+            _seed_module().seed(session, now, history_days=2)
+            session.commit()
+            kept = whole_book_run.rerun(
+                session, trigger="outage.published outage:demo-umm-1 (+3 more)", now=now
+            )
+        for name, role in (("trader", "SCHEDULER"), ("viewer", "VIEWER"), ("admin", "ADMIN")):
+            row = create_identity_principal(
+                session, name=f"wb.{name}", display_name=name, role=role, data_scopes=["*"]
+            )
+            _key, bearer = create_identity_api_key(
+                session, row.principal_id, display_name="t", scopes=["*"]
+            )
+            who[name] = {"X-Eurogas-Api-Key": PUBLIC_TOKEN, "X-Eurogas-Identity": bearer}
+        session.commit()
+    return TestClient(create_app()), who, kept, engine
+
+
+def test_the_plan_in_force_is_read_as_stored(tmp_path, monkeypatch):
+    client, who, kept, engine = _client(tmp_path, monkeypatch)
+    assert kept["status"] == "recorded"
+
+    body = client.get(PATH, headers=who["trader"])
+    assert body.status_code == 200, body.text
+    data = body.json()["data"]
+    assert data["empty"] is None
+    plan = data["plan"]
+    with Session(engine) as session:
+        run = session.get(OptimizationRunRecord, kept["run_id"])
+        stored = run.output_snapshot
+    assert plan["run_id"] == kept["run_id"]
+    assert plan["trigger"] == {
+        "event_type": "outage.published",
+        "subject": "outage:demo-umm-1",
+        "more": 3,
+    }
+    assert plan["currency"] == "EUR" and len(plan["days"]) == 2
+    assert plan["simulated"] is True and plan["age_seconds"] >= 0
+    # Every figure is the stored run's own.
+    assert [item["key"] for item in plan["plans"]] == [item["key"] for item in stored["plans"]]
+    best, kept_best = plan["plans"][0], stored["plans"][0]
+    assert best["rank"] == 1 and best["value"] == kept_best["value"]
+    assert best["actions"] == [
+        {
+            name: step[name]
+            for name in (
+                "kind",
+                "where",
+                "label",
+                "first_day",
+                "last_day",
+                "mwh_per_day",
+                "price_per_mwh",
+                "amount",
+            )
+        }
+        for step in kept_best["actions"]
+    ]
+    # The flow on the held route carries its name and that no flow charge is held for it.
+    flow = best["flows"][0]
+    assert (flow["route"], flow["label"], flow["level"]) == (
+        "route:demo-route-ttf-nbp-bbl",
+        "TTF -> BBL -> NBP",
+        "held",
+    )
+    assert flow["mwh"] == 660.0 and flow["flow_charge_held"] is False
+    outages = {item["restriction_id"]: item for item in plan["restrictions"]}
+    assert set(outages) == {"outage:demo-umm-1", "outage:demo-umm-2"}
+    haldor = outages["outage:demo-umm-1"]
+    assert haldor["label"] == "Haldor field, Norwegian shelf" and haldor["source"] == "REMIT"
+    assert haldor["costed"] and haldor["cost"] == stored["restrictions"][0]["cost"]
+    assert plan["not_priced"] == len(stored["not_priced"]) > 0
+    assert any("flow charge" in text for text in plan["assumptions"])
+    assert any("Storage the book holds" in text for text in plan["left_out"])
+    assert "PENALTY_NOT_RECORDED" in body.json()["meta"]["warnings"]
+
+    # A viewer reads it too (portfolio.read); an administrator has no book access.
+    assert client.get(PATH, headers=who["viewer"]).status_code == 200
+    assert client.get(PATH, headers=who["admin"]).status_code == 403
+
+
+def test_no_stored_run_says_so(tmp_path, monkeypatch):
+    client, who, _kept, _engine = _client(tmp_path, monkeypatch, seeded=False)
+    body = client.get(PATH, headers=who["trader"])
+    assert body.status_code == 200, body.text
+    assert body.json()["data"] == {"plan": None, "empty": {"code": "no_plan"}}
+
+
+def test_a_caller_who_does_not_see_every_book_gets_no_plan(tmp_path, monkeypatch):
+    from eurogas_nexus.security import portfolio_scope
+
+    _client_, _who, kept, engine = _client(tmp_path, monkeypatch)
+    with Session(engine) as session:
+        monkeypatch.setattr(portfolio_scope, "visible_book_ids", lambda _s: {"demo-nl-ttf"})
+        assert whole_book_view.plan_view(session) == {
+            "plan": None,
+            "empty": {"code": "not_in_scope"},
+        }
+        every = {"demo-nl-ttf", "demo-uk-nbp"}
+        monkeypatch.setattr(portfolio_scope, "visible_book_ids", lambda _s: every)
+        assert whole_book_view.plan_view(session)["plan"]["run_id"] == kept["run_id"]

@@ -1,0 +1,95 @@
+/**
+ * Wire types of the whole-book plan read (`GET /api/desk/whole-book`, WB-2).
+ *
+ * Every figure is the stored run's own (`application/whole_book_view.py`); nothing here is
+ * an order, a booking or a nomination.
+ */
+
+export type WholeBookPlanKey = "held" | "trade" | "book" | "trade_and_book";
+
+export interface WholeBookStepDTO {
+  kind: "buy" | "sell" | "book_capacity";
+  where: string;
+  label: string | null;
+  first_day: string;
+  last_day: string;
+  mwh_per_day: number;
+  price_per_mwh: number;
+  amount: number;
+}
+
+export interface WholeBookShortfallDTO {
+  outflow_id: string;
+  label: string | null;
+  first_day: string;
+  last_day: string;
+  mwh_per_day: number;
+  penalty_per_mwh: number | null;
+  amount: number | null;
+}
+
+export interface WholeBookUnplacedDTO {
+  node: string;
+  first_day: string;
+  last_day: string;
+  mwh_per_day: number;
+}
+
+export interface WholeBookFlowDTO {
+  route: string;
+  label: string;
+  level: string;
+  day: string;
+  mwh: number;
+  flow_charge_held: boolean;
+}
+
+export interface WholeBookOptionDTO {
+  key: WholeBookPlanKey;
+  rank: number;
+  value: number;
+  value_vs_best: number;
+  short_mwh: number;
+  unpenalised_short_mwh: number;
+  unplaced_mwh: number;
+  actions: WholeBookStepDTO[];
+  shortfalls: WholeBookShortfallDTO[];
+  unplaced: WholeBookUnplacedDTO[];
+  flows: WholeBookFlowDTO[];
+}
+
+export interface WholeBookRestrictionDTO {
+  restriction_id: string;
+  label: string;
+  kind: string;
+  costed: boolean;
+  cost: number | null;
+  short_mwh: number;
+  source: string;
+  message_id: string;
+  version: number | null;
+}
+
+export interface WholeBookPlanDTO {
+  run_id: string;
+  planned_at_utc: string | null;
+  age_seconds: number | null;
+  trigger: { event_type: string; subject: string; more: number };
+  change: "constraint" | "plan" | null;
+  idle: boolean;
+  simulated: boolean;
+  currency: string;
+  days: string[];
+  plans: WholeBookOptionDTO[];
+  restrictions: WholeBookRestrictionDTO[];
+  not_priced: number;
+  assumptions: string[];
+  left_out: string[];
+  replaced: Array<{ route: string; label: string; day: string; mwh: number }>;
+  warnings: string[];
+}
+
+export interface WholeBookReadDTO {
+  plan: WholeBookPlanDTO | null;
+  empty: { code: "no_plan" | "not_in_scope" } | null;
+}

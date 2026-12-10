@@ -1220,6 +1220,7 @@ def rerun(
             "left_out": composed.left_out,
             "replaced": composed.replaced,
             "market_basis": composed.market_basis,
+            "flow_charge_not_held": list(composed.flow_charge_not_held),
             "book": book_dict(composed.book),
         },
         output_snapshot=result_dict(result)

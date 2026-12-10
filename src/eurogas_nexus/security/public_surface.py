@@ -72,6 +72,8 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/desk/gas-day/{gas_day}/reconciliation",
         # Operations: one rolling timeline of every flow, from today's gas day (read only).
         "/api/desk/operations/timeline",
+        # WB-2: the whole-book plan in force, as stored by the latest run (read only).
+        "/api/desk/whole-book",
         # Deal capture (SMALL_DESK_PLAN step 1-2): imports, blotter, ETRM sheet, the
         # end-of-day check and close, and the daily pack.
         "/api/desk/deals",

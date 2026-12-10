@@ -1,6 +1,7 @@
 """The Today read: ``GET /api/desk/today`` (UX-05, STAB-02, FRESH-02), the gas day's status
-writes, its reconciliation (``GET /api/desk/gas-day/{gas_day}/reconciliation``, SCHED-1) and the
-Operations timeline (``GET /api/desk/operations/timeline``).
+writes, its reconciliation (``GET /api/desk/gas-day/{gas_day}/reconciliation``, SCHED-1), the
+whole-book plan in force (``GET /api/desk/whole-book``, WB-2) and the Operations timeline
+(``GET /api/desk/operations/timeline``).
 
 What changed and does it touch us, from the data that exists, computed once on the server
 (``application/desk_today.py``): key figures, what changed, the book against the market and
@@ -277,6 +278,47 @@ def get_gas_day_reconciliation(
         return csv_response(csv_rows(payload), report=f"gas-day-reconciliation-{gas_day}",
                             columns=CSV_COLUMNS)
     return _env(payload, request, "runtime-postgresql:desk-gas-day-reconciliation", [])
+
+
+@router.get("/api/desk/whole-book")
+def get_whole_book_plan(request: Request) -> dict:
+    """The whole-book plan in force: the ranked complete options of the latest run (WB-2).
+
+    全账簿计划：最近一次运行给出的完整方案排序（只读）。
+
+    The newest stored whole-book run (``application/whole_book_run``: every supply, delivery,
+    route and hub market of today's and tomorrow's gas day as one network, re-planned when an
+    input changes): each plan's steps (buy, sell, book capacity) with day, quantity, price and
+    money, the flows on routes, the firm gas still short, what each outage costs the book, and
+    what the run assumed and left out. ``plan`` is ``null`` with ``empty.code`` when no run is
+    stored (``no_plan``) or the caller does not see every book in it (``not_in_scope``).
+    Needs ``portfolio.read``. Read only: nothing is planned, traded, booked or nominated here.
+    """
+
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from eurogas_nexus.application.whole_book_view import plan_view
+    from eurogas_nexus.db.session import get_session_factory, resolve_database_url
+    from eurogas_nexus.security.authorization import Permission, authorize
+
+    principal = getattr(request.state, "identity", None)
+    if principal is None or not authorize(principal, Permission.PORTFOLIO_READ).allowed:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "permission_denied", "permission": Permission.PORTFOLIO_READ.value},
+        )
+    if resolve_database_url() is None:
+        raise HTTPException(status_code=503, detail={"code": "runtime_db_not_configured"})
+    try:
+        with get_session_factory()() as session:
+            payload = plan_view(session)
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "runtime_db_unavailable", "error_class": exc.__class__.__name__},
+        ) from exc
+    warnings = list((payload.get("plan") or {}).get("warnings") or [])
+    return _env(payload, request, "runtime-postgresql:desk-whole-book", warnings)
 
 
 @router.get("/api/desk/operations/timeline")

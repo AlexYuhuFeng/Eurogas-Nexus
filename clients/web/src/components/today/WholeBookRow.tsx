@@ -1,0 +1,185 @@
+/**
+ * Today, the whole-book plan (WB-2): the best complete plan for today's and tomorrow's gas
+ * day as the latest run left it, its steps, what each outage costs the book and the other
+ * complete options. Its own read (`GET /api/desk/whole-book`), re-read when an input the run
+ * follows changes. Decision support only (AGENTS.md rule 8): nothing here trades, books or
+ * nominates, and nothing is recomputed here.
+ */
+import { useCallback, useEffect, useState } from "react";
+
+import { api } from "@/api/client";
+import type { WholeBookOptionDTO, WholeBookPlanDTO, WholeBookReadDTO } from "@/api/wholeBook";
+import { useLiveTopics } from "@/app/hooks/useLive";
+import {
+  daySpan,
+  flowsByRoute,
+  planNameKey,
+  planTone,
+  priceText,
+  quantityText,
+  signedMoney,
+  splitPlans,
+  stepKey,
+  triggerKey,
+} from "@/app/model/wholeBookModel";
+import { formatGasDay } from "@/app/time/timeFormat";
+import { useInstantFormatter } from "@/app/time/useInstant";
+import { warningLabel } from "@/app/warningLabel";
+import { EmptyState, Skeleton, StatusBadge } from "@/components/ui";
+
+type Translate = (key: string, options?: Record<string, unknown>) => string;
+
+export interface WholeBookRowProps {
+  t: Translate;
+  language: string;
+  nowMs: number;
+}
+
+/** The inputs the run follows: a change to any of them may have left a new plan. */
+const TOPICS = ["prices", "outages", "cargoes", "book", "capacity", "tariffs"] as const;
+
+function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; currency: string; t: Translate; language: string }) {
+  if (best.actions.length === 0) return <p className="recon-text">{t("wholebook.no_step")}</p>;
+  return (
+    <div className="recon-scroll">
+      <table className="recon-table" data-whole-book="steps">
+        <caption className="ds-visually-hidden">{t("wholebook.caption", { currency })}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{t("wholebook.col.step")}</th>
+            <th scope="col">{t("wholebook.col.day")}</th>
+            <th scope="col" className="recon-num">{t("wholebook.col.quantity")}</th>
+            <th scope="col" className="recon-num">{t("wholebook.col.price")}</th>
+            <th scope="col" className="recon-num">{t("wholebook.col.amount")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {best.actions.map((step) => (
+            <tr key={`${step.kind}|${step.where}|${step.first_day}`} data-step={step.kind}>
+              <th scope="row" className="recon-cell-name">
+                {t(stepKey(step.kind))} <span className="recon-meta muted">{step.label || step.where}</span>
+              </th>
+              <td>{daySpan(step.first_day, step.last_day, language)}</td>
+              <td className="recon-num">{quantityText(step.mwh_per_day, step.first_day, step.last_day)}</td>
+              <td className="recon-num">{priceText(step.price_per_mwh)}</td>
+              <td className="recon-num">{signedMoney(step.amount, currency)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Consequences({ plan, best, t, language }: { plan: WholeBookPlanDTO; best: WholeBookOptionDTO; t: Translate; language: string }) {
+  return (
+    <ul className="recon-breaks" data-whole-book="consequences">
+      {flowsByRoute(best.flows).map((flow) => (
+        <li key={flow.route} className="recon-text">
+          {t("wholebook.flow", {
+            route: flow.label,
+            flows: flow.days.map((item) => t("wholebook.flow_day", { mwh: Math.round(item.mwh).toLocaleString("en-GB"), day: formatGasDay(item.day, language) })).join(", "),
+          })}
+          {!flow.flowChargeHeld && <span className="recon-meta muted"> {t("wholebook.flow_no_charge")}</span>}
+        </li>
+      ))}
+      {best.shortfalls.map((item) => (
+        <li key={`${item.outflow_id}|${item.first_day}`} className="recon-text" data-whole-book="short">
+          {t("wholebook.short", { name: item.label || item.outflow_id, quantity: quantityText(item.mwh_per_day, item.first_day, item.last_day), day: daySpan(item.first_day, item.last_day, language) })}
+          <span className="recon-meta muted"> {item.amount === null ? t("wholebook.short_no_penalty") : signedMoney(item.amount, plan.currency)}</span>
+        </li>
+      ))}
+      {best.unplaced.map((item) => (
+        <li key={`${item.node}|${item.first_day}`} className="recon-text">
+          {t("wholebook.unplaced", { hub: item.node, quantity: quantityText(item.mwh_per_day, item.first_day, item.last_day), day: daySpan(item.first_day, item.last_day, language) })}
+        </li>
+      ))}
+      {plan.restrictions.map((item) => (
+        <li key={item.restriction_id} className="recon-text" data-whole-book="restriction">
+          {item.costed && item.cost !== null
+            ? t("wholebook.outage_cost", { asset: item.label, amount: signedMoney(-item.cost, plan.currency) })
+            : t("wholebook.outage_not_costed", { asset: item.label })}
+          {item.short_mwh > 0.5 && ` ${t("wholebook.outage_short", { mwh: Math.round(item.short_mwh).toLocaleString("en-GB") })}`}
+          {item.message_id && <span className="recon-meta muted"> {[item.source, item.message_id].filter(Boolean).join(" ")}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function WholeBookRow({ t, language, nowMs }: WholeBookRowProps) {
+  const formatInstant = useInstantFormatter();
+  const [data, setData] = useState<WholeBookReadDTO | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
+    api
+      .wholeBookPlan()
+      .then((response) => {
+        setData(response.data);
+        setFailed(false);
+      })
+      .catch(() => setFailed(true));
+  }, []);
+  useEffect(load, [load]);
+  // The run follows these inputs and keeps a new plan a moment after one changes.
+  useLiveTopics(TOPICS, load, { minIntervalMs: 5_000, fallbackMs: 60_000 });
+
+  const plan = data?.plan ?? null;
+  const { best, others } = plan ? splitPlans(plan) : { best: null, others: [] };
+  const at = plan?.planned_at_utc ? formatInstant(plan.planned_at_utc, { nowMs }) : null;
+  return (
+    <section className="today-row today-row-whole-book" aria-labelledby="today-row-whole-book" data-today-row="whole_book">
+      <header className="today-row-head">
+        <h2 id="today-row-whole-book">{t("today.row.whole_book")}</h2>
+        <span className="today-row-meta">
+          {plan && at
+            ? `${t("wholebook.meta", { time: at.text, trigger: t(triggerKey(plan.trigger.event_type)) })}${plan.simulated ? ` · ${t("wholebook.simulated")}` : ""}`
+            : t("wholebook.purpose")}
+        </span>
+      </header>
+      {failed && <p className="recon-error" role="alert">{t("wholebook.failed")}</p>}
+      {!data && !failed ? (
+        <Skeleton label={t("wholebook.loading")} rows={3} />
+      ) : !plan || !best ? (
+        data ? <EmptyState compact reason={t(`wholebook.empty.${data.empty?.code ?? "no_plan"}`)} next={data.empty?.code === "not_in_scope" ? undefined : t("wholebook.empty.no_plan_next")} /> : null
+      ) : (
+        <>
+          <p className="recon-text">
+            <StatusBadge tone={planTone(plan)}>{t(planNameKey(best.key))}</StatusBadge>{" "}
+            {plan.idle ? t("wholebook.idle") : t("wholebook.best", { days: daySpan(plan.days[0] ?? "", plan.days[plan.days.length - 1] ?? "", language) })}
+          </p>
+          {!plan.idle && <Steps best={best} currency={plan.currency} t={t} language={language} />}
+          <Consequences plan={plan} best={best} t={t} language={language} />
+          {others.length > 0 && (
+            <p className="recon-note muted" data-whole-book="options">
+              {t("wholebook.options")}{" "}
+              {others
+                .map((item) =>
+                  [
+                    t("wholebook.option", { name: t(planNameKey(item.key)), amount: signedMoney(item.value_vs_best, plan.currency) }),
+                    item.short_mwh > 0.5 ? t("wholebook.option_short", { mwh: Math.round(item.short_mwh).toLocaleString("en-GB") }) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(", "),
+                )
+                .join("; ")}
+            </p>
+          )}
+          <details className="recon-note muted" data-whole-book="notes">
+            <summary>{t("wholebook.notes")}</summary>
+            {plan.not_priced > 0 && <p>{t("wholebook.not_priced", { count: plan.not_priced, currency: plan.currency })}</p>}
+            {plan.warnings.map((code) => (
+              <p key={code}>{warningLabel(code, t)}</p>
+            ))}
+            <ul>
+              {[...plan.assumptions, ...plan.left_out].map((text) => (
+                <li key={text}>{text}</li>
+              ))}
+            </ul>
+          </details>
+        </>
+      )}
+      <p className="recon-note muted">{t("wholebook.read_only")}</p>
+    </section>
+  );
+}

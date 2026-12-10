@@ -1,0 +1,87 @@
+/**
+ * The whole-book plan (WB-2): presentation rules only. Every figure, step and cost is the
+ * server's (`application/whole_book_view.py`); this file picks words, signs and grouping.
+ */
+import type { WholeBookFlowDTO, WholeBookOptionDTO, WholeBookPlanDTO } from "@/api/wholeBook";
+import { formatGasDay } from "../time/timeFormat.ts";
+
+const TRIGGERS = new Set([
+  "price.updated",
+  "fx.updated",
+  "outage.published",
+  "contract.changed",
+  "cargo.changed",
+  "book.changed",
+  "capacity.changed",
+  "tariff.changed",
+  "assumption.changed",
+]);
+
+/** The i18n key of what set the run off; an event this file does not know is "a changed input". */
+export function triggerKey(eventType: string): string {
+  return TRIGGERS.has(eventType) ? `wholebook.trigger.${eventType.replace(".", "_")}` : "wholebook.trigger.other";
+}
+
+/** The i18n key of a plan's name ("hub trades", "new capacity", ...). */
+export function planNameKey(key: string): string {
+  return `wholebook.plan.${key}`;
+}
+
+/** The i18n key of a step's verb. */
+export function stepKey(kind: string): string {
+  return `wholebook.step.${kind}`;
+}
+
+/** A whole number of MWh, grouped; a day's quantity is "MWh", a span's is "MWh/d". */
+export function quantityText(mwhPerDay: number, firstDay: string, lastDay: string): string {
+  return `${Math.round(mwhPerDay).toLocaleString("en-GB")} ${firstDay === lastDay ? "MWh" : "MWh/d"}`;
+}
+
+/** One gas day, or the first and the last of a span. */
+export function daySpan(firstDay: string, lastDay: string, language: string): string {
+  const first = formatGasDay(firstDay, language);
+  return firstDay === lastDay ? first : `${first} – ${formatGasDay(lastDay, language)}`;
+}
+
+/** Money with its sign always shown (a cost is "−", a gain is "+"); zero carries none. */
+export function signedMoney(amount: number, currency: string): string {
+  const whole = Math.round(Math.abs(amount));
+  const sign = whole === 0 ? "" : amount < 0 ? "−" : "+";
+  return `${currency} ${sign}${whole.toLocaleString("en-GB")}`;
+}
+
+/** A price per MWh to three decimals, as the hubs quote. */
+export function priceText(price: number): string {
+  return price.toLocaleString("en-GB", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+}
+
+export interface RouteFlow {
+  route: string;
+  label: string;
+  flowChargeHeld: boolean;
+  days: { day: string; mwh: number }[];
+}
+
+/** A plan's flows, one entry per route in the order first seen, its gas days in order. */
+export function flowsByRoute(flows: readonly WholeBookFlowDTO[]): RouteFlow[] {
+  const routes = new Map<string, RouteFlow>();
+  for (const flow of flows) {
+    const entry = routes.get(flow.route) ?? { route: flow.route, label: flow.label, flowChargeHeld: flow.flow_charge_held, days: [] };
+    entry.days.push({ day: flow.day, mwh: flow.mwh });
+    routes.set(flow.route, entry);
+  }
+  return [...routes.values()].map((entry) => ({ ...entry, days: [...entry.days].sort((a, b) => a.day.localeCompare(b.day)) }));
+}
+
+/** The best plan (rank 1, else the first) and the others in rank order. */
+export function splitPlans(plan: Pick<WholeBookPlanDTO, "plans">): { best: WholeBookOptionDTO | null; others: WholeBookOptionDTO[] } {
+  const ranked = [...plan.plans].sort((a, b) => a.rank - b.rank);
+  return { best: ranked[0] ?? null, others: ranked.slice(1) };
+}
+
+/** The row's chip: firm gas still short is a watch; a constraint in force is information. */
+export function planTone(plan: Pick<WholeBookPlanDTO, "plans" | "restrictions">): "watch" | "info" | "ok" {
+  const { best } = splitPlans(plan);
+  if (best && best.short_mwh > 0.5) return "watch";
+  return plan.restrictions.length > 0 ? "info" : "ok";
+}

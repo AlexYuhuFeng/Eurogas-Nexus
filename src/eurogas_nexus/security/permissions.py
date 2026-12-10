@@ -150,6 +150,9 @@ ROUTE_PERMISSIONS: tuple[tuple[str, Permission], ...] = (
     # Operations: every flow per hub and gas day with its recorded status, a read of the
     # caller's own books (portfolio.read held in the handler); nothing is sent.
     ("/api/desk/operations/timeline", Permission.READ),
+    # WB-2: the whole-book plan in force, a read of the stored run when the caller sees every
+    # book in it (portfolio.read held in the handler); nothing is planned, traded or booked.
+    ("/api/desk/whole-book", Permission.READ),
     # Deal capture: reads of the caller's own books (portfolio.read in the handler; the risk
     # pack also risk.limits.read). The end-of-day check reads an uploaded ETRM export and
     # stores nothing. Writes are declared per method below.

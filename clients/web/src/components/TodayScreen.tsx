@@ -60,6 +60,7 @@ import { WhyButton } from "@/components/WhyButton";
 import { ChecklistRow } from "@/components/today/ChecklistRow";
 import { GasDayRow } from "@/components/today/GasDayRow";
 import { ReconciliationRow } from "@/components/today/ReconciliationRow";
+import { WholeBookRow } from "@/components/today/WholeBookRow";
 import { GasDayStrip } from "@/components/today/GasDayStrip";
 import { useConvertedAmount, useConvertedPrice, useConvertedQuantity } from "@/app/time/useConversion";
 import type { ConvertedText } from "@/app/time/valueFormat";
@@ -841,7 +842,8 @@ export function TodayScreen({ today, loading, error, t, language, nowMs, onRefre
     needs_me: () => (needsMe && needsMe.items.length > 0 ? <NeedsMeRow key="needs_me" row={needsMe} t={t} nowMs={nowMs} language={language} onOpen={onOpenNeed} /> : null),
     checklist: () => (canSeeBook && checklist ? <ChecklistRow key="checklist" row={checklist} t={t} language={language} nowMs={nowMs} canRecord={canRecordGasDay} onOpen={onOpenGasDay} onRecorded={onRefresh} /> : null),
     reconciliation: () => (canSeeBook ? <ReconciliationRow key="reconciliation" gasDay={today.gas_day} t={t} language={language} nowMs={nowMs} /> : null),
-    gas_day: () => (canSeeBook && gasDay ? <GasDayRow key="gas_day" row={gasDay} t={t} language={language} nowMs={nowMs} onOpen={onOpenGasDay} /> : null),
+    // The gas day's lines, then the best complete plan for them (WB-2).
+    gas_day: () => (canSeeBook && gasDay ? [<GasDayRow key="gas_day" row={gasDay} t={t} language={language} nowMs={nowMs} onOpen={onOpenGasDay} />, <WholeBookRow key="whole_book" t={t} language={language} nowMs={nowMs} />] : null),
     fundamentals: () => (fundamentals ? <FundamentalsRow key="fundamentals" row={fundamentals} t={t} nowMs={nowMs} language={language} quiet={quiet} onOpenFundamentals={onOpenFundamentals} /> : null),
   };
   const scope = today.all_simulated ? "all" : today.simulated ? "mixed" : "none";

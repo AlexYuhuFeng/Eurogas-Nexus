@@ -1,0 +1,70 @@
+/** WB-2, the whole-book plan row's presentation rules (`src/app/model/wholeBookModel.ts`). */
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { WholeBookFlowDTO, WholeBookOptionDTO } from "../src/api/wholeBook.ts";
+import {
+  daySpan,
+  flowsByRoute,
+  planNameKey,
+  planTone,
+  priceText,
+  quantityText,
+  signedMoney,
+  splitPlans,
+  stepKey,
+  triggerKey,
+} from "../src/app/model/wholeBookModel.ts";
+
+function option(key: WholeBookOptionDTO["key"], rank: number, short = 0): WholeBookOptionDTO {
+  return { key, rank, value: 0, value_vs_best: 0, short_mwh: short, unpenalised_short_mwh: short, unplaced_mwh: 0, actions: [], shortfalls: [], unplaced: [], flows: [] };
+}
+
+test("a trigger, a plan and a step are said through their own keys", () => {
+  assert.equal(triggerKey("outage.published"), "wholebook.trigger.outage_published");
+  assert.equal(triggerKey("book.changed"), "wholebook.trigger.book_changed");
+  // An event this client does not know is a changed input, never a raw event name.
+  assert.equal(triggerKey("freight.changed"), "wholebook.trigger.other");
+  assert.equal(triggerKey(""), "wholebook.trigger.other");
+  assert.equal(planNameKey("trade_and_book"), "wholebook.plan.trade_and_book");
+  assert.equal(stepKey("book_capacity"), "wholebook.step.book_capacity");
+});
+
+test("a single gas day is a quantity, a span is a rate", () => {
+  assert.equal(quantityText(710, "2026-11-17", "2026-11-17"), "710 MWh");
+  assert.equal(quantityText(18000.4, "2026-11-17", "2026-11-18"), "18,000 MWh/d");
+  assert.equal(daySpan("2026-11-17", "2026-11-17", "en"), "17 Nov");
+  assert.equal(daySpan("2026-11-17", "2026-11-18", "en"), "17 Nov – 18 Nov");
+});
+
+test("money always shows its sign and a price keeps three decimals", () => {
+  assert.equal(signedMoney(-27104.25, "EUR"), "EUR −27,104");
+  assert.equal(signedMoney(10111.4, "EUR"), "EUR +10,111");
+  assert.equal(signedMoney(0.2, "EUR"), "EUR 0");
+  assert.equal(priceText(38.175), "38.175");
+  assert.equal(priceText(2.7), "2.700");
+});
+
+test("flows are grouped per route with their gas days in order", () => {
+  const flows: WholeBookFlowDTO[] = [
+    { route: "route:bbl", label: "TTF -> BBL -> NBP", level: "held", day: "2026-11-18", mwh: 660, flow_charge_held: false },
+    { route: "capacity:ZTP>TTF", label: "ZTP to TTF daily capacity", level: "capacity", day: "2026-11-17", mwh: 18000, flow_charge_held: true },
+    { route: "route:bbl", label: "TTF -> BBL -> NBP", level: "held", day: "2026-11-17", mwh: 660, flow_charge_held: false },
+  ];
+  const grouped = flowsByRoute(flows);
+  assert.deepEqual(grouped.map((item) => item.route), ["route:bbl", "capacity:ZTP>TTF"]);
+  assert.deepEqual(grouped[0].days, [{ day: "2026-11-17", mwh: 660 }, { day: "2026-11-18", mwh: 660 }]);
+  assert.equal(grouped[0].flowChargeHeld, false);
+  assert.equal(grouped[1].flowChargeHeld, true);
+});
+
+test("the best plan is rank one and firm gas still short is a watch", () => {
+  const plans = [option("held", 2, 453), option("trade", 1)];
+  const { best, others } = splitPlans({ plans });
+  assert.equal(best?.key, "trade");
+  assert.deepEqual(others.map((item) => item.key), ["held"]);
+  assert.equal(planTone({ plans, restrictions: [] }), "ok");
+  assert.equal(planTone({ plans, restrictions: [{ restriction_id: "outage:x", label: "x", kind: "outage", costed: true, cost: 1, short_mwh: 0, source: "REMIT", message_id: "x", version: 1 }] }), "info");
+  assert.equal(planTone({ plans: [option("held", 1, 453)], restrictions: [] }), "watch");
+  assert.equal(splitPlans({ plans: [] }).best, null);
+});
