@@ -155,8 +155,16 @@ def test_the_plan_covers_the_short_hubs_and_costs_each_outage(engine) -> None:
     assert [plan.key for plan in result.plans] == ["trade", "held"]
     best, nothing_new = result.plans
     assert best.short_mwh == 0 and best.unplaced_mwh == 0
-    # Doing nothing new leaves firm gas short today (no penalty recorded, so no amount).
-    assert nothing_new.unpenalised_short_mwh == pytest.approx(452.857, abs=0.01)
+    # Doing nothing new leaves firm gas uncovered today. No penalty is recorded for it, so it
+    # is delivered and settled at cash-out: TTF's price of the day plus the approved premium.
+    assert nothing_new.unpenalised_short_mwh == 0
+    (uncovered,) = [item for item in nothing_new.imbalances if item.side == "short"]
+    assert (uncovered.node, uncovered.first_day, uncovered.last_day) == ("TTF", TODAY, TODAY)
+    assert uncovered.mwh_per_day == pytest.approx(452.857, abs=0.01)
+    assert uncovered.price_per_mwh == pytest.approx((38.095 + 38.175) / 2 + 1.8, abs=1e-6)
+    # The gas no line takes is paid the price of the day less the approved discount.
+    assert nothing_new.unplaced_mwh == 0 and nothing_new.imbalance_long_mwh > 60000
+    assert best.imbalances == ()
     bought = [a for a in best.actions if a.kind == "buy" and a.first_day == TODAY]
     # TTF is bought to cover the short; CEGH is bought to fill the store (see the storage test).
     assert [(a.where, a.price_per_mwh) for a in bought] == [("CEGH", 40.985), ("TTF", 38.175)]
@@ -164,7 +172,8 @@ def test_the_plan_covers_the_short_hubs_and_costs_each_outage(engine) -> None:
     assert set(costs) == {"outage:demo-umm-1", "outage:demo-umm-2"}
     assert all(item.costed and item.cost > 0 for item in costs.values())
     assert costs["outage:demo-umm-1"].cost > costs["outage:demo-umm-2"].cost
-    assert "PENALTY_NOT_RECORDED" in result.warnings
+    # Every firm delivery with no recorded penalty has a cash-out price: nothing is unknown.
+    assert "PENALTY_NOT_RECORDED" not in result.warnings
 
     assert title == "Whole book re-planned: Haldor field, Norwegian shelf, Kestrel export line"
     lines = body.splitlines()
@@ -181,9 +190,10 @@ def test_the_plan_covers_the_short_hubs_and_costs_each_outage(engine) -> None:
     assert (
         "Later gas days: 8 more steps in the plan (hub trades and nominations), none to act on yet."
     ) in lines
-    # Doing nothing new leaves the gas no line takes with no buyer: the comparison says so.
+    # Doing nothing new leaves gas to cash-out on both sides: the comparison says how much.
     against = next(line for line in lines if line.startswith("Against doing nothing new: EUR +"))
-    assert "453 MWh more firm gas delivered" in against and against.endswith("MWh less left long.")
+    assert against.endswith(", 61,112 MWh less left to cash-out.")
+    assert not any(line.startswith("Left to cash-out") for line in lines)
     assert any(
         line.startswith("Haldor field, Norwegian shelf costs the book EUR -") for line in lines
     )
@@ -275,8 +285,9 @@ def test_a_changed_line_of_the_book_is_a_trigger_like_an_outage(engine) -> None:
         lines = told[1].body.splitlines()
         assert lines[1:7] == [
             "To do now, for 17 Nov to 18 Nov, new or changed since the last plan:",
-            "- Buy 323 MWh at NBP, 17 Nov, at 39.426: EUR -12,729; left out, 323 MWh of firm "
-            "gas goes short",
+            # Left out, the 323 MWh is settled at cash-out: the premium over the hub's ask.
+            "- Buy 323 MWh at NBP, 17 Nov, at 39.426: EUR -12,729; left out, the plan is "
+            "EUR 550 worse",
             "As in the last plan: 7 more steps to do now.",
             "No longer in the plan:",
             "- Sell 257 MWh at NBP, 17 Nov, at 39.318: EUR +10,110",
@@ -494,11 +505,14 @@ def test_held_storage_with_a_stock_level_is_a_choice_of_the_run(engine) -> None:
     assert composed.storage_scheduled == []
 
 
-def test_a_delivery_at_the_storage_hub_is_met_from_stock_or_bought(engine) -> None:
+def test_a_delivery_at_the_storage_hub_is_met_from_stock_or_bought(engine, monkeypatch) -> None:
     from eurogas_nexus.application import whole_book_view
 
     with Session(engine) as session:
         _schedule_line(session, "cegh-offtake", "out", "customer_offtake", "Vienna offtake", 800.0)
+        settled = optimise(whole_book.compose(session, now=NOW).book)
+        # From here the book is read with no cash-out price held for any hub.
+        monkeypatch.setattr(whole_book, "_cash_out", lambda *_args: ([], []))
         composed = whole_book.compose(session, now=NOW)
         result = optimise(composed.book)
         kept = whole_book.rerun(session, trigger="book.changed book:gas-days", now=NOW)
@@ -506,9 +520,20 @@ def test_a_delivery_at_the_storage_hub_is_met_from_stock_or_bought(engine) -> No
         (told,) = _told(session)
         view = whole_book_view.plan_view(session, now=NOW)["plan"]
 
+    # With a cash-out price and nothing new, the delivery is left to cash-out: CEGH's price
+    # of the day plus the approved premium is less than drawing stock worth December's price.
+    nothing_new = next(plan for plan in settled.plans if plan.key == "held")
+    left = [item for item in nothing_new.imbalances if item.node == "CEGH"]
+    assert [(item.side, item.first_day, item.mwh_per_day) for item in left] == [
+        ("short", TODAY, 800.0)
+    ]
+    assert left[0].price_per_mwh == pytest.approx((40.755 + 40.985) / 2 + 1.8, abs=1e-6)
+    assert nothing_new.days[0].withdrawals == ()
+    assert settled.best.key == "trade" and settled.best.imbalances == ()
+
     plans = {plan.key: plan for plan in result.plans}
-    # With nothing new, the delivery is met from the stock: 800 MWh at the hub takes
-    # 800 / 0.995 out of it, and costs the fee and the stock's worth.
+    # With no cash-out price and nothing new, the delivery is met from the stock: 800 MWh at
+    # the hub takes 800 / 0.995 out of it, and costs the fee and the stock's worth.
     held = plans["held"]
     assert held.days[0].withdrawals == ((STORE, 800.0),)
     assert held.days[0].stock == ((STORE, pytest.approx(62000 - 800 / 0.995, abs=1e-3)),)
@@ -601,11 +626,15 @@ def test_with_no_price_after_the_plan_the_stock_is_kept(engine, monkeypatch) -> 
         "CEGH storage: no CEGH price is held for 01 Dec, so the plan leaves at least today's "
         "stock in it."
     ) in composed.assumptions
-    # With nothing new the delivery cannot be met from a stock that has to be left as it is.
+    # With nothing new the delivery cannot be met from a stock that has to be left as it is:
+    # it is left to cash-out at CEGH.
     held = next(plan for plan in result.plans if plan.key == "held")
+    assert not any("Vienna" in item.label for item in held.shortfalls)
     assert [
-        (item.label, item.mwh_per_day) for item in held.shortfalls if "Vienna" in item.label
-    ] == [("Vienna offtake", 800.0)]
+        (item.side, item.first_day, item.mwh_per_day)
+        for item in held.imbalances
+        if item.node == "CEGH"
+    ] == [("short", TODAY, 800.0)]
     assert "closing stock CEGH storage" in result.not_priced
 
 
@@ -777,15 +806,14 @@ def test_the_steps_to_take_now_are_costed_and_kept_with_the_run(engine) -> None:
 
     assert buy["worth"] == pytest.approx(best.value - without("CEGH", day).value, abs=0.01)
     assert buy["short_mwh"] == 0.0
-    # Leaving out today's TTF purchase leaves firm gas short. No penalty is recorded for it,
-    # so the plan's money is no worse: the step says the gas, not an amount.
+    # Leaving out today's TTF purchase leaves 50 MWh of firm gas uncovered. No penalty is
+    # recorded for it, so it is settled at cash-out: the step is worth the premium over the
+    # hub's ask on that gas, and no firm gas goes undelivered.
     cover = steps[("buy", "TTF", "2026-11-17")]
     alone = without("TTF", TODAY)
-    assert alone.value > best.value and cover["worth"] == 0.0
-    assert cover["short_mwh"] == pytest.approx(
-        alone.unpenalised_short_mwh - best.unpenalised_short_mwh, abs=0.001
-    )
-    assert cover["short_mwh"] == 50.0
+    assert (alone.imbalance_short_mwh, alone.unpenalised_short_mwh) == (50.0, 0.0)
+    assert cover["worth"] == pytest.approx(best.value - alone.value, abs=0.01)
+    assert cover["worth"] > 50 * 1.7 and cover["short_mwh"] == 0.0
 
     # A held route flowed off its schedule is a nomination to change: the step carries what
     # stands and the limit of its own it stands at.

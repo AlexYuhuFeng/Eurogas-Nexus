@@ -87,6 +87,7 @@ from uuid import uuid4
 
 from eurogas_nexus.optimization.whole_book import (
     Book,
+    CashOut,
     Inflow,
     Link,
     Market,
@@ -234,6 +235,10 @@ class Composed:
     #: Lines priced at a hub index not published yet: ``{"side", "flow", "day", "hub",
     #: "weight"}`` (``side`` ``in`` or ``out``).
     indexed: list[dict[str, Any]] = field(default_factory=list)
+    #: Per hub, what an imbalance is settled at over the day's price: ``{"hub", "basis"
+    #: ("published" or "assumption"), "source", "currency", "short_premium",
+    #: "long_discount"}`` in the hub's own currency per MWh.
+    cash_out: list[dict[str, Any]] = field(default_factory=list)
     reader: Any = None
 
     @property
@@ -1305,6 +1310,103 @@ def _endable(
     return tuple(found)
 
 
+def _cash_out(
+    session,
+    money: _Money,
+    hubs: Iterable[str],
+    days: list[date],
+    today: date,
+    hub_books: Mapping[str, Mapping[str, float]],
+    assumptions: _Notes,
+    left_out: _Notes,
+) -> tuple[list[CashOut], list[dict[str, Any]]]:
+    """What an imbalance at each hub settles at, per gas day, as Gas days reads it.
+
+    The system operator's newest published cash-out as of today where it is held, else the
+    approved assumption set in force on the gas day (``gas_day.cash_out_assumption``): a
+    premium a short position pays over the day's price and a discount a long one takes. The
+    day's price is the middle of the hub's bid and ask, as the plan trades that day.
+    """
+
+    from eurogas_nexus.application.gas_day import _published_cash_out, cash_out_assumption
+    from eurogas_nexus.domain.ontology.markets import quote_currency
+
+    rows: list[CashOut] = []
+    said: list[dict[str, Any]] = []
+    memo: dict = {}
+    for hub in hubs:
+        currency = quote_currency(hub)
+        books = sorted(hub_books.get(hub, {}), key=lambda book: -hub_books[hub][book])
+        published = _published_cash_out(session, hub, today)
+        if published and published.get("currency") != currency:
+            published = None
+        first: dict[str, Any] | None = None
+        for day in days:
+            if published:
+                found = {
+                    "hub": hub,
+                    "basis": "published",
+                    "source": f"{published['source_system']}, gas day {published['gas_day']}",
+                    "currency": currency,
+                    "short_premium": float(published["short_premium"]),
+                    "long_discount": float(published["long_discount"]),
+                }
+            else:
+                held = cash_out_assumption(session, books, hub, day, memo=memo)
+                if not held or "set" not in held:
+                    if not books:
+                        # No line of the book sits at this hub: nothing of it is settled there.
+                        continue
+                    left_out.on(
+                        f"{hub}: no cash-out premium held for {{days}}; gas left long there "
+                        "is not valued and firm gas is served ahead of everything else",
+                        day,
+                    )
+                    continue
+                found = {
+                    "hub": hub,
+                    "basis": "assumption",
+                    "source": f"{held['set']} v{held['version']}",
+                    "currency": currency,
+                    "short_premium": held["short_premium"],
+                    "long_discount": held["long_discount"],
+                }
+            bid, _bid_depth, _bid_basis = money.quote(hub, day, "bid")
+            ask, _ask_depth, _ask_basis = money.quote(hub, day, "ask")
+            rate = money.rate(currency, day)
+            if bid is None or ask is None or rate is None:
+                left_out.on(
+                    f"{hub}: no price held for {{days}} to settle an imbalance at; gas left "
+                    "long there is not valued",
+                    day,
+                )
+                continue
+            middle = (bid + ask) / 2
+            short = found["short_premium"]
+            long_ = found["long_discount"]
+            rows.append(
+                CashOut(
+                    node=hub,
+                    day=day,
+                    long_price=(
+                        None if long_ is None else round(max(middle - long_ * rate, 0.0), 6)
+                    ),
+                    short_price=None if short is None else round(middle + short * rate, 6),
+                    label=hub,
+                )
+            )
+            first = first or found
+        if first is not None:
+            said.append(first)
+    if rows:
+        assumptions.add(
+            "Gas the plan cannot place or cover at a hub is left to cash-out, at the gas day's "
+            "price less the discount when long and plus the premium when short: the system "
+            "operator's newest published prices where held, else the approved assumption set."
+        )
+    return rows, said
+
+
 def compose(
     session,
     *,
@@ -1441,6 +1543,8 @@ def compose(
         restrictions.extend(terminals.restrictions)
         used: set[tuple[str, date]] = set()
         contract_refs: set[str] = set()
+        # Per hub, the gas of each book there: whose cash-out assumptions are read first.
+        hub_books: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
         contracts = {str(row.contract_id): row for row in inputs.contracts}
         # Per contract, its lines in the run: (side, flow id, gas day, MWh, priced).
         contract_flows: dict[str, list[tuple[str, str, date, float, bool]]] = defaultdict(list)
@@ -1491,6 +1595,7 @@ def compose(
             contract_refs.add(ref)
             if line.book_id:
                 books.add(line.book_id)
+                hub_books[hub][line.book_id] += entry["mwh"]
             price, why = (
                 money.line_price(legs[ref], hub, day)
                 if ref in legs
@@ -1804,6 +1909,10 @@ def compose(
                     )
                 )
 
+        settled, cash_out_basis = _cash_out(
+            session, money, hubs, days, today, hub_books, assumptions, left_out
+        )
+
         route_links: list[Link] = []
         if hubs:
             rows: dict[str, list] = {}
@@ -2016,6 +2125,7 @@ def compose(
         links=(*route_links, *terminals.links),
         stores=(*stores, *terminals.stores),
         restrictions=tuple(restrictions),
+        cash_out=tuple(settled),
     )
     return Composed(
         book=book,
@@ -2033,6 +2143,7 @@ def compose(
         terminals=terminals.records,
         paper=paper,
         indexed=indexed,
+        cash_out=cash_out_basis,
         access={
             "limited": [kind for kind in PLANNED_KINDS if access.recorded(kind)],
             "not_recorded": not_recorded,
@@ -2074,7 +2185,10 @@ def given_document(composed: Composed) -> dict[str, Any]:
         "terminals": composed.terminals,
         "access": composed.access,
         "book": book_dict(composed.book),
-    } | ({"paper": composed.paper, "indexed": composed.indexed} if composed.paper else {})
+    } | (
+        ({"paper": composed.paper, "indexed": composed.indexed} if composed.paper else {})
+        | ({"cash_out": composed.cash_out} if composed.cash_out else {})
+    )
 
 
 def book_event(session, *, now_utc: datetime):
@@ -2549,6 +2663,22 @@ def plan_digest(
         ({"takes": takes} if takes else {})
         | ({"endings": paying} if paying else {})
         | ({"hedges": over} if over else {})
+        | (
+            {
+                "cash_out": [
+                    [
+                        item.node,
+                        item.side,
+                        item.first_day.isoformat(),
+                        item.last_day.isoformat(),
+                        round(item.mwh_per_day, 1),
+                    ]
+                    for item in best.imbalances
+                ]
+            }
+            if best.imbalances
+            else {}
+        )
         | {
             "plan": best.key,
             "storage": [
@@ -2596,12 +2726,18 @@ def _idle(composed: Composed, result: Result) -> bool:
     best = result.best
     if best.actions or best.shortfalls or best.unplaced or result.restrictions:
         return False
+    if best.imbalances:
+        return False
     # A storage move or a take that differs from the schedule is a step for the desk too.
     if take_changes(composed.book.inflows, best.days):
         return False
     if any(_sent_off_schedule(row) for row in send_out_rows(composed.terminals, best.days)):
         return False
     return not any(_moved(row) for row in _store_rows(composed, best))
+
+
+def _cashed_mwh(plan: Plan) -> float:
+    return plan.imbalance_long_mwh + plan.imbalance_short_mwh
 
 
 def _held_plan(result: Result) -> Plan | None:
@@ -2819,11 +2955,14 @@ def message(
         less = held.short_mwh - best.short_mwh
         # Doing nothing new leaves gas with no buyer: that gas is worth nothing in it.
         unsold = held.unplaced_mwh - best.unplaced_mwh
+        cashed = _cashed_mwh(held) - _cashed_mwh(best)
         said = f"Against doing nothing new: {_eur(gain)}"
         if less > 0.5:
             said += f", {less:,.0f} MWh more firm gas delivered"
         if unsold > 0.5:
             said += f", {unsold:,.0f} MWh less left long"
+        if cashed > 0.5:
+            said += f", {cashed:,.0f} MWh less left to cash-out"
         lines.append(said + ".")
     for item in best.shortfalls[:6]:
         amount = "no penalty recorded" if item.amount is None else _eur(item.amount)
@@ -2846,6 +2985,14 @@ def message(
             f"{_quantity(item.mwh_per_day, item.first_day, item.last_day)}, "
             f"{_span(item.first_day, item.last_day)}."
         )
+    for item in best.imbalances[:6]:
+        # No cheaper way was open: the system operator settles it, at the price told.
+        lines.append(
+            f"Left to cash-out at {item.node}: {item.side} "
+            f"{_quantity(item.mwh_per_day, item.first_day, item.last_day)}, "
+            f"{_span(item.first_day, item.last_day)}, at {item.price_per_mwh:,.3f} "
+            f"({_eur(item.amount)})."
+        )
     for item in costed[:6]:
         said = f"{item.label or item.restriction_id} costs the book {_eur(-(item.cost or 0.0))}"
         if item.short_mwh:
@@ -2859,6 +3006,11 @@ def message(
                 f"{_PLAN_NAMES.get(plan.key, plan.key)} ({_eur(plan.value_vs_best)}"
                 + (f", {plan.short_mwh:,.0f} MWh short" if plan.short_mwh else "")
                 + (f", {plan.unplaced_mwh:,.0f} MWh left long" if plan.unplaced_mwh > 0.5 else "")
+                + (
+                    f", {_cashed_mwh(plan):,.0f} MWh left to cash-out"
+                    if _cashed_mwh(plan) > 0.5
+                    else ""
+                )
                 + ")"
                 for plan in others
             )
@@ -3003,7 +3155,11 @@ def rerun(
             now=marked(steps, told_now),
             hedges=hedges,
         )
-        physical = bool(result.restrictions or result.best.shortfalls)
+        physical = bool(
+            result.restrictions
+            or result.best.shortfalls
+            or result.best.imbalance_short_mwh > _MOVED
+        )
         route = route_for("physical" if physical else "opportunity")
         notified = queue_notification(
             session,

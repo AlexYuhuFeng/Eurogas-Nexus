@@ -438,18 +438,26 @@ def _level(plan: Plan) -> dict[str, Any]:
         "short_mwh": round(plan.short_mwh, 3),
         "unpenalised_short_mwh": round(plan.unpenalised_short_mwh, 3),
         "unplaced_mwh": round(plan.unplaced_mwh, 3),
+        "imbalance_mwh": round(plan.imbalance_long_mwh + plan.imbalance_short_mwh, 3),
     }
 
 
 def _against(now: Plan, before: Plan) -> dict[str, Any]:
     """What ``now`` is worth against ``before``: money (negative: a loss), the firm gas more
-    left short and the gas more left with no place."""
+    left short, the gas more left with no place and the gas more left to cash-out."""
 
     return {
         "amount": round(now.value - before.value, 2),
         "short_mwh": round(now.short_mwh - before.short_mwh, 3),
         "unpenalised_short_mwh": round(now.unpenalised_short_mwh - before.unpenalised_short_mwh, 3),
         "unplaced_mwh": round(now.unplaced_mwh - before.unplaced_mwh, 3),
+        "imbalance_mwh": round(
+            now.imbalance_long_mwh
+            + now.imbalance_short_mwh
+            - before.imbalance_long_mwh
+            - before.imbalance_short_mwh,
+            3,
+        ),
     }
 
 

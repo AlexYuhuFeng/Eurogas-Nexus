@@ -11,6 +11,7 @@ import pytest
 from eurogas_nexus.optimization import whole_book as wb
 from eurogas_nexus.optimization.whole_book import (
     Book,
+    CashOut,
     Hold,
     HoldCost,
     Inflow,
@@ -547,6 +548,10 @@ def test_the_run_is_deterministic_and_its_result_is_plain_json() -> None:
             {"restrictions": (Restriction("r", "store", "s", D1, D1, 0.0),)},
             "unknown restriction target",
         ),
+        ({"cash_out": (CashOut("TTF", D2, 20.0, 22.0),)}, "outside the horizon"),
+        ({"cash_out": (CashOut("TTF", D1, 23.0, 22.0),)}, "long price above short"),
+        ({"cash_out": (CashOut("TTF", D1, -1.0, 22.0),)}, "cannot be negative"),
+        ({"cash_out": (CashOut("TTF", D1, 20.0, 22.0),) * 2}, "duplicate cash-out"),
     ],
 )
 def test_invalid_input_is_refused(change: dict, message: str) -> None:
@@ -1180,3 +1185,207 @@ def test_the_kernel_without_highs_costs_a_hold_alike(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(wb, "_highs", lambda: None)
     assert hold_costs(book, "trade_and_book", holds) == expected
+
+
+# ------------------------------------------------------------------------------- cash-out
+
+
+def _short_case(**cash_out) -> Book:
+    """A firm delivery at NBP with no recorded penalty and a hub that sells 60 of its 100."""
+
+    return _book(
+        outflows=(
+            Outflow("firm", "obligation", "NBP", D1, 100.0, firm_mwh=100.0, value_per_mwh=30.0),
+        ),
+        markets=(Market("NBP", D1, bid=90.0, ask=95.0, max_buy_mwh=60.0, max_sell_mwh=0.0),),
+        cash_out=(CashOut("NBP", D1, **cash_out),),
+    )
+
+
+def test_firm_gas_the_book_cannot_cover_is_delivered_and_paid_at_the_short_cash_out() -> None:
+    result = optimise(_short_case(long_price=85.0, short_price=99.0))
+
+    assert [plan.key for plan in result.plans] == ["trade", "held"]
+    trade, held = result.plans
+    # The delivery is made in full and paid for; the hub covers what it can, cash-out the rest.
+    assert trade.days[0].deliveries == (("firm", 100.0),)
+    assert trade.days[0].buys == (("NBP", 60.0),)
+    assert trade.days[0].imbalance == (("NBP", -40.0),)
+    assert (trade.short_mwh, trade.unpenalised_short_mwh, trade.shortfalls) == (0.0, 0.0, ())
+    (left,) = trade.imbalances
+    assert (left.node, left.side, left.mwh_per_day, left.price_per_mwh) == (
+        "NBP",
+        "short",
+        40.0,
+        99.0,
+    )
+    assert left.amount == -3960.0
+    assert trade.money.cash_out_paid == 3960.0
+    assert trade.value == round(100 * 30 - 60 * 95 - 40 * 99, 2)
+    assert trade.imbalance_short_mwh == 40.0
+    # Doing nothing new leaves the whole delivery to cash-out: priced, so it ranks by money.
+    assert held.imbalance_short_mwh == 100.0
+    assert held.value == round(100 * 30 - 100 * 99, 2)
+    assert trade.value > held.value
+    # Every firm delivery has a price for being short, so nothing is unknown.
+    assert "PENALTY_NOT_RECORDED" not in result.warnings
+
+
+def test_a_cash_out_is_never_valued_better_than_the_hubs_own_quote() -> None:
+    result = optimise(_short_case(long_price=92.0, short_price=93.0))
+
+    trade = result.best
+    # A short price under the ask is counted just over the ask: being out of balance never
+    # looks better than trading at the hub.
+    assert trade.days[0].buys == (("NBP", 60.0),)
+    (left,) = trade.imbalances
+    assert (left.mwh_per_day, left.price_per_mwh) == (40.0, 95.01)
+
+
+def test_gas_that_must_be_taken_and_cannot_be_placed_is_paid_the_long_cash_out() -> None:
+    parts = {
+        "inflows": (
+            Inflow("cargo", "lng", "ZEE", D1, 500.0, minimum_mwh=500.0, cost_per_mwh=18.0),
+        ),
+        "markets": (Market("ZEE", D1, bid=24.0, ask=24.2, max_buy_mwh=0.0, max_sell_mwh=300.0),),
+    }
+    result = optimise(_book(**parts, cash_out=(CashOut("ZEE", D1, 23.0, 26.0),)))
+
+    plans = _plans(result)
+    trade, held = plans["trade"], plans["held"]
+    assert trade.days[0].sells == (("ZEE", 300.0),)
+    assert trade.days[0].imbalance == (("ZEE", 200.0),)
+    assert (trade.unplaced_mwh, trade.unplaced) == (0.0, ())
+    (left,) = trade.imbalances
+    assert (left.side, left.mwh_per_day, left.price_per_mwh, left.amount) == (
+        "long",
+        200.0,
+        23.0,
+        4600.0,
+    )
+    assert trade.value == round(300 * 24.0 + 200 * 23.0 - 9000.0, 2)
+    assert held.imbalance_long_mwh == 500.0 and held.value == round(500 * 23.0 - 9000.0, 2)
+    # A long price above the bid is counted just under the bid.
+    dear = optimise(_book(**parts, cash_out=(CashOut("ZEE", D1, 25.0, 26.0),))).best
+    assert dear.days[0].sells == (("ZEE", 300.0),)
+    assert dear.imbalances[0].price_per_mwh == 23.99
+    # With no long price the gas is left long and not valued, as before.
+    bare = optimise(_book(**parts, cash_out=(CashOut("ZEE", D1, None, 26.0),))).best
+    assert bare.unplaced_mwh == 200.0 and bare.imbalances == ()
+
+
+def test_a_long_imbalance_stands_only_for_gas_the_book_had_to_take() -> None:
+    flexible = Inflow("swing", "contract", "TTF", D1, 900.0, cost_per_mwh=10.0)
+    cash_out = (CashOut("TTF", D1, 23.0, 26.0),)
+    # Cheap gas the book may leave is not taken to be handed to cash-out.
+    assert optimise(_book(inflows=(flexible,), cash_out=cash_out)).best.days[0].takes == ()
+    must = Inflow("must", "contract", "TTF", D1, 100.0, minimum_mwh=100.0, cost_per_mwh=30.0)
+    plan = optimise(_book(inflows=(flexible, must), cash_out=cash_out)).best
+    # What must arrive is left long; no more than that.
+    assert plan.imbalance_long_mwh == 100.0
+    assert sum(mwh for _flow, mwh in plan.days[0].takes) == 100.0
+    # Nor is it taken where the gas that must arrive has a delivery to go to.
+    firm = Outflow("firm", "obligation", "TTF", D1, 100.0, firm_mwh=100.0, value_per_mwh=40.0)
+    used = optimise(_book(inflows=(flexible, must), outflows=(firm,), cash_out=cash_out)).best
+    assert used.imbalances == () and used.days[0].takes == (("must", 100.0),)
+
+
+def test_no_sale_the_book_need_not_make_is_served_from_a_short_cash_out() -> None:
+    supply = Inflow("supply", "contract", "NBP", D1, 100.0, minimum_mwh=100.0, cost_per_mwh=20.0)
+    # 100 firm with no recorded penalty and up to 50 more at the buyer's call, at 120.
+    sale = Outflow("sale", "sale", "NBP", D1, 150.0, firm_mwh=100.0, value_per_mwh=120.0)
+    plan = optimise(
+        _book(inflows=(supply,), outflows=(sale,), cash_out=(CashOut("NBP", D1, 85.0, 99.0),))
+    ).best
+    # Cash-out at 99 would pay against a sale at 120: the plan does not go short to make it.
+    assert plan.days[0].deliveries == (("sale", 100.0),)
+    assert plan.imbalances == ()
+
+
+def test_an_imbalance_is_left_only_where_no_other_way_is_cheaper() -> None:
+    parts = {
+        "inflows": (
+            Inflow("must", "contract", "TTF", D1, 500.0, minimum_mwh=500.0, cost_per_mwh=18.0),
+        ),
+        "markets": (Market("NBP", D1, bid=24.0, ask=24.2, max_buy_mwh=0.0, max_sell_mwh=900.0),),
+        "cash_out": (CashOut("TTF", D1, 23.0, 26.0),),
+    }
+    # A held route to a hub that nets more than cash-out pays is used to its capacity.
+    cheap = optimise(
+        _book(**parts, links=(Link("held", "TTF", "NBP", D1, 300.0, cost_per_mwh=0.5),))
+    ).best
+    assert cheap.days[0].sells == (("NBP", 300.0),)
+    assert cheap.days[0].imbalance == (("TTF", 200.0),)
+    assert cheap.value == round(300 * (24.0 - 0.5) + 200 * 23.0 - 500 * 18.0, 2)
+    # One that nets less is left alone: the gas is worth more at cash-out, and is told so.
+    dear = optimise(
+        _book(**parts, links=(Link("held", "TTF", "NBP", D1, 300.0, cost_per_mwh=4.0),))
+    ).best
+    assert dear.days[0].sells == ()
+    assert dear.imbalance_long_mwh == 500.0
+    assert dear.value == round(500 * 23.0 - 500 * 18.0, 2)
+
+
+def test_a_recorded_penalty_stands_whatever_the_cash_out_says() -> None:
+    result = optimise(
+        _book(
+            outflows=(
+                Outflow(
+                    "firm",
+                    "obligation",
+                    "NBP",
+                    D1,
+                    100.0,
+                    firm_mwh=100.0,
+                    value_per_mwh=30.0,
+                    shortfall_cost_per_mwh=15.0,
+                ),
+            ),
+            cash_out=(CashOut("NBP", D1, 20.0, 99.0),),
+        )
+    )
+
+    plan = result.best
+    assert plan.imbalances == ()
+    (short,) = plan.shortfalls
+    assert (short.mwh_per_day, short.penalty_per_mwh, short.amount) == (100.0, 15.0, -1500.0)
+
+
+def test_an_imbalance_merges_over_gas_days_and_is_plain_json() -> None:
+    days = (D1, D2, D3)
+    result = optimise(
+        _book(
+            days,
+            inflows=tuple(
+                Inflow("must", "contract", "TTF", day, 50.0, minimum_mwh=50.0, cost_per_mwh=20.0)
+                for day in days
+            ),
+            cash_out=tuple(CashOut("TTF", day, 23.0 if day != D3 else 22.0, 26.0) for day in days),
+        )
+    )
+
+    plan = result.best
+    assert [
+        (i.first_day, i.last_day, i.mwh_per_day, i.price_per_mwh, i.amount) for i in plan.imbalances
+    ] == [
+        (D1, D2, 50.0, 23.0, 2300.0),
+        (D3, D3, 50.0, 22.0, 1100.0),
+    ]
+    assert plan.money.cash_out_received == 3400.0
+    stored = json.loads(json.dumps(result_dict(result)))
+    assert stored["plans"][0]["imbalances"][0]["side"] == "long"
+    assert stored["plans"][0]["days"][0]["imbalance"] == [["TTF", 50.0]]
+    assert stored["plans"][0]["money"]["cash_out_received"] == 3400.0
+
+
+def test_the_kernel_without_highs_settles_an_imbalance_alike(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    book = _short_case(long_price=85.0, short_price=99.0)
+    expected = optimise(book)
+    monkeypatch.setattr(wb, "_highs", lambda: None)
+    result = optimise(book)
+    assert result.solver == "bounded-circulation/1"
+    assert [(plan.key, plan.value, plan.imbalance_short_mwh) for plan in result.plans] == [
+        (plan.key, plan.value, plan.imbalance_short_mwh) for plan in expected.plans
+    ]

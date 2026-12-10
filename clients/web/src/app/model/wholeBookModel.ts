@@ -6,6 +6,7 @@ import type {
   WholeBookEndingDTO,
   WholeBookFlowDTO,
   WholeBookHedgeDTO,
+  WholeBookImbalanceDTO,
   WholeBookNowDTO,
   WholeBookNowStepDTO,
   WholeBookOptionDTO,
@@ -129,6 +130,11 @@ export function hedgeKey(row: Pick<WholeBookHedgeDTO, "state" | "hedged_mwh" | "
 }
 
 /** A position in MWh with its sign always shown (short is "−", long is "+"); zero carries none. */
+/** Gas left to cash-out is long (the book could not place it) or short (it could not cover it). */
+export function cashOutKey(row: Pick<WholeBookImbalanceDTO, "side">): string {
+  return row.side === "short" ? "wholebook.cash_out_short" : "wholebook.cash_out_long";
+}
+
 export function signedMwh(mwh: number): string {
   const whole = Math.round(Math.abs(mwh));
   const sign = whole === 0 ? "" : mwh < 0 ? "−" : "+";

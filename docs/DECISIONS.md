@@ -80,6 +80,12 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   yet. The plan says what stays open and tells the desk only when a hedge loses the gas behind
   it; it never trades a hedge or hedges to a target, which is the mandate's band and the desk's
   decision. A paper hedge recorded or retired runs the book again (2026-12-10).
+- Gas the whole-book plan leaves out of balance is settled at cash-out, priced as Gas days
+  prices it: the operator's published cash-out where held, else the approved assumption set,
+  over the hub's price of the gas day. Only gas the book must take and firm gas with no recorded
+  penalty can be left to it; it is never better than the hub's quote, never made by taking or
+  selling gas the book need not, and is told with its price beside the plan, never as a step.
+  A recorded contract penalty stands. With no premium held the gas stays unvalued (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

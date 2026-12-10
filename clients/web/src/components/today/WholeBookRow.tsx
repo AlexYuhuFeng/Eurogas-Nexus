@@ -218,6 +218,7 @@ function WholePlan({ plan, best, others, t, language }: { plan: WholeBookPlanDTO
                 item.short_mwh > 0.5 ? t("wholebook.option_short", { mwh: Math.round(item.short_mwh).toLocaleString("en-GB") }) : null,
                 // Gas a plan leaves with no buyer counts for nothing in it: say how much.
                 item.unplaced_mwh > 0.5 ? t("wholebook.option_unplaced", { mwh: Math.round(item.unplaced_mwh).toLocaleString("en-GB") }) : null,
+                (item.imbalance_mwh ?? 0) > 0.5 ? t("wholebook.option_cash_out", { mwh: Math.round(item.imbalance_mwh ?? 0).toLocaleString("en-GB") }) : null,
               ]
                 .filter(Boolean)
                 .join(", "),

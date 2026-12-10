@@ -6,6 +6,7 @@ import type { WholeBookEndingDTO, WholeBookFlowDTO, WholeBookHedgeDTO, WholeBook
 import {
   daySpan,
   flowsByRoute,
+  cashOutKey,
   hedgeKey,
   leftOut,
   moneyText,
@@ -220,6 +221,9 @@ test("paper hedges are said only where one has no gas behind it or gas stays ope
   assert.equal(signedMwh(-14000.2), "−14,000 MWh");
   assert.equal(signedMwh(19561.5), "+19,562 MWh");
   assert.equal(signedMwh(0.2), "0 MWh");
+  // Gas left to cash-out says which side it is on.
+  assert.equal(cashOutKey({ side: "short" }), "wholebook.cash_out_short");
+  assert.equal(cashOutKey({ side: "long" }), "wholebook.cash_out_long");
   // A plan stored before hedges were set against it has none.
   assert.deepEqual(splitHedges(undefined), { flagged: [], matched: [] });
 });

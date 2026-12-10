@@ -34,6 +34,17 @@ export interface WholeBookShortfallDTO {
   amount: number | null;
 }
 
+/** Gas left to the system operator's cash-out at a hub, priced: a receipt positive, a cost negative. */
+export interface WholeBookImbalanceDTO {
+  node: string;
+  side: "long" | "short";
+  first_day: string;
+  last_day: string;
+  mwh_per_day: number;
+  price_per_mwh: number;
+  amount: number;
+}
+
 export interface WholeBookUnplacedDTO {
   node: string;
   /** The LNG terminal whose storage and send-out rights the gas exceeds; null at a hub. */
@@ -206,6 +217,9 @@ export interface WholeBookOptionDTO {
   actions: WholeBookStepDTO[];
   shortfalls: WholeBookShortfallDTO[];
   unplaced: WholeBookUnplacedDTO[];
+  /** Gas left to cash-out, nearest gas day first, and the MWh of it over the plan's gas days. */
+  imbalances?: WholeBookImbalanceDTO[];
+  imbalance_mwh?: number;
   flows: WholeBookFlowDTO[];
   storage: WholeBookStorageMoveDTO[];
   send_out: WholeBookSendOutDTO[];
@@ -343,14 +357,16 @@ export interface WholeBookLevelDTO {
   short_mwh: number;
   unpenalised_short_mwh: number;
   unplaced_mwh: number;
+  imbalance_mwh?: number;
 }
 
-/** One plan against another: money (negative is a loss), firm gas more short, gas more with no place. */
+/** One plan against another: money (negative is a loss), firm gas more short, gas more with no place, gas more left to cash-out. */
 export interface WholeBookAgainstDTO {
   amount: number;
   short_mwh: number;
   unpenalised_short_mwh: number;
   unplaced_mwh: number;
+  imbalance_mwh?: number;
 }
 
 /** The plan with what was asked, as the desk reads a plan; its steps are marked against the plan before. */

@@ -4,7 +4,7 @@
  * figure is the run's own; nothing is worked out here.
  */
 import type { WholeBookHedgeDTO, WholeBookNowDTO, WholeBookNowStepDTO, WholeBookOptionDTO, WholeBookPlanDTO } from "@/api/wholeBook";
-import { daySpan, hedgeKey, leftOut, moneyText, nowStepKey, priceText, quantityText, signedMoney, signedMwh, splitHedges, splitNow, stockText } from "@/app/model/wholeBookModel";
+import { cashOutKey, daySpan, hedgeKey, leftOut, moneyText, nowStepKey, priceText, quantityText, signedMoney, signedMwh, splitHedges, splitNow, stockText } from "@/app/model/wholeBookModel";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -111,7 +111,8 @@ export function Now({ now, currency, t, language }: { now: WholeBookNowDTO; curr
 
 /** What the best plan still leaves open: firm gas short and gas with nowhere to go. Always in view. */
 export function Exceptions({ plan, best, t, language }: { plan: Pick<WholeBookPlanDTO, "currency">; best: WholeBookOptionDTO; t: Translate; language: string }) {
-  if (best.shortfalls.length === 0 && best.unplaced.length === 0) return null;
+  const cashed = best.imbalances ?? [];
+  if (best.shortfalls.length === 0 && best.unplaced.length === 0 && cashed.length === 0) return null;
   return (
     <ul className="recon-breaks" data-whole-book="exceptions">
       {best.shortfalls.map((item) => (
@@ -128,6 +129,15 @@ export function Exceptions({ plan, best, t, language }: { plan: Pick<WholeBookPl
             day: daySpan(item.first_day, item.last_day, language),
           })}
           {item.terminal && <span className="recon-meta muted"> {t("wholebook.no_place_why")}</span>}
+        </li>
+      ))}
+      {cashed.map((item) => (
+        <li key={`${item.node}|${item.side}|${item.first_day}`} className="recon-text" data-whole-book={`cash-out-${item.side}`}>
+          {t(cashOutKey(item), { hub: item.node, quantity: quantityText(item.mwh_per_day, item.first_day, item.last_day), day: daySpan(item.first_day, item.last_day, language) })}
+          <span className="recon-meta muted">
+            {" "}
+            {t("wholebook.cash_out_at", { price: priceText(item.price_per_mwh) })} · {signedMoney(item.amount, plan.currency)}
+          </span>
         </li>
       ))}
     </ul>

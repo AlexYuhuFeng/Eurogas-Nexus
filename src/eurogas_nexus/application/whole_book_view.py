@@ -35,6 +35,15 @@ _SHORTFALL_FIELDS = (
     "amount",
 )
 _UNPLACED_FIELDS = ("node", "first_day", "last_day", "mwh_per_day")
+_IMBALANCE_FIELDS = (
+    "node",
+    "side",
+    "first_day",
+    "last_day",
+    "mwh_per_day",
+    "price_per_mwh",
+    "amount",
+)
 _SEND_OUT_SAME = ("mwh", "scheduled_mwh")
 _NOW_FIELDS = (
     "kind",
@@ -226,6 +235,15 @@ def _plan(
             _pick(item, _UNPLACED_FIELDS) | {"terminal": names.get(str(item.get("node")))}
             for item in plan.get("unplaced") or []
         ],
+        # Gas left to the system operator's cash-out at a hub, priced: ``long`` gas the book
+        # had to take and could not place, ``short`` firm gas it could not cover.
+        "imbalances": sorted(
+            (_pick(item, _IMBALANCE_FIELDS) for item in plan.get("imbalances") or []),
+            key=lambda row: (row["first_day"], row["node"], row["side"]),
+        ),
+        "imbalance_mwh": round(
+            (plan.get("imbalance_long_mwh") or 0.0) + (plan.get("imbalance_short_mwh") or 0.0), 3
+        ),
         "flows": flows,
         "storage": _storage(plan, stores, scheduled),
         # An LNG terminal's send-out beside what the cargo plan has: one row per span of gas

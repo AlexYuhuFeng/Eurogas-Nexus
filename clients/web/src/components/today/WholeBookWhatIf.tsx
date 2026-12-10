@@ -64,6 +64,7 @@ function Answer({ found, t, language, nowMs }: { found: WholeBookWhatIfDTO; t: T
   const only = asked.changes.length === 0 ? "limits" : "impact";
   const short = movedMwh(impact.short_mwh);
   const unplaced = movedMwh(impact.unplaced_mwh);
+  const cashed = movedMwh(impact.imbalance_mwh ?? 0);
   const limits = found.limits_cost;
   // The answer to a what-if is what to do differently: the steps it adds or changes.
   const moved = plan.now ? plan.now.steps.filter((step) => step.status === "new" || step.status === "changed") : [];
@@ -71,10 +72,11 @@ function Answer({ found, t, language, nowMs }: { found: WholeBookWhatIfDTO; t: T
   return (
     <div data-whole-book="what-if-answer" aria-live="polite">
       <p className="recon-text">
-        <StatusBadge tone={kind === "worse" || short > 0 || unplaced > 0 ? "watch" : "ok"}>{t(`wholebook.whatif.${kind}`)}</StatusBadge>{" "}
+        <StatusBadge tone={kind === "worse" || short > 0 || unplaced > 0 || cashed > 0 ? "watch" : "ok"}>{t(`wholebook.whatif.${kind}`)}</StatusBadge>{" "}
         {t(`wholebook.whatif.${only}.${kind}`, { amount: moneyText(impact.amount, plan.currency) })}
         {short !== 0 && ` ${t(short > 0 ? "wholebook.whatif.short_more" : "wholebook.whatif.short_less", { quantity: mwhText(short) })}`}
         {unplaced !== 0 && ` ${t(unplaced > 0 ? "wholebook.whatif.unplaced_more" : "wholebook.whatif.unplaced_less", { quantity: mwhText(unplaced) })}`}
+        {cashed !== 0 && ` ${t(cashed > 0 ? "wholebook.whatif.cash_out_more" : "wholebook.whatif.cash_out_less", { quantity: mwhText(cashed) })}`}
       </p>
       {asked.changes.length > 0 && (
         <ul className="recon-breaks">
@@ -100,7 +102,7 @@ function Answer({ found, t, language, nowMs }: { found: WholeBookWhatIfDTO; t: T
           {found.gone.map((step) => `${t(nowStepKey(step))} ${step.label} ${quantityText(step.mwh, step.day, step.last_day)}, ${daySpan(step.day, step.last_day, language)}`).join("; ")}
         </p>
       )}
-      {best && (short !== 0 || unplaced !== 0) && <Exceptions plan={plan} best={best} t={t} language={language} />}
+      {best && (short !== 0 || unplaced !== 0 || cashed !== 0) && <Exceptions plan={plan} best={best} t={t} language={language} />}
       <Hedges hedges={plan.hedges} currency={plan.currency} t={t} language={language} />
       <p className="recon-note muted">
         {t("wholebook.whatif.as_of", { time: formatInstant(found.as_of_utc, { nowMs })?.text ?? "" })}

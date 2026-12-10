@@ -174,6 +174,9 @@ def hedge_rows(composed: Composed, plan: Plan) -> list[dict[str, Any]]:
             traded[(hub, month)] += mwh
         for hub, mwh in day.buys:
             traded[(hub, month)] -= mwh
+        # Gas left to cash-out settles at the hub's price of the day, like a trade there.
+        for hub, mwh in day.imbalance:
+            traded[(hub, month)] += mwh
         for flow, mwh in day.takes:
             for hub, weight in floating.get(("in", flow, iso), ()):
                 indexed[(hub, month)] -= weight * mwh

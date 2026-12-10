@@ -150,7 +150,16 @@ def test_the_plan_in_force_is_read_as_stored(tmp_path, monkeypatch):
     assert plan["endings"] == [] and any("No terms for ending" in t for t in plan["left_out"])
     # No paper hedge is recorded on this desk, so nothing is set against the plan.
     assert plan["hedges"] == []
-    assert "PENALTY_NOT_RECORDED" in body.json()["meta"]["warnings"]
+    # A firm delivery with no recorded penalty is settled at cash-out, so none is unknown,
+    # and the plan in force leaves nothing to cash-out.
+    assert "PENALTY_NOT_RECORDED" not in body.json()["meta"]["warnings"]
+    options = {item["key"]: item for item in plan["plans"]}
+    assert options["trade"]["imbalances"] == []
+    assert {(row["node"], row["side"]) for row in options["held"]["imbalances"]} == {
+        ("NBP", "long"),
+        ("TTF", "long"),
+        ("TTF", "short"),
+    }
 
     # The steps to take now are the stored run's: the gas days that have a schedule, each
     # step with what leaving it out costs and the limit of its own it stands at.

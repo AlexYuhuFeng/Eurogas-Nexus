@@ -12,6 +12,13 @@ constraint is answered for the whole book at once:
   costs its penalty, or, when no penalty is recorded, is served before anything else and
   reported as a shortfall with no money put on it (unknown is not zero);
 - **markets**: a hub the desk can buy and sell at, each side to a stated limit;
+- **cash-out**: what the system operator settles an imbalance at. Where its prices are given,
+  gas that arrives and has no better use is left long and paid the long price, and firm gas
+  with no recorded penalty that the book has no cheaper way to cover is still delivered and
+  paid for at the short price. Neither is ever better than the hub's own quote, so the hub is
+  traded first; no gas the book may leave is taken, and no gas it need not sell is sold, to
+  be settled at cash-out; and each is reported as an imbalance with its price, never as a
+  step;
 - **links**: transport between two nodes, on capacity the book holds or on capacity it
   would have to book;
 - **stores**: storage the book holds, carrying gas from one gas day to the next;
@@ -53,6 +60,9 @@ LEVELS: tuple[tuple[str, frozenset[str]], ...] = (
     ("book", frozenset({CAPACITY})),
     ("trade_and_book", frozenset({MARKET, CAPACITY})),
 )
+#: A cash-out price given as good as the hub's quote or better is planned this much worse
+#: than the quote (money per MWh): being out of balance never beats trading at the hub.
+_CASH_OUT_STEP = 0.01
 INFLOW_KINDS = frozenset({"contract", "pipeline", "lng", "purchase", "storage"})
 OUTFLOW_KINDS = frozenset({"obligation", "sale", "storage"})
 RESTRICTION_TARGETS = frozenset({"inflow", "outflow", "link"})
@@ -132,6 +142,24 @@ class Market:
     ask: float
     max_buy_mwh: float
     max_sell_mwh: float
+    label: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class CashOut:
+    """What the system operator settles an imbalance at ``node`` on ``day`` at, per MWh.
+
+    Gas left long is paid ``long_price``; firm gas the book is short of is delivered all the
+    same and the book pays ``short_price``. ``None`` leaves that side as it is without a
+    cash-out: gas left long is not valued, and a firm delivery with no recorded penalty is
+    served ahead of everything else. Where the hub is quoted that gas day, an imbalance is
+    planned worse than the quote (long under the bid, short over the ask).
+    """
+
+    node: str
+    day: date
+    long_price: float | None = None
+    short_price: float | None = None
     label: str = ""
 
 
@@ -230,6 +258,7 @@ class Book:
     links: tuple[Link, ...] = ()
     stores: tuple[Store, ...] = ()
     restrictions: tuple[Restriction, ...] = ()
+    cash_out: tuple[CashOut, ...] = ()
 
 
 # --------------------------------------------------------------------------------- the result
@@ -273,12 +302,29 @@ class Shortfall:
 @dataclass(frozen=True, slots=True)
 class Unplaced:
     """Gas that arrives and has nowhere to go at this level: left long at ``node``, not
-    valued (what a long imbalance settles at is not an input of this run)."""
+    valued (no cash-out price is given for the node that gas day)."""
 
     node: str
     first_day: date
     last_day: date
     mwh_per_day: float
+
+
+@dataclass(frozen=True, slots=True)
+class Imbalance:
+    """Gas left to the system operator's cash-out at ``node``, over consecutive gas days at
+    one daily quantity and price. ``side`` is ``long`` (gas the book could not place, paid
+    ``price_per_mwh``) or ``short`` (firm gas the book could not cover, bought at
+    ``price_per_mwh``). ``amount`` is the money over the days: a receipt positive, a cost
+    negative."""
+
+    node: str
+    side: str
+    first_day: date
+    last_day: date
+    mwh_per_day: float
+    price_per_mwh: float
+    amount: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -295,6 +341,8 @@ class DayPlan:
     withdrawals: tuple[tuple[str, float], ...] = ()
     stock: tuple[tuple[str, float], ...] = ()
     unplaced: tuple[tuple[str, float], ...] = ()
+    #: ``(node, MWh)`` left to cash-out: long positive, short negative.
+    imbalance: tuple[tuple[str, float], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -310,6 +358,9 @@ class Money:
     bought_at_hubs: float = 0.0
     storage: float = 0.0
     penalties: float = 0.0
+    #: What the system operator pays for gas left long, and charges for firm gas short.
+    cash_out_received: float = 0.0
+    cash_out_paid: float = 0.0
 
     @property
     def value(self) -> float:
@@ -317,12 +368,14 @@ class Money:
             self.delivered
             + self.sold_at_hubs
             + self.closing_stock
+            + self.cash_out_received
             - self.supply
             - self.transport
             - self.new_capacity
             - self.bought_at_hubs
             - self.storage
             - self.penalties
+            - self.cash_out_paid
         )
 
 
@@ -347,6 +400,10 @@ class Plan:
     short_mwh: float
     unpenalised_short_mwh: float
     unplaced_mwh: float
+    #: What the plan leaves to cash-out, and the MWh of it on each side over the gas days.
+    imbalances: tuple[Imbalance, ...] = ()
+    imbalance_long_mwh: float = 0.0
+    imbalance_short_mwh: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -474,6 +531,9 @@ def optimise(book: Book) -> Result:
             short_mwh=_quantity(outcome.short_mwh),
             unpenalised_short_mwh=_quantity(outcome.unpenalised_short_mwh),
             unplaced_mwh=_quantity(outcome.unplaced_mwh),
+            imbalances=outcome.imbalances,
+            imbalance_long_mwh=_quantity(outcome.imbalance_long_mwh),
+            imbalance_short_mwh=_quantity(outcome.imbalance_short_mwh),
         )
         for index, (key, levers, outcome) in enumerate(ordered)
     )
@@ -576,6 +636,9 @@ class _Outcome:
     short_mwh: float
     unpenalised_short_mwh: float
     unplaced_mwh: float
+    imbalances: tuple[Imbalance, ...] = ()
+    imbalance_long_mwh: float = 0.0
+    imbalance_short_mwh: float = 0.0
 
 
 def _same(a: _Outcome, b: _Outcome) -> bool:
@@ -600,6 +663,10 @@ class _Run:
             (book.days,) if book.stores else tuple((day,) for day in book.days)
         )
         self.must_serve = _must_serve_price(book)
+        # Per gas day and node, what a long and a short imbalance settle at, and what the
+        # run plans them at.
+        self.cash_out = _cash_out_prices(book)
+        self.cash_planned = _cash_out_planned(book, self.cash_out)
         # The share of an injection or of gas leaving the stock that is lost on the way.
         self.losses: dict[str, float] = {}
         for store in book.stores:
@@ -635,7 +702,12 @@ class _Run:
             )
         )
         warnings = []
-        if any(item.firm_mwh > 0 and item.shortfall_cost_per_mwh is None for item in book.outflows):
+        if any(
+            item.firm_mwh > 0
+            and item.shortfall_cost_per_mwh is None
+            and self.cash_out.get((item.day, item.node), (None, None))[1] is None
+            for item in book.outflows
+        ):
             warnings.append("PENALTY_NOT_RECORDED")
         if len(_constraints(book.restrictions)) > MAX_COSTED_RESTRICTIONS:
             warnings.append("RESTRICTIONS_NOT_ALL_COSTED")
@@ -735,6 +807,9 @@ class _Run:
         arcs: list[Arc] = []
         arrives = 0.0
         hubs: set[tuple[date, str]] = set()
+        # Firm gas with no recorded penalty, per gas day and node: the most a short
+        # imbalance there can stand for.
+        uncovered: dict[tuple[date, str], float] = {}
         for item in book.inflows:
             if item.day not in wanted:
                 continue
@@ -792,6 +867,9 @@ class _Run:
                 else item.shortfall_cost_per_mwh
             )
             hubs.add((item.day, item.node))
+            if firm > 0 and item.shortfall_cost_per_mwh is None:
+                key = (item.day, item.node)
+                uncovered[key] = uncovered.get(key, 0.0) + firm
             if firm > 0:
                 arcs.append(
                     Arc(
@@ -935,7 +1013,44 @@ class _Run:
             before = sum(arc.lower for arc in arcs if arc.source == "source")
             arcs = self._held(arcs, holds)
             arrives += max(sum(arc.lower for arc in arcs if arc.source == "source") - before, 0.0)
+        for (day, node), room in sorted(uncovered.items()):
+            short_price = self.cash_out.get((day, node), (None, None))[1]
+            if short_price is not None and room > _QUANTITY:
+                # Firm gas the book does not cover is delivered all the same: the system
+                # operator supplies it at the short cash-out price, dearer than the hub.
+                arcs.append(
+                    Arc(
+                        f"cashshort:{day}:{node}",
+                        "source",
+                        _hub(day, node),
+                        0.0,
+                        room,
+                        self.cash_planned[(day, node)][1] + _COMMITMENT_BIAS / 2,
+                    )
+                )
         if arrives > 0:
+            # Gas that arrives whatever is decided can be left to cash-out where a long
+            # price is given: up to what must arrive that gas day, so a long imbalance
+            # stands for gas the book had to take.
+            day_of = {_hub(day, node): day for day, node in hubs}
+            forced: dict[date, float] = {}
+            for arc in arcs:
+                if arc.source == "source" and arc.lower > 0 and arc.target in day_of:
+                    day = day_of[arc.target]
+                    forced[day] = forced.get(day, 0.0) + arc.lower
+            for day, node in sorted(hubs):
+                long_price = self.cash_out.get((day, node), (None, None))[0]
+                if long_price is not None and forced.get(day, 0.0) > _QUANTITY:
+                    arcs.append(
+                        Arc(
+                            f"cashlong:{day}:{node}",
+                            _hub(day, node),
+                            "sink",
+                            0.0,
+                            forced[day],
+                            -self.cash_planned[(day, node)][0] + _COMMITMENT_BIAS / 2,
+                        )
+                    )
             # Gas that arrives whatever is decided always has somewhere to go: left long,
             # at no value, when nothing better is open at this level.
             for day, node in sorted(hubs):
@@ -1080,6 +1195,21 @@ class _Run:
                 plans[day].unplaced.append((node, _quantity(value)))
                 unplaced_rows.append((node, day, value))
                 unplaced_total += value
+        imbalance_rows: list[tuple[str, str, date, float, float]] = []
+        received = paid = long_total = short_cashed = 0.0
+        for (day, node), (long_price, short_price) in sorted(self.cash_out.items()):
+            left = flow(f"cashlong:{day}:{node}") if long_price is not None else 0.0
+            owed = flow(f"cashshort:{day}:{node}") if short_price is not None else 0.0
+            if left:
+                plans[day].imbalance.append((node, _quantity(left)))
+                imbalance_rows.append((node, "long", day, left, long_price))
+                received += left * long_price
+                long_total += left
+            if owed:
+                plans[day].imbalance.append((node, -_quantity(owed)))
+                imbalance_rows.append((node, "short", day, owed, short_price))
+                paid += owed * short_price
+                short_cashed += owed
         money = Money(
             delivered=_money(delivered),
             sold_at_hubs=_money(sold),
@@ -1090,6 +1220,8 @@ class _Run:
             bought_at_hubs=_money(bought),
             storage=_money(storage),
             penalties=_money(penalties),
+            cash_out_received=_money(received),
+            cash_out_paid=_money(paid),
         )
         return _Outcome(
             money=money,
@@ -1100,6 +1232,9 @@ class _Run:
             short_mwh=short_total,
             unpenalised_short_mwh=short_unpenalised,
             unplaced_mwh=unplaced_total,
+            imbalances=_imbalances(imbalance_rows),
+            imbalance_long_mwh=long_total,
+            imbalance_short_mwh=short_cashed,
         )
 
 
@@ -1114,6 +1249,7 @@ class _DayLists:
     withdrawals: list = field(default_factory=list)
     stock: list = field(default_factory=list)
     unplaced: list = field(default_factory=list)
+    imbalance: list = field(default_factory=list)
 
     def freeze(self, day: date) -> DayPlan:
         return DayPlan(
@@ -1127,6 +1263,7 @@ class _DayLists:
             tuple(self.withdrawals),
             tuple(self.stock),
             tuple(self.unplaced),
+            tuple(self.imbalance),
         )
 
 
@@ -1268,6 +1405,7 @@ def _must_serve_price(book: Book) -> float:
         [0.0]
         + [abs(item.cost_per_mwh) for item in book.inflows]
         + [abs(item.ask) for item in book.markets]
+        + [abs(item.short_price or 0.0) for item in book.cash_out]
     )
     dearest_use = max(
         [0.0]
@@ -1276,6 +1414,7 @@ def _must_serve_price(book: Book) -> float:
             for item in book.outflows
         ]
         + [abs(item.bid) for item in book.markets]
+        + [abs(item.long_price or 0.0) for item in book.cash_out]
         + [abs(item.closing_value_per_mwh or 0.0) for item in book.stores]
     )
     by_day: dict[date, float] = {}
@@ -1399,6 +1538,83 @@ def _shortfalls(
     )
 
 
+def _imbalances(rows: Sequence[tuple[str, str, date, float, float]]) -> tuple[Imbalance, ...]:
+    merged = _runs(
+        ((node, side), day, quantity, (price,)) for node, side, day, quantity, price in rows
+    )
+    return tuple(
+        Imbalance(
+            node=node,
+            side=side,
+            first_day=first,
+            last_day=last,
+            mwh_per_day=_quantity(quantity),
+            price_per_mwh=price,
+            amount=_money((1 if side == "long" else -1) * quantity * price * _span(first, last)),
+        )
+        for (node, side), first, last, quantity, (price,) in merged
+    )
+
+
+def _cash_out_prices(book: Book) -> dict[tuple[date, str], tuple[float | None, float | None]]:
+    """Per gas day and node, the long and the short cash-out price the run plans at: as
+    given, and always worse than the hub's own quote that gas day, so the hub is traded
+    first."""
+
+    quoted = {(item.day, item.node): item for item in book.markets}
+    prices: dict[tuple[date, str], tuple[float | None, float | None]] = {}
+    for item in book.cash_out:
+        long_price, short_price = item.long_price, item.short_price
+        market = quoted.get((item.day, item.node))
+        if market is not None:
+            if long_price is not None and long_price >= market.bid:
+                long_price = max(market.bid - _CASH_OUT_STEP, 0.0)
+            if short_price is not None and short_price <= market.ask:
+                short_price = market.ask + _CASH_OUT_STEP
+        prices[(item.day, item.node)] = (long_price, short_price)
+    return prices
+
+
+def _cash_out_planned(
+    book: Book, settled: Mapping[tuple[date, str], tuple[float | None, float | None]]
+) -> dict[tuple[date, str], tuple[float, float]]:
+    """Per gas day and node, the long and the short price the run weighs an imbalance at.
+
+    The settled price, held below the cheapest gas the book may leave that gas day when long
+    (a take above its minimum, a hub's ask) and above the dearest use it need not serve when
+    short (a delivery above its firm part, a hub's bid): an imbalance is then never worth
+    making, only worth leaving where every other way is worse. The plan's money counts the
+    settled price.
+    """
+
+    cheapest: dict[date, float] = {}
+    dearest: dict[date, float] = {}
+    for item in book.inflows:
+        # An inflow or outflow with no price is taken or delivered as scheduled: no choice.
+        if item.priced and item.maximum_mwh > item.minimum_mwh:
+            cost = item.cost_per_mwh
+            cheapest[item.day] = min(cheapest.get(item.day, cost), cost)
+    for item in book.outflows:
+        if item.priced and item.maximum_mwh > item.firm_mwh:
+            value = item.value_per_mwh
+            dearest[item.day] = max(dearest.get(item.day, value), value)
+    for item in book.markets:
+        if item.max_buy_mwh > 0:
+            cheapest[item.day] = min(cheapest.get(item.day, item.ask), item.ask)
+        if item.max_sell_mwh > 0:
+            dearest[item.day] = max(dearest.get(item.day, item.bid), item.bid)
+    planned: dict[tuple[date, str], tuple[float, float]] = {}
+    for (day, node), (long_price, short_price) in settled.items():
+        long_planned = long_price or 0.0
+        if day in cheapest:
+            long_planned = max(min(long_planned, cheapest[day] - _CASH_OUT_STEP), 0.0)
+        short_planned = short_price or 0.0
+        if day in dearest:
+            short_planned = max(short_planned, dearest[day] + _CASH_OUT_STEP)
+        planned[(day, node)] = (long_planned, short_planned)
+    return planned
+
+
 def _unplaced(rows: Sequence[tuple[str, date, float]]) -> tuple[Unplaced, ...]:
     merged = _runs(((node,), day, quantity, ()) for node, day, quantity in rows)
     return tuple(
@@ -1471,6 +1687,21 @@ def _validate(book: Book) -> None:
         if item.bid > item.ask:
             raise ValueError(f"market {item.node}: bid above ask")
     unique([(item.node, item.day) for item in book.markets], "market on one gas day")
+    for item in book.cash_out:
+        named(item.node, "node")
+        if item.day not in days:
+            raise ValueError(f"cash-out {item.node}: gas day outside the horizon")
+        if item.long_price is not None:
+            number(item.long_price, f"cash-out {item.node} long price")
+        if item.short_price is not None:
+            number(item.short_price, f"cash-out {item.node} short price")
+        if (
+            item.long_price is not None
+            and item.short_price is not None
+            and item.long_price > item.short_price
+        ):
+            raise ValueError(f"cash-out {item.node}: long price above short price")
+    unique([(item.node, item.day) for item in book.cash_out], "cash-out on one gas day")
     for item in book.links:
         named(item.link_id, "link id")
         named(item.source, "node")
