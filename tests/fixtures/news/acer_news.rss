@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  NEWS-1 test fixture: constructed in the published RSS 2.0 format of ACER's news feed
+  https://www.acer.europa.eu/rss.xml as a web reader returned it on 2026-10-26 (xml:base on
+  the root; the link and guid are the title's anchor, with a site-relative address; the date
+  as "MM/DD/YYYY - HH:MM"; a time element inside the creator). NOT recorded: titles, times
+  and addresses are invented for the test; reuse terms of the real feed: see
+  docs/integration/NEWS_SOURCE_REGISTRY.md.
+-->
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0" xml:base="https://www.acer.europa.eu/">
+  <channel>
+    <title>ACER (fixture)</title>
+    <link>https://www.acer.europa.eu/</link>
+    <description/>
+    <language>en</language>
+    <item>
+      <title>ACER seeks feedback on the gas transmission tariff network code</title>
+      <link>&lt;a href="/news/fixture-gas-tariff-code" hreflang="en"&gt;ACER seeks feedback on the gas transmission tariff network code&lt;/a&gt;</link>
+      <description>&lt;p&gt;The feed's own text, which is not kept for this source.&lt;/p&gt;</description>
+      <pubDate>Wed, 10/21/2026 - 08:50</pubDate>
+      <dc:creator>ACER</dc:creator>
+      <guid isPermaLink="false">&lt;a href="/news/fixture-gas-tariff-code" hreflang="en"&gt;ACER seeks feedback on the gas transmission tariff network code&lt;/a&gt;</guid>
+    </item>
+    <item>
+      <title>ACER publishes its REMIT quarterly on LNG market monitoring</title>
+      <link>https://www.acer.europa.eu/%3Ca%20href%3D%22/news/fixture-remit-quarterly%22%20hreflang%3D%22en%22%3EACER%20publishes%3C/a%3E</link>
+      <description>&lt;p&gt;Not kept.&lt;/p&gt;</description>
+      <pubDate>not a date</pubDate>
+      <dc:creator>&lt;time datetime="2026-10-19T14:05:00Z"&gt;Mon, 10/19/2026 - 14:05&lt;/time&gt;</dc:creator>
+      <guid isPermaLink="false">https://www.acer.europa.eu/%3Ca%20href%3D%22/news/fixture-remit-quarterly%22%20hreflang%3D%22en%22%3EACER%20publishes%3C/a%3E</guid>
+    </item>
+    <item>
+      <title>ACER approves the methodology for electricity balancing capacity</title>
+      <link>&lt;a href="/news/fixture-electricity-balancing" hreflang="en"&gt;ACER approves the methodology for electricity balancing capacity&lt;/a&gt;</link>
+      <description>&lt;p&gt;Not kept.&lt;/p&gt;</description>
+      <pubDate>Fri, 10/16/2026 - 10:00</pubDate>
+      <dc:creator>ACER</dc:creator>
+      <guid isPermaLink="false">&lt;a href="/news/fixture-electricity-balancing" hreflang="en"&gt;ACER approves the methodology for electricity balancing capacity&lt;/a&gt;</guid>
+    </item>
+  </channel>
+</rss>

@@ -1661,6 +1661,20 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
         ),
     ),
     ConfigVar(
+        name="EUROGAS_NEXUS_NEWS_POLL",
+        scope="OPERATOR",
+        purpose=(
+            "The scheduler's news poll (the public feeds whose terms allow storing a "
+            "headline or summary, and the REMIT messages already held); 'off' stops it."
+        ),
+        default="on",
+        example="on",
+        notes=(
+            "Each source keeps its own interval and its host's robots.txt is read first; no "
+            "source needs a key. An installation without outbound network can switch it off.",
+        ),
+    ),
+    ConfigVar(
         name="DEEPSEEK_API_KEY",
         scope="OPERATOR",
         purpose="Accepted alias of EUROGAS_NEXUS_LLM_API_KEY for the DeepSeek provider.",

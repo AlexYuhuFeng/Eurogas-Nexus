@@ -22,8 +22,16 @@ from eurogas_nexus.application.news_ingest import (
     sync_remit_items,
 )
 from eurogas_nexus.db.models import MarketEventRecord, NewsItemRecord, NewsSourcePollRecord
-from eurogas_nexus.domain.news.sources import news_source
-from tests.fixtures.news_seed import GOVUK_FEED, FakeFetcher, govuk_feed, remit, store
+from eurogas_nexus.domain.news.sources import NEWS_SOURCES, news_source, poll_refusal
+from tests.fixtures.news_seed import (
+    FEED_FIXTURES,
+    GOVUK_FEED,
+    FakeFetcher,
+    FeedsFetcher,
+    govuk_feed,
+    remit,
+    store,
+)
 
 NOW = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 GOVUK = news_source("govuk-desnz")
@@ -91,7 +99,8 @@ def test_robots_and_terms_are_respected_before_any_feed_is_read(tmp_path):
                            force=True).status == "robots_disallowed"
         # A source whose terms forbid reuse, or whose feed is not recorded, is never fetched.
         never = FakeFetcher(govuk_feed())
-        for source_id in ("eex-website", "wire-and-price-reporters", "acer-news"):
+        for source_id in ("eex-website", "wire-and-price-reporters", "ec-energy-news",
+                          "gdelt-events", "gassco-umm-site"):
             assert poll_source(session, news_source(source_id), fetch=never,
                                now=NOW).status == "refused"
         # An override address on another host is refused too.
@@ -166,12 +175,17 @@ def test_a_feed_item_on_a_held_open_outage_links_to_it_and_wakes_opportunities(t
 
 
 def test_poll_all_reads_remit_then_each_pollable_feed(tmp_path):
-    fetch = FakeFetcher(govuk_feed())
+    fetch = FeedsFetcher()
     with _session(tmp_path) as session:
         outcomes = {o.source_id: o.status for o in poll_all(session, fetch=fetch, now=NOW)}
-        assert outcomes["remit-umm"] == "ok" and outcomes["govuk-desnz"] == "ok"
+        assert outcomes["remit-umm"] == "ok"
+        polled = {s.source_id for s in NEWS_SOURCES if poll_refusal(s) == ""}
+        assert polled == {"govuk-desnz", "eu-council-press", "eia-whats-new", "acer-news"}
+        assert {outcomes[source_id] for source_id in polled} == {"ok"}
         assert outcomes["ec-energy-news"] == "refused"
-        assert {url for url, _ in fetch.calls} == {"https://www.gov.uk/robots.txt", GOVUK_FEED}
+        # Each polled host's robots.txt, then its feed, and nothing else.
+        hosts = {"www.gov.uk", "www.consilium.europa.eu", "www.eia.gov", "www.acer.europa.eu"}
+        assert set(fetch.calls) == {f"https://{h}/robots.txt" for h in hosts} | set(FEED_FIXTURES)
 
 
 def test_the_operator_script_stores_only_with_commit(tmp_path, monkeypatch, capsys):

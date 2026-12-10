@@ -32,6 +32,8 @@ os.environ.setdefault("EUROGAS_NEXUS_WARM_VIEWS", "off")
 os.environ.setdefault("EUROGAS_NEXUS_NTP_SERVER", "off")
 # The scheduler's publication watch reads public web pages; tests never touch the network.
 os.environ.setdefault("EUROGAS_NEXUS_PUBLICATION_WATCH", "off")
+# The scheduler's news poll reads public feeds; its own tests pass a fetcher.
+os.environ.setdefault("EUROGAS_NEXUS_NEWS_POLL", "off")
 
 import pytest  # noqa: E402
 

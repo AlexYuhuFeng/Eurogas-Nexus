@@ -24,6 +24,7 @@ from eurogas_nexus.application.dataops_runtime import (
     execute_claimed_runs,
     scan_scheduler,
 )
+from eurogas_nexus.application.news_ingest import poll_news_if_due
 from eurogas_nexus.application.publication_watch import watch_publications_if_due
 from eurogas_nexus.application.retention import run_retention_if_due
 from eurogas_nexus.application.scheduled_source_keys import (
@@ -880,6 +881,10 @@ def _iteration(
         execution["opportunity_evaluation"] = evaluate_opportunities_if_due(
             session_factory, execution.get("outcomes", []), now_utc=now_utc
         )
+        # NEWS-1: the registered news feeds, each on its own interval and within its terms
+        # (application/news_ingest). Before the outbox, so an item that touches the book is
+        # routed in this scan. Never raises; EUROGAS_NEXUS_NEWS_POLL=off stops it.
+        execution["news"] = poll_news_if_due(session_factory, now_utc=now_utc)
         # M4: the market event outbox (lineage, staleness, targeted re-evaluation).
         execution["market_events"] = deliver_market_events(
             session_factory, execution.get("outcomes", []), now_utc=now_utc
