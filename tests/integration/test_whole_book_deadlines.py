@@ -113,16 +113,16 @@ def test_a_day_ahead_take_stays_as_scheduled_once_its_deadline_has_passed(engine
         after = whole_book.compose(session, now=DEADLINE)
 
     # Up to the deadline tomorrow's take is a choice inside the swing; from it on it stands.
-    assert _takes(before)[TOMORROW] == (448.399, 498.221, 597.865)
+    assert _takes(before)[TOMORROW] == (398.577, 498.221, 597.865)
     assert _takes(after)[TOMORROW] == (498.221, None, 498.221)
     # The day after is still ahead of its own deadline.
-    assert _takes(after)[TOMORROW + timedelta(days=1)] == (448.399, 498.221, 597.865)
+    assert _takes(after)[TOMORROW + timedelta(days=1)] == (398.577, 498.221, 597.865)
     assert (
         f"{NAME}: nominated the day before, and the deadline for 18 Nov has passed, so that "
         "day's take stays as scheduled."
     ) in after.assumptions
     assert (
-        f"{NAME}: the take is planned between 448 and 598 MWh a day (19 Nov to 30 Nov), its swing."
+        f"{NAME}: the take is planned between 399 and 598 MWh a day (19 Nov to 30 Nov), its swing."
     ) in after.assumptions
 
 

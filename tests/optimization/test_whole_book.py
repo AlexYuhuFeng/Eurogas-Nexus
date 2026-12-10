@@ -21,6 +21,7 @@ from eurogas_nexus.optimization.whole_book import (
     Outflow,
     Restriction,
     Store,
+    TakeFloor,
     TradeLimit,
     hold_costs,
     optimise,
@@ -1766,3 +1767,193 @@ def test_a_limit_that_cannot_be_read_is_refused(limits: tuple, said: str) -> Non
 def test_a_book_with_limits_is_plain_json() -> None:
     book = _needs(limits=(TradeLimit("TTF", D1, D3, most_bought_mwh=800.0),))
     json.dumps(result_dict(optimise(book)), allow_nan=False)
+
+
+# ------------------------------------------------ a floor under a contract's takes
+
+
+def _tender(
+    asks: tuple[float, ...] = (18.2, 19.2, 22.2), days: tuple[date, ...] = (D1, D2, D3), **parts
+) -> Book:
+    """A take of 400 to 600 MWh a day at 20, scheduled at 500, against a firm sale of 500."""
+
+    return _book(
+        days=(D1, D2, D3),
+        inflows=tuple(
+            Inflow(
+                "tender",
+                "contract",
+                "NBP",
+                day,
+                maximum_mwh=600.0,
+                minimum_mwh=400.0,
+                cost_per_mwh=20.0,
+                scheduled_mwh=500.0,
+            )
+            for day in days
+        ),
+        outflows=tuple(
+            Outflow(f"sale-{day}", "sale", "NBP", day, 500.0, 500.0, value_per_mwh=25.0)
+            for day in (D1, D2, D3)
+        ),
+        markets=tuple(
+            Market("NBP", day, bid=ask - 0.2, ask=ask, max_buy_mwh=1000.0, max_sell_mwh=1000.0)
+            for day, ask in zip((D1, D2, D3), asks, strict=True)
+        ),
+        **parts,
+    )
+
+
+def _takes(plan: wb.Plan) -> list[float]:
+    return [sum(mwh for _name, mwh in day.takes) for day in plan.days]
+
+
+def test_with_no_floor_each_gas_day_takes_what_its_own_price_says() -> None:
+    assert _takes(optimise(_tender()).best) == [400.0, 400.0, 600.0]
+
+
+def test_a_floor_lets_a_take_dip_on_one_gas_day_and_be_made_up_on_another() -> None:
+    free = optimise(_tender()).best
+    result = optimise(_tender(floors=(TakeFloor("tender", D1, D3, per_day_mwh=500.0),)))
+
+    # 1,500 MWh over the three gas days: the 100 missing are taken where it costs least to
+    # take them instead of buying, the second gas day, and the first still dips.
+    assert _takes(result.best) == [400.0, 500.0, 600.0]
+    assert result.best.value == pytest.approx(free.value - 100 * (20.0 - 19.2))
+    # Every level keeps to it.
+    assert all(sum(_takes(plan)) >= 1500.0 for plan in result.plans)
+
+
+def test_a_floor_counts_what_earlier_gas_days_left_to_make_up_or_ran_ahead() -> None:
+    behind = (TakeFloor("tender", D1, D3, per_day_mwh=500.0, carried_mwh=100.0),)
+    ahead = (TakeFloor("tender", D1, D3, per_day_mwh=500.0, carried_mwh=-200.0),)
+
+    # 1,600 MWh: the second gas day is filled first, where taking costs least.
+    assert _takes(optimise(_tender(floors=behind)).best) == [400.0, 600.0, 600.0]
+    assert _takes(optimise(_tender(floors=ahead)).best) == [400.0, 400.0, 600.0]
+
+
+def test_a_floor_covers_only_its_own_gas_days() -> None:
+    floors = (TakeFloor("tender", D1, D2, per_day_mwh=550.0),)
+
+    # 1,100 MWh over the first two gas days; the third is as free as before.
+    assert _takes(optimise(_tender(floors=floors)).best) == [500.0, 600.0, 600.0]
+
+
+def test_a_floor_the_gas_days_cannot_carry_is_what_they_can_carry() -> None:
+    floors = (TakeFloor("tender", D1, D3, per_day_mwh=500.0, carried_mwh=5000.0),)
+
+    assert _takes(optimise(_tender(floors=floors)).best) == [600.0, 600.0, 600.0]
+
+
+def test_an_outage_is_made_up_on_other_gas_days_unless_it_relieves_the_floor() -> None:
+    outage = (Restriction("outage", "inflow", "tender", D3, D3, 300.0, kind="outage"),)
+    owed = TakeFloor("tender", D1, D3, per_day_mwh=500.0)
+
+    # The third gas day can carry 300 of its 500: the 200 missing are owed all the same, and
+    # with the 200 the first two would have dipped they fill both to the most.
+    result = optimise(_tender(floors=(owed,), restrictions=outage))
+    assert _takes(result.best) == [600.0, 600.0, 300.0]
+    # Under force majeure the outage's gas day owes what it can carry: 1,300 MWh in all.
+    relieved = replace(owed, outage_relieves=True)
+    result = optimise(_tender(floors=(relieved,), restrictions=outage))
+    assert _takes(result.best) == [400.0, 600.0, 300.0]
+    # What the outage costs is the plan without it, under the floor that would then hold.
+    (cost,) = result.restrictions
+    without = optimise(_tender(floors=(relieved,))).best
+    assert cost.cost == pytest.approx(without.value - result.best.value)
+
+
+def test_a_floor_asks_only_for_the_gas_days_its_inflow_is_in_the_book() -> None:
+    floors = (TakeFloor("tender", D1, D3, per_day_mwh=500.0),)
+
+    # The contract ends after the second gas day: 1,000 MWh over the two it is there.
+    assert _takes(optimise(_tender(days=(D1, D2), floors=floors)).best) == [400.0, 600.0, 0.0]
+    # A floor under an inflow that is not in the book holds nothing.
+    other = (TakeFloor("gone", D1, D3, per_day_mwh=500.0),)
+    assert _takes(optimise(_tender(floors=other)).best) == [400.0, 400.0, 600.0]
+
+
+def test_a_take_held_at_its_schedule_is_costed_inside_the_floor() -> None:
+    book = _tender(floors=(TakeFloor("tender", D1, D3, per_day_mwh=500.0),))
+
+    (cost,) = hold_costs(book, "trade", [(Hold("inflow", "tender", D1, 500.0),)])
+
+    # Held at 500 on the first gas day, the second may dip instead: 100 MWh taken at 20
+    # where buying cost 18.2, in place of 100 where it cost 19.2.
+    assert cost.cost == pytest.approx(100 * (19.2 - 18.2))
+
+
+def test_the_kernel_without_highs_keeps_the_same_floor(monkeypatch: pytest.MonkeyPatch) -> None:
+    books = [
+        _tender(floors=(TakeFloor("tender", D1, D3, per_day_mwh=500.0),)),
+        _tender(floors=(TakeFloor("tender", D1, D3, per_day_mwh=500.0, carried_mwh=100.0),)),
+        _tender(floors=(TakeFloor("tender", D1, D2, per_day_mwh=550.0),)),
+    ]
+    expected = [optimise(book) for book in books]
+    monkeypatch.setattr(wb, "_highs", lambda: None)
+    for book, with_highs in zip(books, expected, strict=True):
+        result = optimise(book)
+        assert result.solver == "bounded-circulation/1"
+        assert _takes(result.best) == _takes(with_highs.best)
+        assert result.best.value == pytest.approx(with_highs.best.value)
+
+
+@pytest.mark.parametrize(
+    ("floors", "said"),
+    [
+        ((TakeFloor("tender", D2, D1, 500.0),), "ends before it starts"),
+        ((TakeFloor("tender", D1, D3, -1.0),), "per day"),
+        ((TakeFloor("tender", D1, D3, 500.0, float("nan")),), "carried"),
+        ((TakeFloor("", D1, D3, 500.0),), "floor inflow cannot be empty"),
+        (
+            (TakeFloor("tender", D1, D2, 500.0), TakeFloor("tender", D2, D3, 500.0)),
+            "duplicate floor",
+        ),
+    ],
+)
+def test_a_floor_that_cannot_be_read_is_refused(floors: tuple, said: str) -> None:
+    with pytest.raises(ValueError, match=said):
+        optimise(_tender(floors=floors))
+
+
+def test_a_book_with_floors_is_plain_json() -> None:
+    book = _tender(floors=(TakeFloor("tender", D1, D3, per_day_mwh=500.0, carried_mwh=-50.0),))
+    json.dumps(result_dict(optimise(book)), allow_nan=False)
+
+
+@pytest.mark.parametrize("highs", [True, False])
+def test_gas_days_priced_alike_dip_from_the_last_one_back(monkeypatch, highs: bool) -> None:
+    if not highs:
+        monkeypatch.setattr(wb, "_highs", lambda: None)
+    # Buying in place of taking saves 0.8 on the first gas day and 0.4 on each of the other
+    # two; the floor leaves room for two dips of 100.
+    alike = _tender(
+        asks=(19.2, 19.6, 19.6), floors=(TakeFloor("tender", D1, D3, per_day_mwh=1300.0 / 3),)
+    )
+
+    # The first gas day dips because it pays most; of the two priced alike the later one
+    # dips: the nearer take is the first that can no longer be taken back.
+    assert _takes(optimise(alike).best) == pytest.approx([400.0, 500.0, 400.0])
+    # Lifting more works the same way: where no dip pays, the last gas day moves first.
+    more = _tender(
+        asks=(20.0, 20.0, 20.0),
+        floors=(TakeFloor("tender", D1, D3, per_day_mwh=500.0, carried_mwh=100.0),),
+    )
+    assert _takes(optimise(more).best) == pytest.approx([500.0, 500.0, 600.0])
+
+
+def test_what_a_floor_asks_and_what_its_gas_days_can_carry() -> None:
+    floor = TakeFloor("tender", D1, D3, per_day_mwh=500.0, carried_mwh=100.0)
+    relieved = replace(floor, outage_relieves=True)
+    outage = (Restriction("outage", "inflow", "tender", D3, D3, 300.0),)
+
+    assert wb.floor_owed(_tender(), floor) == (1600.0, 1800.0)
+    # An outage takes from what the gas days can carry, and from what is asked where it
+    # relieves the share.
+    assert wb.floor_owed(_tender(restrictions=outage), floor) == (1600.0, 1500.0)
+    assert wb.floor_owed(_tender(restrictions=outage), relieved) == (1400.0, 1500.0)
+    # Only the gas days the take is in the book count, and what ran ahead is never owed back.
+    assert wb.floor_owed(_tender(days=(D1, D2)), floor) == (1100.0, 1200.0)
+    assert wb.floor_owed(_tender(), replace(floor, carried_mwh=-2000.0)) == (0.0, 1800.0)
+    assert wb.floor_owed(_tender(), replace(floor, inflow_id="other")) == (0.0, 0.0)

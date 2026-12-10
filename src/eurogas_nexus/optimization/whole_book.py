@@ -31,7 +31,11 @@ constraint is answered for the whole book at once:
   on a gas day that is partly gone: no less than what has already flowed, no more than that
   and what the hours left can carry;
 - **limits**: the most the desk may still buy net, and still sell net, at a hub over a run of
-  gas days (the room its mandates leave in a delivery month). Every plan stays inside them.
+  gas days (the room its mandates leave in a delivery month). Every plan stays inside them;
+- **floors**: the least a contract's takes add up to over a run of gas days (the share of its
+  quantity the contract obliges the book to lift), so a take may dip on one gas day and be
+  made up on another. Where a move is worth the same on several gas days the later ones
+  move: the nearer take is the first that can no longer be taken back.
 
 The result is never one answer (Decision 36): it is the complete plan at each level of new
 commitment, ranked. ``held`` uses only what the book already holds; ``trade`` adds hub
@@ -40,9 +44,9 @@ nothing against a lighter one is left out. Every new commitment is an action a p
 nothing here trades, books or nominates (AGENTS rule 8).
 
 Money is in one currency, stated on the result; the caller converts before the run. Gas days
-are solved one by one, or as one time-expanded network when a store or a limit links them, as
-a linear programme in HiGHS (Decision 42); without HiGHS the bounded circulation kernel solves
-the same network, to its size limit. The run is deterministic.
+are solved one by one, or as one time-expanded network when a store, a limit or a floor
+links them, as a linear programme in HiGHS (Decision 42); without HiGHS the bounded
+circulation kernel solves the same network, to its size limit. The run is deterministic.
 """
 
 from __future__ import annotations
@@ -78,6 +82,9 @@ HOLD_TARGETS = frozenset({"buy", "sell", "inflow", "link", "injection", "withdra
 _COMMITMENT_BIAS = 1e-6
 #: A take moved off its schedule has to pay too, by less than a new commitment does.
 _SCHEDULE_BIAS = _COMMITMENT_BIAS / 2
+#: How much more a move off the schedule has to pay on the nearest gas day than on the last,
+#: under a floor (a share of the schedule bias; the whole stays below a new commitment's).
+_NEARER_FIRST = 0.8
 #: Two plans whose value differs by less than this are the same plan for ranking.
 _SAME_VALUE = 0.005
 _QUANTITY = 1e-6
@@ -291,6 +298,29 @@ class TradeLimit:
 
 
 @dataclass(frozen=True, slots=True)
+class TakeFloor:
+    """The least the takes of inflow ``inflow_id`` add up to from ``first_day`` to ``last_day``.
+
+    ``per_day_mwh`` for each of those gas days the inflow is in the book, and ``carried_mwh``
+    on top: what the gas days before the book left to make up (negative where they ran
+    ahead). How the total is spread over the gas days is the book's choice, within each gas
+    day's own least and most. With ``outage_relieves`` (force majeure) a gas day whose take a
+    restriction caps below its share owes only what the cap leaves, and no other gas day has
+    to make that up. Where the gas days cannot carry the total (a take that is no longer a
+    choice) the floor is what they can carry: it never leaves a plan unsolved. A floor whose
+    inflow is on no gas day of its span holds nothing.
+    """
+
+    inflow_id: str
+    first_day: date
+    last_day: date
+    per_day_mwh: float
+    carried_mwh: float = 0.0
+    outage_relieves: bool = False
+    label: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class Restriction:
     """A changed constraint: ``target_id`` (an inflow, outflow or link) can carry at most
     ``maximum_mwh`` a day from ``first_day`` to ``last_day`` inclusive.
@@ -325,6 +355,32 @@ class Book:
     cash_out: tuple[CashOut, ...] = ()
     bounds: tuple[Bound, ...] = ()
     limits: tuple[TradeLimit, ...] = ()
+    floors: tuple[TakeFloor, ...] = ()
+
+
+def floor_owed(book: Book, floor: TakeFloor) -> tuple[float, float]:
+    """What ``floor`` asks of the takes in ``book`` with every restriction in force, and the
+    most its gas days can carry: a plan holds the smaller of the two. ``(0, 0)`` where its
+    inflow is on none of them."""
+
+    owed, most, found = floor.carried_mwh, 0.0, False
+    for item in book.inflows:
+        if item.inflow_id != floor.inflow_id or not floor.first_day <= item.day <= floor.last_day:
+            continue
+        found = True
+        cap = min(
+            (
+                part.maximum_mwh
+                for part in book.restrictions
+                if part.target == "inflow"
+                and part.target_id == item.inflow_id
+                and part.first_day <= item.day <= part.last_day
+            ),
+            default=math.inf,
+        )
+        owed += min(floor.per_day_mwh, cap) if floor.outage_relieves else floor.per_day_mwh
+        most += min(item.maximum_mwh, cap)
+    return (max(owed, 0.0), most) if found else (0.0, 0.0)
 
 
 # --------------------------------------------------------------------------------- the result
@@ -726,12 +782,21 @@ class _Run:
         self.has_bookable = any(
             link.level == "capacity" and link.capacity_mwh > 0 for link in book.links
         ) or any(store.level == "capacity" and store.maximum_mwh > 0 for store in book.stores)
-        # A store carries gas between gas days, and a limit on hub trades counts them over
-        # several, so every day is one network; without either each gas day stands alone and
-        # is solved alone.
+        # A store carries gas between gas days, and a limit on hub trades or a floor under a
+        # contract's takes counts them over several, so every day is one network; without any
+        # each gas day stands alone and is solved alone.
         self.groups: tuple[tuple[date, ...], ...] = (
-            (book.days,) if book.stores or book.limits else tuple((day,) for day in book.days)
+            (book.days,)
+            if book.stores or book.limits or book.floors
+            else tuple((day,) for day in book.days)
         )
+        # Per inflow and gas day, the floor its take counts toward (its place in the book).
+        self.floor_at: dict[tuple[str, date], int] = {
+            (item.inflow_id, day): index
+            for index, item in enumerate(book.floors)
+            for day in book.days
+            if item.first_day <= day <= item.last_day
+        }
         # Per gas day and node, the limit its hub trades count against (its place in the book).
         self.limit_at: dict[tuple[date, str], int] = {
             (day, item.node): index
@@ -936,6 +1001,8 @@ class _Run:
         # Firm gas with no recorded penalty, per gas day and node: the most a short
         # imbalance there can stand for.
         uncovered: dict[tuple[date, str], float] = {}
+        # Per floor, what the gas days its inflow is on owe and the most they can carry.
+        floored: dict[int, tuple[float, float]] = {}
         for item in book.inflows:
             if item.day not in wanted:
                 continue
@@ -944,40 +1011,68 @@ class _Run:
             lower = min(item.minimum_mwh if item.priced else item.maximum_mwh, upper)
             arrives += lower
             hubs.add((item.day, item.node))
+            # A take under a floor comes through the floor's own node, which counts it.
+            under = self.floor_at.get((item.inflow_id, item.day))
+            origin = "source" if under is None else f"take:{under}"
+            if under is not None:
+                floor = book.floors[under]
+                share = min(floor.per_day_mwh, cap) if floor.outage_relieves else floor.per_day_mwh
+                owed_under, most_under = floored.get(under, (0.0, 0.0))
+                floored[under] = (owed_under + share, most_under + upper)
             if item.priced and item.scheduled_mwh is not None:
                 # The take up to the schedule, then the take above it: moving off the
                 # schedule either way has to pay.
                 held = min(max(item.scheduled_mwh, lower), upper)
+                bias = _SCHEDULE_BIAS
+                if under is not None:
+                    # Under a floor a move is worth the same on gas days priced alike: the
+                    # nearer one, the first that can no longer be taken back, moves last.
+                    ahead = len(book.days) - 1 - book.days.index(item.day)
+                    bias *= 1 + _NEARER_FIRST * ahead / max(len(book.days) - 1, 1)
                 arcs.append(
                     Arc(
                         _inflow_arc(item),
-                        "source",
+                        origin,
                         _hub(item.day, item.node),
                         lower,
                         held,
-                        item.cost_per_mwh - _SCHEDULE_BIAS,
+                        item.cost_per_mwh - bias,
                     )
                 )
                 if upper - held > _QUANTITY:
                     arcs.append(
                         Arc(
                             _inflow_arc(item) + _ABOVE,
-                            "source",
+                            origin,
                             _hub(item.day, item.node),
                             0.0,
                             upper - held,
-                            item.cost_per_mwh + _SCHEDULE_BIAS,
+                            item.cost_per_mwh + bias,
                         )
                     )
                 continue
             arcs.append(
                 Arc(
                     _inflow_arc(item),
-                    "source",
+                    origin,
                     _hub(item.day, item.node),
                     lower,
                     upper,
                     item.cost_per_mwh if item.priced else 0.0,
+                )
+            )
+        for under, (owed_under, most_under) in sorted(floored.items()):
+            # What the gas days in the book owe and what earlier ones left, no more than the
+            # days can carry.
+            owed = max(0.0, book.floors[under].carried_mwh + owed_under)
+            arcs.append(
+                Arc(
+                    f"floor:{under}",
+                    "source",
+                    f"take:{under}",
+                    min(owed, most_under),
+                    most_under,
+                    0.0,
                 )
             )
         for item in book.outflows:
@@ -1518,6 +1613,9 @@ def _solve(
     model.setOptionValue("output_flag", False)
     model.setOptionValue("threads", highs_threads())
     model.setOptionValue("time_limit", TIME_LIMIT_SECONDS)
+    # The biases that order plans of the same value are far below a price step; the
+    # solver's own tolerance has to be below them for the order to hold gas day by gas day.
+    model.setOptionValue("dual_feasibility_tolerance", 1e-9)
     zeros = [0.0] * len(rows)
     model.addRows(len(rows), zeros, zeros, 0, [], [], [])
     model.addCols(
@@ -1983,6 +2081,21 @@ def _validate(book: Book) -> None:
             if item.first_day <= day <= item.last_day
         ],
         "limit at a node on one gas day",
+    )
+    for item in book.floors:
+        named(item.inflow_id, "floor inflow")
+        if item.last_day < item.first_day:
+            raise ValueError(f"floor under {item.inflow_id}: ends before it starts")
+        number(item.per_day_mwh, f"floor under {item.inflow_id} per day")
+        number(item.carried_mwh, f"floor under {item.inflow_id} carried", negative=True)
+    unique(
+        [
+            (item.inflow_id, day)
+            for item in book.floors
+            for day in days
+            if item.first_day <= day <= item.last_day
+        ],
+        "floor under an inflow on one gas day",
     )
     for item in book.restrictions:
         named(item.restriction_id, "restriction id")

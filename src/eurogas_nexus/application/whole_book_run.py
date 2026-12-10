@@ -30,9 +30,17 @@ said once for the span:
   named and not planned. Stock left at the end is valued at the hub's price for the first gas
   day after the plan; with no such price the plan leaves at least today's stock in it;
 * a tender contract's daily swing (``upstream-tender`` terms: least and most a day): the
-  take is the run's choice between the two, never below the share the contract obliges the
-  firm to lift, and stays where it is scheduled unless moving it pays. Today's take stays as
-  scheduled under day-ahead nomination, and moves only for the hours still to come otherwise;
+  take is the run's choice between the two and stays where it is scheduled unless moving it
+  pays. Today's take stays as scheduled under day-ahead nomination, and moves only for the
+  hours still to come otherwise;
+* the share of its quantity a tender obliges the firm to lift over its period
+  (``offtake_obligation_pct``): held over the plan's gas days together, so a take may dip on
+  one gas day and be made up on another. What the period's earlier gas days lifted less or
+  more than the share comes from the delivery record (``contract_daily_deliveries``) and is
+  spread evenly over the rest of the period; where that record is not whole the share is
+  counted from the plan's first gas day, and said. An outage the contract excuses relieves
+  the share. No shortfall charge is recorded, so none is priced: the share is kept as far as
+  the gas days can carry it;
 * the hours left in today's gas day: a held route's flow, a terminal's send-out and a hub
   storage's moves keep the part of their schedule that has flowed (a schedule is taken as
   flat over the gas day) and move for the hours a re-nomination handed in now still
@@ -100,7 +108,7 @@ import hashlib
 import json
 import time as _time
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -119,6 +127,8 @@ from eurogas_nexus.optimization.whole_book import (
     Restriction,
     Result,
     Store,
+    TakeFloor,
+    floor_owed,
     optimise,
     result_dict,
 )
@@ -1514,13 +1524,6 @@ def _swing(
         )
         return None
     said: list[str] = []
-    obliged = terms.offtake_obligation_pct
-    if obliged is not None and terms.dcq_mwh() * obliged / 100 > low:
-        low = terms.dcq_mwh() * obliged / 100
-        said.append(
-            f"{name}: taken no lower than {obliged:g}% of its daily quantity, the share the "
-            "contract obliges the firm to lift over its period; the period total is not tracked."
-        )
     if day == today:
         left = clock.share(hub, day)
         low = scheduled - max(scheduled - low, 0.0) * left
@@ -1545,6 +1548,131 @@ def _swing(
             "a take costs."
         )
     return _Swing(low, high, tuple(said), lifting)
+
+
+def _lifted_before(session, contract_id: str, first: date, before: date) -> float | None:
+    """What a contract delivered from ``first`` to the gas day before ``before``: allocated
+    where the allocation is in, nominated where it is not. ``None`` unless every one of those
+    gas days has a quantity on record (an unknown take is never taken as the daily quantity)."""
+
+    from sqlalchemy import func
+
+    from eurogas_nexus.db.models import ContractDeliveryRecord as Delivered
+
+    quantity = func.coalesce(Delivered.allocated_mwh, Delivered.nominated_mwh)
+    days, total = (
+        session.query(func.count(quantity), func.sum(quantity))
+        .filter(Delivered.contract_id == contract_id)
+        .filter(Delivered.gas_day >= first)
+        .filter(Delivered.gas_day < before)
+        .one()
+    )
+    return float(total or 0.0) if int(days or 0) == (before - first).days else None
+
+
+def obliged_share(contract: Any) -> tuple[Any, float] | None:
+    """A tender's terms and the MWh a gas day owes of the share the contract obliges the firm
+    to lift over its period; ``None`` where it states none above its daily least."""
+
+    from eurogas_nexus.domain.contracts import kinds
+
+    if contract is None:
+        return None
+    terms = kinds.terms_of(contract.contract_kind, contract.kind_terms)
+    if not isinstance(terms, kinds.UpstreamTenderTerms) or not terms.offtake_obligation_pct:
+        return None
+    share = round(terms.dcq_mwh() * terms.offtake_obligation_pct / 100, 3)
+    return (terms, share) if share > terms.min_mwh() + _MOVED else None
+
+
+def _take_floors(
+    session,
+    swung: Mapping[str, Any],
+    inflows: Sequence[Inflow],
+    restrictions: Sequence[Restriction],
+    assumptions: _Notes,
+) -> list[TakeFloor]:
+    """The share of its quantity a contract obliges the firm to lift, held over the plan's gas
+    days together and not day by day (WB-20).
+
+    ``swung`` is each inflow whose take is a choice on some gas day, with its contract. Each
+    gas day of the contract's period owes the share of the daily quantity. What the gas days
+    of the period before the plan lifted less, or more, than that comes from the delivery
+    record (``contract_daily_deliveries``) and is spread evenly over the rest of the period:
+    the plan's gas days carry their part of it. So the plan keeps the firm on a straight line
+    to what the period obliges; leaving more for later, or catching up sooner, would be a bet
+    on prices the plan does not hold.
+    """
+
+    floors: list[TakeFloor] = []
+    for identity, contract in sorted(swung.items()):
+        found = obliged_share(contract)
+        if found is None:
+            continue
+        terms, share = found
+        days = sorted(
+            item.day
+            for item in inflows
+            if item.inflow_id == identity and terms.period_start <= item.day <= terms.period_end
+        )
+        if not days:
+            continue
+        name = str(contract.contract_name or contract.contract_id)
+        first, last = days[0], days[-1]
+        behind, carried = 0.0, 0.0
+        if first > terms.period_start:
+            lifted = _lifted_before(session, str(contract.contract_id), terms.period_start, first)
+            if lifted is None:
+                assumptions.add(
+                    f"{name}: its takes before {first:%d %b} are not all on record, so the share "
+                    "the contract obliges the firm to lift is counted from that gas day."
+                )
+            else:
+                behind = share * (first - terms.period_start).days - lifted
+                left = (terms.period_end - first).days + 1
+                carried = behind * ((last - first).days + 1) / left
+        floor = TakeFloor(
+            identity,
+            first,
+            last,
+            share,
+            round(carried, 3),
+            outage_relieves=bool(terms.field_outage_force_majeure),
+            label=name,
+        )
+        floors.append(floor)
+        whole = Book(
+            CURRENCY, tuple(days), inflows=tuple(inflows), restrictions=tuple(restrictions)
+        )
+        asked, most = floor_owed(whole, floor)
+        ran = ""
+        if abs(behind) > _MOVED:
+            ran = (
+                f" Its takes before {first:%d %b} ran {abs(behind):,.0f} MWh "
+                f"{'behind' if behind > 0 else 'ahead of'} that share"
+            )
+            if last < terms.period_end:
+                ran += (
+                    f", {'made up' if behind > 0 else 'used'} evenly over the rest of its "
+                    f"period: {abs(carried):,.0f} MWh in these gas days"
+                )
+            ran += "."
+        assumptions.add(
+            f"{name}: its takes from {first:%d %b} to {last:%d %b} add up to at least "
+            f"{min(asked, most):,.0f} MWh, which keeps the firm at the "
+            f"{terms.offtake_obligation_pct:g}% of its daily quantity the contract obliges it "
+            f"to lift over its period.{ran}"
+        )
+        if asked - most > _MOVED:
+            assumptions.add(
+                f"{name}: its most to {last:%d %b} leaves {asked - most:,.0f} MWh of that share "
+                + (
+                    "to make up later in its period."
+                    if last < terms.period_end
+                    else "not lifted by the end of its period."
+                )
+            )
+    return floors
 
 
 def _formula_price(
@@ -2042,6 +2170,8 @@ def compose(
         contracts = {str(row.contract_id): row for row in inputs.contracts}
         # Per contract, its lines in the run: (side, flow id, gas day, MWh, priced).
         contract_flows: dict[str, list[tuple[str, str, date, float, bool]]] = defaultdict(list)
+        # Each inflow whose take is a choice on some gas day, with its contract.
+        swung: dict[str, Any] = {}
         # A contract with one line in on a gas day: that line is its whole take.
         lines_in: dict[tuple[str, date], int] = defaultdict(int)
         for key in merged:
@@ -2129,6 +2259,7 @@ def compose(
                         swing = None
                     else:
                         price = cost
+                        swung[identity] = contract
                         for sentence in (said, *swing.said):
                             if sentence:
                                 assumptions.on(sentence, day)
@@ -2733,6 +2864,8 @@ def compose(
             "against what the plan still trades at prices not fixed; a hub trade that "
             "delivers gas is a line of the plan."
         )
+    with firm_wide_scope():
+        floors = _take_floors(session, swung, inflows, restrictions, assumptions)
     book = Book(
         currency=CURRENCY,
         days=tuple(days),
@@ -2745,6 +2878,7 @@ def compose(
         cash_out=tuple(settled),
         bounds=tuple(bounds),
         limits=tuple(limits),
+        floors=tuple(floors),
     )
     return Composed(
         book=book,
@@ -2922,6 +3056,19 @@ def book_event(session, *, now_utc: datetime):
         # The mandates hold the plan's hub trades: one imported, changed or run out, or a
         # deal that moves what a delivery month already carries, is a change of the book too.
         mandates = read_mandates(session, inputs, today).digest_rows(days)
+        # What a contract's earlier gas days lifted of the share it obliges the firm to lift
+        # sets what the plan's gas days still owe: a delivery nominated, allocated or
+        # corrected is a change of the book too.
+        obliged = sorted(
+            (
+                str(row.contract_id),
+                round(found[1], 3),
+                _lifted_before(session, str(row.contract_id), found[0].period_start, today),
+            )
+            for row in inputs.contracts
+            if (found := obliged_share(row)) is not None
+            and found[0].period_start < today <= found[0].period_end
+        )
         # A cut-off that passes closes what the plan may still ask for that gas day: the
         # cut-offs passed at the hubs the book has a line at are part of the digest, so the
         # capture after one passes re-plans the book.
@@ -2966,6 +3113,7 @@ def book_event(session, *, now_utc: datetime):
                     *([access] if access else []),
                     *([{"paper": paper}] if paper else []),
                     *([{"mandates": mandates}] if mandates else []),
+                    *([{"obliged": obliged}] if obliged else []),
                     *([{"passed": passed}] if passed else []),
                 ]
             ),
@@ -3475,6 +3623,7 @@ _CAPPED = {
     "right": "all the slot's rights send out",
     "hours_left": "the hours left in the gas day",
     "mandate": "all the mandates allow that month",
+    "obligation": "the share the contract obliges the firm to lift",
 }
 
 

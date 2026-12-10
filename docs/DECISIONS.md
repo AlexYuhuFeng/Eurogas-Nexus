@@ -122,6 +122,18 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   hub where a book under no mandate has lines is not held, and the book is named; with no
   mandate on record nothing is held, and the plan says so. Credit lines are not yet held
   (2026-12-10).
+- The share of its daily quantity a tender obliges the firm to lift is held over the plan's
+  gas days together, not as each gas day's least: a take may dip where that pays and be made
+  up on another gas day. The plan keeps the firm on a straight line to what the period
+  obliges: each gas day owes the share, and what the period's gas days before the plan lifted
+  less or more than it (the delivery record, allocated else nominated) is spread evenly over
+  the rest of the period. Leaving more for later, or catching up sooner, would be a bet on
+  prices the plan does not hold. A record with a gas day missing is not guessed at: the share
+  is then counted from the plan's first gas day, and said. An outage at the source relieves
+  the share where the terms excuse a field outage. No charge for a shortfall is recorded, so
+  none is priced: the share is kept as far as the gas days can carry it, and the rest is said.
+  Where a move is worth the same on several gas days the later ones move. A storage's
+  ratchets are not planned: no record holds a facility's ratchet table (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

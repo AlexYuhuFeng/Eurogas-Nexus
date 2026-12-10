@@ -25,6 +25,7 @@ from eurogas_nexus.optimization.whole_book import (
     NotSolved,
     Plan,
     Result,
+    floor_owed,
     hold_costs,
 )
 
@@ -272,7 +273,24 @@ def _by_day(composed: Any, plan: Plan, days: Iterable[date], flows: bool) -> lis
                         capped_by=_limit(kept, store.limit(day.day), None, "offered"),
                     )
                 )
-    for take in take_changes(book.inflows, plan.days):
+    # Per contract whose takes stand at the share it obliges the firm to lift: that share.
+    owed: dict[str, tuple[Any, float]] = {}
+    for floor in book.floors:
+        asked, most = floor_owed(book, floor)
+        lifted = sum(
+            mwh
+            for day in plan.days
+            if floor.first_day <= day.day <= floor.last_day
+            for inflow, mwh in day.takes
+            if inflow == floor.inflow_id
+        )
+        if most > _MOVED and lifted <= min(asked, most) + _MOVED:
+            owed[floor.inflow_id] = (floor, min(asked, most))
+    changes = take_changes(book.inflows, plan.days)
+    # The contracts with a take below its schedule: there the share stops the dips, and a
+    # take above its schedule is not the share's doing.
+    dipped = {take["inflow"] for take in changes if take["mwh"] < take["scheduled_mwh"]}
+    for take in changes:
         if take["day"] not in texts:
             continue
         day = date.fromisoformat(take["day"])
@@ -280,6 +298,15 @@ def _by_day(composed: Any, plan: Plan, days: Iterable[date], flows: bool) -> lis
         capped = _limit(take["mwh"], take["maximum_mwh"], cap, "contract_most")
         if capped is None and take["mwh"] <= take["minimum_mwh"] + _MOVED:
             capped = {"code": "contract_least", "mwh": round(take["minimum_mwh"], 3)}
+        floor, share = owed.get(take["inflow"], (None, 0.0))
+        if (
+            capped is None
+            and floor is not None
+            and floor.first_day <= day <= floor.last_day
+            and (take["mwh"] < take["scheduled_mwh"] or take["inflow"] not in dipped)
+        ):
+            # A take that dips as far as the share lets it, or one the share lifts.
+            capped = {"code": "obligation", "mwh": round(share, 3)}
         rows.append(
             _row(
                 "take",

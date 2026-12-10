@@ -995,22 +995,33 @@ def test_a_tender_take_moves_within_its_swing_when_that_pays(engine) -> None:
 
     tomorrow = TODAY + timedelta(days=1)
     # 17,000 th/d is 498.221 MWh/d. Day-ahead nomination: today's take is closed; tomorrow's
-    # is a choice from 90% of the daily quantity (the share the firm has to lift) to the most
-    # the swing allows.
+    # is a choice inside the swing. The 90% of the daily quantity the firm has to lift is
+    # held over the gas days together (WB-20), not as each day's least.
     assert _takes(composed) == {
         TODAY: (498.221, None, 498.221, False),
-        **{day: (448.399, 498.221, 597.865, True) for day in DAYS[1:]},
+        **{day: (398.577, 498.221, 597.865, True) for day in DAYS[1:]},
     }
+    (floor,) = composed.book.floors
+    assert (floor.inflow_id, floor.per_day_mwh, floor.carried_mwh) == (TENDER, 448.399, 0.0)
     # What holds on several gas days is said once, for those days.
     said = composed.assumptions
     assert (
         "Skarv West tender: nominated the day before, so today's take stays as scheduled." in said
     )
     assert (
-        "Skarv West tender: the take is planned between 448 and 598 MWh a day "
+        "Skarv West tender: the take is planned between 399 and 598 MWh a day "
         "(18 Nov to 30 Nov), its swing."
     ) in said
-    assert sum("taken no lower than 90% of its daily quantity" in text for text in said) == 1
+    # The seeded tender has no delivery record, so the share is counted from today.
+    assert (
+        "Skarv West tender: its takes before 17 Nov are not all on record, so the share the "
+        "contract obliges the firm to lift is counted from that gas day."
+    ) in said
+    assert (
+        "Skarv West tender: its takes from 17 Nov to 30 Nov add up to at least 6,278 MWh, "
+        "which keeps the firm at the 90% of its daily quantity the contract obliges it to "
+        "lift over its period."
+    ) in said
     assert (
         "Skarv West tender: its price follows the NBP day-ahead index, not published yet for "
         "18 Nov; planned at the middle of NBP's bid and ask for the gas day, with the "
@@ -1031,22 +1042,31 @@ def test_a_tender_take_moves_within_its_swing_when_that_pays(engine) -> None:
     assert line.cost_per_mwh == pytest.approx((nbp.bid + nbp.ask) / 2 + 0.0158, abs=0.002)
     # After tomorrow NBP is planned at the month's price, one figure for bid and ask.
     assert lines[DAYS[2]].cost_per_mwh == pytest.approx(hub[DAYS[2]].bid + 0.0158, abs=0.002)
-    # It costs more than NBP pays: the best plan takes the least it may and sells less.
+    # It costs more than NBP pays, most of all tomorrow: the best plan takes the contract's
+    # least tomorrow and on the last six gas days (gas days priced alike dip from the last one
+    # back), which leaves the takes at the share the firm has to lift, and sells less.
     assert kept["status"] == "recorded" and kept["notified"]
     out = run.output_snapshot
     best = next(plan for plan in out["plans"] if plan["rank"] == 1)
-    assert all(dict(day["takes"])[TENDER] == 448.399 for day in best["days"][1:])
+    dipped = (DAYS[1], *DAYS[8:])
+    assert [dict(day["takes"])[TENDER] for day in best["days"]] == [
+        398.577 if day in dipped else 498.221 for day in DAYS
+    ]
+    assert sum(dict(day["takes"])[TENDER] for day in best["days"]) == pytest.approx(
+        14 * 448.399, abs=0.01
+    )
     assert out["takes_worth"]["amount"] == pytest.approx(
-        sum((498.221 - 448.399) * (lines[day].cost_per_mwh - hub[day].bid) for day in DAYS[1:]),
+        sum((498.221 - 398.577) * (lines[day].cost_per_mwh - hub[day].bid) for day in dipped),
         abs=0.05,
     )
     assert out["idle"] is False
-    # Tomorrow's take is to nominate now; the takes of later gas days are only counted.
+    # Tomorrow's take is to nominate now; the takes of later gas days are only counted. Left
+    # out, a later gas day dips in its place, where a dip is worth less.
     assert (
-        "- Take 448 MWh under Skarv West tender, 18 Nov (498 MWh scheduled; its swing allows "
-        "448 to 598); capped by the contract's least; left out, the plan is EUR 3 worse"
+        "- Take 399 MWh under Skarv West tender, 18 Nov (498 MWh scheduled; its swing allows "
+        "399 to 598); capped by the contract's least; left out, the plan is EUR 4 worse"
     ) in body
-    assert "Takes moved off their schedule, against leaving every take as scheduled: EUR +12." in (
+    assert "Takes moved off their schedule, against leaving every take as scheduled: EUR +15." in (
         body
     )
     assert view["takes_worth"] == out["takes_worth"]
@@ -1054,12 +1074,12 @@ def test_a_tender_take_moves_within_its_swing_when_that_pays(engine) -> None:
     first, rest = view["plans"][0]["takes"]
     assert (first["inflow"], first["label"]) == (TENDER, "Skarv West tender")
     assert (first["day"], first["last_day"]) == ("2026-11-18", "2026-11-18")
-    assert (rest["day"], rest["last_day"]) == ("2026-11-19", "2026-11-30")
+    assert (rest["day"], rest["last_day"]) == ("2026-11-25", "2026-11-30")
     for row in (first, rest):
-        assert (row["mwh"], row["scheduled_mwh"]) == (448.399, 498.221)
-        assert (row["minimum_mwh"], row["maximum_mwh"]) == (448.399, 597.865)
-    assert first["amount"] == pytest.approx(49.822 * line.cost_per_mwh, abs=0.01)
-    assert rest["amount"] == pytest.approx(12 * 49.822 * lines[DAYS[2]].cost_per_mwh, abs=0.1)
+        assert (row["mwh"], row["scheduled_mwh"]) == (398.577, 498.221)
+        assert (row["minimum_mwh"], row["maximum_mwh"]) == (398.577, 597.865)
+    assert first["amount"] == pytest.approx(99.644 * line.cost_per_mwh, abs=0.01)
+    assert rest["amount"] == pytest.approx(6 * 99.644 * lines[DAYS[2]].cost_per_mwh, abs=0.1)
     # A hub trade after tomorrow says it is planned at the month's price.
     basis = {(a["where"], a["first_day"]): a["price_basis"] for a in view["plans"][0]["actions"]}
     assert basis[("NBP", "2026-11-18")] == "gas day"
