@@ -69,7 +69,51 @@ def _pick(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
     return {name: row.get(name) for name in fields}
 
 
-def _plan(plan: dict[str, Any], links: dict[str, dict[str, Any]], uncharged: set[str]) -> dict:
+def _storage(
+    plan: dict[str, Any], stores: dict[str, dict[str, Any]], scheduled: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The plan's storage moves, one row per store, gas day and side, beside the schedule.
+
+    A side is listed when the plan moves gas on it or the schedule did: a move the plan drops
+    is a step for the desk as much as one it adds. ``amount`` is the facility's fee (a cost,
+    negative).
+    """
+
+    from eurogas_nexus.application.whole_book_run import storage_moves
+
+    labels = {key: str(item.get("label") or key) for key, item in stores.items()}
+    rows = []
+    for move in storage_moves(labels, scheduled, plan.get("days") or []):
+        store = stores.get(move["store"]) or {}
+        for kind, fee in (("withdraw", "withdrawal"), ("inject", "injection")):
+            mwh = move[f"{fee}_mwh"]
+            was = move[f"scheduled_{fee}_mwh"]
+            if mwh <= 0 and was <= 0:
+                continue
+            price = float(store.get(f"{fee}_cost_per_mwh") or 0.0)
+            rows.append(
+                {
+                    "store": move["store"],
+                    "label": move["label"],
+                    "kind": kind,
+                    "day": move["day"],
+                    "mwh": mwh,
+                    "scheduled_mwh": was,
+                    "fee_per_mwh": price,
+                    "amount": -round(mwh * price, 2),
+                    "stock_mwh": move["stock_mwh"],
+                }
+            )
+    return rows
+
+
+def _plan(
+    plan: dict[str, Any],
+    links: dict[str, dict[str, Any]],
+    uncharged: set[str],
+    stores: dict[str, dict[str, Any]],
+    scheduled: list[dict[str, Any]],
+) -> dict:
     flows = [
         {
             "route": link,
@@ -95,6 +139,7 @@ def _plan(plan: dict[str, Any], links: dict[str, dict[str, Any]], uncharged: set
         "shortfalls": [_pick(item, _SHORTFALL_FIELDS) for item in plan.get("shortfalls") or []],
         "unplaced": [_pick(item, _UNPLACED_FIELDS) for item in plan.get("unplaced") or []],
         "flows": flows,
+        "storage": _storage(plan, stores, scheduled),
     }
 
 
@@ -121,6 +166,10 @@ def plan_view(session, *, now: datetime | None = None) -> dict[str, Any]:
     for link in (given.get("book") or {}).get("links") or []:
         links.setdefault(str(link.get("link_id")), link)
     uncharged = {str(item) for item in given.get("flow_charge_not_held") or []}
+    stores = {
+        str(item.get("store_id")): item for item in (given.get("book") or {}).get("stores") or []
+    }
+    scheduled = list(given.get("storage_scheduled") or [])
     sources = out.get("restriction_sources") or {}
     created = run.created_at_utc
     if created is not None and created.tzinfo is None:
@@ -154,7 +203,9 @@ def plan_view(session, *, now: datetime | None = None) -> dict[str, Any]:
             "simulated": bool(out.get("simulated")),
             "currency": out.get("currency"),
             "days": list(out.get("days") or []),
-            "plans": [_plan(plan, links, uncharged) for plan in out.get("plans") or []],
+            "plans": [
+                _plan(plan, links, uncharged, stores, scheduled) for plan in out.get("plans") or []
+            ],
             "restrictions": restrictions,
             "not_priced": len(out.get("not_priced") or []),
             "assumptions": list(given.get("assumptions") or []),

@@ -27,6 +27,7 @@ from eurogas_nexus.db.models import (
     NotificationOutboxRecord,
     OptimizationRunRecord,
     RemitUmmRecord,
+    StorageInventoryObservationRecord,
     ValuationSnapshotRecord,
 )
 from eurogas_nexus.optimization.whole_book import optimise
@@ -378,6 +379,165 @@ def test_a_firm_delivery_and_a_pipeline_supply_of_a_book_enter_the_run(engine) -
     booked = [a for a in best.actions if a.kind == "book_capacity"]
     assert [(a.where, a.mwh_per_day) for a in booked] == [("capacity:ZTP>TTF", 18000.0)]
     assert {plan.key for plan in result.plans} == {"trade_and_book", "trade", "book", "held"}
+
+
+STORE = "storage:demo-storage-cegh"
+
+
+def _schedule_line(session, suffix: str, direction: str, kind: str, label: str, mwh: float):
+    session.add(
+        GasDayScheduleLineRecord(
+            line_id=f"test-{suffix}",
+            gas_day=TODAY,
+            hub="CEGH",
+            book_id="demo-nl-ttf",
+            direction=direction,
+            kind=kind,
+            label=label,
+            quantity_mwh=mwh,
+            source_system="test",
+            source_reference="test",
+            simulated=True,
+            updated_at_utc=NOW,
+        )
+    )
+    session.commit()
+
+
+def test_held_storage_with_a_stock_level_is_a_choice_of_the_run(engine) -> None:
+    with Session(engine) as session:
+        composed = whole_book.compose(session, now=NOW)
+        result = optimise(composed.book)
+
+    (store,) = composed.book.stores
+    assert (store.store_id, store.node, store.label) == (STORE, "CEGH", "CEGH storage")
+    assert (store.opening_mwh, store.minimum_mwh, store.maximum_mwh) == (62000.0, 0.0, 100000.0)
+    assert (store.injection_limit_mwh, store.withdrawal_limit_mwh) == (1000.0, 1200.0)
+    assert (store.injection_efficiency, store.withdrawal_efficiency) == (0.995, 0.995)
+    # The register states its fees in GBP: the run plans them in EUR at the gas day's rate.
+    assert store.injection_cost_per_mwh == pytest.approx(0.40 * 1.1723, rel=1e-3)
+    # Stock left at the end is worth the hub's price for the first gas day after the plan.
+    after = [m for m in composed.book.markets if m.node == "CEGH"]
+    assert len(after) == 2 and store.closing_value_per_mwh > max(m.bid for m in after)
+    assert store.closing_minimum_mwh == 0.0
+    assert (
+        "CEGH storage: stock left at the end of the plan is valued at the CEGH month price "
+        "for 19 Nov, the middle of bid and ask."
+    ) in composed.assumptions
+    # The stock is worth more than CEGH pays on either gas day: every plan leaves it alone.
+    for plan in result.plans:
+        assert all(day.stock == ((STORE, 62000.0),) for day in plan.days)
+        assert all(not day.withdrawals and not day.injections for day in plan.days)
+    # The schedule's injection at TTF is at a hub with no held facility: a fixed line.
+    assert any(
+        text.startswith("NL storage: a scheduled storage move at TTF") for text in composed.left_out
+    )
+    assert composed.storage_scheduled == []
+
+
+def test_a_delivery_at_the_storage_hub_is_met_from_stock_or_bought(engine) -> None:
+    from eurogas_nexus.application import whole_book_view
+
+    with Session(engine) as session:
+        _schedule_line(session, "cegh-offtake", "out", "customer_offtake", "Vienna offtake", 800.0)
+        composed = whole_book.compose(session, now=NOW)
+        result = optimise(composed.book)
+        kept = whole_book.rerun(session, trigger="book.changed book:gas-days", now=NOW)
+        session.commit()
+        (told,) = _told(session)
+        view = whole_book_view.plan_view(session, now=NOW)["plan"]
+
+    plans = {plan.key: plan for plan in result.plans}
+    # With nothing new, the delivery is met from the stock: 800 MWh at the hub takes
+    # 800 / 0.995 out of it, and costs the fee and the stock's worth.
+    held = plans["held"]
+    assert held.days[0].withdrawals == ((STORE, 800.0),)
+    assert held.days[0].stock == ((STORE, pytest.approx(62000 - 800 / 0.995, abs=1e-3)),)
+    assert not any(item.label == "Vienna offtake" for item in held.shortfalls)
+    assert held.money.storage == pytest.approx(800 * 0.40 * 1.1723, rel=1e-3)
+    # Buying at CEGH is cheaper than drawing stock worth the month's price: the best plan
+    # buys and leaves the stock where it was.
+    best = result.best
+    assert best.key == "trade" and best.days[0].withdrawals == ()
+    assert ("buy", "CEGH", 800.0) in [(a.kind, a.where, a.mwh_per_day) for a in best.actions]
+    assert kept["status"] == "recorded" and "Buy 800 MWh at CEGH, 17 Nov" in told.body
+    # The screen's read lists the withdrawal as a step of the plan that takes it.
+    options = {item["key"]: item for item in view["plans"]}
+    assert options["trade"]["storage"] == []
+    (move,) = options["held"]["storage"]
+    assert (move["kind"], move["label"], move["day"]) == ("withdraw", "CEGH storage", "2026-11-17")
+    assert (move["mwh"], move["scheduled_mwh"]) == (800.0, 0.0)
+    assert move["fee_per_mwh"] == pytest.approx(0.469, abs=1e-3)
+    assert move["amount"] == pytest.approx(-800 * 0.469, abs=0.5)
+
+
+def test_a_scheduled_move_at_the_facility_hub_is_the_plan_the_run_replaces(engine) -> None:
+    with Session(engine) as session:
+        _schedule_line(
+            session, "cegh-withdrawal", "in", "storage_withdrawal", "CEGH withdrawal", 500.0
+        )
+        composed = whole_book.compose(session, now=NOW)
+        result = optimise(composed.book)
+        kept = whole_book.rerun(session, trigger="book.changed book:gas-days", now=NOW)
+        session.commit()
+        (told,) = _told(session)
+        run = whole_book.latest(session)
+
+    assert composed.storage_scheduled == [
+        {
+            "store": STORE,
+            "label": "CEGH storage",
+            "day": "2026-11-17",
+            "injection_mwh": 0.0,
+            "withdrawal_mwh": 500.0,
+        }
+    ]
+    # The scheduled withdrawal is not gas that arrives whatever is decided: the run sets the
+    # facility's moves itself, and with nowhere better for the gas it draws none.
+    assert not any("cegh-withdrawal" in item.inflow_id for item in composed.book.inflows)
+    assert result.best.days[0].withdrawals == ()
+    assert "demo-nl-ttf" in composed.books
+    assert kept["status"] == "recorded" and run.output_snapshot["idle"] is False
+    assert "- No withdrawal from CEGH storage, 17 Nov (500 MWh scheduled)" in told.body
+    assert run.input_snapshot["storage_scheduled"] == composed.storage_scheduled
+
+
+def test_storage_with_no_stock_level_is_named_and_not_planned(engine) -> None:
+    with Session(engine) as session:
+        session.query(StorageInventoryObservationRecord).delete()
+        session.commit()
+        composed = whole_book.compose(session, now=NOW)
+
+    assert composed.book.stores == ()
+    assert "CEGH storage: held, but no stock level is recorded; not planned" in composed.left_out
+    assert not any(item.node == "CEGH" for item in composed.book.markets)
+
+
+def test_with_no_price_after_the_plan_the_stock_is_kept(engine, monkeypatch) -> None:
+    quote = whole_book._Money.quote
+    after = TODAY + timedelta(days=2)
+
+    def no_price_after(self, hub, day, side):
+        return (None, None, "gas day") if day == after else quote(self, hub, day, side)
+
+    monkeypatch.setattr(whole_book._Money, "quote", no_price_after)
+    with Session(engine) as session:
+        _schedule_line(session, "cegh-offtake", "out", "customer_offtake", "Vienna offtake", 800.0)
+        composed = whole_book.compose(session, now=NOW)
+        result = optimise(composed.book)
+
+    (store,) = composed.book.stores
+    assert (store.closing_value_per_mwh, store.closing_minimum_mwh) == (None, 62000.0)
+    assert (
+        "CEGH storage: no CEGH price is held for 19 Nov, so the plan leaves at least today's "
+        "stock in it."
+    ) in composed.assumptions
+    # With nothing new the delivery cannot be met from a stock that has to be left as it is.
+    held = next(plan for plan in result.plans if plan.key == "held")
+    assert [
+        (item.label, item.mwh_per_day) for item in held.shortfalls if "Vienna" in item.label
+    ] == [("Vienna offtake", 800.0)]
+    assert "closing stock CEGH storage" in result.not_priced
 
 
 def test_an_empty_book_keeps_nothing(tmp_path, monkeypatch) -> None:

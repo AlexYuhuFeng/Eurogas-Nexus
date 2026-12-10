@@ -26,6 +26,10 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   line of the gas days) re-plans the whole book for today and tomorrow, once per batch of changes,
   with no model call. A new plan is kept and the trader told once; nothing is traded or booked
   (2026-12-10).
+- Storage the firm holds is a choice of every whole-book plan, not a new commitment: the run sets
+  its injections and withdrawals from the recorded stock level. Stock left at the end is worth the
+  hub's price for the first gas day after the plan; with no such price the stock is left as it is.
+  A facility with no stock level recorded is named and not planned (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

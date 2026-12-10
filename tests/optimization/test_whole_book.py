@@ -529,6 +529,10 @@ def test_the_run_is_deterministic_and_its_result_is_plain_json() -> None:
             "opening stock outside",
         ),
         (
+            {"stores": (Store("s", "TTF", 1.0, 4.0, 1.0, 1.0, withdrawal_efficiency=0.0),)},
+            "must be above 0 and at most 1",
+        ),
+        (
             {"restrictions": (Restriction("r", "link", "nowhere", D1, D1, 0.0),)},
             "no link nowhere",
         ),
@@ -542,6 +546,84 @@ def test_invalid_input_is_refused(change: dict, message: str) -> None:
     parts = {"currency": "EUR", "days": (D1,)} | change
     with pytest.raises(ValueError, match=message):
         optimise(Book(**parts))
+
+
+def test_a_store_loses_gas_on_the_way_in_and_on_the_way_out() -> None:
+    store = Store(
+        "cavern",
+        "TTF",
+        opening_mwh=100.0,
+        maximum_mwh=1000.0,
+        injection_limit_mwh=300.0,
+        withdrawal_limit_mwh=190.0,
+        injection_cost_per_mwh=0.5,
+        withdrawal_cost_per_mwh=0.25,
+        closing_minimum_mwh=100.0,
+        injection_efficiency=0.9,
+        withdrawal_efficiency=0.95,
+    )
+    result = optimise(
+        _book(
+            days=(D1, D2),
+            inflows=(Inflow("supply", "contract", "TTF", D1, 500.0, cost_per_mwh=20.0),),
+            markets=(
+                Market("TTF", D1, bid=21.0, ask=21.2, max_buy_mwh=0.0, max_sell_mwh=1000.0),
+                Market("TTF", D2, bid=26.0, ask=26.2, max_buy_mwh=0.0, max_sell_mwh=1000.0),
+            ),
+            stores=(store,),
+        )
+    )
+
+    plan = _plans(result)["trade"]
+    # 190 MWh at the hub on the dearer day takes 200 MWh out of the stock, which takes
+    # 222.222 MWh injected the day before: both are measured at the hub, as nominated.
+    injected = round(200 / 0.9, 6)
+    assert plan.days[0].injections == (("cavern", injected),)
+    assert plan.days[0].stock == (("cavern", 300.0),)
+    assert plan.days[1].withdrawals == (("cavern", 190.0),)
+    assert plan.days[1].stock == (("cavern", 100.0),)
+    assert plan.days[0].sells == (("TTF", round(500 - 200 / 0.9, 6)),)
+    assert plan.days[1].sells == (("TTF", 190.0),)
+    assert plan.money.storage == round(200 / 0.9 * 0.5 + 190 * 0.25, 2)
+    assert plan.value == round((500 - 200 / 0.9) * 21 + 190 * 26 - 500 * 20 - plan.money.storage, 2)
+
+
+def test_a_cycle_that_loses_more_than_the_spread_pays_is_not_planned() -> None:
+    store = Store(
+        "cavern",
+        "TTF",
+        opening_mwh=100.0,
+        maximum_mwh=1000.0,
+        injection_limit_mwh=300.0,
+        withdrawal_limit_mwh=300.0,
+        closing_minimum_mwh=100.0,
+        injection_efficiency=0.8,
+        withdrawal_efficiency=0.8,
+    )
+    result = optimise(
+        _book(
+            days=(D1, D2),
+            inflows=(Inflow("supply", "contract", "TTF", D1, 500.0, cost_per_mwh=20.0),),
+            markets=(
+                Market("TTF", D1, bid=21.0, ask=21.2, max_buy_mwh=0.0, max_sell_mwh=1000.0),
+                Market("TTF", D2, bid=26.0, ask=26.2, max_buy_mwh=0.0, max_sell_mwh=1000.0),
+            ),
+            stores=(store,),
+        )
+    )
+
+    plan = _plans(result)["trade"]
+    # 26 x 0.64 is below 21: selling on the first day beats the cycle.
+    assert plan.days[0].injections == ()
+    assert plan.days[1].withdrawals == ()
+    assert plan.days[0].sells == (("TTF", 500.0),)
+
+
+def test_a_store_that_loses_gas_needs_the_lp_solver(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = Store("cavern", "TTF", 10.0, 100.0, 10.0, 10.0, injection_efficiency=0.99)
+    monkeypatch.setattr(wb, "_highs", lambda: None)
+    with pytest.raises(ValueError, match="needs the HiGHS solver"):
+        optimise(_book(stores=(store,)))
 
 
 def test_a_store_whose_bounds_cannot_be_met_is_refused() -> None:

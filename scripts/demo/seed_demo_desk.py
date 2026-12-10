@@ -1584,8 +1584,51 @@ def seed_demo_storage_and_assumptions(session, now: datetime) -> dict[str, int]:
                 )
             )
         counts["assumption_set"] = 1
+    counts["storage_stock"] = seed_demo_storage_stock(session, now)
     session.flush()
     return counts
+
+
+#: The stock the demo desk holds in its CEGH storage at the start of the seeded gas day (MWh).
+DEMO_STORAGE_STOCK_MWH = 62_000.0
+
+
+def seed_demo_storage_stock(session, now: datetime) -> int:
+    """The demo storage's stock level for today's gas day; idempotent (one per gas day).
+
+    A level recorded by a tester for the gas day (any id) is kept: only a gas day with no
+    level at all gets the simulated one.
+    """
+
+    from eurogas_nexus.db.models import StorageInventoryObservationRecord
+    from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_for_date
+
+    today = date.fromisoformat(gas_day_label(now))
+    start = gas_day_start_for_date(today)
+    held = (
+        session.query(StorageInventoryObservationRecord)
+        .filter(
+            StorageInventoryObservationRecord.facility_id == DEMO_STORAGE_ID,
+            StorageInventoryObservationRecord.period_start_utc >= start,
+        )
+        .first()
+    )
+    if held is not None:
+        return 0
+    session.add(
+        StorageInventoryObservationRecord(
+            observation_id=f"{DEMO_STORAGE_ID}-stock-{today:%Y%m%d}",
+            facility_id=DEMO_STORAGE_ID,
+            inventory_mwh=DEMO_STORAGE_STOCK_MWH,
+            observed_at_utc=min(start, now),
+            period_start_utc=start,
+            source_system=SOURCE,
+            source_reference="demo:storage stock (fictional)",
+            research_only=False,
+            human_review_required=False,
+        )
+    )
+    return 1
 
 
 #: The demo gas day (Today → My gas day): what the schedule holds each day at the demo hubs.

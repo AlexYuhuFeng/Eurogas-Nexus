@@ -17,11 +17,17 @@ as single days) into one run of ``optimization/whole_book.py`` and keeps the res
 * routes on capacity the firm holds (``route_candidates`` with booked capacity) at what
   flowing costs a holder, and daily capacity that would have to be booked between the book's
   hubs at the public tariff (``application/route_tariff_cost``);
+* storage the firm holds (``storage_facility_masters``) with its recorded stock level
+  (``storage_inventory_observations``): the run sets its injections and withdrawals itself,
+  within the facility's limits, fees and losses. A facility with no stock level recorded is
+  named and not planned. Stock left at the end is valued at the hub's price for the first gas
+  day after the plan; with no such price the plan leaves at least today's stock in it;
 * outages (REMIT) at a contract's source, at a pipeline supply and at a point of a route,
   each as a restriction.
 
 A scheduled import and export that pair up on a held route are the plan the run replaces: they
-are left out of the fixed lines and the run sets the route's flow itself.
+are left out of the fixed lines and the run sets the route's flow itself. So are the scheduled
+injections and withdrawals at a hub where exactly one planned facility stands.
 
 Money is in EUR. A line whose price is not known in EUR (an index price, a prompt trade, a
 scheduled offtake) is taken as scheduled and named, never priced (AGENTS rule 19).
@@ -59,6 +65,7 @@ from eurogas_nexus.optimization.whole_book import (
     Plan,
     Restriction,
     Result,
+    Store,
     optimise,
     result_dict,
 )
@@ -106,6 +113,10 @@ _OUTFLOW_KIND = {
     "export": "obligation",
 }
 _PAIRED = 1.0  # MWh: an import and an export this close are one scheduled route flow
+#: Schedule lines that are a move in or out of storage: the store's side of the move.
+_STORE_MOVES = {"storage_injection": "injection_mwh", "storage_withdrawal": "withdrawal_mwh"}
+#: The currency the storage register states its fees in (its columns are named so).
+_STORE_FEE_CURRENCY = "GBP"
 
 
 def _aware(value: datetime | None) -> datetime:
@@ -142,6 +153,9 @@ class Composed:
     market_basis: dict[str, str] = field(default_factory=dict)
     #: Held routes (link ids) with no flow charge held for every point.
     flow_charge_not_held: tuple[str, ...] = ()
+    #: Scheduled storage moves the run sets itself:
+    #: ``{"store", "label", "day", "injection_mwh", "withdrawal_mwh"}``.
+    storage_scheduled: list[dict[str, Any]] = field(default_factory=list)
     reader: Any = None
 
     @property
@@ -339,6 +353,103 @@ def _outage_source(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _held_stores(
+    session,
+    money: _Money,
+    days: list[date],
+    moment: datetime,
+    today: date,
+    assumptions: _Notes,
+    left_out: _Notes,
+) -> list[Store]:
+    """Storage the firm holds with a stock level recorded, as the run plans it.
+
+    A facility the run cannot plan from what is held (no stock level, a level outside its
+    limits, a fee with no rate to convert it) is named in ``left_out`` and not filled in.
+    """
+
+    from eurogas_nexus.db.models import StorageFacilityMasterRecord
+    from eurogas_nexus.db.repositories.storage_nomination import latest_storage_inventory
+    from eurogas_nexus.domain.market.gas_day import gas_day_label
+
+    stores: list[Store] = []
+    after = days[-1] + timedelta(days=1)
+    for row in (
+        session.query(StorageFacilityMasterRecord)
+        .filter(StorageFacilityMasterRecord.active.is_(True))
+        .order_by(StorageFacilityMasterRecord.facility_id)
+    ):
+        if _aware(row.valid_from_utc) > moment:
+            continue
+        if row.valid_to_utc is not None and _aware(row.valid_to_utc) < moment:
+            continue
+        name = row.name or row.facility_id
+        hub = str(row.market_hub or "").upper()
+        level = latest_storage_inventory(session, row.facility_id, asof_utc=moment)
+        if not hub or level is None:
+            left_out.add(f"{name}: held, but no stock level is recorded; not planned")
+            continue
+        low, high = float(row.minimum_inventory_mwh), float(row.maximum_inventory_mwh)
+        stock = float(level.inventory_mwh)
+        if not low <= stock <= high:
+            left_out.add(
+                f"{name}: the recorded stock level is outside the facility's limits; not planned"
+            )
+            continue
+        kept_in, kept_out = float(row.injection_efficiency), float(row.withdrawal_efficiency)
+        if not (0.0 < kept_in <= 1.0 and 0.0 < kept_out <= 1.0):
+            left_out.add(f"{name}: its recorded efficiency is not usable; not planned")
+            continue
+        fees = (float(row.injection_cost_gbp_mwh), float(row.withdrawal_cost_gbp_mwh))
+        rate = money.rate(_STORE_FEE_CURRENCY, days[0])
+        if rate is None and any(fees):
+            left_out.add(
+                f"{name}: its fees are recorded in {_STORE_FEE_CURRENCY} and no "
+                f"{_STORE_FEE_CURRENCY}/{CURRENCY} rate is held; not planned"
+            )
+            continue
+        recorded = date.fromisoformat(gas_day_label(_aware(level.period_start_utc)))
+        if recorded < today:
+            assumptions.add(
+                f"{name}: the stock level is the one recorded for {recorded:%d %b}; "
+                "moves since then are not counted."
+            )
+        bid, _depth, bid_basis = money.quote(hub, after, "bid")
+        ask, _depth, ask_basis = money.quote(hub, after, "ask")
+        if bid is None or ask is None:
+            closing_value, closing_minimum = None, stock
+            assumptions.add(
+                f"{name}: no {hub} price is held for {after:%d %b}, so the plan leaves at "
+                "least today's stock in it."
+            )
+        else:
+            closing_value, closing_minimum = round((bid + ask) / 2, 6), low
+            basis = "month" if "month" in (bid_basis, ask_basis) else "gas day"
+            assumptions.add(
+                f"{name}: stock left at the end of the plan is valued at the {hub} {basis} "
+                f"price for {after:%d %b}, the middle of bid and ask."
+            )
+        stores.append(
+            Store(
+                store_id=f"storage:{row.facility_id}",
+                node=hub,
+                opening_mwh=stock,
+                maximum_mwh=high,
+                injection_limit_mwh=float(row.maximum_injection_mwh),
+                withdrawal_limit_mwh=float(row.maximum_withdrawal_mwh),
+                minimum_mwh=low,
+                injection_cost_per_mwh=round(fees[0] * (rate or 0.0), 6),
+                withdrawal_cost_per_mwh=round(fees[1] * (rate or 0.0), 6),
+                closing_minimum_mwh=closing_minimum,
+                closing_value_per_mwh=closing_value,
+                label=name,
+                injection_efficiency=kept_in,
+                withdrawal_efficiency=kept_out,
+            )
+        )
+    return stores
+
+
 def compose(
     session,
     *,
@@ -387,6 +498,12 @@ def compose(
         legs = _leg_prices(inputs)
         outages = active_outages(session, caller, moment, days)
         held_routes = held_capacity(session, [])
+        stores = _held_stores(session, money, days, moment, today, assumptions, left_out)
+        # A hub with exactly one planned facility: the scheduled moves there are its plan.
+        store_at: dict[str, Store | None] = {}
+        for store in stores:
+            store_at[store.node] = None if store.node in store_at else store
+        scheduled: dict[tuple[str, date], dict[str, Any]] = {}
 
         # ---- the gas days' lines: one fixed inflow or outflow per line and day
         merged: dict[tuple[date, str, str, str], dict[str, Any]] = {}
@@ -443,6 +560,30 @@ def compose(
             if (day, ref, hub, direction) in dropped:
                 continue
             line = entry["line"]
+            if line.kind in _STORE_MOVES:
+                store = store_at.get(hub)
+                if store is not None:
+                    # The run sets this facility's moves itself; the schedule is kept to
+                    # show beside them.
+                    if line.book_id:
+                        books.add(line.book_id)
+                    move = scheduled.setdefault(
+                        (store.store_id, day),
+                        {
+                            "store": store.store_id,
+                            "label": store.label,
+                            "day": day.isoformat(),
+                            "injection_mwh": 0.0,
+                            "withdrawal_mwh": 0.0,
+                        },
+                    )
+                    side = _STORE_MOVES[line.kind]
+                    move[side] = round(move[side] + entry["mwh"], 3)
+                    continue
+                left_out.add(
+                    f"{line.label or ref}: a scheduled storage move at {hub}, where no "
+                    "planned storage facility stands alone; kept as scheduled"
+                )
             if line.kind in _ROUTE_KINDS:
                 left_out.add(
                     f"{line.label}: a scheduled {line.kind} with no matching flow on a held "
@@ -639,11 +780,18 @@ def compose(
         for day in days:
             received = sum(item.maximum_mwh for item in inflows if item.day == day)
             delivered = sum(item.maximum_mwh for item in outflows if item.day == day)
-            volume[day] = round(max(received, delivered), 3)
+            stored = sum(
+                max(item.injection_limit_mwh, item.withdrawal_limit_mwh) for item in stores
+            )
+            volume[day] = round(max(received, delivered) + stored, 3)
+        if not (inflows or outflows):
+            # Storage alone is not a book to re-plan: with no line, nothing is planned.
+            stores, scheduled = [], {}
         hubs = (
             sorted(
                 {item.node for item in inflows}
                 | {item.node for item in outflows}
+                | {item.node for item in stores}
                 | {route[end] for route in held_routes for end in ("from_hub", "to_hub")}
             )
             if inflows or outflows
@@ -665,7 +813,8 @@ def compose(
                 if bid_depth is None or ask_depth is None:
                     assumptions.add(
                         "Where a quote holds no depth, a hub trade is planned up to the book's "
-                        "own volume that gas day."
+                        "own volume that gas day"
+                        + (" and what its storage can move." if stores else ".")
                     )
                 if "month" in (bid_basis, ask_basis):
                     assumptions.add(
@@ -805,9 +954,7 @@ def compose(
                     "offered up to the book's own volume that gas day; what the operator still "
                     "has on offer is not read."
                 )
-    left_out.add(
-        "Storage the book holds: only its scheduled injections and withdrawals are planned."
-    )
+    left_out.add("Storage at an LNG terminal (when a cargo is sent out) is not planned.")
     left_out.add(
         "A contract's daily flexibility and the cost of ending a contract are not planned."
     )
@@ -819,6 +966,7 @@ def compose(
         outflows=tuple(outflows),
         markets=tuple(markets),
         links=tuple(route_links),
+        stores=tuple(stores),
         restrictions=tuple(restrictions),
     )
     return Composed(
@@ -831,6 +979,7 @@ def compose(
         restriction_sources=sources,
         market_basis=basis,
         flow_charge_not_held=tuple(uncharged),
+        storage_scheduled=[scheduled[key] for key in sorted(scheduled)],
         reader=reader,
     )
 
@@ -957,6 +1106,65 @@ def book_event(session, *, now_utc: datetime):
 # ------------------------------------------------------------------------- the run, kept
 
 
+def _part(item: Any, name: str) -> Any:
+    return item[name] if isinstance(item, Mapping) else getattr(item, name)
+
+
+def storage_moves(
+    labels: Mapping[str, str], scheduled: Iterable[Mapping[str, Any]], days: Iterable[Any]
+) -> list[dict[str, Any]]:
+    """A plan's storage moves by store and gas day, beside what was scheduled.
+
+    Args:
+        labels: Each planned store's name, by store id.
+        scheduled: The scheduled moves the run replaced (``Composed.storage_scheduled``).
+        days: The plan's day plans (as the engine returns them or as stored).
+
+    Returns:
+        One row per store and gas day with a planned or a scheduled move.
+    """
+
+    was = {(str(item["store"]), str(item["day"])): item for item in scheduled}
+    rows: list[dict[str, Any]] = []
+    for day in days:
+        text = str(_part(day, "day"))
+        injected = {str(k): float(v) for k, v in _part(day, "injections")}
+        withdrawn = {str(k): float(v) for k, v in _part(day, "withdrawals")}
+        stock = {str(k): float(v) for k, v in _part(day, "stock")}
+        for store in sorted(labels):
+            before = was.get((store, text)) or {}
+            row = {
+                "store": store,
+                "label": labels[store] or store,
+                "day": text,
+                "injection_mwh": round(injected.get(store, 0.0), 3),
+                "withdrawal_mwh": round(withdrawn.get(store, 0.0), 3),
+                "stock_mwh": round(stock.get(store, 0.0), 3),
+                "scheduled_injection_mwh": float(before.get("injection_mwh") or 0.0),
+                "scheduled_withdrawal_mwh": float(before.get("withdrawal_mwh") or 0.0),
+            }
+            if any(
+                row[name] > 0
+                for name in (
+                    "injection_mwh",
+                    "withdrawal_mwh",
+                    "scheduled_injection_mwh",
+                    "scheduled_withdrawal_mwh",
+                )
+            ):
+                rows.append(row)
+    return rows
+
+
+def _moved(row: Mapping[str, Any]) -> bool:
+    """Whether a storage row's plan differs from its schedule."""
+
+    return (
+        abs(row["injection_mwh"] - row["scheduled_injection_mwh"]) > 0.5
+        or abs(row["withdrawal_mwh"] - row["scheduled_withdrawal_mwh"]) > 0.5
+    )
+
+
 def plan_digest(result: Result) -> str:
     """What the best plan asks of a person and what holds it back (no price, no value)."""
 
@@ -964,6 +1172,12 @@ def plan_digest(result: Result) -> str:
     return _digest(
         {
             "plan": best.key,
+            "storage": [
+                [day.day.isoformat(), store, round(mwh, 0), side]
+                for day in best.days
+                for side, moves in (("in", day.injections), ("out", day.withdrawals))
+                for store, mwh in moves
+            ],
             "actions": [
                 [
                     a.kind,
@@ -988,9 +1202,17 @@ def plan_digest(result: Result) -> str:
     )
 
 
-def _idle(result: Result) -> bool:
+def _store_rows(composed: Composed, plan: Plan) -> list[dict[str, Any]]:
+    labels = {item.store_id: item.label or item.store_id for item in composed.book.stores}
+    return storage_moves(labels, composed.storage_scheduled, plan.days)
+
+
+def _idle(composed: Composed, result: Result) -> bool:
     best = result.best
-    return not (best.actions or best.shortfalls or best.unplaced or result.restrictions)
+    if best.actions or best.shortfalls or best.unplaced or result.restrictions:
+        return False
+    # A storage move that differs from the schedule is a step for the desk too.
+    return not any(_moved(row) for row in _store_rows(composed, best))
 
 
 def _held_plan(result: Result) -> Plan | None:
@@ -1046,7 +1268,31 @@ def message(composed: Composed, result: Result, *, simulated: bool) -> tuple[str
         )
     if len(best.actions) > 12:
         lines.append(f"- and {len(best.actions) - 12} more steps")
-    if not best.actions:
+    moves = [row for row in _store_rows(composed, best) if _moved(row)]
+    for row in moves[:6]:
+        day = date.fromisoformat(row["day"])
+        for verb, none, link, mwh, was in (
+            (
+                "Withdraw",
+                "No withdrawal",
+                "from",
+                row["withdrawal_mwh"],
+                row["scheduled_withdrawal_mwh"],
+            ),
+            (
+                "Inject",
+                "No injection",
+                "into",
+                row["injection_mwh"],
+                row["scheduled_injection_mwh"],
+            ),
+        ):
+            if abs(mwh - was) <= 0.5:
+                continue
+            said = f"{was:,.0f} MWh scheduled" if was > 0 else "none scheduled"
+            start = f"{verb} {mwh:,.0f} MWh" if mwh > 0 else none
+            lines.append(f"- {start} {link} {row['label']}, {day:%d %b} ({said})")
+    if not best.actions and not moves:
         lines.append("- No new step: what the book holds covers it.")
     names = {item.link_id: item.label or item.link_id for item in composed.book.links}
     flowed = sorted({link for day in best.days for link, _mwh in day.flows})
@@ -1159,7 +1405,7 @@ def rerun(
     runs = _runs(session)
     last = runs[0] if runs else None
     last_out = (last.output_snapshot or {}) if last is not None else {}
-    idle = _idle(result)
+    idle = _idle(composed, result)
     if idle and (last is None or last_out.get("idle")):
         return {"status": "as_planned", "timing": timing}
     same = last is not None and last_out.get("digest") == digest
@@ -1221,6 +1467,7 @@ def rerun(
             "replaced": composed.replaced,
             "market_basis": composed.market_basis,
             "flow_charge_not_held": list(composed.flow_charge_not_held),
+            "storage_scheduled": composed.storage_scheduled,
             "book": book_dict(composed.book),
         },
         output_snapshot=result_dict(result)

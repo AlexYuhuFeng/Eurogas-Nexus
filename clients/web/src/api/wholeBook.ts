@@ -44,6 +44,19 @@ export interface WholeBookFlowDTO {
   flow_charge_held: boolean;
 }
 
+/** One side of a store's plan on a gas day, beside what the schedule held for it. */
+export interface WholeBookStorageMoveDTO {
+  store: string;
+  label: string;
+  kind: "withdraw" | "inject";
+  day: string;
+  mwh: number;
+  scheduled_mwh: number;
+  fee_per_mwh: number;
+  amount: number;
+  stock_mwh: number;
+}
+
 export interface WholeBookOptionDTO {
   key: WholeBookPlanKey;
   rank: number;
@@ -56,6 +69,7 @@ export interface WholeBookOptionDTO {
   shortfalls: WholeBookShortfallDTO[];
   unplaced: WholeBookUnplacedDTO[];
   flows: WholeBookFlowDTO[];
+  storage: WholeBookStorageMoveDTO[];
 }
 
 export interface WholeBookRestrictionDTO {

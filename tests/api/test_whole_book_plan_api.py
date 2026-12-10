@@ -124,7 +124,8 @@ def test_the_plan_in_force_is_read_as_stored(tmp_path, monkeypatch):
     assert haldor["costed"] and haldor["cost"] == stored["restrictions"][0]["cost"]
     assert plan["not_priced"] == len(stored["not_priced"]) > 0
     assert any("flow charge" in text for text in plan["assumptions"])
-    assert any("Storage the book holds" in text for text in plan["left_out"])
+    assert any("Storage at an LNG terminal" in text for text in plan["left_out"])
+    assert all(item["storage"] == [] for item in plan["plans"])
     assert "PENALTY_NOT_RECORDED" in body.json()["meta"]["warnings"]
 
     # A viewer reads it too (portfolio.read); an administrator has no book access.

@@ -35,7 +35,7 @@ network, to its size limit. The run is deterministic.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any, Literal
@@ -150,8 +150,11 @@ class Link:
 
 @dataclass(frozen=True, slots=True)
 class Store:
-    """Storage the book holds at ``node`` over the whole horizon (energy-conserving).
+    """Storage the book holds at ``node`` over the whole horizon.
 
+    Injection and withdrawal are measured at the hub, as nominated: of each MWh injected
+    ``injection_efficiency`` reaches the stock, and a MWh withdrawn takes
+    ``1 / withdrawal_efficiency`` out of it. The limits and the costs are per MWh at the hub.
     ``closing_value_per_mwh`` is what a MWh left at the end of the horizon is worth; ``None``
     leaves the closing stock out of the money (it is still reported).
     """
@@ -168,6 +171,8 @@ class Store:
     closing_minimum_mwh: float = 0.0
     closing_value_per_mwh: float | None = None
     label: str = ""
+    injection_efficiency: float = 1.0
+    withdrawal_efficiency: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -484,6 +489,16 @@ class _Run:
             (book.days,) if book.stores else tuple((day,) for day in book.days)
         )
         self.must_serve = _must_serve_price(book)
+        # The share of an injection or of gas leaving the stock that is lost on the way.
+        self.losses: dict[str, float] = {}
+        for store in book.stores:
+            for day in book.days:
+                if store.injection_efficiency < 1.0:
+                    self.losses[f"inject:{day}:{store.store_id}"] = 1.0 - store.injection_efficiency
+                if store.withdrawal_efficiency < 1.0:
+                    self.losses[f"withdraw:{day}:{store.store_id}"] = (
+                        1.0 - store.withdrawal_efficiency
+                    )
         self.solver = ""
         self.solves = 0
         self._solved: dict[tuple[int, frozenset[str], str | None], dict[str, float]] = {}
@@ -544,7 +559,7 @@ class _Run:
         # A restriction outside these gas days cannot change them: reuse the solve.
         key = (index, levers, skip if self._touches(skip, days) else None)
         if key not in self._solved:
-            flows, self.solver = _solve(self._arcs(days, levers, key[2]))
+            flows, self.solver = _solve(self._arcs(days, levers, key[2]), self.losses)
             self.solves += 1
             self._solved[key] = flows
         return self._solved[key]
@@ -686,18 +701,21 @@ class _Run:
                             before,
                             0.0,
                             store.injection_limit_mwh,
-                            store.injection_cost_per_mwh,
+                            store.injection_cost_per_mwh + _COMMITMENT_BIAS,
                         )
                     )
                 if store.withdrawal_limit_mwh > 0:
+                    # The arc carries what leaves the stock; the limit and the cost are
+                    # stated per MWh arriving at the hub.
+                    kept = store.withdrawal_efficiency
                     arcs.append(
                         Arc(
                             f"withdraw:{day}:{store.store_id}",
                             before,
                             _hub(day, store.node),
                             0.0,
-                            store.withdrawal_limit_mwh,
-                            store.withdrawal_cost_per_mwh,
+                            store.withdrawal_limit_mwh / kept,
+                            (store.withdrawal_cost_per_mwh + _COMMITMENT_BIAS) * kept,
                         )
                     )
                 arcs.append(
@@ -823,7 +841,7 @@ class _Run:
         for store in sorted(book.stores, key=lambda x: x.store_id):
             for day in book.days:
                 injected = flow(f"inject:{day}:{store.store_id}")
-                withdrawn = flow(f"withdraw:{day}:{store.store_id}")
+                withdrawn = flow(f"withdraw:{day}:{store.store_id}") * store.withdrawal_efficiency
                 if injected:
                     plans[day].injections.append((store.store_id, _quantity(injected)))
                 if withdrawn:
@@ -912,14 +930,23 @@ def _highs() -> Any | None:
     return highspy
 
 
-def _solve(arcs: list[Arc]) -> tuple[dict[str, float], str]:
-    """The cheapest flow over ``arcs`` that keeps every node in balance, and the solver."""
+def _solve(
+    arcs: list[Arc], losses: Mapping[str, float] | None = None
+) -> tuple[dict[str, float], str]:
+    """The cheapest flow over ``arcs`` that keeps every node in balance, and the solver.
+
+    ``losses`` names, per arc id, the share of its flow that does not reach the arc's target
+    (a store's injection or withdrawal loss): that share leaves the network.
+    """
 
     arcs = sorted(arcs, key=lambda arc: arc.arc_id)
     if not arcs:
         return {}, LP_SOLVER
+    lost = {arc.arc_id: losses[arc.arc_id] for arc in arcs if losses and arc.arc_id in losses}
     highspy = _highs()
     if highspy is None:
+        if lost:
+            raise ValueError("a store that loses gas on the way needs the HiGHS solver")
         nodes = {node for arc in arcs for node in (arc.source, arc.target)}
         if len(arcs) > MAX_ARCS or len(nodes) > MAX_NODES:
             raise ValueError(
@@ -943,7 +970,12 @@ def _solve(arcs: list[Arc]) -> tuple[dict[str, float], str]:
         indices.extend(
             (rows.setdefault(arc.source, len(rows)), rows.setdefault(arc.target, len(rows)))
         )
-        values.extend((-1.0, 1.0))
+        share = lost.get(arc.arc_id, 0.0)
+        values.extend((-1.0, 1.0 - share))
+        if share:
+            # What is lost leaves the network, so the whole stays in balance.
+            indices.append(rows.setdefault("sink", len(rows)))
+            values.append(share)
     model = highspy.Highs()
     model.setOptionValue("output_flag", False)
     model.setOptionValue("threads", highs_threads())
@@ -1207,6 +1239,12 @@ def _validate(book: Book) -> None:
             (store.closing_minimum_mwh, "closing minimum"),
         ):
             number(value, f"store {store.store_id} {name}")
+        for value, name in (
+            (store.injection_efficiency, "injection efficiency"),
+            (store.withdrawal_efficiency, "withdrawal efficiency"),
+        ):
+            if not (math.isfinite(value) and 0.0 < value <= 1.0):
+                raise ValueError(f"store {store.store_id} {name} must be above 0 and at most 1")
         if store.closing_value_per_mwh is not None:
             number(
                 store.closing_value_per_mwh, f"store {store.store_id} closing value", negative=True

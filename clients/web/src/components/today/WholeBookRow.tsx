@@ -20,6 +20,8 @@ import {
   signedMoney,
   splitPlans,
   stepKey,
+  storageStepKey,
+  storageSteps,
   triggerKey,
 } from "@/app/model/wholeBookModel";
 import { formatGasDay } from "@/app/time/timeFormat";
@@ -39,7 +41,8 @@ export interface WholeBookRowProps {
 const TOPICS = ["prices", "outages", "cargoes", "book", "capacity", "tariffs"] as const;
 
 function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; currency: string; t: Translate; language: string }) {
-  if (best.actions.length === 0) return <p className="recon-text">{t("wholebook.no_step")}</p>;
+  const moves = storageSteps(best.storage ?? []);
+  if (best.actions.length === 0 && moves.length === 0) return <p className="recon-text">{t("wholebook.no_step")}</p>;
   return (
     <div className="recon-scroll">
       <table className="recon-table" data-whole-book="steps">
@@ -63,6 +66,22 @@ function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; curr
               <td className="recon-num">{quantityText(step.mwh_per_day, step.first_day, step.last_day)}</td>
               <td className="recon-num">{priceText(step.price_per_mwh)}</td>
               <td className="recon-num">{signedMoney(step.amount, currency)}</td>
+            </tr>
+          ))}
+          {moves.map((move) => (
+            <tr key={`${move.kind}|${move.store}|${move.day}`} data-step={move.kind}>
+              <th scope="row" className="recon-cell-name">
+                {t(storageStepKey(move))} <span className="recon-meta muted">{move.label}</span>
+              </th>
+              <td>{formatGasDay(move.day, language)}</td>
+              <td className="recon-num">
+                {quantityText(move.mwh, move.day, move.day)}{" "}
+                <span className="recon-meta muted">
+                  {move.scheduled_mwh > 0 ? t("wholebook.scheduled", { mwh: Math.round(move.scheduled_mwh).toLocaleString("en-GB") }) : t("wholebook.scheduled_none")}
+                </span>
+              </td>
+              <td className="recon-num">{priceText(move.fee_per_mwh)}</td>
+              <td className="recon-num">{signedMoney(move.amount, currency)}</td>
             </tr>
           ))}
         </tbody>

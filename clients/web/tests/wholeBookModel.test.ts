@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { WholeBookFlowDTO, WholeBookOptionDTO } from "../src/api/wholeBook.ts";
+import type { WholeBookFlowDTO, WholeBookOptionDTO, WholeBookStorageMoveDTO } from "../src/api/wholeBook.ts";
 import {
   daySpan,
   flowsByRoute,
@@ -13,11 +13,13 @@ import {
   signedMoney,
   splitPlans,
   stepKey,
+  storageStepKey,
+  storageSteps,
   triggerKey,
 } from "../src/app/model/wholeBookModel.ts";
 
 function option(key: WholeBookOptionDTO["key"], rank: number, short = 0): WholeBookOptionDTO {
-  return { key, rank, value: 0, value_vs_best: 0, short_mwh: short, unpenalised_short_mwh: short, unplaced_mwh: 0, actions: [], shortfalls: [], unplaced: [], flows: [] };
+  return { key, rank, value: 0, value_vs_best: 0, short_mwh: short, unpenalised_short_mwh: short, unplaced_mwh: 0, actions: [], shortfalls: [], unplaced: [], flows: [], storage: [] };
 }
 
 test("a trigger, a plan and a step are said through their own keys", () => {
@@ -67,4 +69,18 @@ test("the best plan is rank one and firm gas still short is a watch", () => {
   assert.equal(planTone({ plans, restrictions: [{ restriction_id: "outage:x", label: "x", kind: "outage", costed: true, cost: 1, short_mwh: 0, source: "REMIT", message_id: "x", version: 1 }] }), "info");
   assert.equal(planTone({ plans: [option("held", 1, 453)], restrictions: [] }), "watch");
   assert.equal(splitPlans({ plans: [] }).best, null);
+});
+
+test("a storage move is a step only where the plan sets it other than scheduled", () => {
+  const move = (kind: WholeBookStorageMoveDTO["kind"], mwh: number, scheduled: number): WholeBookStorageMoveDTO => ({
+    store: "storage:cegh", label: "CEGH storage", kind, day: "2026-11-17", mwh, scheduled_mwh: scheduled, fee_per_mwh: 0.469, amount: -mwh * 0.469, stock_mwh: 61000,
+  });
+  const moves = [move("withdraw", 800, 0), move("inject", 0, 510), move("withdraw", 300, 300.2)];
+  const steps = storageSteps(moves);
+  // A withdrawal as scheduled is no step; a scheduled injection the plan drops is one.
+  assert.deepEqual(steps.map((item) => [item.kind, item.mwh]), [["withdraw", 800], ["inject", 0]]);
+  assert.equal(storageStepKey(steps[0]), "wholebook.step.withdraw");
+  assert.equal(storageStepKey(steps[1]), "wholebook.step.no_inject");
+  assert.equal(storageStepKey(move("inject", 120, 0)), "wholebook.step.inject");
+  assert.equal(storageStepKey(move("withdraw", 0, 40)), "wholebook.step.no_withdraw");
 });
