@@ -91,7 +91,8 @@ python scripts/ops/ingest_remit_entsog.py --days 7 --commit --json  # what the s
 What it does not carry: no Norwegian (Gassco) or production message, and only the TSOs that
 publish to ENTSOG (live: OGE, NaTran, GRTgaz/NaTran Deutschland, terranets bw, Fluxys,
 Thyssengas, Elering among the unavailability messages; GTS, National Gas and Energinet none).
-Production and Norwegian outages still need the file import.
+Norwegian messages come from Gassco's feed (below); other production outages still need the
+file import.
 
 First run (16 Nov 2026, `--days 90 --commit`): 93 versions read in one page; 38 unavailability
 versions in the window, 2 messages held back (latest version not published), 35 versions of 28
@@ -231,6 +232,41 @@ their points. Not aliased, for want of evidence: the transmission messages whose
 reference does not carry (Värska, NaTran SPNS2U, Thyssengas Emden, OGE Speicher Gronau-Epe):
 "Epe" names several storage points, and no record ties those messages to one of them.
 
+## Gassco UMM (scheduled)
+
+Gassco publishes the messages of Norwegian fields, processing plants and export pipelines on
+umm.gassco.no. The site asks every visitor to accept its terms before any page, but the web
+feed ACER requires of an inside-information platform is read without that step or a
+password: `https://umm.gassco.no/atom.xml` (Atom; read 2026-12-10, when it held no entry).
+
+```bash
+python scripts/ops/ingest_remit_web_feed.py --platform GASSCO_UMM                  # dry run
+python scripts/ops/ingest_remit_web_feed.py --platform GASSCO_UMM --commit --json  # scheduler
+python scripts/ops/ingest_remit_web_feed.py --platform GASSCO_UMM --file feed.xml  # a saved copy
+```
+
+- Format: ACER's web feed format, one `REMITUrgentMarketMessages` document per entry
+  (`ingestion/acer_umm_feed.py`); elements are read by name whatever the namespace prefix.
+  Gassco pads a short identifier with underscores (`2026-259___________________006`): the
+  message is `2026-259`, the version 6. Times carry their offset (`+0100`).
+- Mapped to ACER field names and read by the importer's normaliser, stored once per version
+  under system `GASSCO_UMM`. Asset type from ACER's type of event (field and plant messages
+  are `production`, pipeline messages `transmission`). Capacity stays in MSm3/d and fills
+  `capacity_impact_mcm_d`; no calorific value is assumed.
+- The feed lists recent publications only, and an empty feed is a normal, successful run. A
+  message published before the first poll is not in it: import those once from the site's
+  export if the desk wants them.
+- The entry layout was built from ACER's published format, because the live feed held no
+  entry when it was read. If an entry carries no message the reader recognises, what was
+  read is kept and the run fails with `umm_feed_entries_unread`, so the layout is looked at
+  rather than assumed. A page answered in the feed's place fails `umm_feed_not_a_feed`.
+- Scheduler: source `src-gassco-umm`, every 15 minutes, on by default (no key). robots.txt is
+  honoured (the host has none).
+- Reuse and credit: the site's terms state nothing on reuse (read 2026-12-10); the desk
+  confirmed reuse of the published messages with Gassco directly, recorded in
+  `domain/observations/remit_platforms.py`. Every stored message carries
+  `GASSCO_UMM:terms-confirmed-by-operator:feed:<UTC>` and outage rows return "Source: Gassco".
+
 ## Import
 
 Export the messages from the platform your desk follows (EEX Transparency, GIE IIP, Gassco
@@ -265,8 +301,9 @@ record does not refuse the page. A unit with no daily figure is not refused: it 
 published and reported as `unconverted:<reason>` (above).
 
 Storage and LNG messages from GIE IIP and transmission messages that TSOs publish on ENTSOG
-arrive through the scheduled collectors above; use the import for production and Norwegian
-messages (Gassco, EEX Transparency, PRISMA) until a collector for those platforms exists.
+and Norwegian messages from Gassco's feed arrive through the scheduled collectors above; use
+the import for other production messages (EEX Transparency, PRISMA) until a collector for
+those platforms exists.
 
 ## Where it shows
 

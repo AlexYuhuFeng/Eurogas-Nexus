@@ -111,8 +111,8 @@ NEWS_SOURCES: tuple[NewsSource, ...] = (
         poll_minutes=5,
         reuse="permitted",
         store="summary",
-        licence="Per platform (ENTSOG TP Terms of Use Art. 5; GIE IIP; others need written "
-        "confirmation at import)",
+        licence="Per platform (ENTSOG TP Terms of Use Art. 5; GIE IIP; Gassco UMM confirmed by "
+        "the desk with Gassco; others need written confirmation at import)",
         terms_quote="Held under the REMIT row of docs/legal/DATA_SOURCE_TERMS.md: the import "
         "records the platform and refuses a platform without published reuse terms unless "
         "the firm confirmed them",
@@ -122,7 +122,8 @@ NEWS_SOURCES: tuple[NewsSource, ...] = (
         "message's source reference",
         feed_confirmed=True,
         notes="No outbound read: items are made from the stored messages (latest version per "
-        "message). The most reliable gas news: an operator's own statement of unavailability.",
+        "message), which the scheduled collectors bring in (GIE IIP, ENTSOG, Gassco's web "
+        "feed). The most reliable gas news: an operator's own statement of unavailability.",
     ),
     NewsSource(
         source_id="ec-energy-news",
@@ -362,30 +363,6 @@ EXCLUDED_SOURCES: tuple[NewsSource, ...] = (
         "in data.gdeltproject.org/gdeltv2/lastupdate.txt. Which events are worth a "
         "trader's time (codes, places, how many reports) has to be set against live files, "
         "which the build environment could not open, so it is not read until that is done.",
-    ),
-    NewsSource(
-        source_id="gassco-umm-site",
-        publisher="Gassco AS",
-        title="Gassco UMM website (umm.gassco.no)",
-        kind="atom",
-        feed_url=None,
-        home_url="https://umm.gassco.no/",
-        language="en",
-        poll_minutes=0,
-        reuse="unknown",
-        store="title_only",
-        licence="Gassco UMM terms and conditions",
-        terms_quote="The site shows every visitor its terms with Accept and Decline before any "
-        'content; they say the information "must not be used as legal and factual basis for '
-        'any decision" and state nothing on reuse',
-        terms_url="https://umm.gassco.no/disclaimer",
-        terms_read_on="2026-12-10",
-        attribution="Source: Gassco",
-        notes="Gassco's publication principles say its messages are also an Atom web feed in "
-        "ACER's format, but give no address, and the site was not entered (accepting its "
-        "terms is the firm's act). Gassco's messages reach the product as REMIT messages "
-        "the desk imports once Gassco has confirmed reuse in writing "
-        "(domain/observations/remit_platforms, GASSCO_UMM).",
     ),
     NewsSource(
         source_id="national-regulators-unread",

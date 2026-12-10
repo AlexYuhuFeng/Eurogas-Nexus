@@ -4676,6 +4676,8 @@
   "setup.item.src-remit-umm.purpose": "内幕信息平台发布的计划与非计划停运，显示在交易台和地图上。",
   "setup.item.src-entsog-umm.name": "ENTSOG 紧急市场消息",
   "setup.item.src-entsog-umm.purpose": "TSO 向 ENTSOG 发布的输气停运。",
+  "setup.item.src-gassco-umm.name": "Gassco 紧急市场消息",
+  "setup.item.src-gassco-umm.purpose": "挪威气田、处理厂和出口管道的停运。",
   "setup.item.src-entsoe.name": "ENTSO-E 透明度平台",
   "setup.item.src-entsoe.purpose": "日前电价、负荷与分燃料发电：燃气发电需求与火花价差。",
   "setup.item.src-elexon.name": "Elexon（英国电力）",

@@ -100,7 +100,7 @@ def test_robots_and_terms_are_respected_before_any_feed_is_read(tmp_path):
         # A source whose terms forbid reuse, or whose feed is not recorded, is never fetched.
         never = FakeFetcher(govuk_feed())
         for source_id in ("eex-website", "wire-and-price-reporters", "ec-energy-news",
-                          "gdelt-events", "gassco-umm-site"):
+                          "gdelt-events"):
             assert poll_source(session, news_source(source_id), fetch=never,
                                now=NOW).status == "refused"
         # An override address on another host is refused too.

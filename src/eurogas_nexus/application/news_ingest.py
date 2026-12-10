@@ -360,8 +360,15 @@ def remit_text(row) -> tuple[str, str]:
 
 
 def _url_in(reference: str | None) -> str | None:
+    """The link stored in a message's source reference, else its platform's own page."""
+
     match = re.search(r"https://[^\s\]\)\"']+", reference or "")
-    return match.group(0) if match else None
+    if match:
+        return match.group(0)
+    from eurogas_nexus.domain.observations.remit_platforms import REMIT_PLATFORMS
+
+    platform = REMIT_PLATFORMS.get(str(reference or "").split(":", 1)[0])
+    return (platform.url or None) if platform is not None else None
 
 
 def sync_remit_items(

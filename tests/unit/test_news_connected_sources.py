@@ -63,9 +63,8 @@ def test_each_new_source_is_on_its_publishers_host_with_its_terms_and_a_valid_id
         assert source.reuse == "permitted" and source.terms_quote and source.attribution
     for source in (*NEWS_SOURCES, *EXCLUDED_SOURCES):
         assert source.entry_ref in ENTRY_REFS, source.source_id
-    # Terms that permit are not enough: GDELT has no reader and Gassco no stated reuse terms.
+    # Terms that permit are not enough: GDELT has no reader yet.
     assert "reuse is unknown" in poll_refusal(news_source("gdelt-events"))
-    assert "reuse is unknown" in poll_refusal(news_source("gassco-umm-site"))
     rows = {row["source_id"]: row for row in registry_rows()}
     assert rows["eu-council-press"]["categories"] == list(COUNCIL.categories)
     assert rows["eia-whats-new"]["keywords"] == list(EIA.keywords)

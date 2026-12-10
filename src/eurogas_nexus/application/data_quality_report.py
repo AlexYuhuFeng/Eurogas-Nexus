@@ -141,11 +141,17 @@ SPECS: tuple[DatasetSpec, ...] = (
                 received="ingested_at_utc", check_coverage=False),
     DatasetSpec("Outages (REMIT UMM)", "REMIT", "remit_umm_messages", "published_at_utc",
                 ("message_id", "version"), ("unavailable_capacity",), 0, "src-remit-umm",
-                where="source_system <> 'ENTSOG_UMM'", received="ingested_at_utc"),
-    # Transmission UMMs from ENTSOG share the table; each collector has its own freshness.
+                where="source_system NOT IN ('ENTSOG_UMM', 'GASSCO_UMM')",
+                received="ingested_at_utc"),
+    # Transmission UMMs from ENTSOG and Norwegian UMMs from Gassco share the table; each
+    # collector has its own freshness.
     DatasetSpec("Outages (ENTSOG UMM)", "ENTSOG_UMM", "remit_umm_messages",
                 "published_at_utc", ("message_id", "version"), ("unavailable_capacity",), 0,
                 "src-entsog-umm", where="source_system = 'ENTSOG_UMM'",
+                received="ingested_at_utc"),
+    DatasetSpec("Outages (Gassco UMM)", "GASSCO_UMM", "remit_umm_messages",
+                "published_at_utc", ("message_id", "version"), ("unavailable_capacity",), 0,
+                "src-gassco-umm", where="source_system = 'GASSCO_UMM'",
                 received="ingested_at_utc"),
 )
 
