@@ -92,6 +92,12 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   is not planned. A step still shows the hub's quote; the fee is its own part of the plan's
   money. A hub with no fee held is traded at its quote and named; no fee is estimated
   (2026-12-10).
+- A cargo still to berth is costed in the whole-book plan where a cargo contract names it: the
+  contract's price on the energy it is paid on (unloaded for DES, loaded for FOB) and the
+  terminal's regas charge, so a what-if on the cargo counts the cost saved. The cost changes
+  no choice of the plan. The contract's own daily line is the cargo's gas and is not counted
+  beside its send-out. A cargo with no contract, no readable price or a berth behind it is
+  named and not costed; an FOB voyage's own costs are not counted (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

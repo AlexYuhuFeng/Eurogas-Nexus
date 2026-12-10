@@ -49,7 +49,15 @@ said once for the span:
   at the terminal (``lng_capacity_offers``) can be booked, at their price, in the plans that
   book capacity. An outage at the terminal caps its send-out. Gas the terminal cannot house
   or send out is left with no place there, and said so. A slot with no terms recorded is
-  named and its send-out stays as the cargo plan has it.
+  named and its send-out stays as the cargo plan has it;
+* what a cargo still to berth costs, where a cargo contract (a Confirmation Notice) names
+  it: the contract's price by its own formula on the energy it is paid on (unloaded for a DES
+  cargo, loaded for an FOB cargo) and the terminal's regas charge for the cargo, per MWh the
+  cargo sends out. It is the same whenever the gas is sent out and changes no choice; it is
+  there so that a what-if on the cargo counts the cost saved beside the gas lost. The
+  contract's own daily line is the same gas as the cargo's send-out and is left out. A cargo
+  no contract names, a price that cannot be read and a cargo that has berthed are named and
+  not costed.
 
 A scheduled import and export that pair up on a held route are the plan the run replaces: they
 are left out of the fixed lines and the run sets the route's flow itself. So are the scheduled
@@ -511,6 +519,145 @@ class _TradeFees:
             )
 
 
+class _CargoCosts:
+    """What a cargo still to berth costs, per MWh it sends out.
+
+    The price of the cargo contract that names it (a Confirmation Notice, by its own formula),
+    on the energy the price is paid on: what is unloaded for a DES cargo (the send-out and the
+    terminal's gas in kind), what was loaded for an FOB cargo (boil-off as well). To it comes
+    the terminal's regas charge for the cargo, where the firm's terms or a reviewed tariff
+    hold one. A cargo with no contract naming it, a price that cannot be read or a berth
+    before the plan's first gas day is not costed and is named; nothing is estimated.
+    """
+
+    def __init__(self, session, caller, money: _Money, contracts, days, today, moment) -> None:
+        from eurogas_nexus.domain.contracts import kinds
+
+        self._session, self._caller, self._money = session, caller, money
+        self._days, self._today, self._moment = days, today, moment
+        #: Cargo id -> the cargo contract that names it.
+        self.contracts: dict[str, Any] = {}
+        for row in contracts:
+            if row.contract_kind != kinds.LNG_CARGO:
+                continue
+            cargo_id = (row.kind_terms or {}).get("lng_cargo_id")
+            if cargo_id:
+                self.contracts.setdefault(str(cargo_id), row)
+        self._found: dict[str, tuple[float | None, str]] = {}
+        self._plans: dict[str, Any] = {}
+        self._costed: list[str] = []
+        self._estimated: list[tuple[str, date]] = []
+        self._missing: dict[str, list[str]] = defaultdict(list)
+
+    def plan(self, cargo_id: str):
+        """The cargo's send-out plan and the slot it uses; ``None`` when it cannot be read."""
+
+        from eurogas_nexus.application.lng_in_transit import CargoPlanError, send_out_plan
+
+        if cargo_id not in self._plans:
+            try:
+                self._plans[cargo_id] = send_out_plan(self._session, cargo_id, now=self._moment)
+            except CargoPlanError:
+                self._plans[cargo_id] = None
+        return self._plans[cargo_id]
+
+    def sends_out(self, cargo_id: str) -> bool:
+        """Whether the cargo's send-out is planned at a slot: its gas is then that send-out."""
+
+        found = self.plan(cargo_id)
+        return found is not None and found[1] is not None and bool(found[0].send_out)
+
+    def _regas(self, terminal: str, berth: date, unloaded: float) -> tuple[float | None, str]:
+        """The terminal's regas charge for the cargo in EUR, or why none is counted."""
+
+        from eurogas_nexus.application.lng_cargo_economics import known_terminals
+        from eurogas_nexus.application.lng_in_transit import _normal
+        from eurogas_nexus.application.lng_terminal_tariff_register import price_terminal
+
+        wanted = _normal(terminal)
+        found = next(
+            (
+                item
+                for item in known_terminals(self._session)
+                if wanted in {_normal(item.name), _normal(item.terminal_id)}
+            ),
+            None,
+        )
+        if found is None:
+            return None, "no regas charge is held for the terminal"
+        charge = price_terminal(
+            self._session, found.terminal_id, arrival_month=f"{berth:%Y-%m}", cargo_mwh=unloaded
+        )
+        if charge.charge is None or charge.indicative:
+            return None, "no regas charge is held for the terminal"
+        rate = self._money.rate(str(charge.currency), berth)
+        if rate is None:
+            return None, f"no {charge.currency}/{CURRENCY} rate is held for its regas charge"
+        return float(charge.charge) * rate, ""
+
+    def _read(self, cargo_id: str, terminal: str, label: str) -> tuple[float | None, str]:
+        from eurogas_nexus.domain.contracts import kinds
+
+        contract = self.contracts.get(cargo_id)
+        if contract is None:
+            return None, "no purchase contract names the cargo"
+        found = self.plan(cargo_id)
+        if found is None or not found[0].send_out or found[0].delivered_mwh <= 0:
+            return None, "the cargo plan cannot be read"
+        plan = found[0]
+        berth = min(date.fromisoformat(day) for day, _mwh in plan.send_out)
+        if berth < self._days[0]:
+            return None, "the cargo has berthed and its cost is owed whatever the plan does"
+        name = str(contract.contract_name or contract.contract_id)
+        price, said = _formula_price(
+            self._session, self._caller, self._money, contract, berth, self._today
+        )
+        if price is None:
+            return None, f"the price of {name} cannot be read ({said})"
+        if "not published" in said:
+            self._estimated.append((said, berth))
+        terms = kinds.terms_of(contract.contract_kind, contract.kind_terms)
+        fob = getattr(terms, "delivery_term", "DES") == "FOB"
+        unloaded = plan.delivered_mwh + plan.gas_in_kind_mwh
+        paid = unloaded + (plan.boil_off_mwh if fob else 0.0)
+        regas, why = self._regas(terminal, berth, unloaded)
+        cost = (price * paid + (regas or 0.0)) / plan.delivered_mwh
+        self._costed.append(
+            f"{label}: the cargo's cost is in the plan's money at {CURRENCY} {cost:,.2f} a MWh "
+            f"sent out: the price of {name} on the {paid:,.0f} MWh "
+            f"{'loaded' if fob else 'unloaded'}"
+            + (
+                f" and the terminal's regas charge of {CURRENCY} {regas:,.0f}"
+                if regas is not None
+                else f"; {why}, so none is counted"
+            )
+            + ("; the voyage's own costs are not counted." if fob else ".")
+        )
+        return cost, ""
+
+    def cost(self, cargo_id: str, terminal: str, label: str) -> float | None:
+        """EUR per MWh sent out, or ``None`` where the cargo is not costed (and named)."""
+
+        if cargo_id not in self._found:
+            self._found[cargo_id] = self._read(cargo_id, terminal, label)
+            if self._found[cargo_id][0] is None:
+                self._missing[self._found[cargo_id][1]].append(label)
+        return self._found[cargo_id][0]
+
+    def say(self, assumptions: _Notes, left_out: _Notes) -> None:
+        """Name the cargoes costed and the ones that are not, cargoes alike said together."""
+
+        for sentence in self._costed:
+            assumptions.add(sentence)
+        for sentence, day in self._estimated:
+            assumptions.on(sentence, day)
+        for why, labels in self._missing.items():
+            left_out.add(
+                f"{_names(sorted(set(labels)))}: {why}; the cargo's own cost is not in the "
+                "plan's money, so a what-if on it counts the gas only."
+            )
+
+
 def _outage_cut(row: Mapping[str, Any], day: date) -> float:
     """The share of an asset an outage takes off for one gas day (0 when none)."""
 
@@ -835,6 +982,8 @@ class _Terminals:
     planned: set[str] = field(default_factory=set)
     books: set[str] = field(default_factory=set)
     records: list[dict[str, Any]] = field(default_factory=list)
+    #: Per cargo inflow of the run, the cargo it is.
+    cargo_flows: dict[str, str] = field(default_factory=dict)
 
     @property
     def nodes(self) -> set[str]:
@@ -853,6 +1002,7 @@ def _terminals(
     left_out: _Notes,
     access: Any = None,
     fees: _TradeFees | None = None,
+    cargoes: _CargoCosts | None = None,
 ) -> _Terminals:
     """Cargoes at LNG terminals as the run plans them: a tank, a send-out right, offers.
 
@@ -937,6 +1087,7 @@ def _terminals(
                 "no stock level at the terminal is read."
             )
         else:
+            cost = None if cargoes is None else cargoes.cost(slot.cargo_id, name, f"{name} cargo")
             out.inflows.append(
                 Inflow(
                     inflow_id=f"cargo:{slot.cargo_id}",
@@ -945,11 +1096,13 @@ def _terminals(
                     day=berth,
                     maximum_mwh=energy,
                     minimum_mwh=energy,
-                    priced=False,
+                    cost_per_mwh=round(cost, 6) if cost is not None else 0.0,
+                    priced=cost is not None,
                     label=f"{name} cargo",
                     book_id=slot.book_id or "",
                 )
             )
+            out.cargo_flows[f"cargo:{slot.cargo_id}"] = slot.cargo_id
         # The slot's storage right at the end of each gas day; on the plan's last gas day no
         # more than its send-out right can still send out afterwards.
         last_k = (days[-1] - terms.start).days
@@ -1030,10 +1183,6 @@ def _terminals(
         )
     if not out.planned:
         return out
-    assumptions.add(
-        "A cargo's own cost is not in the plan's money: it is the same whenever the gas is "
-        "sent out."
-    )
     # ---- what the terminal has on offer
     wanted = {name_key(record["label"]): record for record in by_node.values()}
     offered_storage = False
@@ -1556,6 +1705,7 @@ def compose(
     from eurogas_nexus.application.valuation_snapshot import open_valuation_snapshot
     from eurogas_nexus.application.whole_book_hedges import floating_indexes, paper_hedges
     from eurogas_nexus.db.models import LngDeliveryObligationRecord, PipelineSupplyRecord
+    from eurogas_nexus.db.models.lng_positions import RegasSlotRecord
     from eurogas_nexus.domain.market.fx_forward import Delivery
     from eurogas_nexus.domain.market.gas_day import gas_day_label
     from eurogas_nexus.reference_data.outage_aliases import name_key
@@ -1656,6 +1806,21 @@ def compose(
                             "mwh": round(sent, 3),
                         }
                     )
+        # A cargo whose send-out is planned at a slot is that send-out: the daily line of the
+        # cargo contract that names it is the same gas and is not counted beside it.
+        cargoes = _CargoCosts(session, caller, money, inputs.contracts, days, today, moment)
+        for cargo_id, contract in sorted(cargoes.contracts.items()):
+            own = [
+                key
+                for key in merged
+                if key[1] == f"contract:{contract.contract_id}" and key not in dropped
+            ]
+            if own and cargoes.sends_out(cargo_id):
+                dropped.update(own)
+                assumptions.add(
+                    f"{contract.contract_name or contract.contract_id}: its gas is its cargo's "
+                    "send-out; the contract's own daily line is not counted beside it."
+                )
         # Per hub, the gas of each book there: whose fee to trade is read first.
         fee_books: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
         for key, entry in merged.items():
@@ -1675,6 +1840,7 @@ def compose(
             left_out,
             access,
             fees,
+            cargoes,
         )
         books |= terminals.books
         restrictions.extend(terminals.restrictions)
@@ -1738,6 +1904,13 @@ def compose(
                 if ref in legs
                 else (None, "no price recorded")
             )
+            cargo_id = None
+            if price is None and direction == _IN and ref.startswith("lng:"):
+                # A cargo's send-out: what the cargo costs, where its contract says.
+                slot = session.get(RegasSlotRecord, ref.split(":", 1)[1])
+                cargo_id = slot.cargo_id if slot is not None else None
+                if cargo_id:
+                    price = cargoes.cost(cargo_id, str(slot.terminal_name), line.label or ref)
             quantity = round(entry["mwh"] + entry["taken"], 3)
             # What the desk expects to flow now (an outage already taken off).
             expected = round(entry["mwh"], 3)
@@ -1766,8 +1939,19 @@ def compose(
                         for sentence in (said, *swing.said):
                             if sentence:
                                 assumptions.on(sentence, day)
-            if price is None:
+            if price is None and not cargo_id:
                 left_out.add(f"{line.label or ref}: not priced ({why}); taken as scheduled")
+            if cargo_id and price is not None:
+                for index_hub, weight in floating_indexes(cargoes.contracts[cargo_id], day, today):
+                    indexed.append(
+                        {
+                            "side": "in",
+                            "flow": identity,
+                            "day": day.isoformat(),
+                            "hub": index_hub,
+                            "weight": weight,
+                        }
+                    )
             if ref.startswith("contract:"):
                 side = "in" if direction == _IN else "out"
                 contract_flows[ref].append((side, identity, day, quantity, price is not None))
@@ -2001,6 +2185,23 @@ def compose(
             else []
         )
         inflows.extend(terminals.inflows)
+        for item in terminals.inflows:
+            cargo_id = terminals.cargo_flows.get(item.inflow_id)
+            if cargo_id and item.priced:
+                # A cargo priced on a hub index not published yet moves with that hub.
+                for index_hub, weight in floating_indexes(
+                    cargoes.contracts[cargo_id], item.day, today
+                ):
+                    indexed.append(
+                        {
+                            "side": "in",
+                            "flow": item.inflow_id,
+                            "day": item.day.isoformat(),
+                            "hub": index_hub,
+                            "weight": weight,
+                        }
+                    )
+        cargoes.say(assumptions, left_out)
         markets: list[Market] = []
         basis: dict[str, str] = {}
         no_depth: list[str] = []
