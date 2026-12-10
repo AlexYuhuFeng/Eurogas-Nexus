@@ -72,14 +72,16 @@ def _pick(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
 def _storage(
     plan: dict[str, Any], stores: dict[str, dict[str, Any]], scheduled: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """The plan's storage moves, one row per store, gas day and side, beside the schedule.
+    """The plan's storage moves, one row per store, side and span of gas days with the same
+    move, beside the schedule.
 
     A side is listed when the plan moves gas on it or the schedule did: a move the plan drops
-    is a step for the desk as much as one it adds. ``amount`` is the facility's fee (a cost,
-    negative).
+    is a step for the desk as much as one it adds. ``mwh`` is a day's move; ``amount`` is the
+    facility's fee over the span (a cost, negative); ``stock_mwh`` is the stock after the
+    span's last day.
     """
 
-    from eurogas_nexus.application.whole_book_run import storage_moves
+    from eurogas_nexus.application.whole_book_run import over_days, storage_moves
 
     labels = {key: str(item.get("label") or key) for key, item in stores.items()}
     rows = []
@@ -104,7 +106,12 @@ def _storage(
                     "stock_mwh": move["stock_mwh"],
                 }
             )
-    return rows
+    return over_days(
+        rows,
+        of=("store", "kind"),
+        same=("mwh", "scheduled_mwh", "fee_per_mwh"),
+        summed=("amount",),
+    )
 
 
 def _plan(
@@ -114,22 +121,34 @@ def _plan(
     stores: dict[str, dict[str, Any]],
     scheduled: list[dict[str, Any]],
     inflows: list[dict[str, Any]],
+    basis: dict[str, str],
 ) -> dict:
-    from eurogas_nexus.application.whole_book_run import take_changes
+    from eurogas_nexus.application.whole_book_run import TAKE_SAME, over_days, take_changes
 
-    flows = [
-        {
-            "route": link,
-            "label": (links.get(link) or {}).get("label") or link,
-            "level": (links.get(link) or {}).get("level") or "",
-            "day": day.get("day"),
-            "mwh": mwh,
-            "flow_charge_held": link not in uncharged,
-        }
-        for day in plan.get("days") or []
-        for link, mwh in day.get("flows") or []
-        if mwh and mwh > 0
-    ]
+    # A route's flow, one row per span of gas days with the same quantity.
+    flows = over_days(
+        [
+            {
+                "route": link,
+                "label": (links.get(link) or {}).get("label") or link,
+                "level": (links.get(link) or {}).get("level") or "",
+                "day": day.get("day"),
+                "mwh": mwh,
+                "flow_charge_held": link not in uncharged,
+            }
+            for day in plan.get("days") or []
+            for link, mwh in day.get("flows") or []
+            if mwh and mwh > 0
+        ],
+        of=("route",),
+        same=("mwh",),
+    )
+    actions = []
+    for item in plan.get("actions") or []:
+        action = _pick(item, _ACTION_FIELDS)
+        # A hub trade on a gas day with no price of its own is planned at the month's price.
+        action["price_basis"] = basis.get(f"{item.get('where')}:{item.get('first_day')}")
+        actions.append(action)
     return {
         "key": plan.get("key"),
         "rank": plan.get("rank"),
@@ -138,13 +157,19 @@ def _plan(
         "short_mwh": plan.get("short_mwh") or 0.0,
         "unpenalised_short_mwh": plan.get("unpenalised_short_mwh") or 0.0,
         "unplaced_mwh": plan.get("unplaced_mwh") or 0.0,
-        "actions": [_pick(item, _ACTION_FIELDS) for item in plan.get("actions") or []],
+        "actions": actions,
         "shortfalls": [_pick(item, _SHORTFALL_FIELDS) for item in plan.get("shortfalls") or []],
         "unplaced": [_pick(item, _UNPLACED_FIELDS) for item in plan.get("unplaced") or []],
         "flows": flows,
         "storage": _storage(plan, stores, scheduled),
-        # Takes the plan moves within a contract's swing, beside what is scheduled.
-        "takes": take_changes(inflows, plan.get("days") or []),
+        # Takes the plan moves within a contract's swing, beside what is scheduled: one row
+        # per span of gas days with the same take (``mwh`` a day, ``amount`` over the span).
+        "takes": over_days(
+            take_changes(inflows, plan.get("days") or []),
+            of=("inflow",),
+            same=TAKE_SAME,
+            summed=("amount",),
+        ),
     }
 
 
@@ -176,6 +201,7 @@ def plan_view(session, *, now: datetime | None = None) -> dict[str, Any]:
     }
     scheduled = list(given.get("storage_scheduled") or [])
     inflows = list((given.get("book") or {}).get("inflows") or [])
+    basis = {str(key): str(value) for key, value in (given.get("market_basis") or {}).items()}
     sources = out.get("restriction_sources") or {}
     created = run.created_at_utc
     if created is not None and created.tzinfo is None:
@@ -212,7 +238,7 @@ def plan_view(session, *, now: datetime | None = None) -> dict[str, Any]:
             "currency": out.get("currency"),
             "days": list(out.get("days") or []),
             "plans": [
-                _plan(plan, links, uncharged, stores, scheduled, inflows)
+                _plan(plan, links, uncharged, stores, scheduled, inflows, basis)
                 for plan in out.get("plans") or []
             ],
             "restrictions": restrictions,

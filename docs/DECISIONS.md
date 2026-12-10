@@ -23,9 +23,8 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   new commitment (what the book holds, plus hub trades, plus new capacity, plus both), ranked. A
   firm delivery with no recorded penalty is served first and never priced (2026-12-10).
 - Every changed input of the book (a price, an outage, a contract, a cargo, capacity, a tariff, a
-  line of the gas days) re-plans the whole book for today and tomorrow, once per batch of changes,
-  with no model call. A new plan is kept and the trader told once; nothing is traded or booked
-  (2026-12-10).
+  line of the gas days) re-plans the whole book, once per batch of changes, with no model call. A
+  new plan is kept and the trader told once; nothing is traded or booked (2026-12-10).
 - Storage the firm holds is a choice of every whole-book plan, not a new commitment: the run sets
   its injections and withdrawals from the recorded stock level. Stock left at the end is worth the
   hub's price for the first gas day after the plan; with no such price the stock is left as it is.
@@ -35,6 +34,10 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   when moving it pays. Its cost is the contract's own formula plus entry cost; a day-ahead index
   not published yet is read as the middle of that hub's bid and ask for the gas day, said so.
   Other contracts' tolerances are operational and are not a choice (2026-12-10).
+- The whole book is planned over the two weeks of gas days ahead, the window the desk reads
+  outages over. Today and tomorrow have a schedule and a price of their own; a later gas day is
+  planned from what is recorded for it, at the month's price where it has none, said so, and its
+  hub trades are the ones the desk has still to make (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

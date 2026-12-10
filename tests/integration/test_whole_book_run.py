@@ -1,8 +1,8 @@
 """The whole book re-planned when a constraint changes (WB-1), on the seeded desk.
 
-The run reads every line of today's and tomorrow's gas day, the outages on them, the hubs'
-bids and asks and the routes the firm holds or could book, plans them as one network and
-keeps the ranked plans. The outbox consumer re-runs it once per batch of changed inputs; a
+The run reads every line of the two weeks of gas days from today's, the outages on them, the
+hubs' bids and asks and the routes the firm holds or could book, plans them as one network
+and keeps the ranked plans. The outbox consumer re-runs it once per batch of changed inputs; a
 changed line of the book is an input like an outage is.
 """
 
@@ -35,6 +35,7 @@ from eurogas_nexus.optimization.whole_book import optimise
 ROOT = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 11, 17, 9, 42, tzinfo=UTC)
 TODAY = date(2026, 11, 17)
+DAYS = tuple(TODAY + timedelta(days=offset) for offset in range(14))
 
 
 def _seed_module():
@@ -93,7 +94,7 @@ def test_the_stored_book_is_read_into_one_network(engine) -> None:
         book = composed.book
 
     assert book.currency == "EUR"
-    assert book.days == (TODAY, TODAY + timedelta(days=1))
+    assert book.days == DAYS and whole_book.HORIZON_DAYS == 14
     assert composed.books == ("demo-nl-ttf", "demo-uk-nbp")
     today_in = {item.inflow_id: item for item in book.inflows if item.day == TODAY}
     today_out = {item.outflow_id: item for item in book.outflows if item.day == TODAY}
@@ -155,7 +156,8 @@ def test_the_plan_covers_the_short_hubs_and_costs_each_outage(engine) -> None:
     # Doing nothing new leaves firm gas short today (no penalty recorded, so no amount).
     assert nothing_new.unpenalised_short_mwh == pytest.approx(452.857, abs=0.01)
     bought = [a for a in best.actions if a.kind == "buy" and a.first_day == TODAY]
-    assert [(a.where, a.price_per_mwh) for a in bought] == [("TTF", 38.175)]
+    # TTF is bought to cover the short; CEGH is bought to fill the store (see the storage test).
+    assert [(a.where, a.price_per_mwh) for a in bought] == [("CEGH", 40.985), ("TTF", 38.175)]
     costs = {item.restriction_id: item for item in result.restrictions}
     assert set(costs) == {"outage:demo-umm-1", "outage:demo-umm-2"}
     assert all(item.costed and item.cost > 0 for item in costs.values())
@@ -164,13 +166,19 @@ def test_the_plan_covers_the_short_hubs_and_costs_each_outage(engine) -> None:
 
     assert title == "Whole book re-planned: Haldor field, Norwegian shelf, Kestrel export line"
     lines = body.splitlines()
-    assert lines[0] == "Gas days 17 Nov to 18 Nov. Best plan: hub trades."
+    assert lines[0] == "Gas days 17 Nov to 30 Nov. Best plan: hub trades."
     assert "- Buy 710 MWh at TTF, 17 Nov, at 38.175: EUR -27,104" in lines
-    assert any(
-        line.startswith("Flow on TTF -> BBL -> NBP: 660 MWh on 17 Nov")
-        and "no flow charge is held for it" in line
-        for line in lines
-    )
+    # A step over several gas days is said once; after tomorrow it is at the month's price.
+    assert (
+        "- Sell 3,460 MWh/d at NBP, 21 Nov to 30 Nov, at 39.742 (month price): EUR +1,375,076"
+    ) in lines
+    assert (
+        "Flow on TTF -> BBL -> NBP: 660 MWh/d 17 Nov to 30 Nov "
+        "(no flow charge is held for it, so none is counted)."
+    ) in lines
+    # Doing nothing new leaves the gas no line takes with no buyer: the comparison says so.
+    against = next(line for line in lines if line.startswith("Against doing nothing new: EUR +"))
+    assert "453 MWh more firm gas delivered" in against and against.endswith("MWh less left long.")
     assert any(
         line.startswith("Haldor field, Norwegian shelf costs the book EUR -") for line in lines
     )
@@ -198,7 +206,8 @@ def test_a_changed_input_runs_the_book_once_and_the_trader_is_told_once(engine) 
         assert run.decision_context == "RUNTIME_DECISION" and run.human_review_required
         assert run.input_snapshot["trigger"].startswith("outage.published outage:demo-umm-")
         assert run.input_snapshot["books"] == ["demo-nl-ttf", "demo-uk-nbp"]
-        assert len(run.input_snapshot["book"]["inflows"]) == 11
+        inflows = run.input_snapshot["book"]["inflows"]
+        assert {item["day"] for item in inflows} == {day.isoformat() for day in DAYS}
         assert run.output_snapshot["plans"][0]["key"] == "trade"
         assert run.output_snapshot["restriction_ids"] == ["outage:demo-umm-1", "outage:demo-umm-2"]
         assert run.output_snapshot["simulated"] is True
@@ -373,23 +382,37 @@ def test_a_firm_delivery_and_a_pipeline_supply_of_a_book_enter_the_run(engine) -
     assert "demo-lng-nwe" in composed.books
     assert "North Sea pipeline (ZTP): no cost recorded; taken as scheduled" in composed.left_out
     # ZTP has gas in and nothing out: the best plan sells to the quote's depth there and
-    # books capacity to sell the rest at TTF.
+    # books capacity to sell the rest where it nets most, at PEG to its depth and then at TTF.
+    # (PEG is a hub of the book because a cargo lands there later in the two weeks.)
     best = result.best
     assert best.key == "trade_and_book" and best.unplaced_mwh == 0
     booked = [a for a in best.actions if a.kind == "book_capacity"]
-    assert [(a.where, a.mwh_per_day) for a in booked] == [("capacity:ZTP>TTF", 18000.0)]
+    assert [(a.where, a.mwh_per_day, a.first_day, a.last_day) for a in booked] == [
+        ("capacity:ZTP>PEG", 12000.0, TODAY, DAYS[1]),
+        ("capacity:ZTP>TTF", 6000.0, TODAY, DAYS[1]),
+    ]
     assert {plan.key for plan in result.plans} == {"trade_and_book", "trade", "book", "held"}
 
 
 STORE = "storage:demo-storage-cegh"
 
 
-def _schedule_line(session, suffix: str, direction: str, kind: str, label: str, mwh: float):
+def _schedule_line(
+    session,
+    suffix: str,
+    direction: str,
+    kind: str,
+    label: str,
+    mwh: float,
+    *,
+    day: date = TODAY,
+    hub: str = "CEGH",
+):
     session.add(
         GasDayScheduleLineRecord(
             line_id=f"test-{suffix}",
-            gas_day=TODAY,
-            hub="CEGH",
+            gas_day=day,
+            hub=hub,
             book_id="demo-nl-ttf",
             direction=direction,
             kind=kind,
@@ -416,18 +439,25 @@ def test_held_storage_with_a_stock_level_is_a_choice_of_the_run(engine) -> None:
     assert (store.injection_efficiency, store.withdrawal_efficiency) == (0.995, 0.995)
     # The register states its fees in GBP: the run plans them in EUR at the gas day's rate.
     assert store.injection_cost_per_mwh == pytest.approx(0.40 * 1.1723, rel=1e-3)
-    # Stock left at the end is worth the hub's price for the first gas day after the plan.
-    after = [m for m in composed.book.markets if m.node == "CEGH"]
-    assert len(after) == 2 and store.closing_value_per_mwh > max(m.bid for m in after)
+    # Stock left at the end is worth the hub's price for the first gas day after the plan:
+    # here December's, above what CEGH asks on any gas day of the plan.
+    cegh = [m for m in composed.book.markets if m.node == "CEGH"]
+    assert len(cegh) == 14 and store.closing_value_per_mwh > max(m.ask for m in cegh)
     assert store.closing_minimum_mwh == 0.0
     assert (
         "CEGH storage: stock left at the end of the plan is valued at the CEGH month price "
-        "for 19 Nov, the middle of bid and ask."
+        "for 01 Dec, the middle of bid and ask."
     ) in composed.assumptions
-    # The stock is worth more than CEGH pays on either gas day: every plan leaves it alone.
-    for plan in result.plans:
-        assert all(day.stock == ((STORE, 62000.0),) for day in plan.days)
-        assert all(not day.withdrawals and not day.injections for day in plan.days)
+    plans = {plan.key: plan for plan in result.plans}
+    # With nothing new the stock is worth more than CEGH pays: it is left alone.
+    assert all(day.stock == ((STORE, 62000.0),) for day in plans["held"].days)
+    assert all(not day.withdrawals and not day.injections for day in plans["held"].days)
+    # December's price pays for the fee and the gas lost on the way in: the plan that trades
+    # buys at CEGH and injects all the facility takes, every gas day.
+    best = result.best
+    assert best.key == "trade"
+    assert all(day.injections == ((STORE, 1000.0),) and not day.withdrawals for day in best.days)
+    assert best.days[-1].stock == ((STORE, pytest.approx(62000 + 14 * 995.0, abs=1e-3)),)
     # The schedule's injection at TTF is at a hub with no held facility: a fixed line.
     assert any(
         text.startswith("NL storage: a scheduled storage move at TTF") for text in composed.left_out
@@ -455,17 +485,24 @@ def test_a_delivery_at_the_storage_hub_is_met_from_stock_or_bought(engine) -> No
     assert held.days[0].stock == ((STORE, pytest.approx(62000 - 800 / 0.995, abs=1e-3)),)
     assert not any(item.label == "Vienna offtake" for item in held.shortfalls)
     assert held.money.storage == pytest.approx(800 * 0.40 * 1.1723, rel=1e-3)
-    # Buying at CEGH is cheaper than drawing stock worth the month's price: the best plan
-    # buys and leaves the stock where it was.
+    # Buying at CEGH is cheaper than drawing stock worth December's price: the best plan
+    # buys the delivery (and the 1,000 MWh it injects) and draws nothing.
     best = result.best
     assert best.key == "trade" and best.days[0].withdrawals == ()
-    assert ("buy", "CEGH", 800.0) in [(a.kind, a.where, a.mwh_per_day) for a in best.actions]
-    assert kept["status"] == "recorded" and "Buy 800 MWh at CEGH, 17 Nov" in told.body
-    # The screen's read lists the withdrawal as a step of the plan that takes it.
+    assert ("buy", "CEGH", 1800.0) in [(a.kind, a.where, a.mwh_per_day) for a in best.actions]
+    assert kept["status"] == "recorded" and "Buy 1,800 MWh at CEGH, 17 Nov" in told.body
+    assert "- Inject 1,000 MWh/d into CEGH storage, 17 Nov to 30 Nov (none scheduled)" in told.body
+    # The screen's read lists a store's move once for the gas days it is the same on.
     options = {item["key"]: item for item in view["plans"]}
-    assert options["trade"]["storage"] == []
+    (fill,) = options["trade"]["storage"]
+    assert (fill["kind"], fill["day"], fill["last_day"]) == ("inject", "2026-11-17", "2026-11-30")
+    assert (fill["mwh"], fill["scheduled_mwh"]) == (1000.0, 0.0)
+    assert fill["amount"] == pytest.approx(-14 * 1000 * 0.469, abs=7)
+    assert fill["stock_mwh"] == pytest.approx(62000 + 14 * 995.0, abs=1e-3)
+    # The withdrawal is a step of the plan that takes it.
     (move,) = options["held"]["storage"]
     assert (move["kind"], move["label"], move["day"]) == ("withdraw", "CEGH storage", "2026-11-17")
+    assert move["last_day"] == "2026-11-17"
     assert (move["mwh"], move["scheduled_mwh"]) == (800.0, 0.0)
     assert move["fee_per_mwh"] == pytest.approx(0.469, abs=1e-3)
     assert move["amount"] == pytest.approx(-800 * 0.469, abs=0.5)
@@ -515,7 +552,7 @@ def test_storage_with_no_stock_level_is_named_and_not_planned(engine) -> None:
 
 def test_with_no_price_after_the_plan_the_stock_is_kept(engine, monkeypatch) -> None:
     quote = whole_book._Money.quote
-    after = TODAY + timedelta(days=2)
+    after = TODAY + timedelta(days=whole_book.HORIZON_DAYS)
 
     def no_price_after(self, hub, day, side):
         return (None, None, "gas day") if day == after else quote(self, hub, day, side)
@@ -529,7 +566,7 @@ def test_with_no_price_after_the_plan_the_stock_is_kept(engine, monkeypatch) -> 
     (store,) = composed.book.stores
     assert (store.closing_value_per_mwh, store.closing_minimum_mwh) == (None, 62000.0)
     assert (
-        "CEGH storage: no CEGH price is held for 19 Nov, so the plan leaves at least today's "
+        "CEGH storage: no CEGH price is held for 01 Dec, so the plan leaves at least today's "
         "stock in it."
     ) in composed.assumptions
     # With nothing new the delivery cannot be met from a stock that has to be left as it is.
@@ -538,6 +575,154 @@ def test_with_no_price_after_the_plan_the_stock_is_kept(engine, monkeypatch) -> 
         (item.label, item.mwh_per_day) for item in held.shortfalls if "Vienna" in item.label
     ] == [("Vienna offtake", 800.0)]
     assert "closing stock CEGH storage" in result.not_priced
+
+
+def _sold(plan: dict, hub: str, day: date) -> float:
+    """MWh a stored plan sells at a hub on one gas day."""
+
+    return sum(
+        a["mwh_per_day"]
+        for a in plan["actions"]
+        if a["kind"] == "sell"
+        and a["where"] == hub
+        and a["first_day"] <= day.isoformat() <= a["last_day"]
+    )
+
+
+def test_an_outage_notified_for_next_week_changes_the_plan_when_it_is_published(engine) -> None:
+    next_week = (DAYS[7], DAYS[8])
+    with Session(engine) as session:
+        _deliver(session)
+        before = _runs(session)[0].output_snapshot["plans"][0]
+        row = session.query(RemitUmmRecord).filter(RemitUmmRecord.message_id == "demo-umm-2").one()
+        session.add(
+            RemitUmmRecord(
+                **{
+                    column.name: getattr(row, column.name)
+                    for column in row.__table__.columns
+                    if column.name
+                    not in {
+                        "record_id",
+                        "message_id",
+                        "event_start_utc",
+                        "event_stop_utc",
+                        "published_at_utc",
+                        "ingested_at_utc",
+                    }
+                },
+                record_id="demo-umm-3:1",
+                message_id="demo-umm-3",
+                # The Kestrel line again, for the two gas days from 24 Nov 05:00 UTC.
+                event_start_utc=datetime(2026, 11, 24, 5, tzinfo=UTC),
+                event_stop_utc=datetime(2026, 11, 26, 5, tzinfo=UTC),
+                published_at_utc=NOW + timedelta(minutes=4),
+                ingested_at_utc=NOW + timedelta(minutes=4),
+            )
+        )
+        session.commit()
+        summary = _deliver(session, now=NOW + timedelta(minutes=5), kinds=("outages", "book"))
+        run = _runs(session)[-1]
+
+    assert summary["result"]["status"] == "recorded"
+    assert (summary["result"]["change"], summary["result"]["decision"]) == (
+        "constraint",
+        "notified",
+    )
+    out = run.output_snapshot
+    assert out["restriction_ids"] == ["outage:demo-umm-1", "outage:demo-umm-2", "outage:demo-umm-3"]
+    caps = {
+        (item["target_id"], item["first_day"]): item["maximum_mwh"]
+        for item in run.input_snapshot["book"]["restrictions"]
+        if item["restriction_id"] == "outage:demo-umm-3"
+    }
+    assert caps == {
+        ("contract:demo-kestrel-18", "2026-11-24"): 1395.0,
+        ("contract:demo-kestrel-18", "2026-11-25"): 1395.0,
+        ("contract:demo-kestrel-uk-6", "2026-11-24"): 465.0,
+        ("contract:demo-kestrel-uk-6", "2026-11-25"): 465.0,
+    }
+    # 540 MWh a day less arrives at TTF on those two gas days: the plan sells that much less.
+    after = out["plans"][0]
+    for day in next_week:
+        assert _sold(before, "TTF", day) - _sold(after, "TTF", day) == pytest.approx(540.0)
+    assert _sold(before, "TTF", DAYS[6]) == _sold(after, "TTF", DAYS[6])
+    cost = next(i for i in out["restrictions"] if i["restriction_id"] == "outage:demo-umm-3")
+    assert cost["costed"] and cost["cost"] > 0
+
+
+def test_a_line_that_changes_after_tomorrow_is_a_trigger_too(engine) -> None:
+    day = DAYS[6]
+    with Session(engine) as session:
+        _deliver(session)
+        before = _runs(session)[0].output_snapshot["plans"][0]
+        # A customer is to take 500 MWh at NBP six gas days from now.
+        _schedule_line(
+            session,
+            "nbp-later",
+            "out",
+            "customer_offtake",
+            "Later offtake",
+            500.0,
+            day=day,
+            hub="NBP",
+        )
+        summary = _deliver(session, now=NOW + timedelta(minutes=3), kinds=("book",))
+        runs = _runs(session)
+
+    assert summary["claimed"] == 1 and summary["result"]["status"] == "recorded"
+    assert (summary["result"]["change"], summary["result"]["decision"]) == ("plan", "notified")
+    after = runs[1].output_snapshot["plans"][0]
+    assert _sold(before, "NBP", day) - _sold(after, "NBP", day) == pytest.approx(500.0)
+    assert _sold(before, "NBP", DAYS[5]) == _sold(after, "NBP", DAYS[5])
+
+
+def test_what_holds_on_several_gas_days_is_said_once(engine, monkeypatch) -> None:
+    quote = whole_book._Money.quote
+    gone = set(DAYS[3:6])
+
+    def no_ttf_price(self, hub, day, side):
+        if hub == "TTF" and day in gone:
+            return None, None, "gas day"
+        return quote(self, hub, day, side)
+
+    monkeypatch.setattr(whole_book._Money, "quote", no_ttf_price)
+    with Session(engine) as session:
+        composed = whole_book.compose(session, now=NOW)
+
+    assert not any(m.node == "TTF" and m.day in gone for m in composed.book.markets)
+    assert "TTF: no bid and ask held for 20 Nov to 22 Nov; no trade planned" in composed.left_out
+    # The gas days after tomorrow have no schedule: the run says what it plans them from.
+    assert any(
+        text.startswith("Gas days from 19 Nov have no schedule yet")
+        for text in composed.assumptions
+    )
+    assert "A gas day with no price of its own is planned at the month's price." in (
+        composed.assumptions
+    )
+    assert composed.market_basis["NBP:2026-11-18"] == "gas day"
+    assert composed.market_basis["NBP:2026-11-19"] == "month"
+
+
+def test_rows_by_gas_day_join_into_spans() -> None:
+    rows = [
+        {"store": "a", "day": "2026-11-17", "mwh": 5.0, "amount": -1.0, "stock": 10.0},
+        {"store": "a", "day": "2026-11-18", "mwh": 5.0, "amount": -1.0, "stock": 15.0},
+        {"store": "a", "day": "2026-11-20", "mwh": 5.0, "amount": -1.0, "stock": 20.0},
+        {"store": "a", "day": "2026-11-21", "mwh": 7.0, "amount": -2.0, "stock": 27.0},
+        {"store": "b", "day": "2026-11-18", "mwh": 5.0, "amount": -1.0, "stock": 1.0},
+    ]
+    spans = whole_book.over_days(rows, of=("store",), same=("mwh",), summed=("amount",))
+    assert [
+        (r["store"], r["day"], r["last_day"], r["mwh"], r["amount"], r["stock"]) for r in spans
+    ] == [
+        # Consecutive gas days with the same move: one row, its amount summed, the last stock.
+        ("a", "2026-11-17", "2026-11-18", 5.0, -2.0, 15.0),
+        ("b", "2026-11-18", "2026-11-18", 5.0, -1.0, 1.0),
+        # A gap in the days, or another quantity, starts a new row.
+        ("a", "2026-11-20", "2026-11-20", 5.0, -1.0, 20.0),
+        ("a", "2026-11-21", "2026-11-21", 7.0, -2.0, 27.0),
+    ]
+    assert whole_book._day_spans([DAYS[2], DAYS[0], DAYS[3], DAYS[4]]) == "17 Nov, 19 Nov to 21 Nov"
 
 
 TENDER = "contract:demo-tender-skarv"
@@ -589,40 +774,68 @@ def test_a_tender_take_moves_within_its_swing_when_that_pays(engine) -> None:
     # the swing allows.
     assert _takes(composed) == {
         TODAY: (498.221, None, 498.221, False),
-        tomorrow: (448.399, 498.221, 597.865, True),
+        **{day: (448.399, 498.221, 597.865, True) for day in DAYS[1:]},
     }
-    said = "\n".join(composed.assumptions)
-    assert "Skarv West tender: nominated the day before, so today's take stays" in said
-    assert "Skarv West tender: the take for 18 Nov is planned between 448 and 598 MWh" in said
-    assert "taken no lower than 90% of its daily quantity" in said
-    assert "its price follows the NBP day-ahead index, not published yet for 18 Nov" in said
-    assert "its entry cost of 0.15 GBP per MWh is counted" in said
+    # What holds on several gas days is said once, for those days.
+    said = composed.assumptions
+    assert (
+        "Skarv West tender: nominated the day before, so today's take stays as scheduled." in said
+    )
+    assert (
+        "Skarv West tender: the take is planned between 448 and 598 MWh a day "
+        "(18 Nov to 30 Nov), its swing; whether its nomination deadline has passed is not read."
+    ) in said
+    assert sum("taken no lower than 90% of its daily quantity" in text for text in said) == 1
+    assert (
+        "Skarv West tender: its price follows the NBP day-ahead index, not published yet for "
+        "18 Nov; planned at the middle of NBP's bid and ask for the gas day, with the "
+        "contract's premium or discount."
+    ) in said
+    assert (
+        "Skarv West tender: its price follows the NBP day-ahead index, not published yet for "
+        "19 Nov to 30 Nov; planned at the middle of NBP's bid and ask for the month, with the "
+        "contract's premium or discount."
+    ) in said
+    assert sum("its entry cost of 0.15 GBP per MWh is counted" in text for text in said) == 1
     assert not any("daily flexibility" in text for text in composed.left_out)
     # What one more MWh costs: the middle of NBP's bid and ask, less the discount, plus entry.
-    line = next(i for i in composed.book.inflows if i.inflow_id == TENDER and i.day == tomorrow)
-    nbp = next(m for m in composed.book.markets if m.node == "NBP" and m.day == tomorrow)
+    lines = {i.day: i for i in composed.book.inflows if i.inflow_id == TENDER}
+    hub = {m.day: m for m in composed.book.markets if m.node == "NBP"}
+    line, nbp = lines[tomorrow], hub[tomorrow]
     assert nbp.bid < line.cost_per_mwh < nbp.ask
     assert line.cost_per_mwh == pytest.approx((nbp.bid + nbp.ask) / 2 + 0.0158, abs=0.002)
+    # After tomorrow NBP is planned at the month's price, one figure for bid and ask.
+    assert lines[DAYS[2]].cost_per_mwh == pytest.approx(hub[DAYS[2]].bid + 0.0158, abs=0.002)
     # It costs more than NBP pays: the best plan takes the least it may and sells less.
     assert kept["status"] == "recorded" and kept["notified"]
     out = run.output_snapshot
     best = next(plan for plan in out["plans"] if plan["rank"] == 1)
-    assert dict(best["days"][1]["takes"])[TENDER] == 448.399
+    assert all(dict(day["takes"])[TENDER] == 448.399 for day in best["days"][1:])
     assert out["takes_worth"]["amount"] == pytest.approx(
-        (498.221 - 448.399) * (line.cost_per_mwh - nbp.bid), abs=0.02
+        sum((498.221 - 448.399) * (lines[day].cost_per_mwh - hub[day].bid) for day in DAYS[1:]),
+        abs=0.05,
     )
     assert out["idle"] is False
     assert (
-        "- Take 448 MWh under Skarv West tender, 18 Nov "
-        "(498 MWh scheduled; its swing allows 448 to 598)\n"
-        "  Against leaving every take as scheduled: EUR +3."
+        "- Take 448 MWh/d under Skarv West tender, 18 Nov to 30 Nov "
+        "(498 MWh/d scheduled; its swing allows 448 to 598)\n"
+        "  Against leaving every take as scheduled: EUR +12."
     ) in body
     assert view["takes_worth"] == out["takes_worth"]
-    (row,) = view["plans"][0]["takes"]
-    assert (row["inflow"], row["label"], row["day"]) == (TENDER, "Skarv West tender", "2026-11-18")
-    assert (row["mwh"], row["scheduled_mwh"]) == (448.399, 498.221)
-    assert (row["minimum_mwh"], row["maximum_mwh"]) == (448.399, 597.865)
-    assert row["amount"] == pytest.approx(49.822 * line.cost_per_mwh, abs=0.01)
+    # The screen's read lists the take once for the gas days it costs the same on.
+    first, rest = view["plans"][0]["takes"]
+    assert (first["inflow"], first["label"]) == (TENDER, "Skarv West tender")
+    assert (first["day"], first["last_day"]) == ("2026-11-18", "2026-11-18")
+    assert (rest["day"], rest["last_day"]) == ("2026-11-19", "2026-11-30")
+    for row in (first, rest):
+        assert (row["mwh"], row["scheduled_mwh"]) == (448.399, 498.221)
+        assert (row["minimum_mwh"], row["maximum_mwh"]) == (448.399, 597.865)
+    assert first["amount"] == pytest.approx(49.822 * line.cost_per_mwh, abs=0.01)
+    assert rest["amount"] == pytest.approx(12 * 49.822 * lines[DAYS[2]].cost_per_mwh, abs=0.1)
+    # A hub trade after tomorrow says it is planned at the month's price.
+    basis = {(a["where"], a["first_day"]): a["price_basis"] for a in view["plans"][0]["actions"]}
+    assert basis[("NBP", "2026-11-18")] == "gas day"
+    assert "month" in {value for (hub_name, _day), value in basis.items() if hub_name == "NBP"}
 
 
 def test_a_fixed_price_tender_below_the_hub_is_taken_to_its_most(engine) -> None:

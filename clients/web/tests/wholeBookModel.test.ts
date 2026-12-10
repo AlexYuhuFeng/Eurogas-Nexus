@@ -48,15 +48,18 @@ test("money always shows its sign and a price keeps three decimals", () => {
   assert.equal(priceText(2.7), "2.700");
 });
 
-test("flows are grouped per route with their gas days in order", () => {
+test("flows are grouped per route with their spans of gas days in order", () => {
   const flows: WholeBookFlowDTO[] = [
-    { route: "route:bbl", label: "TTF -> BBL -> NBP", level: "held", day: "2026-11-18", mwh: 660, flow_charge_held: false },
-    { route: "capacity:ZTP>TTF", label: "ZTP to TTF daily capacity", level: "capacity", day: "2026-11-17", mwh: 18000, flow_charge_held: true },
-    { route: "route:bbl", label: "TTF -> BBL -> NBP", level: "held", day: "2026-11-17", mwh: 660, flow_charge_held: false },
+    { route: "route:bbl", label: "TTF -> BBL -> NBP", level: "held", day: "2026-11-19", last_day: "2026-11-30", mwh: 400, flow_charge_held: false },
+    { route: "capacity:ZTP>TTF", label: "ZTP to TTF daily capacity", level: "capacity", day: "2026-11-17", last_day: "2026-11-17", mwh: 18000, flow_charge_held: true },
+    { route: "route:bbl", label: "TTF -> BBL -> NBP", level: "held", day: "2026-11-17", last_day: "2026-11-18", mwh: 660, flow_charge_held: false },
   ];
   const grouped = flowsByRoute(flows);
   assert.deepEqual(grouped.map((item) => item.route), ["route:bbl", "capacity:ZTP>TTF"]);
-  assert.deepEqual(grouped[0].days, [{ day: "2026-11-17", mwh: 660 }, { day: "2026-11-18", mwh: 660 }]);
+  assert.deepEqual(grouped[0].days, [
+    { day: "2026-11-17", lastDay: "2026-11-18", mwh: 660 },
+    { day: "2026-11-19", lastDay: "2026-11-30", mwh: 400 },
+  ]);
   assert.equal(grouped[0].flowChargeHeld, false);
   assert.equal(grouped[1].flowChargeHeld, true);
 });
@@ -74,7 +77,7 @@ test("the best plan is rank one and firm gas still short is a watch", () => {
 
 test("a storage move is a step only where the plan sets it other than scheduled", () => {
   const move = (kind: WholeBookStorageMoveDTO["kind"], mwh: number, scheduled: number): WholeBookStorageMoveDTO => ({
-    store: "storage:cegh", label: "CEGH storage", kind, day: "2026-11-17", mwh, scheduled_mwh: scheduled, fee_per_mwh: 0.469, amount: -mwh * 0.469, stock_mwh: 61000,
+    store: "storage:cegh", label: "CEGH storage", kind, day: "2026-11-17", last_day: "2026-11-17", mwh, scheduled_mwh: scheduled, fee_per_mwh: 0.469, amount: -mwh * 0.469, stock_mwh: 61000,
   });
   const moves = [move("withdraw", 800, 0), move("inject", 0, 510), move("withdraw", 300, 300.2)];
   const steps = storageSteps(moves);

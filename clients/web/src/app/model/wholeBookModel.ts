@@ -77,15 +77,15 @@ export interface RouteFlow {
   route: string;
   label: string;
   flowChargeHeld: boolean;
-  days: { day: string; mwh: number }[];
+  days: { day: string; lastDay: string; mwh: number }[];
 }
 
-/** A plan's flows, one entry per route in the order first seen, its gas days in order. */
+/** A plan's flows, one entry per route in the order first seen, its spans of gas days in order. */
 export function flowsByRoute(flows: readonly WholeBookFlowDTO[]): RouteFlow[] {
   const routes = new Map<string, RouteFlow>();
   for (const flow of flows) {
     const entry = routes.get(flow.route) ?? { route: flow.route, label: flow.label, flowChargeHeld: flow.flow_charge_held, days: [] };
-    entry.days.push({ day: flow.day, mwh: flow.mwh });
+    entry.days.push({ day: flow.day, lastDay: flow.last_day, mwh: flow.mwh });
     routes.set(flow.route, entry);
   }
   return [...routes.values()].map((entry) => ({ ...entry, days: [...entry.days].sort((a, b) => a.day.localeCompare(b.day)) }));

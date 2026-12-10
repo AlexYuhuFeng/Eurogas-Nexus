@@ -1,6 +1,6 @@
 /**
- * Today, the whole-book plan (WB-2): the best complete plan for today's and tomorrow's gas
- * day as the latest run left it, its steps, what each outage costs the book and the other
+ * Today, the whole-book plan (WB-2): the best complete plan for the two weeks of gas days
+ * ahead as the latest run left it, its steps, what each outage costs the book and the other
  * complete options. Its own read (`GET /api/desk/whole-book`), re-read when an input the run
  * follows changes. Decision support only (AGENTS.md rule 8): nothing here trades, books or
  * nominates, and nothing is recomputed here.
@@ -25,7 +25,6 @@ import {
   takeStepKey,
   triggerKey,
 } from "@/app/model/wholeBookModel";
-import { formatGasDay } from "@/app/time/timeFormat";
 import { useInstantFormatter } from "@/app/time/useInstant";
 import { warningLabel } from "@/app/warningLabel";
 import { EmptyState, Skeleton, StatusBadge } from "@/components/ui";
@@ -66,7 +65,10 @@ function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; curr
               </th>
               <td>{daySpan(step.first_day, step.last_day, language)}</td>
               <td className="recon-num">{quantityText(step.mwh_per_day, step.first_day, step.last_day)}</td>
-              <td className="recon-num">{priceText(step.price_per_mwh)}</td>
+              <td className="recon-num">
+                {priceText(step.price_per_mwh)}
+                {step.price_basis === "month" && <span className="recon-meta muted"> {t("wholebook.month_price")}</span>}
+              </td>
               <td className="recon-num">{signedMoney(step.amount, currency)}</td>
             </tr>
           ))}
@@ -75,11 +77,11 @@ function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; curr
               <th scope="row" className="recon-cell-name">
                 {t(storageStepKey(move))} <span className="recon-meta muted">{move.label}</span>
               </th>
-              <td>{formatGasDay(move.day, language)}</td>
+              <td>{daySpan(move.day, move.last_day, language)}</td>
               <td className="recon-num">
-                {quantityText(move.mwh, move.day, move.day)}{" "}
+                {quantityText(move.mwh, move.day, move.last_day)}{" "}
                 <span className="recon-meta muted">
-                  {move.scheduled_mwh > 0 ? t("wholebook.scheduled", { mwh: Math.round(move.scheduled_mwh).toLocaleString("en-GB") }) : t("wholebook.scheduled_none")}
+                  {move.scheduled_mwh > 0 ? t("wholebook.scheduled", { quantity: quantityText(move.scheduled_mwh, move.day, move.last_day) }) : t("wholebook.scheduled_none")}
                 </span>
               </td>
               <td className="recon-num">{priceText(move.fee_per_mwh)}</td>
@@ -91,10 +93,10 @@ function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; curr
               <th scope="row" className="recon-cell-name">
                 {t(takeStepKey(take))} <span className="recon-meta muted">{take.label}</span>
               </th>
-              <td>{formatGasDay(take.day, language)}</td>
+              <td>{daySpan(take.day, take.last_day, language)}</td>
               <td className="recon-num">
-                {quantityText(take.mwh, take.day, take.day)}{" "}
-                <span className="recon-meta muted">{t("wholebook.scheduled", { mwh: Math.round(take.scheduled_mwh).toLocaleString("en-GB") })}</span>
+                {quantityText(take.mwh, take.day, take.last_day)}{" "}
+                <span className="recon-meta muted">{t("wholebook.scheduled", { quantity: quantityText(take.scheduled_mwh, take.day, take.last_day) })}</span>
               </td>
               <td className="recon-num">{priceText(take.price_per_mwh)}</td>
               <td className="recon-num">{signedMoney(take.amount, currency)}</td>
@@ -118,7 +120,7 @@ function Consequences({ plan, best, t, language }: { plan: WholeBookPlanDTO; bes
         <li key={flow.route} className="recon-text">
           {t("wholebook.flow", {
             route: flow.label,
-            flows: flow.days.map((item) => t("wholebook.flow_day", { mwh: Math.round(item.mwh).toLocaleString("en-GB"), day: formatGasDay(item.day, language) })).join(", "),
+            flows: flow.days.map((item) => t("wholebook.flow_day", { quantity: quantityText(item.mwh, item.day, item.lastDay), day: daySpan(item.day, item.lastDay, language) })).join("; "),
           })}
           {!flow.flowChargeHeld && <span className="recon-meta muted"> {t("wholebook.flow_no_charge")}</span>}
         </li>
@@ -198,6 +200,8 @@ export function WholeBookRow({ t, language, nowMs }: WholeBookRowProps) {
                   [
                     t("wholebook.option", { name: t(planNameKey(item.key)), amount: signedMoney(item.value_vs_best, plan.currency) }),
                     item.short_mwh > 0.5 ? t("wholebook.option_short", { mwh: Math.round(item.short_mwh).toLocaleString("en-GB") }) : null,
+                    // Gas a plan leaves with no buyer counts for nothing in it: say how much.
+                    item.unplaced_mwh > 0.5 ? t("wholebook.option_unplaced", { mwh: Math.round(item.unplaced_mwh).toLocaleString("en-GB") }) : null,
                   ]
                     .filter(Boolean)
                     .join(", "),

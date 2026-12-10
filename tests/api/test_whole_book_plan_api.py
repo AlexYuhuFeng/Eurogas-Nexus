@@ -51,7 +51,9 @@ def _client(tmp_path, monkeypatch, *, seeded: bool = True):
     kept = None
     with Session(engine) as session:
         if seeded:
-            now = datetime.now(UTC)
+            # The first of this month: the two weeks the run plans stay inside one month, so
+            # what the test reads does not depend on the day it runs.
+            now = datetime.now(UTC).replace(day=1, hour=9, minute=42, second=0, microsecond=0)
             _seed_module().seed(session, now, history_days=2)
             session.commit()
             kept = whole_book_run.rerun(
@@ -87,13 +89,16 @@ def test_the_plan_in_force_is_read_as_stored(tmp_path, monkeypatch):
         "subject": "outage:demo-umm-1",
         "more": 3,
     }
-    assert plan["currency"] == "EUR" and len(plan["days"]) == 2
+    assert plan["currency"] == "EUR" and len(plan["days"]) == 14
     assert plan["simulated"] is True and plan["age_seconds"] >= 0
     # Every figure is the stored run's own.
     assert [item["key"] for item in plan["plans"]] == [item["key"] for item in stored["plans"]]
     best, kept_best = plan["plans"][0], stored["plans"][0]
     assert best["rank"] == 1 and best["value"] == kept_best["value"]
-    assert best["actions"] == [
+    assert [
+        {name: value for name, value in step.items() if name != "price_basis"}
+        for step in best["actions"]
+    ] == [
         {
             name: step[name]
             for name in (
@@ -109,14 +114,25 @@ def test_the_plan_in_force_is_read_as_stored(tmp_path, monkeypatch):
         }
         for step in kept_best["actions"]
     ]
-    # The flow on the held route carries its name and that no flow charge is held for it.
-    flow = best["flows"][0]
+    # A hub trade says the price it is planned at: the gas day's own for today and tomorrow,
+    # the month's after.
+    trades = [step for step in best["actions"] if step["kind"] in ("buy", "sell")]
+    assert {step["price_basis"] for step in trades if step["first_day"] == plan["days"][0]} == {
+        "gas day"
+    }
+    assert {step["price_basis"] for step in trades if step["first_day"] >= plan["days"][2]} == {
+        "month"
+    }
+    # The flow on the held route carries its name and that no flow charge is held for it; the
+    # same flow on every gas day is one row.
+    (flow,) = best["flows"]
     assert (flow["route"], flow["label"], flow["level"]) == (
         "route:demo-route-ttf-nbp-bbl",
         "TTF -> BBL -> NBP",
         "held",
     )
     assert flow["mwh"] == 660.0 and flow["flow_charge_held"] is False
+    assert (flow["day"], flow["last_day"]) == (plan["days"][0], plan["days"][-1])
     outages = {item["restriction_id"]: item for item in plan["restrictions"]}
     assert set(outages) == {"outage:demo-umm-1", "outage:demo-umm-2"}
     haldor = outages["outage:demo-umm-1"]

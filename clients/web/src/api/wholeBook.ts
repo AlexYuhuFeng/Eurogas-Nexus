@@ -16,6 +16,8 @@ export interface WholeBookStepDTO {
   mwh_per_day: number;
   price_per_mwh: number;
   amount: number;
+  /** What a hub trade's price is: the gas day's own, or the month's where it has none. */
+  price_basis: "gas day" | "month" | null;
 }
 
 export interface WholeBookShortfallDTO {
@@ -35,21 +37,28 @@ export interface WholeBookUnplacedDTO {
   mwh_per_day: number;
 }
 
+/** A route's flow on the gas days from `day` to `last_day` (the same quantity each day). */
 export interface WholeBookFlowDTO {
   route: string;
   label: string;
   level: string;
   day: string;
+  last_day: string;
   mwh: number;
   flow_charge_held: boolean;
 }
 
-/** One side of a store's plan on a gas day, beside what the schedule held for it. */
+/**
+ * One side of a store's plan on the gas days from `day` to `last_day` (the same move each
+ * day), beside what the schedule held for it. `mwh` is a day's move, `amount` the fee over
+ * the span, `stock_mwh` the stock after its last day.
+ */
 export interface WholeBookStorageMoveDTO {
   store: string;
   label: string;
   kind: "withdraw" | "inject";
   day: string;
+  last_day: string;
   mwh: number;
   scheduled_mwh: number;
   fee_per_mwh: number;
@@ -57,17 +66,21 @@ export interface WholeBookStorageMoveDTO {
   stock_mwh: number;
 }
 
-/** A take the plan moves within a contract's swing, beside what is scheduled. */
+/**
+ * A take the plan moves within a contract's swing on the gas days from `day` to `last_day`
+ * (the same take and price each day), beside what is scheduled.
+ */
 export interface WholeBookTakeDTO {
   inflow: string;
   label: string;
   day: string;
+  last_day: string;
   mwh: number;
   scheduled_mwh: number;
   minimum_mwh: number;
   maximum_mwh: number;
   price_per_mwh: number;
-  /** What the difference to the schedule costs (negative) or saves at the contract's price. */
+  /** What the difference to the schedule costs (negative) or saves over the span. */
   amount: number;
 }
 
