@@ -153,6 +153,15 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   has to earn the wait. A step still shows the quote; the wait is its own part of the plan's
   money. With no rate approved the money counts in full and the plan says so; a benchmark is
   never put in its place. A plan inside one delivery month is not touched (2026-12-10).
+- The whole-book plan counts the CO2 cost a floating terminal passes on for a cargo. Where the
+  terminal's published price sheet gives the factor (tonnes of CO2 per GJ of fuel), the fuel
+  is the gas the terminal keeps in kind, as the cargo study takes it, priced at the
+  organisation's approved carbon price (`carbon.eua_price`, EUR a tonne). The cost is part of
+  the cargo's cost, so a what-if on the cargo counts it. With no carbon price approved it is
+  not counted and the tonnes are named; no standard figure stands in. The price book holds
+  energy prices only, so an allowance settlement the organisation holds is not read. The EU
+  ETS cost of an FOB cargo's voyage stays with the voyage's other costs, not counted and said
+  (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

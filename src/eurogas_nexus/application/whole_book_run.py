@@ -196,6 +196,9 @@ _STORE_FEE_CURRENCY = "GBP"
 TRADE_FEE_KEY = "trading.fee"
 #: The approved assumption that holds what money costs the organisation, in % a year.
 FINANCING_KEY = "financing.rate"
+#: The firm's approved carbon price (EUR a tonne of CO2).
+CARBON_KEY = "carbon.eua_price"
+_GJ_PER_MWH = 3.6
 _MOVED = 0.5  # MWh: a planned quantity this close to the scheduled one is the same
 #: Contracts valued as ended in one run (each is one more plan of the book).
 MAX_ENDINGS = 6
@@ -409,6 +412,22 @@ class _Money:
             float(depth) if isinstance(depth, int | float) and depth > 0 else None,
             basis,
         )
+
+    def carbon(self) -> tuple[float, str] | None:
+        """EUR per tonne of CO2 and where it was read, or ``None`` when none is approved.
+
+        The firm's approved carbon price. The price book the snapshot reads holds energy
+        prices only, so an EU allowance settlement the firm holds is not read here, and no
+        standard figure ever stands in for it.
+        """
+
+        approved = self._reader.assumption(CARBON_KEY)
+        if not approved.held or approved.value is None:
+            return None
+        detail = approved.detail or {}
+        name, version = detail.get("set_name"), detail.get("version")
+        said = "the approved carbon price" + (f" ({name} v{version})" if name and version else "")
+        return float(approved.value), said
 
     def day_mid(self, hub: str, day: date) -> tuple[float, str, str] | None:
         """The middle of a hub's bid and ask for a gas day: ``(per MWh, currency, basis)``.
@@ -668,7 +687,9 @@ class _CargoCosts:
     on the energy the price is paid on: what is unloaded for a DES cargo (the send-out and the
     terminal's gas in kind), what was loaded for an FOB cargo (boil-off as well). To it comes
     the terminal's regas charge for the cargo, where the firm's terms or a reviewed tariff
-    hold one. A cargo with no contract naming it, a price that cannot be read or a berth
+    hold one, and the CO2 cost a floating terminal passes on for the fuel it burns, where its
+    price sheet publishes the factor and the firm has approved a carbon price. A cargo with no
+    contract naming it, a price that cannot be read or a berth
     before the plan's first gas day is not costed and is named; nothing is estimated.
     """
 
@@ -709,15 +730,14 @@ class _CargoCosts:
         found = self.plan(cargo_id)
         return found is not None and found[1] is not None and bool(found[0].send_out)
 
-    def _regas(self, terminal: str, berth: date, unloaded: float) -> tuple[float | None, str]:
-        """The terminal's regas charge for the cargo in EUR, or why none is counted."""
+    def _terminal(self, terminal: str):
+        """The terminal the firm's terms or the tariff register hold under the name, or None."""
 
         from eurogas_nexus.application.lng_cargo_economics import known_terminals
         from eurogas_nexus.application.lng_in_transit import _normal
-        from eurogas_nexus.application.lng_terminal_tariff_register import price_terminal
 
         wanted = _normal(terminal)
-        found = next(
+        return next(
             (
                 item
                 for item in known_terminals(self._session)
@@ -725,6 +745,12 @@ class _CargoCosts:
             ),
             None,
         )
+
+    def _regas(self, found, berth: date, unloaded: float) -> tuple[float | None, str]:
+        """The terminal's regas charge for the cargo in EUR, or why none is counted."""
+
+        from eurogas_nexus.application.lng_terminal_tariff_register import price_terminal
+
         if found is None:
             return None, "no regas charge is held for the terminal"
         charge = price_terminal(
@@ -736,6 +762,46 @@ class _CargoCosts:
         if rate is None:
             return None, f"no {charge.currency}/{CURRENCY} rate is held for its regas charge"
         return float(charge.charge) * rate, ""
+
+    def _carbon(self, found, berth: date, in_kind: float) -> tuple[float | None, str]:
+        """The CO2 cost a floating terminal passes on for the cargo: ``(EUR, how or why not)``.
+
+        A terminal that regasifies on a ship (an FSRU) burns part of the cargo as fuel and
+        passes the cost of that fuel's CO2 on to the cargo's owner. Where the terminal's
+        price sheet publishes the factor, the fuel is taken as the gas the terminal keeps in
+        kind (as the cargo study takes it) and priced at the firm's approved carbon price.
+        ``(None, "")`` for a terminal that publishes no such charge.
+        """
+
+        from eurogas_nexus.application.lng_in_transit import _normal
+        from eurogas_nexus.domain.lng import published_tariffs
+
+        if found is None or found.demo:
+            return None, ""
+        names = {_normal(found.name), _normal(found.terminal_id)}
+        published = next(
+            (
+                item
+                for item in published_tariffs.published_terminals()
+                if item.known_as(found.terminal_id) or _normal(item.name) in names
+            ),
+            None,
+        )
+        uses = published_tariffs.select(published, "fsru_co2", berth, "any") if published else []
+        if not uses:
+            return None, ""
+        passed = "the CO2 cost of the fuel the floating terminal burns, which it passes on"
+        if in_kind <= 0:
+            return None, f"no gas in kind is held for the terminal to size {passed}"
+        tonnes = in_kind * _GJ_PER_MWH * float(uses[0].charge.value)
+        price = self._money.carbon()
+        if price is None:
+            return None, f"no carbon price is approved for {passed} ({tonnes:,.0f} t)"
+        sheet = uses[0].charge.period_label or "price sheet"
+        return tonnes * price[0], (
+            f"{tonnes:,.0f} t at {CURRENCY} {price[0]:,.2f} a tonne, {price[1]}; the factor is "
+            f"the terminal's {sheet}" + (", carried forward" if uses[0].carried_forward else "")
+        )
 
     def _read(self, cargo_id: str, terminal: str, label: str) -> tuple[float | None, str]:
         from eurogas_nexus.domain.contracts import kinds
@@ -762,17 +828,27 @@ class _CargoCosts:
         fob = getattr(terms, "delivery_term", "DES") == "FOB"
         unloaded = plan.delivered_mwh + plan.gas_in_kind_mwh
         paid = unloaded + (plan.boil_off_mwh if fob else 0.0)
-        regas, why = self._regas(terminal, berth, unloaded)
-        cost = (price * paid + (regas or 0.0)) / plan.delivered_mwh
+        found_terminal = self._terminal(terminal)
+        regas, why = self._regas(found_terminal, berth, unloaded)
+        carbon, how = self._carbon(found_terminal, berth, plan.gas_in_kind_mwh)
+        cost = (price * paid + (regas or 0.0) + (carbon or 0.0)) / plan.delivered_mwh
+        counted = [f"the price of {name} on the {paid:,.0f} MWh {'loaded' if fob else 'unloaded'}"]
+        gaps = []
+        if regas is not None:
+            counted.append(f"the terminal's regas charge of {CURRENCY} {regas:,.0f}")
+        else:
+            gaps.append(why)
+        if carbon is not None:
+            counted.append(
+                f"{CURRENCY} {carbon:,.0f} for the CO2 of the fuel the floating terminal burns, "
+                f"which it passes on ({how})"
+            )
+        elif how:
+            gaps.append(how)
         self._costed.append(
             f"{label}: the cargo's cost is in the plan's money at {CURRENCY} {cost:,.2f} a MWh "
-            f"sent out: the price of {name} on the {paid:,.0f} MWh "
-            f"{'loaded' if fob else 'unloaded'}"
-            + (
-                f" and the terminal's regas charge of {CURRENCY} {regas:,.0f}"
-                if regas is not None
-                else f"; {why}, so none is counted"
-            )
+            f"sent out: {', '.join(counted[:-1])}{' and ' if counted[1:] else ''}{counted[-1]}"
+            + "".join(f"; {gap}, so none is counted" for gap in gaps)
             + ("; the voyage's own costs are not counted." if fob else ".")
         )
         return cost, ""

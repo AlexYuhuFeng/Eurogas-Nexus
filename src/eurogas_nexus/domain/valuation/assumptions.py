@@ -122,6 +122,14 @@ ASSUMPTION_CATALOGUE: dict[str, AssumptionSpec] = {
             "whole-portfolio plan",
         ),
         _spec(
+            "carbon.eua_price",
+            "EU carbon allowance price",
+            "EUR/t",
+            "0",
+            "500",
+            "whole-portfolio plan",
+        ),
+        _spec(
             "transport.fuel_shrinkage",
             "Fuel and shrinkage (where not published)",
             "%",
