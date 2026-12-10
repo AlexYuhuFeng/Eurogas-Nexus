@@ -59,6 +59,7 @@ _NOW_FIELDS = (
     "price_basis",
     "amount",
     "capped_by",
+    "by",
     "ahead",
     "costed",
     "worth",

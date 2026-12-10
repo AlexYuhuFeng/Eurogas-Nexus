@@ -9382,6 +9382,7 @@
   "wholebook.left_out.same": "另有等值的做法",
   "wholebook.left_out.not_costed": "未测算",
   "wholebook.left_out.short": "确定性交付将短缺 {{mwh}} MWh",
+  "wholebook.by": "{{time}} 前",
   "wholebook.capped": "受限于{{limit}}",
   "wholebook.capped.depth": "报价所示的全部数量",
   "wholebook.capped.book_volume": "该燃气日账簿自身的气量",

@@ -90,7 +90,7 @@ function Answer({ found, t, language, nowMs }: { found: WholeBookWhatIfDTO; t: T
           {Math.round(Math.abs(limits.amount)) === 0 ? t("wholebook.whatif.limits_free") : t("wholebook.whatif.limits_cost", { amount: signedMoney(limits.amount, plan.currency) })}
         </p>
       )}
-      {plan.now && moved.length > 0 && <Now now={{ days: plan.now.days, steps: moved, later: 0 }} currency={plan.currency} t={t} language={language} />}
+      {plan.now && moved.length > 0 && <Now now={{ days: plan.now.days, steps: moved, later: 0 }} currency={plan.currency} t={t} language={language} nowMs={nowMs} />}
       {plan.now && (moved.length === 0 || stand > 0) && (
         <p className="recon-note muted" data-whole-book="what-if-stand">
           {[moved.length === 0 ? t("wholebook.whatif.no_step") : null, stand > 0 ? t("wholebook.whatif.stand", { count: stand }) : null].filter(Boolean).join(" ")}

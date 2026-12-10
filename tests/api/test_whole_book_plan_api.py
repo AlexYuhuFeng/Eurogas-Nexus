@@ -177,6 +177,9 @@ def test_the_plan_in_force_is_read_as_stored(tmp_path, monkeypatch):
         400.0,
     )
     assert flow["capped_by"] == {"code": "held", "mwh": 660.0} and flow["worth"] > 0
+    # The flow over today and tomorrow is handed in by tomorrow's day-ahead nomination.
+    assert flow["by"]["key"] == "nomination"
+    assert flow["by"]["at_utc"] == f"{flow['day']}T13:00:00+00:00"
     assert set(now) == {"days", "steps", "later"}
 
     # A viewer reads it too (portfolio.read); an administrator has no book access.

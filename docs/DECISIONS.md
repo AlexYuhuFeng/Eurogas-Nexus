@@ -98,6 +98,13 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   no choice of the plan. The contract's own daily line is the cargo's gas and is not counted
   beside its send-out. A cargo with no contract, no readable price or a berth behind it is
   named and not costed; an FOB voyage's own costs are not counted (2026-12-10).
+- The whole-book plan reads the clock from the cut-offs Gas days shows: the windows the firm
+  declares for a market area, else the network code's defaults, an assumption. A take
+  nominated the day before stands once that deadline has passed; today's take moves only for
+  the hours a re-nomination still changes (from two hours after the next full hour); no hub
+  trade is planned for a gas day past its last re-nomination. A step carries the cut-off it is
+  handed in by, and a cut-off that passes re-plans the book. Capacity auction times and
+  storage and terminal operators' own times are not read (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

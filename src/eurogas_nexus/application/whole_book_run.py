@@ -241,6 +241,11 @@ class Composed:
     #: The organisation's access list as the plan used it: ``{"limited", "not_recorded"}``,
     #: the kinds (hub, tso, terminal) the plan is limited by and those with no row held.
     access: dict[str, list[str]] = field(default_factory=dict)
+    #: Per node and gas day (``node:day``) of the gas days that have a schedule, the
+    #: cut-offs still ahead at the node's hub: ``{"next", "last"}``, each ``{"at_utc", "key",
+    #: "name", "basis", "source"}`` as Gas days shows it. A gas day with none ahead has no
+    #: entry.
+    cutoffs: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: Paper hedges over the plan's gas days (a cash-settled swap, a hedge recorded against a
     #: cargo): ``{"reference", "kind", "label", "hub", "first_day", "last_day", "mwh_per_day",
     #: "book_id"}``. A booked hub trade delivers gas and is a line of the plan instead.
@@ -1299,23 +1304,114 @@ class _Swing:
     lifting: tuple[float, str] | None
 
 
+#: A re-nomination joins the cycle that starts at the next full hour, and the flow changes two
+#: hours after the cycle starts (Regulation (EU) 312/2014, Article 15(2) and (3)): the default
+#: where the system operator allows nothing earlier, taken as an assumption and said so.
+RENOMINATION_LEAD = timedelta(hours=2)
+
+
+class _Clock:
+    """The time left to change each gas day, from the cut-offs Gas days shows.
+
+    A hub's cut-offs are the windows the firm declares for its market area, else the network
+    code's defaults (``gas_day.cutoffs_for``): the day-ahead nomination deadline first, the
+    last re-nomination last. A contract's take and a hub trade are not planned past the
+    cut-off that closes them, and each step to take now carries the cut-off it is handed in
+    by.
+    """
+
+    def __init__(self, session, moment: datetime) -> None:
+        from eurogas_nexus.application.gas_day import nomination_windows
+
+        self._session, self._moment = session, moment
+        self._windows = nomination_windows(session, moment) or []
+        self._cutoffs: dict[tuple[str, date], list[dict[str, Any]]] = {}
+
+    def cutoffs(self, hub: str, day: date) -> list[dict[str, Any]]:
+        """The gas day's cut-offs at the hub in time order, the end of the gas day left out."""
+
+        from eurogas_nexus.application.gas_day import cutoffs_for
+        from eurogas_nexus.domain.market.hub_cutoffs import DEFAULT_BASIS, nomination_deadline
+
+        key = (hub.upper(), day)
+        if key not in self._cutoffs:
+            found = cutoffs_for(self._session, hub, day, self._moment, windows=self._windows)
+            cuts = [cut for cut in found if cut["key"] != "gas_day_end"]
+            if not any(cut["key"] == "nomination" for cut in cuts):
+                # Declared windows are the re-nominations inside the gas day: the day-ahead
+                # nomination ahead of them is the network code's, an assumption.
+                first = nomination_deadline(day)
+                cuts.insert(
+                    0,
+                    {
+                        "key": "nomination",
+                        "name": None,
+                        "at_utc": first.isoformat(),
+                        "basis": "assumption",
+                        "source": DEFAULT_BASIS,
+                        "passed": first <= self._moment,
+                    },
+                )
+            self._cutoffs[key] = cuts
+        return self._cutoffs[key]
+
+    def ahead(self, hub: str, day: date) -> dict[str, Any] | None:
+        """The gas day's cut-offs still ahead, as a step carries them: ``next`` (a
+        nomination is handed in by it) and ``last`` (a trade for the day is done by it)."""
+
+        found = [
+            {name: cut.get(name) for name in ("at_utc", "key", "name", "basis", "source")}
+            for cut in self.cutoffs(hub, day)
+            if not cut["passed"]
+        ]
+        return {"next": found[0], "last": found[-1]} if found else None
+
+    def closed(self, hub: str, day: date) -> bool:
+        """Whether nothing can be handed in for the gas day any more."""
+
+        return all(cut["passed"] for cut in self.cutoffs(hub, day))
+
+    def nominated(self, hub: str, day: date) -> bool:
+        """Whether the gas day's first cut-off, the day-ahead nomination, has passed."""
+
+        cuts = self.cutoffs(hub, day)
+        return bool(cuts) and bool(cuts[0]["passed"])
+
+    def share(self, hub: str, day: date) -> float:
+        """The share of the gas day a re-nomination handed in now still moves: from two hours
+        after the start of the next hour to the end of the gas day, none once the last
+        cut-off has passed."""
+
+        from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+
+        if self.closed(hub, day):
+            return 0.0
+        start, end = gas_day_start_for_date(day), gas_day_start_for_date(day + timedelta(days=1))
+        hour = self._moment.replace(minute=0, second=0, microsecond=0)
+        cycle = hour if hour == self._moment else hour + timedelta(hours=1)
+        moves = max(cycle + RENOMINATION_LEAD, start)
+        return min(max((end - moves) / (end - start), 0.0), 1.0)
+
+
 def _swing(
     contract: Any,
     scheduled: float,
     day: date,
     today: date,
-    moment: datetime,
     assumptions: _Notes,
+    clock: _Clock,
+    hub: str,
 ) -> _Swing | None:
     """The least and the most the firm may take under ``contract`` on ``day``.
 
     ``None`` when the take is not a choice: the contract states no daily swing (only a tender
     does; a supply agreement's tolerances are operational, an LNG contract's are per cargo or
-    per year), the day is outside its period, or the day's nomination is closed.
+    per year), the day is outside its period, or the day's nomination is closed: a take
+    nominated the day before once that day's nomination deadline at ``hub`` has passed, any
+    take once the day's last re-nomination has.
     """
 
     from eurogas_nexus.domain.contracts import kinds
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
 
     if contract is None:
         return None
@@ -1331,6 +1427,18 @@ def _swing(
     if day == today and terms.nomination == "day_ahead":
         assumptions.add(f"{name}: nominated the day before, so today's take stays as scheduled.")
         return None
+    if terms.nomination == "day_ahead" and clock.nominated(hub, day):
+        assumptions.add(
+            f"{name}: nominated the day before, and the deadline for {day:%d %b} has passed, "
+            "so that day's take stays as scheduled."
+        )
+        return None
+    if day == today and clock.closed(hub, day):
+        assumptions.add(
+            f"{name}: the last re-nomination for today has passed, so today's take stays as "
+            "scheduled."
+        )
+        return None
     said: list[str] = []
     obliged = terms.offtake_obligation_pct
     if obliged is not None and terms.dcq_mwh() * obliged / 100 > low:
@@ -1340,20 +1448,20 @@ def _swing(
             "contract obliges the firm to lift over its period; the period total is not tracked."
         )
     if day == today:
-        start, end = gas_day_start_for_date(day), gas_day_start_for_date(day + timedelta(days=1))
-        left = min(max((end - moment) / (end - start), 0.0), 1.0)
+        left = clock.share(hub, day)
         low = scheduled - max(scheduled - low, 0.0) * left
         high = scheduled + max(high - scheduled, 0.0) * left
         said.append(
-            f"{name}: today's take can move only for the hours of the gas day still to come; "
-            "how long a re-nomination takes to apply is not read."
+            f"{name}: today's take can move only for the hours a re-nomination handed in now "
+            "still changes, from two hours after the start of the next hour (the network "
+            "code's lead time, taken as an assumption)."
         )
     low, high = round(low, 3), round(high, 3)
     if high - low <= _MOVED:
         return None
     said.append(
         f"{name}: the take is planned between {low:,.0f} and {high:,.0f} MWh a day ({{days}}), "
-        "its swing; whether its nomination deadline has passed is not read."
+        "its swing."
     )
     lifting = None
     if terms.entry_cost_per_mwh:
@@ -1731,6 +1839,7 @@ def compose(
             session, caller=caller, as_of_utc=moment, demo_desk=demo_desk
         )
         money = _Money(reader)
+        clock = _Clock(session, moment)
         legs = _leg_prices(inputs)
         outages = active_outages(session, caller, moment, days)
         # Where the organisation may act (WB-12). What it already holds is never asked.
@@ -1917,7 +2026,7 @@ def compose(
             swing = None
             if direction == _IN and ref.startswith("contract:") and lines_in[(ref, day)] == 1:
                 contract = contracts.get(ref.split(":", 1)[1])
-                swing = _swing(contract, expected, day, today, moment, assumptions)
+                swing = _swing(contract, expected, day, today, assumptions, clock, line.hub)
                 if swing is not None:
                     # A take that is a choice needs what one more MWh costs: the contract's
                     # price (by its formula where it floats) and what lifting it costs.
@@ -2184,6 +2293,29 @@ def compose(
             if lines_held
             else []
         )
+        from eurogas_nexus.application.whole_book_steps import NOW_DAYS
+
+        # A terminal's send-out is nominated into its hub: the hub's cut-offs stand for it.
+        at_hub = {hub: hub for hub in hubs} | {
+            str(item["node"]): str(item["hub"]) for item in terminals.records
+        }
+        cutoffs = {
+            f"{node}:{day.isoformat()}": found
+            for node, hub in sorted(at_hub.items())
+            for day in days[:NOW_DAYS]
+            if (found := clock.ahead(hub, day)) is not None
+        }
+        if cutoffs:
+            assumptions.add(
+                "Each step carries its hub's nomination cut-off as Gas days shows it; storage "
+                "and terminal operators' own times and capacity auction closing times are not "
+                "read."
+            )
+            assumptions.add(
+                "A passed cut-off holds back a contract's take and a hub trade only; today's "
+                "storage moves, route flows and send-out are still planned over the whole gas "
+                "day."
+            )
         inflows.extend(terminals.inflows)
         for item in terminals.inflows:
             cargo_id = terminals.cargo_flows.get(item.inflow_id)
@@ -2211,6 +2343,13 @@ def compose(
                 state = access.state("hub", hub, day)
                 if state != "in_force":
                     left_out.on(f"{hub}: {access.said(state)} on {{days}}; no trade planned", day)
+                    continue
+                if clock.closed(hub, day):
+                    left_out.on(
+                        f"{hub}: the last re-nomination for {{days}} has passed; no trade "
+                        "planned, and what is open there goes to cash-out",
+                        day,
+                    )
                     continue
                 bid, bid_depth, bid_basis = money.quote(hub, day, "bid")
                 ask, ask_depth, ask_basis = money.quote(hub, day, "ask")
@@ -2481,6 +2620,7 @@ def compose(
         storage_scheduled=[scheduled[key] for key in sorted(scheduled)],
         endable=endable,
         terminals=terminals.records,
+        cutoffs=cutoffs,
         paper=paper,
         indexed=indexed,
         cash_out=cash_out_basis,
@@ -2530,6 +2670,7 @@ def given_document(composed: Composed) -> dict[str, Any]:
         ({"paper": composed.paper, "indexed": composed.indexed} if composed.paper else {})
         | ({"cash_out": composed.cash_out} if composed.cash_out else {})
         | ({"trade_fees": composed.trade_fees} if composed.trade_fees else {})
+        | ({"cutoffs": composed.cutoffs} if composed.cutoffs else {})
     )
 
 
@@ -2542,7 +2683,9 @@ def book_event(session, *, now_utc: datetime):
     one (a captured or cancelled deal, an import, a schedule line, a re-nomination, a booking
     imported or released, an access started, suspended or ended, a swap captured, a hedge
     recorded against a cargo or retired) changes the digest, and the outbox publishes a
-    revision. No quantity or price leaves the desk's own tables.
+    revision. The cut-offs passed for today's and tomorrow's gas day are part of the digest
+    too, so the clock closing a gas day re-plans the book like any other change. No quantity
+    or price leaves the desk's own tables.
 
     ``None`` while the book has never held a line: an empty book is not news.
     """
@@ -2635,6 +2778,17 @@ def book_event(session, *, now_utc: datetime):
         # A paper hedge moves no gas, but the plan is set against it: a hedge captured,
         # recorded or retired is a change of the book too.
         paper = paper_hedges(session, inputs, days)
+        # A cut-off that passes closes what the plan may still ask for that gas day: the
+        # cut-offs passed at the hubs the book has a line at are part of the digest, so the
+        # capture after one passes re-plans the book.
+        clock = _Clock(session, moment)
+        passed = sorted(
+            (hub, day.isoformat(), cut["key"], cut["at_utc"])
+            for hub in sorted({row[2] for row in lines})
+            for day in days[:2]
+            for cut in clock.cutoffs(hub, day)
+            if cut["passed"]
+        )
     if not (lines or deliveries or supplies):
         known = (
             session.query(MarketEventRecord.event_id)
@@ -2657,8 +2811,8 @@ def book_event(session, *, now_utc: datetime):
             "first_gas_day": days[0].isoformat(),
             "gas_days": len(days),
             "lines": len(lines) + len(deliveries) + len(supplies),
-            # With no booking, no access list and no paper hedge the digest is the one a
-            # store held before any of them counted.
+            # A part with nothing in it leaves the digest as it was before that part
+            # counted.
             "lines_digest": _digest(
                 [
                     lines,
@@ -2667,6 +2821,7 @@ def book_event(session, *, now_utc: datetime):
                     *([capacity] if capacity or access else []),
                     *([access] if access else []),
                     *([{"paper": paper}] if paper else []),
+                    *([{"passed": passed}] if passed else []),
                 ]
             ),
         },
@@ -3441,6 +3596,13 @@ def rerun(
     # What is open against the paper hedges, to the MWh: the plan the desk reads is kept
     # current on it, and the desk is told only when a hedge loses or regains its gas.
     hedged = hedge_digest(hedges) or None
+    # The cut-off each step carries: the plan the desk reads is kept current on it too.
+    due = [
+        [row["kind"], row["where"], row["day"], row["by"]["at_utc"]]
+        for row in steps["steps"]
+        if row.get("by")
+    ]
+    timed = _digest(due) if due else None
     runs = _runs(session)
     last = runs[0] if runs else None
     last_out = (last.output_snapshot or {}) if last is not None else {}
@@ -3456,7 +3618,9 @@ def rerun(
     same = last is not None and last_out.get("digest") == digest
     # A plan kept during the cooldown and never told is told once the cooldown is over.
     waiting = same and last_out.get("decision") == "cooldown"
-    hedges_moved = same and last_out.get("hedge_digest") != hedged
+    hedges_moved = same and (
+        last_out.get("hedge_digest") != hedged or last_out.get("cutoff_digest") != timed
+    )
     if same and not waiting and not hedges_moved:
         return {"status": "unchanged", "digest": digest, "timing": timing}
     before = set(last_out.get("restriction_ids") or [])
@@ -3475,7 +3639,8 @@ def rerun(
     ):
         decision = "cooldown"
     if hedges_moved and decision == "notified" and not waiting:
-        # The same plan with another amount open against its hedges is kept, not told again.
+        # The same plan with another amount open against its hedges, or another cut-off on
+        # a step, is kept, not told again.
         decision = "duplicate"
     if waiting and decision != "notified" and not hedges_moved:
         return {"status": "unchanged", "digest": digest, "timing": timing}
@@ -3538,6 +3703,7 @@ def rerun(
             "endings": ended,
             "hedges": hedges,
             "hedge_digest": hedged,
+            "cutoff_digest": timed,
             # The steps of the gas days that have a schedule, each against the plan before.
             "now": marked(steps, last_out.get("now") if last is not None else None),
             "restriction_ids": sorted(now_ids),

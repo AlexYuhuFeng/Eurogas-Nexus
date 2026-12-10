@@ -4,6 +4,7 @@
  * figure is the run's own; nothing is worked out here.
  */
 import type { WholeBookHedgeDTO, WholeBookNowDTO, WholeBookNowStepDTO, WholeBookOptionDTO, WholeBookPlanDTO } from "@/api/wholeBook";
+import { useInstantFormatter } from "@/app/time/useInstant";
 import { cashOutKey, daySpan, hedgeKey, leftOut, moneyText, nowStepKey, priceText, quantityText, signedMoney, signedMwh, splitHedges, splitNow, stockText } from "@/app/model/wholeBookModel";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -20,7 +21,11 @@ function LeftOut({ step, currency, t }: { step: WholeBookNowStepDTO; currency: s
   );
 }
 
-function NowStep({ step, currency, t, language }: { step: WholeBookNowStepDTO; currency: string; t: Translate; language: string }) {
+function NowStep({ step, currency, t, language, nowMs }: { step: WholeBookNowStepDTO; currency: string; t: Translate; language: string; nowMs: number }) {
+  const formatInstant = useInstantFormatter();
+  // A cut-off that has passed since the plan was made says nothing to act on.
+  const by = step.by && Date.parse(step.by.at_utc) > nowMs ? step.by : null;
+  const due = by ? formatInstant(by.at_utc, { nowMs }) : null;
   const capped = step.capped_by;
   const limit = capped ? (capped.code === "outage" ? capped.label : t(`wholebook.capped.${capped.code}`)) : null;
   const stands =
@@ -39,7 +44,15 @@ function NowStep({ step, currency, t, language }: { step: WholeBookNowStepDTO; c
         {t(nowStepKey(step))} <span className="recon-meta muted">{step.label}</span>
         {(step.status === "new" || step.status === "changed") && <span className="recon-meta"> {t(`wholebook.now.${step.status}`)}</span>}
       </th>
-      <td>{daySpan(step.day, step.last_day, language)}</td>
+      <td>
+        {daySpan(step.day, step.last_day, language)}
+        {by && due && (
+          <span className="recon-meta muted" title={`${due.title} · ${t(`today.gas_day.basis_of.${by.basis}`, { source: by.source })}`}>
+            {" "}
+            {t("wholebook.by", { time: due.text })}
+          </span>
+        )}
+      </td>
       <td className="recon-num">
         {step.kind === "book_storage" ? t("wholebook.up_to", { quantity: stockText(step.mwh) }) : quantityText(step.mwh, step.day, step.last_day)}
         {stands && <span className="recon-meta muted"> {stands}</span>}
@@ -59,7 +72,7 @@ function NowStep({ step, currency, t, language }: { step: WholeBookNowStepDTO; c
 }
 
 /** What to do now: the best plan's differences from the book on the gas days that have a schedule, then what it books ahead. */
-export function Now({ now, currency, t, language }: { now: WholeBookNowDTO; currency: string; t: Translate; language: string }) {
+export function Now({ now, currency, t, language, nowMs }: { now: WholeBookNowDTO; currency: string; t: Translate; language: string; nowMs: number }) {
   const { soon, ahead } = splitNow(now);
   const days = daySpan(now.days[0] ?? "", now.days[now.days.length - 1] ?? "", language);
   const key = (step: WholeBookNowStepDTO) => `${step.kind}|${step.where}|${step.day}`;
@@ -82,7 +95,7 @@ export function Now({ now, currency, t, language }: { now: WholeBookNowDTO; curr
             </thead>
             <tbody>
               {soon.map((step) => (
-                <NowStep key={key(step)} step={step} currency={currency} t={t} language={language} />
+                <NowStep key={key(step)} step={step} currency={currency} t={t} language={language} nowMs={nowMs} />
               ))}
             </tbody>
             {soon.length > 0 && ahead.length > 0 && (
@@ -97,7 +110,7 @@ export function Now({ now, currency, t, language }: { now: WholeBookNowDTO; curr
             {ahead.length > 0 && (
               <tbody data-whole-book="ahead">
                 {ahead.map((step) => (
-                  <NowStep key={key(step)} step={step} currency={currency} t={t} language={language} />
+                  <NowStep key={key(step)} step={step} currency={currency} t={t} language={language} nowMs={nowMs} />
                 ))}
               </tbody>
             )}

@@ -271,7 +271,7 @@ export function WholeBookRow({ t, language, nowMs }: WholeBookRowProps) {
             <StatusBadge tone={planTone(plan)}>{t(planNameKey(best.key))}</StatusBadge>{" "}
             {plan.idle ? t("wholebook.idle") : t("wholebook.best", { days: daySpan(plan.days[0] ?? "", plan.days[plan.days.length - 1] ?? "", language) })}
           </p>
-          {plan.now && !plan.idle && <Now now={plan.now} currency={plan.currency} t={t} language={language} />}
+          {plan.now && !plan.idle && <Now now={plan.now} currency={plan.currency} t={t} language={language} nowMs={nowMs} />}
           {plan.now && !plan.idle && (
             <p className="recon-note muted" data-whole-book="proof">
               {others.length > 0

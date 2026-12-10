@@ -62,6 +62,7 @@ _FIELDS = (
     "price_basis",
     "amount",
     "capped_by",
+    "by",
 )
 
 
@@ -106,6 +107,7 @@ def _row(kind: str, where: str, label: str, day: date, mwh: float, **more: Any) 
         "price_basis": None,
         "amount": None,
         "capped_by": None,
+        "by": None,
     } | more
 
 
@@ -304,6 +306,22 @@ def _by_day(composed: Any, plan: Plan, days: Iterable[date], flows: bool) -> lis
                 capped_by=capped,
             )
         )
+    # The cut-off each step is handed in by, where one is still ahead: a nomination by the
+    # next at its hub, a hub trade by the gas day's last; a booking has none read.
+    cutoffs = getattr(composed, "cutoffs", None) or {}
+    at = (
+        {item.inflow_id: item.node for item in book.inflows}
+        | {item.link_id: item.source for item in book.links}
+        | {item.store_id: item.node for item in book.stores}
+    )
+    for row in rows:
+        if row["kind"].startswith("book"):
+            continue
+        traded = row["kind"] in ("buy", "sell")
+        node = row["where"] if traded or row["kind"] == "send_out" else at.get(row["where"])
+        found = cutoffs.get(f"{node}:{row['day']}")
+        if found:
+            row["by"] = found["last" if traded else "next"]
     return rows
 
 
@@ -312,7 +330,8 @@ def _merged(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
 
     Storage on offer is one step over the days it holds gas (``mwh`` the most held); any
     other thing is one step while its figures stay the same. ``amount`` adds up; a price is
-    kept only where it is one price over the step's days.
+    kept only where it is one price over the step's days; ``by`` is the earliest cut-off of
+    the step's days.
     """
 
     steps: list[dict[str, Any]] = []
@@ -340,6 +359,10 @@ def _merged(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
             and (row["kind"] not in _PRICED or last["price_per_mwh"] == row["price_per_mwh"])
         ):
             last["last_day"] = row["day"]
+            # The step is handed in by the earliest cut-off of its gas days: tomorrow's
+            # day-ahead nomination closes before today's last re-nomination.
+            if row["by"] and (last["by"] is None or row["by"]["at_utc"] < last["by"]["at_utc"]):
+                last["by"] = row["by"]
             if row["amount"] is not None:
                 last["amount"] = round((last["amount"] or 0.0) + row["amount"], 2)
             if last["price_per_mwh"] != row["price_per_mwh"]:
@@ -368,7 +391,10 @@ def step_rows(
         quantity (for storage on offer the most held); ``scheduled_mwh`` what stands for a
         nomination and ``None`` for a new commitment; ``amount`` the step's money over its
         days against what stands (a cost negative); ``capped_by`` the limit of its own the
-        step stands at (``code``, ``mwh`` and for an outage its ``label``), or ``None``.
+        step stands at (``code``, ``mwh`` and for an outage its ``label``), or ``None``;
+        ``by`` the earliest cut-off the step's gas days are handed in by (``at_utc``,
+        ``key``, ``name``, ``basis``, ``source``), or ``None`` where none is read or none is
+        ahead.
     """
 
     return _merged(_by_day(composed, plan, days, flows))

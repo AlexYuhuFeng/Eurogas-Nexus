@@ -965,7 +965,7 @@ def test_a_tender_take_moves_within_its_swing_when_that_pays(engine) -> None:
     )
     assert (
         "Skarv West tender: the take is planned between 448 and 598 MWh a day "
-        "(18 Nov to 30 Nov), its swing; whether its nomination deadline has passed is not read."
+        "(18 Nov to 30 Nov), its swing."
     ) in said
     assert sum("taken no lower than 90% of its daily quantity" in text for text in said) == 1
     assert (
@@ -1055,8 +1055,9 @@ def test_a_within_day_tender_moves_today_only_for_the_hours_left(engine) -> None
         _tender_in_force(session, nomination="within_day", offtake_obligation_pct=None)
         composed = whole_book.compose(session, now=NOW)
 
-    # 09:42 UTC on a gas day from 05:00 UTC: 19.3 of its 24 hours are still to come.
-    left = (24 - 4.7) / 24
+    # A re-nomination handed in at 09:42 UTC joins the 10:00 cycle and moves the flow from
+    # 12:00: 17 of the gas day's 24 hours (it ends at 05:00 UTC).
+    left = 17 / 24
     least, scheduled, most, priced = _takes(composed)[TODAY]
     assert (scheduled, priced) == (498.221, True)
     assert least == pytest.approx(498.221 - (498.221 - 398.577) * left, abs=0.002)

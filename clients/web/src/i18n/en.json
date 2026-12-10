@@ -9382,6 +9382,7 @@
   "wholebook.left_out.same": "another way is worth the same",
   "wholebook.left_out.not_costed": "not costed",
   "wholebook.left_out.short": "{{mwh}} MWh of firm gas goes short",
+  "wholebook.by": "by {{time}}",
   "wholebook.capped": "capped by {{limit}}",
   "wholebook.capped.depth": "all the quote shows",
   "wholebook.capped.book_volume": "the book's own volume that gas day",

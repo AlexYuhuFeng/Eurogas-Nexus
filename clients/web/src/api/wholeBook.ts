@@ -174,7 +174,8 @@ export interface WholeBookCappedDTO {
  * nomination and null for a new trade or booking. `worth` is what the plan loses with the
  * step left out and everything else planned again (null when not costed, or when `needed`:
  * no plan holds without it); `short_mwh` the firm gas that goes undelivered on top. `ahead`
- * marks a booking for a later gas day. `status` is the step against the plan before.
+ * marks a booking for a later gas day. `status` is the step against the plan before. `by` is
+ * the cut-off the step is handed in by, where one is read and still ahead when planned.
  */
 export interface WholeBookNowStepDTO {
   kind: "buy" | "sell" | "book_capacity" | "book_storage" | "flow" | "take" | "withdraw" | "inject" | "send_out";
@@ -190,6 +191,7 @@ export interface WholeBookNowStepDTO {
   price_basis: "gas day" | "month" | null;
   amount: number | null;
   capped_by: WholeBookCappedDTO | null;
+  by?: { at_utc: string; key: string; name: string | null; basis: "assumption" | "held" | "calendar"; source: string } | null;
   ahead: boolean;
   costed: boolean;
   worth: number | null;
