@@ -11,7 +11,8 @@ constraint is answered for the whole book at once:
   injection). The firm part not delivered
   costs its penalty, or, when no penalty is recorded, is served before anything else and
   reported as a shortfall with no money put on it (unknown is not zero);
-- **markets**: a hub the desk can buy and sell at, each side to a stated limit;
+- **markets**: a hub the desk can buy and sell at, each side to a stated limit, with what
+  trading a MWh there costs in fees;
 - **cash-out**: what the system operator settles an imbalance at. Where its prices are given,
   gas that arrives and has no better use is left long and paid the long price, and firm gas
   with no recorded penalty that the book has no cheaper way to cover is still delivered and
@@ -134,7 +135,11 @@ class Outflow:
 @dataclass(frozen=True, slots=True)
 class Market:
     """A hub the desk can trade at on ``day``: sell at ``bid``, buy at ``ask``, each side to
-    its limit (zero closes that side)."""
+    its limit (zero closes that side).
+
+    ``fee_per_mwh`` is what trading one MWh costs on either side (exchange, clearing and
+    broker fees): a purchase costs the ask plus the fee, a sale brings the bid less the fee.
+    """
 
     node: str
     day: date
@@ -143,6 +148,19 @@ class Market:
     max_buy_mwh: float
     max_sell_mwh: float
     label: str = ""
+    fee_per_mwh: float = 0.0
+
+    @property
+    def buy_cost(self) -> float:
+        """What one MWh bought here costs: the ask and the fee to trade."""
+
+        return self.ask + self.fee_per_mwh
+
+    @property
+    def sell_value(self) -> float:
+        """What one MWh sold here brings: the bid less the fee to trade."""
+
+        return self.bid - self.fee_per_mwh
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,7 +171,8 @@ class CashOut:
     same and the book pays ``short_price``. ``None`` leaves that side as it is without a
     cash-out: gas left long is not valued, and a firm delivery with no recorded penalty is
     served ahead of everything else. Where the hub is quoted that gas day, an imbalance is
-    planned worse than the quote (long under the bid, short over the ask).
+    planned worse than the quote after its fee to trade (long under the bid, short over the
+    ask).
     """
 
     node: str
@@ -356,6 +375,8 @@ class Money:
     transport: float = 0.0
     new_capacity: float = 0.0
     bought_at_hubs: float = 0.0
+    #: Fees to trade at the hubs, on what the plan buys and sells there.
+    trade_fees: float = 0.0
     storage: float = 0.0
     penalties: float = 0.0
     #: What the system operator pays for gas left long, and charges for firm gas short.
@@ -373,6 +394,7 @@ class Money:
             - self.transport
             - self.new_capacity
             - self.bought_at_hubs
+            - self.trade_fees
             - self.storage
             - self.penalties
             - self.cash_out_paid
@@ -905,7 +927,7 @@ class _Run:
                             _hub(item.day, item.node),
                             0.0,
                             item.max_buy_mwh,
-                            item.ask + _COMMITMENT_BIAS,
+                            item.buy_cost + _COMMITMENT_BIAS,
                         )
                     )
                 if item.max_sell_mwh > 0:
@@ -916,7 +938,7 @@ class _Run:
                             "sink",
                             0.0,
                             item.max_sell_mwh,
-                            -item.bid + _COMMITMENT_BIAS,
+                            -item.sell_value + _COMMITMENT_BIAS,
                         )
                     )
         for item in book.links:
@@ -1085,7 +1107,7 @@ class _Run:
 
         plans = {day: _DayLists() for day in book.days}
         delivered = supply = transport = capacity = 0.0
-        bought = sold = storage = closing = penalties = 0.0
+        bought = sold = fees = storage = closing = penalties = 0.0
         short_total = short_unpenalised = 0.0
         short_rows: list[tuple[str, str, date, float, float | None]] = []
         action_rows: list[tuple[str, str, str, date, float, float]] = []
@@ -1128,10 +1150,12 @@ class _Run:
             if buy:
                 plans[item.day].buys.append((item.node, _quantity(buy)))
                 bought += buy * item.ask
+                fees += buy * item.fee_per_mwh
                 action_rows.append(("buy", item.node, label, item.day, buy, item.ask))
             if sell:
                 plans[item.day].sells.append((item.node, _quantity(sell)))
                 sold += sell * item.bid
+                fees += sell * item.fee_per_mwh
                 action_rows.append(("sell", item.node, label, item.day, sell, item.bid))
         for item in sorted(book.links, key=lambda x: (x.day, x.link_id)):
             moved = flow(_link_arc(item))
@@ -1218,6 +1242,7 @@ class _Run:
             transport=_money(transport),
             new_capacity=_money(capacity),
             bought_at_hubs=_money(bought),
+            trade_fees=_money(fees),
             storage=_money(storage),
             penalties=_money(penalties),
             cash_out_received=_money(received),
@@ -1404,7 +1429,7 @@ def _must_serve_price(book: Book) -> float:
     dearest_gas = max(
         [0.0]
         + [abs(item.cost_per_mwh) for item in book.inflows]
-        + [abs(item.ask) for item in book.markets]
+        + [abs(item.ask) + item.fee_per_mwh for item in book.markets]
         + [abs(item.short_price or 0.0) for item in book.cash_out]
     )
     dearest_use = max(
@@ -1413,7 +1438,7 @@ def _must_serve_price(book: Book) -> float:
             abs(item.value_per_mwh) + abs(item.shortfall_cost_per_mwh or 0.0)
             for item in book.outflows
         ]
-        + [abs(item.bid) for item in book.markets]
+        + [abs(item.bid) + item.fee_per_mwh for item in book.markets]
         + [abs(item.long_price or 0.0) for item in book.cash_out]
         + [abs(item.closing_value_per_mwh or 0.0) for item in book.stores]
     )
@@ -1558,8 +1583,8 @@ def _imbalances(rows: Sequence[tuple[str, str, date, float, float]]) -> tuple[Im
 
 def _cash_out_prices(book: Book) -> dict[tuple[date, str], tuple[float | None, float | None]]:
     """Per gas day and node, the long and the short cash-out price the run plans at: as
-    given, and always worse than the hub's own quote that gas day, so the hub is traded
-    first."""
+    given, and always worse than the hub's own quote after its fee that gas day, so the hub
+    is traded first."""
 
     quoted = {(item.day, item.node): item for item in book.markets}
     prices: dict[tuple[date, str], tuple[float | None, float | None]] = {}
@@ -1567,10 +1592,10 @@ def _cash_out_prices(book: Book) -> dict[tuple[date, str], tuple[float | None, f
         long_price, short_price = item.long_price, item.short_price
         market = quoted.get((item.day, item.node))
         if market is not None:
-            if long_price is not None and long_price >= market.bid:
-                long_price = max(market.bid - _CASH_OUT_STEP, 0.0)
-            if short_price is not None and short_price <= market.ask:
-                short_price = market.ask + _CASH_OUT_STEP
+            if long_price is not None and long_price >= market.sell_value:
+                long_price = max(market.sell_value - _CASH_OUT_STEP, 0.0)
+            if short_price is not None and short_price <= market.buy_cost:
+                short_price = market.buy_cost + _CASH_OUT_STEP
         prices[(item.day, item.node)] = (long_price, short_price)
     return prices
 
@@ -1600,9 +1625,9 @@ def _cash_out_planned(
             dearest[item.day] = max(dearest.get(item.day, value), value)
     for item in book.markets:
         if item.max_buy_mwh > 0:
-            cheapest[item.day] = min(cheapest.get(item.day, item.ask), item.ask)
+            cheapest[item.day] = min(cheapest.get(item.day, item.buy_cost), item.buy_cost)
         if item.max_sell_mwh > 0:
-            dearest[item.day] = max(dearest.get(item.day, item.bid), item.bid)
+            dearest[item.day] = max(dearest.get(item.day, item.sell_value), item.sell_value)
     planned: dict[tuple[date, str], tuple[float, float]] = {}
     for (day, node), (long_price, short_price) in settled.items():
         long_planned = long_price or 0.0
@@ -1684,6 +1709,7 @@ def _validate(book: Book) -> None:
         number(item.ask, f"market {item.node} ask", negative=True)
         number(item.max_buy_mwh, f"market {item.node} buy limit")
         number(item.max_sell_mwh, f"market {item.node} sell limit")
+        number(item.fee_per_mwh, f"market {item.node} fee to trade")
         if item.bid > item.ask:
             raise ValueError(f"market {item.node}: bid above ask")
     unique([(item.node, item.day) for item in book.markets], "market on one gas day")

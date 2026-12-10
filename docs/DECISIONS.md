@@ -86,6 +86,12 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   penalty can be left to it; it is never better than the hub's quote, never made by taking or
   selling gas the book need not, and is told with its price beside the plan, never as a step.
   A recorded contract penalty stands. With no premium held the gas stays unvalued (2026-12-10).
+- A hub trade in the whole-book plan counts the fee to trade (exchange, clearing, broker), per
+  MWh on the purchase and on the sale, from the approved assumption set (`trading.fee`): the
+  set of the hub's own books first, then the organisation's. A trade that does not pay its fees
+  is not planned. A step still shows the hub's quote; the fee is its own part of the plan's
+  money. A hub with no fee held is traded at its quote and named; no fee is estimated
+  (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

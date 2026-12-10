@@ -7263,6 +7263,7 @@
   "assumption.label.balancing.short_premium": "Cash-out premium when short (over day-ahead)",
   "assumption.label.balancing.long_discount": "Cash-out discount when long (under day-ahead)",
   "assumption.label.balancing.flat_band_pct": "A gas day reads balanced within this share of its larger side",
+  "assumption.label.trading.fee": "Fees to trade at a hub (exchange, clearing, broker)",
   "assumption.label.transport.fuel_shrinkage": "Fuel and shrinkage (where not published)",
   "assumption.label.storage.capacity_fee": "Storage capacity fee",
   "assumption.label.storage.injection_fee": "Storage injection fee",

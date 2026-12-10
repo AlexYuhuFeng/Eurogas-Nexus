@@ -114,6 +114,14 @@ ASSUMPTION_CATALOGUE: dict[str, AssumptionSpec] = {
             "my gas day",
         ),
         _spec(
+            "trading.fee",
+            "Fees to trade at a hub (exchange, clearing, broker)",
+            "{ccy}/MWh",
+            "0",
+            "5",
+            "whole-portfolio plan",
+        ),
+        _spec(
             "transport.fuel_shrinkage",
             "Fuel and shrinkage (where not published)",
             "%",

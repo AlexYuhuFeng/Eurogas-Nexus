@@ -17,7 +17,10 @@ said once for the span:
   them;
 * a market at each hub of the book on each gas day: the bid and the ask of the valuation
   snapshot (the gas day's price, else the month's, said so), tradable to the depth the quote
-  holds, else to the book's own volume that day (an assumption, named);
+  holds, else to the book's own volume that day (an assumption, named). A purchase and a
+  sale also count the fee to trade held in the approved assumption set (``trading.fee``:
+  exchange, clearing and broker fees per MWh); a hub with none held is traded at its quote
+  and named;
 * routes on capacity the firm holds (``route_candidates`` with booked capacity) at what
   flowing costs a holder, and daily capacity that would have to be booked between the book's
   hubs at the public tariff (``application/route_tariff_cost``);
@@ -152,6 +155,8 @@ _PAIRED = 1.0  # MWh: an import and an export this close are one scheduled route
 _STORE_MOVES = {"storage_injection": "injection_mwh", "storage_withdrawal": "withdrawal_mwh"}
 #: The currency the storage register states its fees in (its columns are named so).
 _STORE_FEE_CURRENCY = "GBP"
+#: The approved assumption that holds what trading one MWh at a hub costs in fees.
+TRADE_FEE_KEY = "trading.fee"
 _MOVED = 0.5  # MWh: a planned quantity this close to the scheduled one is the same
 #: Contracts valued as ended in one run (each is one more plan of the book).
 MAX_ENDINGS = 6
@@ -239,6 +244,9 @@ class Composed:
     #: ("published" or "assumption"), "source", "currency", "short_premium",
     #: "long_discount"}`` in the hub's own currency per MWh.
     cash_out: list[dict[str, Any]] = field(default_factory=list)
+    #: Per hub the plan trades at with a fee held, the fee to trade counted: ``{"hub",
+    #: "source", "currency", "fee"}`` in the fee's own currency per MWh.
+    trade_fees: list[dict[str, Any]] = field(default_factory=list)
     reader: Any = None
 
     @property
@@ -393,6 +401,114 @@ class _Money:
         if rate is None:
             return None, f"no {currency}/{CURRENCY} rate held"
         return amount * rate, ""
+
+
+class _TradeFees:
+    """What trading one MWh at a hub costs in fees (exchange, clearing, broker), per gas day.
+
+    Read from the approved assumption set in force on the gas day (``trading.fee``): the set
+    of the hub's own books first, the book with most gas there first, then the organisation's.
+    A hub with no fee held is traded at its quote and named; a fee is never estimated.
+    """
+
+    def __init__(self, session, money: _Money, hub_books: Mapping[str, Mapping[str, float]]):
+        self._session, self._money = session, money
+        self._books = {
+            hub: sorted(found, key=lambda book: (-found[book], book))
+            for hub, found in hub_books.items()
+        }
+        #: Approved versions per book, shared with the cash-out read of the same run.
+        self.memo: dict = {}
+        self._found: dict[tuple[str, date], tuple[float, dict[str, Any] | None, str]] = {}
+        #: Per hub the plan trades at, the first fee counted: ``{"hub", "source",
+        #: "currency", "fee"}`` in the fee's own currency per MWh.
+        self.said: list[dict[str, Any]] = []
+        self._not_held: dict[str, list[date]] = defaultdict(list)
+        self._no_rate: dict[tuple[str, str], list[date]] = defaultdict(list)
+
+    def _read(self, hub: str, day: date) -> tuple[float, dict[str, Any] | None, str]:
+        from eurogas_nexus.db.repositories.commercial_assumptions import (
+            approved_versions,
+            in_force_version,
+        )
+        from eurogas_nexus.domain.ontology.markets import quote_currency
+
+        for book in [*self._books.get(hub, ()), None]:
+            key = ("versions", book)
+            try:
+                if key not in self.memo:
+                    self.memo[key] = approved_versions(self._session, book_id=book)
+                resolved = in_force_version(self.memo[key], day)
+            except Exception:  # noqa: BLE001 - no assumption store: not estimated
+                return 0.0, None, "not held"
+            if resolved is None:
+                continue
+            version = resolved[1]
+            value = version.value(TRADE_FEE_KEY)
+            if value is None:
+                continue
+            currency = (value.currency or quote_currency(hub)).upper()
+            basis = {
+                "hub": hub,
+                "source": f"{version.name} v{version.version}",
+                "currency": currency,
+                "fee": float(value.value),
+            }
+            rate = self._money.rate(currency, day)
+            if rate is None:
+                return 0.0, basis, "no rate"
+            return float(value.value) * rate, basis, ""
+        return 0.0, None, "not held"
+
+    def at(self, hub: str, day: date) -> float:
+        """The fee in EUR per MWh at the hub for the gas day; 0 where none can be counted."""
+
+        if (hub, day) not in self._found:
+            self._found[(hub, day)] = self._read(hub, day)
+        return self._found[(hub, day)][0]
+
+    def traded(self, hub: str, day: date) -> float:
+        """The fee for a gas day the plan may trade the hub on; what is missing is noted."""
+
+        fee = self.at(hub, day)
+        _fee, basis, missing = self._found[(hub, day)]
+        if missing == "not held":
+            self._not_held[hub].append(day)
+        elif missing:
+            self._no_rate[(hub, basis["currency"])].append(day)
+        elif not any(item["hub"] == hub for item in self.said):
+            self.said.append(basis)
+        return fee
+
+    def say(self, assumptions: _Notes, left_out: _Notes) -> None:
+        """Name the fees counted and the hubs traded with none, hubs alike said together."""
+
+        counted: dict[tuple[str, float, str], list[str]] = defaultdict(list)
+        for item in self.said:
+            counted[(item["currency"], item["fee"], item["source"])].append(item["hub"])
+        if counted:
+            parts = "; ".join(
+                f"{currency} {fee:g} a MWh at {_names(sorted(hubs))} ({source})"
+                for (currency, fee, source), hubs in counted.items()
+            )
+            assumptions.add(
+                "A hub trade counts the fee to trade, on what is bought and on what is sold, "
+                f"from the approved assumption set: {parts}."
+            )
+        missing: dict[tuple[date, ...], list[str]] = defaultdict(list)
+        for hub, days in sorted(self._not_held.items()):
+            missing[tuple(days)].append(hub)
+        for days, hubs in missing.items():
+            left_out.add(
+                f"No fee to trade is held for {_names(hubs)} on {_day_spans(days)}; trades "
+                "there are counted at the quote."
+            )
+        for (hub, currency), days in sorted(self._no_rate.items()):
+            left_out.add(
+                f"{hub}: its fee to trade is recorded in {currency} and no "
+                f"{currency}/{CURRENCY} rate is held for {_day_spans(days)}; trades there are "
+                "counted at the quote."
+            )
 
 
 def _outage_cut(row: Mapping[str, Any], day: date) -> float:
@@ -736,6 +852,7 @@ def _terminals(
     assumptions: _Notes,
     left_out: _Notes,
     access: Any = None,
+    fees: _TradeFees | None = None,
 ) -> _Terminals:
     """Cargoes at LNG terminals as the run plans them: a tank, a send-out right, offers.
 
@@ -847,6 +964,8 @@ def _terminals(
                 "slot's send-out right can still send out after it."
             )
         bid, _depth, basis = money.quote(hub, after, "bid")
+        # Gas left in the tank is sold later: it would pay the fee to trade then, as today.
+        fee = fees.at(hub, after) if fees is not None and bid is not None else 0.0
         if bid is None:
             assumptions.add(
                 f"{name}: no {hub} price is held for {after:%d %b}, so gas left in the tank "
@@ -855,7 +974,8 @@ def _terminals(
         elif still > 0:
             assumptions.add(
                 f"{name}: gas left in the tank at the end of the plan is valued at the {hub} "
-                f"{'month' if basis == 'month' else 'gas day'} bid for {after:%d %b}."
+                f"{'month' if basis == 'month' else 'gas day'} bid for {after:%d %b}"
+                f"{', less the fee to trade' if fee else ''}."
             )
         most_moved = max(energy, opening)
         tank = f"tank:{slot.slot_id}"
@@ -867,7 +987,7 @@ def _terminals(
                 maximum_mwh=max(terms.storage_mwh, opening),
                 injection_limit_mwh=most_moved,
                 withdrawal_limit_mwh=most_moved,
-                closing_value_per_mwh=None if bid is None else round(bid, 6),
+                closing_value_per_mwh=None if bid is None else round(bid - fee, 6),
                 label=f"{name} tank",
                 stock_limits=tuple(limits),
             )
@@ -1319,6 +1439,7 @@ def _cash_out(
     hub_books: Mapping[str, Mapping[str, float]],
     assumptions: _Notes,
     left_out: _Notes,
+    memo: dict | None = None,
 ) -> tuple[list[CashOut], list[dict[str, Any]]]:
     """What an imbalance at each hub settles at, per gas day, as Gas days reads it.
 
@@ -1333,7 +1454,7 @@ def _cash_out(
 
     rows: list[CashOut] = []
     said: list[dict[str, Any]] = []
-    memo: dict = {}
+    memo = {} if memo is None else memo
     for hub in hubs:
         currency = quote_currency(hub)
         books = sorted(hub_books.get(hub, {}), key=lambda book: -hub_books[hub][book])
@@ -1535,9 +1656,25 @@ def compose(
                             "mwh": round(sent, 3),
                         }
                     )
+        # Per hub, the gas of each book there: whose fee to trade is read first.
+        fee_books: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+        for key, entry in merged.items():
+            if key not in dropped and entry["line"].book_id:
+                fee_books[key[2]][entry["line"].book_id] += entry["mwh"]
+        fees = _TradeFees(session, money, fee_books)
         # ---- cargoes at LNG terminals: the run sets their send-out itself
         terminals = _terminals(
-            session, merged, money, days, moment, outages, sources, assumptions, left_out, access
+            session,
+            merged,
+            money,
+            days,
+            moment,
+            outages,
+            sources,
+            assumptions,
+            left_out,
+            access,
+            fees,
         )
         books |= terminals.books
         restrictions.extend(terminals.restrictions)
@@ -1906,11 +2043,13 @@ def compose(
                         max_buy_mwh=ask_depth if ask_depth is not None else volume[day],
                         max_sell_mwh=bid_depth if bid_depth is not None else volume[day],
                         label=hub,
+                        fee_per_mwh=round(fees.traded(hub, day), 6),
                     )
                 )
+        fees.say(assumptions, left_out)
 
         settled, cash_out_basis = _cash_out(
-            session, money, hubs, days, today, hub_books, assumptions, left_out
+            session, money, hubs, days, today, hub_books, assumptions, left_out, fees.memo
         )
 
         route_links: list[Link] = []
@@ -2144,6 +2283,7 @@ def compose(
         paper=paper,
         indexed=indexed,
         cash_out=cash_out_basis,
+        trade_fees=fees.said,
         access={
             "limited": [kind for kind in PLANNED_KINDS if access.recorded(kind)],
             "not_recorded": not_recorded,
@@ -2188,6 +2328,7 @@ def given_document(composed: Composed) -> dict[str, Any]:
     } | (
         ({"paper": composed.paper, "indexed": composed.indexed} if composed.paper else {})
         | ({"cash_out": composed.cash_out} if composed.cash_out else {})
+        | ({"trade_fees": composed.trade_fees} if composed.trade_fees else {})
     )
 
 

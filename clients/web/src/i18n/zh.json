@@ -7263,6 +7263,7 @@
   "assumption.label.balancing.short_premium": "空头时的平衡结算溢价（高于日前）",
   "assumption.label.balancing.long_discount": "多头时的平衡结算折价（低于日前）",
   "assumption.label.balancing.flat_band_pct": "燃气日在较大一侧的该比例内视为平衡",
+  "assumption.label.trading.fee": "枢纽交易费用（交易所、清算、经纪）",
   "assumption.label.transport.fuel_shrinkage": "燃料与损耗（未公布时）",
   "assumption.label.storage.capacity_fee": "储气容量费",
   "assumption.label.storage.injection_fee": "注气费",

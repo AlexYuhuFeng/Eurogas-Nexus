@@ -1389,3 +1389,78 @@ def test_the_kernel_without_highs_settles_an_imbalance_alike(
     assert [(plan.key, plan.value, plan.imbalance_short_mwh) for plan in result.plans] == [
         (plan.key, plan.value, plan.imbalance_short_mwh) for plan in expected.plans
     ]
+
+
+# ------------------------------------------------------------------------- fees to trade
+
+
+def _with_fee(parts: dict, fee: float) -> dict:
+    return parts | {"markets": tuple(replace(m, fee_per_mwh=fee) for m in parts["markets"])}
+
+
+def test_the_fee_to_trade_is_counted_on_what_the_plan_buys_and_sells() -> None:
+    result = optimise(_book(**_with_fee(_desk(), 0.05)))
+
+    trade = _plans(result)["trade"]
+    # The same trades at the same quotes as without a fee, and the fee as its own part.
+    assert [(a.kind, a.where, a.mwh_per_day, a.price_per_mwh, a.amount) for a in trade.actions] == [
+        ("buy", "NBP", 140.0, 28.6, -4004.0),
+        ("sell", "TTF", 340.0, 24.9, 8466.0),
+    ]
+    assert trade.money.trade_fees == 24.0
+    assert trade.value == 7802.0 - 24.0
+    # A plan with no hub trade pays no fee.
+    assert _plans(result)["held"].money.trade_fees == 0.0
+    stored = json.loads(json.dumps(result_dict(result)))
+    assert {p["key"]: p["money"]["trade_fees"] for p in stored["plans"]}["trade"] == 24.0
+
+
+def test_a_trade_that_does_not_pay_its_fees_is_not_made() -> None:
+    parts = {
+        "markets": (
+            Market("TTF", D1, bid=24.8, ask=25.0, max_buy_mwh=500.0, max_sell_mwh=500.0),
+            Market("NBP", D1, bid=25.5, ask=25.7, max_buy_mwh=500.0, max_sell_mwh=500.0),
+        ),
+        "links": (Link("held-route", "TTF", "NBP", D1, capacity_mwh=300.0, cost_per_mwh=0.4),),
+    }
+    free = optimise(_book(**parts)).best
+    # With no fee, buying at TTF and selling at NBP over the held route earns 0.10 a MWh.
+    assert (free.key, free.value) == ("trade", 30.0)
+    assert free.days[0].buys == (("TTF", 300.0),) and free.days[0].sells == (("NBP", 300.0),)
+
+    # A fee of 0.06 on each side takes more than the 0.10: the plan leaves the trade.
+    dear = optimise(_book(**_with_fee(parts, 0.06))).best
+    assert (dear.actions, dear.value, dear.money.trade_fees) == ((), 0.0, 0.0)
+    # A fee of 0.04 on each side leaves 0.02 a MWh: still made, and the fee is shown.
+    thin = optimise(_book(**_with_fee(parts, 0.04))).best
+    assert thin.days[0].buys == (("TTF", 300.0),)
+    assert (thin.money.trade_fees, thin.value) == (24.0, 6.0)
+
+
+def test_a_cash_out_stays_worse_than_the_hub_after_its_fee() -> None:
+    book = _short_case(long_price=85.0, short_price=95.5)
+    book = replace(book, markets=tuple(replace(m, fee_per_mwh=1.0) for m in book.markets))
+    trade = optimise(book).best
+
+    # The hub costs 96 a MWh after its fee, so a short price of 95.5 is counted just over it
+    # and the hub is still bought first.
+    assert trade.days[0].buys == (("NBP", 60.0),)
+    (left,) = trade.imbalances
+    assert (left.mwh_per_day, left.price_per_mwh) == (40.0, 96.01)
+    assert trade.money.trade_fees == 60.0
+
+
+def test_a_fee_to_trade_below_zero_is_refused() -> None:
+    with pytest.raises(ValueError, match="fee to trade"):
+        optimise(_book(**_with_fee(_desk(), -0.01)))
+
+
+def test_the_kernel_without_highs_counts_the_fee_alike(monkeypatch: pytest.MonkeyPatch) -> None:
+    book = _book(**_with_fee(_desk(), 0.05))
+    expected = optimise(book)
+    monkeypatch.setattr(wb, "_highs", lambda: None)
+    result = optimise(book)
+    assert result.solver == "bounded-circulation/1"
+    assert [(plan.key, plan.value, plan.money.trade_fees) for plan in result.plans] == [
+        (plan.key, plan.value, plan.money.trade_fees) for plan in expected.plans
+    ]
