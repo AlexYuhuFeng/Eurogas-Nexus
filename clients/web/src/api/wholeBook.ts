@@ -126,6 +126,51 @@ export interface WholeBookEndingDTO {
   pays: boolean;
 }
 
+/** The limit of its own a step stands at: `mwh` is the limit; an outage carries its `label`. */
+export interface WholeBookCappedDTO {
+  code: "depth" | "book_volume" | "offered" | "held" | "contract_most" | "contract_least" | "rate" | "right" | "outage";
+  mwh: number;
+  label?: string | null;
+}
+
+/**
+ * A step to take now: a difference between the best plan and what the book holds or has
+ * scheduled, over the gas days from `day` to `last_day`. `scheduled_mwh` is what stands for a
+ * nomination and null for a new trade or booking. `worth` is what the plan loses with the
+ * step left out and everything else planned again (null when not costed, or when `needed`:
+ * no plan holds without it); `short_mwh` the firm gas that goes undelivered on top. `ahead`
+ * marks a booking for a later gas day. `status` is the step against the plan before.
+ */
+export interface WholeBookNowStepDTO {
+  kind: "buy" | "sell" | "book_capacity" | "book_storage" | "flow" | "take" | "withdraw" | "inject" | "send_out";
+  where: string;
+  label: string;
+  day: string;
+  last_day: string;
+  mwh: number;
+  scheduled_mwh: number | null;
+  minimum_mwh: number | null;
+  maximum_mwh: number | null;
+  price_per_mwh: number | null;
+  price_basis: "gas day" | "month" | null;
+  amount: number | null;
+  capped_by: WholeBookCappedDTO | null;
+  ahead: boolean;
+  costed: boolean;
+  worth: number | null;
+  short_mwh: number;
+  needed: boolean;
+  status: "new" | "changed" | "same" | null;
+}
+
+export interface WholeBookNowDTO {
+  /** The gas days that have a schedule: the ones whose steps are to take now. */
+  days: string[];
+  steps: WholeBookNowStepDTO[];
+  /** The plan's other steps on later gas days: in the whole plan, none to act on yet. */
+  later: number;
+}
+
 export interface WholeBookOptionDTO {
   key: WholeBookPlanKey;
   rank: number;
@@ -162,6 +207,8 @@ export interface WholeBookPlanDTO {
   trigger: { event_type: string; subject: string; more: number };
   change: "constraint" | "plan" | null;
   idle: boolean;
+  /** The steps to take now; null for a plan kept before they were. */
+  now: WholeBookNowDTO | null;
   /** What the best plan gains by moving takes off their schedule; null when it moves none. */
   takes_worth: { amount: number; more_delivered_mwh: number } | null;
   /** Contracts with recorded terms for ending them early, best first. */

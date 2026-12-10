@@ -11,12 +11,15 @@ import pytest
 from eurogas_nexus.optimization import whole_book as wb
 from eurogas_nexus.optimization.whole_book import (
     Book,
+    Hold,
+    HoldCost,
     Inflow,
     Link,
     Market,
     Outflow,
     Restriction,
     Store,
+    hold_costs,
     optimise,
     result_dict,
 )
@@ -1019,3 +1022,161 @@ def test_the_kernel_without_highs_plans_the_terminal_alike(
         assert [(plan.key, plan.value, plan.unplaced_mwh) for plan in result.plans] == [
             (plan.key, plan.value, plan.unplaced_mwh) for plan in expected.plans
         ]
+
+
+# ----------------------------------------------------------------- one step held, rest re-planned
+
+
+def _cost(book: Book, key: str, *holds: Hold) -> HoldCost:
+    (cost,) = hold_costs(book, key, [holds])
+    return cost
+
+
+def test_a_step_left_out_costs_what_the_rest_of_the_plan_cannot_make_up() -> None:
+    book = _book(**_desk())
+    plans = _plans(optimise(book))
+    best = plans["trade_and_book"]
+    assert best.days[0].flows == (("held-route", 660.0), ("new-route", 500.0))
+    assert best.days[0].buys == (("TTF", 160.0),)
+    assert best.days[0].sells == (("NBP", 360.0),)
+
+    # Without the new capacity the best left is the plan that only trades.
+    no_route = _cost(book, "trade_and_book", Hold("link", "new-route", D1, 0.0))
+    assert no_route == HoldCost(True, cost=246.0, short_mwh=0.0, unpenalised_short_mwh=0.0)
+    assert no_route.cost == round(best.value - plans["trade"].value, 2)
+    # Without the sale at NBP the new route carries only the 140 the delivery still needs
+    # and 200 is sold at TTF instead: 24,000 - 20,000 - 660 - 420 + 4,980 = 7,900.
+    assert _cost(book, "trade_and_book", Hold("sell", "NBP", D1, 0.0)).cost == 148.0
+    # The 160 bought at TTF earned 28.4 - 25.1 - 3 each over the new route.
+    assert _cost(book, "trade_and_book", Hold("buy", "TTF", D1, 0.0)).cost == 48.0
+    # Each set is costed on its own, in order; an empty set costs nothing.
+    assert [
+        cost.cost
+        for cost in hold_costs(
+            book,
+            "trade_and_book",
+            [
+                [Hold("sell", "NBP", D1, 0.0)],
+                [],
+                [Hold("link", "new-route", D1, 0.0), Hold("link", "held-route", D1, 0.0)],
+            ],
+        )
+    ] == [148.0, 0.0, 2028.0]
+
+
+def test_a_flow_or_a_take_held_at_its_schedule_is_costed_against_the_plan() -> None:
+    book = _book(**_desk())
+
+    # 300 on the held route and 500 on the new one serve the delivery; 200 is sold at TTF.
+    assert _cost(book, "trade_and_book", Hold("link", "held-route", D1, 300.0)).cost == 868.0
+    # 600 MWh of supply at 20 replaced at the TTF ask of 25.1.
+    assert _cost(book, "trade_and_book", Hold("inflow", "supply", D1, 400.0)).cost == 3060.0
+
+    swing = _swing()
+    costs = hold_costs(
+        swing,
+        "trade",
+        [
+            [Hold("inflow", "tender", D1, 500.0)],
+            [Hold("inflow", "tender", D1, 600.0)],
+            # Below the contract's least: held at the least, 400.
+            [Hold("inflow", "tender", D1, 100.0)],
+        ],
+    )
+    assert [cost.cost for cost in costs] == [200.0, 0.0, 420.0]
+
+
+def test_a_hold_is_kept_inside_what_its_target_can_carry_and_to_its_own_gas_day() -> None:
+    book = _book(**_desk())
+
+    assert _cost(book, "trade_and_book", Hold("link", "held-route", D1, 9999.0)).cost == 0.0
+    assert _cost(book, "trade_and_book", Hold("link", "new-route", D2, 0.0)).cost == 0.0
+    # A target the level does not use, or the book does not hold, is left out.
+    assert _cost(book, "held", Hold("link", "new-route", D1, 0.0)).cost == 0.0
+    assert _cost(book, "held", Hold("sell", "NBP", D1, 0.0)).cost == 0.0
+    assert _cost(book, "trade", Hold("stock", "nowhere", D1, 5.0)).cost == 0.0
+
+    run = wb._Run(book)
+    levers = dict(wb.LEVELS)["trade_and_book"]
+    run.outcome(levers, skip=None)
+    run.outcome(levers, skip=None, holds=(Hold("link", "new-route", D2, 0.0),))
+    assert run.solves == 1
+
+
+def test_a_hold_that_leaves_firm_gas_short_says_how_much() -> None:
+    book = _book(**_desk())
+
+    # With nothing new allowed the held route is all that serves the delivery.
+    cost = _cost(book, "held", Hold("link", "held-route", D1, 0.0))
+    assert cost == HoldCost(True, cost=15840.0, short_mwh=660.0, unpenalised_short_mwh=0.0)
+
+    desk = _desk()
+    desk["outflows"] = (replace(desk["outflows"][0], shortfall_cost_per_mwh=None),)
+    unpriced = _book(**desk)
+    cost = _cost(unpriced, "held", Hold("link", "held-route", D1, 500.0))
+    assert cost == HoldCost(True, cost=1440.0, short_mwh=160.0, unpenalised_short_mwh=160.0)
+
+
+def _lossy_store() -> Book:
+    store = Store(
+        "cavern",
+        "TTF",
+        opening_mwh=100.0,
+        maximum_mwh=1000.0,
+        injection_limit_mwh=300.0,
+        withdrawal_limit_mwh=190.0,
+        injection_cost_per_mwh=0.5,
+        withdrawal_cost_per_mwh=0.25,
+        closing_minimum_mwh=100.0,
+        injection_efficiency=0.9,
+        withdrawal_efficiency=0.95,
+    )
+    return _book(
+        days=(D1, D2),
+        inflows=(Inflow("supply", "contract", "TTF", D1, 500.0, cost_per_mwh=20.0),),
+        markets=(
+            Market("TTF", D1, bid=21.0, ask=21.2, max_buy_mwh=0.0, max_sell_mwh=1000.0),
+            Market("TTF", D2, bid=26.0, ask=26.2, max_buy_mwh=0.0, max_sell_mwh=1000.0),
+        ),
+        stores=(store,),
+    )
+
+
+def test_storage_moves_are_held_at_the_hub_as_they_are_nominated() -> None:
+    book = _lossy_store()
+    plan = _plans(optimise(book))["trade"]
+    assert plan.value == 614.72
+
+    # No injection: all 500 is sold on the first day, 10,500 - 10,000 = 500.
+    assert _cost(book, "trade", Hold("injection", "cavern", D1, 0.0)).cost == 114.72
+    # Stock held at its opening level through the first day is the same thing.
+    assert _cost(book, "trade", Hold("stock", "cavern", D1, 100.0)).cost == 114.72
+    # 95 MWh at the hub takes 100 out of the stock, half the plan's cycle: half its gain.
+    assert _cost(book, "trade", Hold("withdrawal", "cavern", D2, 95.0)).cost == 57.36
+    # A stock level the injection rate cannot reach leaves no plan at all.
+    assert _cost(book, "trade", Hold("stock", "cavern", D1, 900.0)) == HoldCost(False)
+
+
+def test_a_hold_that_names_no_target_or_level_is_refused() -> None:
+    book = _book(**_desk())
+
+    with pytest.raises(ValueError, match="a hold's target must be one of"):
+        hold_costs(book, "trade_and_book", [[Hold("outflow", "delivery", D1, 0.0)]])
+    with pytest.raises(ValueError, match="zero or more"):
+        hold_costs(book, "trade_and_book", [[Hold("link", "new-route", D1, -1.0)]])
+    with pytest.raises(ValueError, match="no plan level"):
+        hold_costs(book, "everything", [])
+
+
+def test_the_kernel_without_highs_costs_a_hold_alike(monkeypatch: pytest.MonkeyPatch) -> None:
+    book = _book(**_desk())
+    holds = [
+        [Hold("link", "new-route", D1, 0.0)],
+        [Hold("sell", "NBP", D1, 0.0)],
+        [Hold("link", "held-route", D1, 300.0)],
+        [Hold("inflow", "supply", D1, 400.0)],
+    ]
+    expected = hold_costs(book, "trade_and_book", holds)
+
+    monkeypatch.setattr(wb, "_highs", lambda: None)
+    assert hold_costs(book, "trade_and_book", holds) == expected

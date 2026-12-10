@@ -36,6 +36,27 @@ _SHORTFALL_FIELDS = (
 )
 _UNPLACED_FIELDS = ("node", "first_day", "last_day", "mwh_per_day")
 _SEND_OUT_SAME = ("mwh", "scheduled_mwh")
+_NOW_FIELDS = (
+    "kind",
+    "where",
+    "label",
+    "day",
+    "last_day",
+    "mwh",
+    "scheduled_mwh",
+    "minimum_mwh",
+    "maximum_mwh",
+    "price_per_mwh",
+    "price_basis",
+    "amount",
+    "capped_by",
+    "ahead",
+    "costed",
+    "worth",
+    "short_mwh",
+    "needed",
+    "status",
+)
 _ENDING_FIELDS = (
     "contract",
     "label",
@@ -82,6 +103,19 @@ def _trigger(text: str) -> dict[str, Any]:
 
 def _pick(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
     return {name: row.get(name) for name in fields}
+
+
+def _now(found: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The steps to take now as stored (``whole_book_steps.steps_now``); ``None`` for a run
+    kept before they were."""
+
+    if not found:
+        return None
+    return {
+        "days": list(found.get("days") or []),
+        "steps": [_pick(item, _NOW_FIELDS) for item in found.get("steps") or []],
+        "later": int(found.get("later") or 0),
+    }
 
 
 def _storage(
@@ -272,6 +306,10 @@ def plan_view(session, *, now: datetime | None = None) -> dict[str, Any]:
             "trigger": _trigger(str(given.get("trigger") or "")),
             "change": out.get("change"),
             "idle": bool(out.get("idle")),
+            # The best plan's steps for the gas days that have a schedule and the bookings it
+            # makes ahead: each a difference from what the book holds or has scheduled, with
+            # what leaving it out would cost and the limit of its own it stands at.
+            "now": _now(out.get("now")),
             # What the best plan gains by moving takes off their schedule; None when none moves.
             "takes_worth": out.get("takes_worth"),
             # What ending each contract that can be ended is worth against the best plan,

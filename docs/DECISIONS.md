@@ -51,6 +51,12 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   capacity; gas to borrow and interruptible capacity stay with the cargo's own options. Gas the
   rights cannot take has no place at the terminal, said so. A slot with no terms recorded is
   named and its send-out stays as the cargo plan has it (2026-12-10).
+- What the desk is told of a whole-book plan is the steps to take now: the plan's differences
+  from what the book holds or has scheduled on the gas days that have a schedule, and what it
+  books ahead. Each step says what leaving it out costs (the book planned once more without it)
+  and the limit of its own it stands at. A notice lists only the steps new or changed since the
+  last one and names those the plan dropped; later gas days are counted, and the whole plan
+  stays one step away on the screen (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

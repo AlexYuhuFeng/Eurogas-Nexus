@@ -2,11 +2,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { WholeBookEndingDTO, WholeBookFlowDTO, WholeBookOptionDTO, WholeBookSendOutDTO, WholeBookStorageMoveDTO } from "../src/api/wholeBook.ts";
+import type { WholeBookEndingDTO, WholeBookFlowDTO, WholeBookNowStepDTO, WholeBookOptionDTO, WholeBookSendOutDTO, WholeBookStorageMoveDTO } from "../src/api/wholeBook.ts";
 import {
   daySpan,
   flowsByRoute,
+  leftOut,
   moneyText,
+  nowStepKey,
   planNameKey,
   planTone,
   priceText,
@@ -15,6 +17,7 @@ import {
   sendOutSteps,
   signedMoney,
   splitEndings,
+  splitNow,
   splitPlans,
   stepKey,
   stockText,
@@ -124,4 +127,63 @@ test("a terminal's send-out is a step only on the gas days it differs from the c
   assert.equal(stepKey("book_storage"), "wholebook.step.book_storage");
   // Storage booked is a stock held, never a rate.
   assert.equal(stockText(124106.375), "124,106 MWh");
+});
+
+function nowStep(kind: WholeBookNowStepDTO["kind"], more: Partial<WholeBookNowStepDTO> = {}): WholeBookNowStepDTO {
+  return {
+    kind,
+    where: "TTF",
+    label: "TTF",
+    day: "2026-11-17",
+    last_day: "2026-11-17",
+    mwh: 100,
+    scheduled_mwh: null,
+    minimum_mwh: null,
+    maximum_mwh: null,
+    price_per_mwh: null,
+    price_basis: null,
+    amount: null,
+    capped_by: null,
+    ahead: false,
+    costed: true,
+    worth: 10,
+    short_mwh: 0,
+    needed: false,
+    status: null,
+    ...more,
+  };
+}
+
+test("a step to take now is said with the verb of what it changes", () => {
+  assert.equal(nowStepKey(nowStep("buy")), "wholebook.step.buy");
+  assert.equal(nowStepKey(nowStep("book_storage")), "wholebook.step.book_storage");
+  // A nomination says which way it moves off what stands, and when it drops to nothing.
+  assert.equal(nowStepKey(nowStep("take", { mwh: 448, scheduled_mwh: 498 })), "wholebook.step.take_less");
+  assert.equal(nowStepKey(nowStep("take", { mwh: 598, scheduled_mwh: 498 })), "wholebook.step.take_more");
+  assert.equal(nowStepKey(nowStep("inject", { mwh: 1000, scheduled_mwh: 0 })), "wholebook.step.inject");
+  assert.equal(nowStepKey(nowStep("withdraw", { mwh: 0, scheduled_mwh: 800 })), "wholebook.step.no_withdraw");
+  assert.equal(nowStepKey(nowStep("send_out", { mwh: 0, scheduled_mwh: 75000 })), "wholebook.step.no_send_out");
+  assert.equal(nowStepKey(nowStep("flow", { mwh: 660, scheduled_mwh: 400 })), "wholebook.step.flow");
+  assert.equal(nowStepKey(nowStep("flow", { mwh: 0, scheduled_mwh: 400 })), "wholebook.step.no_flow");
+});
+
+test("the steps of the gas days with a schedule come apart from what is booked ahead", () => {
+  const steps = [nowStep("buy"), nowStep("book_capacity", { ahead: true, day: "2026-11-25" }), nowStep("flow")];
+  const { soon, ahead } = splitNow({ steps });
+  assert.deepEqual(soon.map((step) => step.kind), ["buy", "flow"]);
+  assert.deepEqual(ahead.map((step) => step.kind), ["book_capacity"]);
+  assert.deepEqual(splitNow({ steps: [] }), { soon: [], ahead: [] });
+});
+
+test("what leaving a step out does is the run's costing, in the words that fit it", () => {
+  assert.deepEqual(leftOut(nowStep("buy", { worth: 555.2 })), { kind: "worse", amount: 555.2, shortMwh: 0 });
+  // Firm gas with no penalty recorded goes short at no cost in money: the gas is what is said.
+  assert.deepEqual(leftOut(nowStep("buy", { worth: 0, short_mwh: 50 })), { kind: "worse", amount: 0, shortMwh: 50 });
+  assert.deepEqual(leftOut(nowStep("buy", { worth: 868, short_mwh: 140 })), { kind: "worse", amount: 868, shortMwh: 140 });
+  // Another way is worth the same: the step is a choice between equals, not a gain.
+  assert.deepEqual(leftOut(nowStep("sell", { worth: 0.2, short_mwh: 0.1 })), { kind: "same" });
+  assert.deepEqual(leftOut(nowStep("book_storage", { needed: true, worth: null })), { kind: "needed" });
+  // Beyond the steps the run costs one by one, nothing is claimed.
+  assert.deepEqual(leftOut(nowStep("sell", { costed: false, worth: null })), { kind: "not_costed" });
+  assert.deepEqual(leftOut(nowStep("sell", { costed: true, worth: null })), { kind: "not_costed" });
 });

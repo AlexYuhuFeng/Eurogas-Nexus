@@ -56,6 +56,7 @@ LEVELS: tuple[tuple[str, frozenset[str]], ...] = (
 INFLOW_KINDS = frozenset({"contract", "pipeline", "lng", "purchase", "storage"})
 OUTFLOW_KINDS = frozenset({"obligation", "sale", "storage"})
 RESTRICTION_TARGETS = frozenset({"inflow", "outflow", "link"})
+HOLD_TARGETS = frozenset({"buy", "sell", "inflow", "link", "injection", "withdrawal", "stock"})
 #: A new commitment has to pay: it is not taken to break even (money per MWh, never reported).
 _COMMITMENT_BIAS = 1e-6
 #: A take moved off its schedule has to pay too, by less than a new commitment does.
@@ -383,6 +384,37 @@ class Result:
         return self.plans[0]
 
 
+@dataclass(frozen=True, slots=True)
+class Hold:
+    """One quantity held at ``mwh`` on ``day`` while the rest of the book is planned again.
+
+    ``target`` is a hub's ``buy`` or ``sell`` (``target_id`` the hub), an ``inflow``'s take,
+    a ``link``'s flow, a store's ``injection`` or ``withdrawal`` (at the hub, as nominated)
+    or the ``stock`` it holds at the end of the gas day. A figure the target cannot carry
+    that day is held at the nearest one it can; a target the level does not use is left out.
+    """
+
+    target: str
+    target_id: str
+    day: date
+    mwh: float
+
+
+@dataclass(frozen=True, slots=True)
+class HoldCost:
+    """What holding a set of quantities costs the plan of one level.
+
+    ``cost`` is the plan's value less its value with them held (never negative), and
+    ``short_mwh`` the firm gas left undelivered on top. ``possible`` false: no plan exists
+    with them held. ``cost`` ``None`` with ``possible`` true: the solver gave no answer.
+    """
+
+    possible: bool
+    cost: float | None = None
+    short_mwh: float | None = None
+    unpenalised_short_mwh: float | None = None
+
+
 # ------------------------------------------------------------------------------------ the run
 
 
@@ -480,6 +512,60 @@ def optimise(book: Book) -> Result:
     )
 
 
+def hold_costs(book: Book, key: str, holds: Sequence[Sequence[Hold]]) -> tuple[HoldCost, ...]:
+    """What each set of held quantities costs the plan of level ``key``.
+
+    The level is planned as ``optimise`` plans it, then once more per set with the set's
+    quantities held and everything else free.
+
+    Args:
+        book: The book ``optimise`` planned.
+        key: The plan's level (a ``Plan.key``).
+        holds: The sets, each costed on its own.
+
+    Returns:
+        One ``HoldCost`` per set, in order.
+
+    Raises:
+        ValueError: An input is invalid, ``key`` names no level or a hold names no target.
+        NotSolved: The level itself could not be solved.
+    """
+
+    _validate(book)
+    levers = dict(LEVELS).get(key)
+    if levers is None:
+        raise ValueError(f"no plan level {key!r}")
+    for group in holds:
+        for hold in group:
+            if hold.target not in HOLD_TARGETS:
+                raise ValueError(f"a hold's target must be one of {sorted(HOLD_TARGETS)}")
+            if not math.isfinite(hold.mwh) or hold.mwh < 0:
+                raise ValueError("a held quantity must be a finite number, zero or more")
+    run = _Run(book)
+    base = run.outcome(levers, skip=None)
+    costs = []
+    for group in holds:
+        try:
+            held = run.outcome(levers, skip=None, holds=tuple(group))
+        except ValueError:
+            costs.append(HoldCost(False))
+            continue
+        except NotSolved:
+            costs.append(HoldCost(True))
+            continue
+        costs.append(
+            HoldCost(
+                True,
+                cost=max(_money(base.money.value - held.money.value), 0.0),
+                short_mwh=_quantity(max(held.short_mwh - base.short_mwh, 0.0)),
+                unpenalised_short_mwh=_quantity(
+                    max(held.unpenalised_short_mwh - base.unpenalised_short_mwh, 0.0)
+                ),
+            )
+        )
+    return tuple(costs)
+
+
 @dataclass(frozen=True, slots=True)
 class _Outcome:
     money: Money
@@ -526,7 +612,9 @@ class _Run:
                     )
         self.solver = ""
         self.solves = 0
-        self._solved: dict[tuple[int, frozenset[str], str | None], dict[str, float]] = {}
+        self._solved: dict[
+            tuple[int, frozenset[str], str | None, frozenset[Hold]], dict[str, float]
+        ] = {}
         self.not_priced = tuple(
             sorted(
                 {
@@ -579,17 +667,69 @@ class _Run:
 
     # ------------------------------------------------------------------------------- solve
 
-    def _flows(self, index: int, levers: frozenset[str], skip: str | None) -> dict[str, float]:
+    def _flows(
+        self,
+        index: int,
+        levers: frozenset[str],
+        skip: str | None,
+        holds: tuple[Hold, ...] = (),
+    ) -> dict[str, float]:
         days = self.groups[index]
-        # A restriction outside these gas days cannot change them: reuse the solve.
-        key = (index, levers, skip if self._touches(skip, days) else None)
+        # A restriction or a hold outside these gas days cannot change them: reuse the solve.
+        within = frozenset(hold for hold in holds if days[0] <= hold.day <= days[-1])
+        key = (index, levers, skip if self._touches(skip, days) else None, within)
         if key not in self._solved:
-            flows, self.solver = _solve(self._arcs(days, levers, key[2]), self.losses)
+            flows, self.solver = _solve(self._arcs(days, levers, key[2], within), self.losses)
             self.solves += 1
             self._solved[key] = flows
         return self._solved[key]
 
-    def _arcs(self, days: tuple[date, ...], levers: frozenset[str], skip: str | None) -> list[Arc]:
+    def _held(self, arcs: list[Arc], holds: Iterable[Hold]) -> list[Arc]:
+        """``arcs`` with each held quantity fixed (inside what its arc can carry)."""
+
+        efficiency = {store.store_id: store.withdrawal_efficiency for store in self.book.stores}
+        wanted: dict[str, float] = {}
+        takes: dict[str, float] = {}
+        for hold in holds:
+            if hold.target in ("buy", "sell"):
+                wanted[f"{hold.target}:{hold.day}:{hold.target_id}"] = hold.mwh
+            elif hold.target == "link":
+                wanted[f"link:{hold.day}:{hold.target_id}"] = hold.mwh
+            elif hold.target == "injection":
+                wanted[f"inject:{hold.day}:{hold.target_id}"] = hold.mwh
+            elif hold.target == "withdrawal":
+                # The arc carries what leaves the stock.
+                kept = efficiency.get(hold.target_id, 1.0)
+                wanted[f"withdraw:{hold.day}:{hold.target_id}"] = hold.mwh / kept
+            elif hold.target == "stock":
+                wanted[f"stock:{hold.day}:{hold.target_id}"] = hold.mwh
+            elif hold.target == "inflow":
+                takes[f"in:{hold.day}:{hold.target_id}"] = hold.mwh
+        by_id = {arc.arc_id: arc for arc in arcs}
+        for arc_id, mwh in takes.items():
+            base, above = by_id.get(arc_id), by_id.get(arc_id + "+")
+            if base is None:
+                continue
+            most = base.upper + (above.upper if above is not None else 0.0)
+            take = min(max(mwh, base.lower), most)
+            wanted[arc_id] = min(take, base.upper)
+            if above is not None:
+                wanted[arc_id + "+"] = take - min(take, base.upper)
+        fixed = []
+        for arc in arcs:
+            if arc.arc_id in wanted:
+                value = min(max(wanted[arc.arc_id], arc.lower), arc.upper)
+                arc = Arc(arc.arc_id, arc.source, arc.target, value, value, arc.cost)
+            fixed.append(arc)
+        return fixed
+
+    def _arcs(
+        self,
+        days: tuple[date, ...],
+        levers: frozenset[str],
+        skip: str | None,
+        holds: frozenset[Hold] = frozenset(),
+    ) -> list[Arc]:
         book = self.book
         wanted = set(days)
         arcs: list[Arc] = []
@@ -791,6 +931,10 @@ class _Run:
                     -(store.closing_value_per_mwh or 0.0),
                 )
             )
+        if holds:
+            before = sum(arc.lower for arc in arcs if arc.source == "source")
+            arcs = self._held(arcs, holds)
+            arrives += max(sum(arc.lower for arc in arcs if arc.source == "source") - before, 0.0)
         if arrives > 0:
             # Gas that arrives whatever is decided always has somewhere to go: left long,
             # at no value, when nothing better is open at this level.
@@ -812,11 +956,13 @@ class _Run:
 
     # ----------------------------------------------------------------------------- outcome
 
-    def outcome(self, levers: frozenset[str], *, skip: str | None) -> _Outcome:
+    def outcome(
+        self, levers: frozenset[str], *, skip: str | None, holds: tuple[Hold, ...] = ()
+    ) -> _Outcome:
         book = self.book
         flows: dict[str, float] = {}
         for index in range(len(self.groups)):
-            flows.update(self._flows(index, levers, skip))
+            flows.update(self._flows(index, levers, skip, holds))
 
         def flow(arc_id: str) -> float:
             value = flows.get(arc_id, 0.0)

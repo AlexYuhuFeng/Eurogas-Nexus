@@ -63,6 +63,13 @@ run row is kept (``optimization_runs``, type ``whole_book``) when the best plan 
 constraints in force changed; the trader is told then, once per plan, and not again within
 :data:`COOLDOWN` when only prices moved. No model is called anywhere on this path.
 
+What the trader is told leads with the steps to take now (``application/whole_book_steps``):
+the best plan's differences from what the book holds or has scheduled on the gas days that
+have a schedule, each with what leaving it out would cost and the limit it stands at, then
+what the plan books ahead. Against the plan last told, only the new and the changed steps are
+listed, the others are counted and the steps that plan asked for and this one does not are
+named. The steps of later gas days are counted: they are in the plan kept with the run.
+
 Nothing is traded, booked or nominated (AGENTS rule 8): every step of a plan is a person's.
 """
 
@@ -204,6 +211,9 @@ class Composed:
     restriction_sources: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: Per market ``hub:day``: the price basis (``gas day`` or ``month``).
     market_basis: dict[str, str] = field(default_factory=dict)
+    #: Markets (``hub:day``) whose quote holds no depth: the trade there is planned up to
+    #: the book's own volume.
+    depth_not_held: tuple[str, ...] = ()
     #: Held routes (link ids) with no flow charge held for every point.
     flow_charge_not_held: tuple[str, ...] = ()
     #: Scheduled storage moves the run sets itself:
@@ -1565,6 +1575,7 @@ def compose(
         inflows.extend(terminals.inflows)
         markets: list[Market] = []
         basis: dict[str, str] = {}
+        no_depth: list[str] = []
         first_ask: dict[str, float] = {}
         for hub in hubs:
             for day in days:
@@ -1577,6 +1588,7 @@ def compose(
                     left_out.on(f"{hub}: bid above ask on {{days}}; no trade planned", day)
                     continue
                 if bid_depth is None or ask_depth is None:
+                    no_depth.append(f"{hub}:{day.isoformat()}")
                     assumptions.add(
                         "Where a quote holds no depth, a hub trade is planned up to the book's "
                         "own volume that gas day"
@@ -1747,6 +1759,7 @@ def compose(
         replaced=replaced,
         restriction_sources=sources,
         market_basis=basis,
+        depth_not_held=tuple(no_depth),
         flow_charge_not_held=tuple(uncharged),
         storage_scheduled=[scheduled[key] for key in sorted(scheduled)],
         endable=endable,
@@ -2272,6 +2285,84 @@ def _quantity(mwh_per_day: float, first: date, last: date) -> str:
     return f"{mwh_per_day:,.0f} {'MWh' if first == last else 'MWh/d'}"
 
 
+_CAPPED = {
+    "depth": "all the quote shows",
+    "book_volume": "the book's own volume that gas day",
+    "offered": "all that is on offer",
+    "held": "all the capacity held",
+    "contract_most": "the contract's most",
+    "contract_least": "the contract's least",
+    "rate": "the facility's daily rate",
+    "right": "all the slot's rights send out",
+}
+
+
+def _step_line(row: Mapping[str, Any]) -> str:
+    """One step of a plan as a line of the notification."""
+
+    kind, label = row["kind"], row["label"]
+    first, last = date.fromisoformat(row["day"]), date.fromisoformat(row["last_day"])
+    span = _span(first, last)
+    mwh, was = float(row["mwh"]), float(row["scheduled_mwh"] or 0.0)
+    if kind == "book_storage":
+        return (
+            f"- Book {label} for up to {mwh:,.0f} MWh, {span}, at "
+            f"{row['price_per_mwh']:,.3f} per MWh and gas day: {_eur(row['amount'])}"
+        )
+    if kind in ("buy", "sell", "book_capacity"):
+        verb = {"buy": "Buy", "sell": "Sell", "book_capacity": "Book"}[kind]
+        return (
+            f"- {verb} {_quantity(mwh, first, last)} "
+            f"{'on' if kind == 'book_capacity' else 'at'} {label}, {span}, at "
+            f"{row['price_per_mwh']:,.3f}"
+            f"{' (month price)' if row.get('price_basis') == 'month' else ''}: "
+            f"{_eur(row['amount'])}"
+        )
+    if kind == "take":
+        return (
+            f"- Take {_quantity(mwh, first, last)} under {label}, {span} "
+            f"({_quantity(was, first, last)} scheduled; its swing allows "
+            f"{row['minimum_mwh']:,.0f} to {row['maximum_mwh']:,.0f})"
+        )
+    if kind == "send_out":
+        said = (
+            f"{_quantity(was, first, last)} in the cargo plan"
+            if was > 0
+            else "none in the cargo plan"
+        )
+        start = f"Send out {_quantity(mwh, first, last)} at" if mwh > 0 else "No send-out at"
+        return f"- {start} {label}, {span} ({said})"
+    verb, none, link = {
+        "withdraw": ("Withdraw", "No withdrawal", "from"),
+        "inject": ("Inject", "No injection", "into"),
+        "flow": ("Flow", "No flow", "on"),
+    }[kind]
+    said = f"{_quantity(was, first, last)} scheduled" if was > 0 else "none scheduled"
+    start = f"{verb} {_quantity(mwh, first, last)}" if mwh > 0 else none
+    return f"- {start} {link} {label}, {span} ({said})"
+
+
+def _left_out(row: Mapping[str, Any]) -> str:
+    """What follows a step to take now: the limit it stands at and what leaving it out costs."""
+
+    said = ""
+    capped = row.get("capped_by")
+    if capped:
+        limit = capped.get("label") if capped["code"] == "outage" else _CAPPED.get(capped["code"])
+        if limit:
+            said += f"; capped by {limit}"
+    if row.get("needed"):
+        return said + "; no plan holds without it"
+    if not row.get("costed") or row.get("worth") is None:
+        return said
+    short = float(row.get("short_mwh") or 0.0)
+    worse = f"the plan is {CURRENCY} {row['worth']:,.0f} worse" if row["worth"] >= 0.5 else ""
+    gone = f"{short:,.0f} MWh of firm gas goes short" if short > _MOVED else ""
+    if not worse and not gone:
+        return said + "; left out, another way is worth the same"
+    return said + "; left out, " + " and ".join(part for part in (worse, gone) if part)
+
+
 def message(
     composed: Composed,
     result: Result,
@@ -2279,8 +2370,16 @@ def message(
     simulated: bool,
     takes_worth: Mapping[str, float] | None = None,
     ended: Iterable[Mapping[str, Any]] = (),
+    now: Mapping[str, Any] | None = None,
 ) -> tuple[str, str]:
-    """The notification's title and body, from the engine's figures alone."""
+    """The notification's title and body, from the engine's figures alone.
+
+    ``now`` is the run's ``steps_now``: the steps of the gas days that have a schedule, each
+    with what leaving it out would cost. Without it those steps are told uncosted. Where its
+    steps carry a ``status`` against the plan last told (``whole_book_steps.marked``), only
+    the new and the changed ones are listed, the others are counted, and the steps that plan
+    asked for and this one does not are named.
+    """
 
     best = result.best
     days = result.days
@@ -2294,101 +2393,86 @@ def message(
     lines = [
         f"Gas days {_span(days[0], days[-1])}. Best plan: {_PLAN_NAMES.get(best.key, best.key)}."
     ]
-    # What has to be booked comes first: it is the rarer step and the one with a deadline.
-    steps = sorted(best.actions, key=lambda action: not action.kind.startswith("book"))
-    for action in steps[:12]:
-        verb = {"buy": "Buy", "sell": "Sell", "book_capacity": "Book"}.get(action.kind, action.kind)
-        where = action.label or action.where
-        if action.kind == "book_storage":
+    from eurogas_nexus.application.whole_book_steps import NOW_DAYS, steps_now
+
+    # What to do now comes first, each step with what leaving it out would cost; then what
+    # the plan books ahead. The other steps of later gas days are counted, not listed: they
+    # are in the plan and nothing about them has to be done yet.
+    if now is None:
+        now = steps_now(composed, result, cost=False)
+    soon = [row for row in now.get("steps") or [] if not row.get("ahead")]
+    ahead = [row for row in now.get("steps") or [] if row.get("ahead")]
+    later = int(now.get("later") or 0)
+    first_days = _span(days[0], days[:NOW_DAYS][-1])
+    uncharged = set(composed.flow_charge_not_held)
+
+    def told(row: Mapping[str, Any]) -> str:
+        said = _step_line(row)
+        if row["kind"] == "flow" and row["where"] in uncharged:
+            said = said[:-1] + "; no flow charge is held for it, so none is counted)"
+        return said + _left_out(row)
+
+    def listed(rows: list, most: int, what: str) -> list[str]:
+        said = [told(row) for row in rows[:most]]
+        if len(rows) > most:
+            said.append(f"- and {len(rows) - most} more {what}")
+        return said
+
+    def count(number: int, one: str, many: str) -> str:
+        return f"{number} {one if number == 1 else many}"
+
+    # Against the plan last told, a step that stands as it was is counted, not said again.
+    compared = any(row.get("status") for row in now.get("steps") or [])
+    stands = [row for row in soon if row.get("status") == "same"]
+    fresh = [row for row in soon if row.get("status") != "same"]
+    booked = [row for row in ahead if row.get("status") == "same"]
+    to_book = [row for row in ahead if row.get("status") != "same"]
+    if fresh:
+        since = ", new or changed since the last plan" if compared else ""
+        lines.append(f"To do now, for {first_days}{since}:")
+        lines.extend(listed(fresh, 12, "steps"))
+        if stands:
             lines.append(
-                f"- Book {where} for up to {action.mwh_per_day:,.0f} MWh, "
-                f"{_span(action.first_day, action.last_day)}, at {action.price_per_mwh:,.3f} "
-                f"per MWh and gas day: {_eur(action.amount)}"
+                f"As in the last plan: {count(len(stands), 'more step', 'more steps')} to do now."
             )
-            continue
-        basis = composed.market_basis.get(f"{action.where}:{action.first_day.isoformat()}")
+    elif stands:
         lines.append(
-            f"- {verb} {_quantity(action.mwh_per_day, action.first_day, action.last_day)} "
-            f"{'on' if action.kind == 'book_capacity' else 'at'} {where}, "
-            f"{_span(action.first_day, action.last_day)}, at {action.price_per_mwh:,.3f}"
-            f"{' (month price)' if basis == 'month' else ''}: {_eur(action.amount)}"
+            f"To do now, for {first_days}: {count(len(stands), 'step', 'steps')}, "
+            "as in the last plan."
         )
-    if len(best.actions) > 12:
-        lines.append(f"- and {len(best.actions) - 12} more steps")
-    moves = [row for row in _store_rows(composed, best) if _moved(row)]
-    for row in over_days(moves, of=("store",), same=_STORE_SAME)[:6]:
-        first, last = date.fromisoformat(row["day"]), date.fromisoformat(row["last_day"])
-        for verb, none, link, mwh, was in (
-            (
-                "Withdraw",
-                "No withdrawal",
-                "from",
-                row["withdrawal_mwh"],
-                row["scheduled_withdrawal_mwh"],
-            ),
-            (
-                "Inject",
-                "No injection",
-                "into",
-                row["injection_mwh"],
-                row["scheduled_injection_mwh"],
-            ),
-        ):
-            if abs(mwh - was) <= 0.5:
-                continue
-            said = f"{_quantity(was, first, last)} scheduled" if was > 0 else "none scheduled"
-            start = f"{verb} {_quantity(mwh, first, last)}" if mwh > 0 else none
-            lines.append(f"- {start} {link} {row['label']}, {_span(first, last)} ({said})")
-    takes = take_changes(composed.book.inflows, best.days)
-    for row in over_days(takes, of=("inflow",), same=TAKE_SAME[:4])[:6]:
-        first, last = date.fromisoformat(row["day"]), date.fromisoformat(row["last_day"])
+    elif ahead or later:
+        lines.append(f"Nothing to do now for {first_days}.")
+    gone = list(now.get("gone") or [])
+    if gone:
+        # Told so a step the desk has not taken yet is not taken on the strength of the
+        # last notice.
+        lines.append("No longer in the plan:")
+        lines.extend(_step_line(row) for row in gone[:6])
+        if len(gone) > 6:
+            lines.append(f"- and {len(gone) - 6} more steps")
+    if to_book:
+        lines.append("To book ahead:")
+        lines.extend(listed(to_book, 6, "bookings"))
+    if booked:
         lines.append(
-            f"- Take {_quantity(row['mwh'], first, last)} under {row['label']}, "
-            f"{_span(first, last)} ({_quantity(row['scheduled_mwh'], first, last)} scheduled; "
-            f"its swing allows {row['minimum_mwh']:,.0f} to {row['maximum_mwh']:,.0f})"
+            f"To book ahead, as in the last plan: {count(len(booked), 'booking', 'bookings')}."
         )
-    if takes and takes_worth is not None:
-        said = f"  Against leaving every take as scheduled: {_eur(takes_worth['amount'])}"
+    if later:
+        lines.append(
+            f"Later gas days: {later} more step{'' if later == 1 else 's'} in the plan "
+            "(hub trades and nominations), none to act on yet."
+        )
+    if not soon and not ahead and not later:
+        lines.append("- No new step: what the book holds covers it.")
+    if takes_worth is not None and take_changes(composed.book.inflows, best.days):
+        said = (
+            "Takes moved off their schedule, against leaving every take as scheduled: "
+            f"{_eur(takes_worth['amount'])}"
+        )
         if takes_worth.get("more_delivered_mwh", 0.0) > _MOVED:
             said += f", {takes_worth['more_delivered_mwh']:,.0f} MWh more firm gas delivered"
         lines.append(said + ".")
-    sent = [row for row in send_out_rows(composed.terminals, best.days) if _sent_off_schedule(row)]
-    for row in over_days(sent, of=("terminal",), same=("mwh", "scheduled_mwh"))[:6]:
-        first, last = date.fromisoformat(row["day"]), date.fromisoformat(row["last_day"])
-        said = (
-            f"{_quantity(row['scheduled_mwh'], first, last)} in the cargo plan"
-            if row["scheduled_mwh"] > 0
-            else "none in the cargo plan"
-        )
-        start = (
-            f"Send out {_quantity(row['mwh'], first, last)} at"
-            if row["mwh"] > 0
-            else "No send-out at"
-        )
-        lines.append(f"- {start} {row['label']}, {_span(first, last)} ({said})")
-    if not best.actions and not moves and not takes and not sent:
-        lines.append("- No new step: what the book holds covers it.")
-    names = {item.link_id: item.label or item.link_id for item in composed.book.links}
-    at_terminals = {str(link) for item in composed.terminals for link in item["links"]}
     terminal_names = {str(item["node"]): str(item["label"]) for item in composed.terminals}
-    flowed = sorted(
-        {link for day in best.days for link, _mwh in day.flows if link not in at_terminals}
-    )
-    for link in flowed:
-        by_day = [
-            {"link": link, "day": day.day.isoformat(), "mwh": round(mwh, 0)}
-            for day in best.days
-            if (mwh := dict(day.flows).get(link, 0.0)) > 0
-        ]
-        said = f"Flow on {names.get(link, link)}: " + ", ".join(
-            f"{_quantity(row['mwh'], row['day'], row['last_day'])} "
-            + ("on " if row["day"] == row["last_day"] else "")
-            + _span(date.fromisoformat(row["day"]), date.fromisoformat(row["last_day"]))
-            for row in over_days(by_day, of=("link",), same=("mwh",))
-        )
-        if link in composed.flow_charge_not_held:
-            said += " (no flow charge is held for it, so none is counted)"
-        lines.append(said + ".")
     held = _held_plan(result)
     if held is not None and held.key != best.key:
         gain = best.value - held.value
@@ -2496,6 +2580,7 @@ def rerun(
     from eurogas_nexus.application.alert_routing import addressed_line, route_for
     from eurogas_nexus.application.notifications import queue_notification
     from eurogas_nexus.application.valuation_snapshot import freeze_snapshot
+    from eurogas_nexus.application.whole_book_steps import marked, steps_now
     from eurogas_nexus.db.repositories.optimization import persist_optimization_run
 
     moment = _aware(now)
@@ -2508,6 +2593,7 @@ def rerun(
         result = optimise(composed.book)
         worth = _takes_worth(composed, result)
         ended = endings(composed, result)
+        steps = steps_now(composed, result)
     except (ValueError, NotSolved) as exc:
         return {"status": "skipped", "reason": f"{type(exc).__name__}: {exc}"[:300]}
     solve_ms = (_time.perf_counter() - started) * 1000.0 - read_ms
@@ -2548,7 +2634,17 @@ def rerun(
     simulated = bool(getattr(manifest, "simulated", False))
     notified = False
     if decision == "notified":
-        title, body = message(composed, result, simulated=simulated, takes_worth=worth, ended=ended)
+        # The trader is told what is new or changed since the plan last told, not that plan
+        # over again.
+        told_now = None if told is None else (told.output_snapshot or {}).get("now")
+        title, body = message(
+            composed,
+            result,
+            simulated=simulated,
+            takes_worth=worth,
+            ended=ended,
+            now=marked(steps, told_now),
+        )
         physical = bool(result.restrictions or result.best.shortfalls)
         route = route_for("physical" if physical else "opportunity")
         notified = queue_notification(
@@ -2592,6 +2688,8 @@ def rerun(
             "idle": idle,
             "takes_worth": worth,
             "endings": ended,
+            # The steps of the gas days that have a schedule, each against the plan before.
+            "now": marked(steps, last_out.get("now") if last is not None else None),
             "restriction_ids": sorted(now_ids),
             "restriction_sources": composed.restriction_sources,
             "simulated": simulated,

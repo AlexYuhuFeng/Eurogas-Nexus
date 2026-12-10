@@ -150,9 +150,37 @@ def test_the_plan_in_force_is_read_as_stored(tmp_path, monkeypatch):
     assert plan["endings"] == [] and any("No terms for ending" in t for t in plan["left_out"])
     assert "PENALTY_NOT_RECORDED" in body.json()["meta"]["warnings"]
 
+    # The steps to take now are the stored run's: the gas days that have a schedule, each
+    # step with what leaving it out costs and the limit of its own it stands at.
+    now, kept_now = plan["now"], stored["now"]
+    assert now["days"] == plan["days"][:2] and now["later"] == kept_now["later"] > 0
+    assert len(now["steps"]) == len(kept_now["steps"]) > 0
+    for step, kept_step in zip(now["steps"], kept_now["steps"], strict=True):
+        assert step == {name: kept_step[name] for name in step}
+        assert step["costed"] and step["status"] is None and not step["ahead"]
+        assert step["last_day"] <= plan["days"][1]
+    flow = next(step for step in now["steps"] if step["kind"] == "flow")
+    assert (flow["label"], flow["mwh"], flow["scheduled_mwh"]) == (
+        "TTF -> BBL -> NBP",
+        660.0,
+        400.0,
+    )
+    assert flow["capped_by"] == {"code": "held", "mwh": 660.0} and flow["worth"] > 0
+    assert set(now) == {"days", "steps", "later"}
+
     # A viewer reads it too (portfolio.read); an administrator has no book access.
     assert client.get(PATH, headers=who["viewer"]).status_code == 200
     assert client.get(PATH, headers=who["admin"]).status_code == 403
+
+    # A run kept before its steps were reads without them: the screen shows the whole plan.
+    with Session(engine) as session:
+        run = session.get(OptimizationRunRecord, kept["run_id"])
+        run.output_snapshot = {
+            name: value for name, value in run.output_snapshot.items() if name != "now"
+        }
+        session.commit()
+    older = client.get(PATH, headers=who["trader"]).json()["data"]["plan"]
+    assert older["now"] is None and older["plans"] == plan["plans"]
 
 
 def test_no_stored_run_says_so(tmp_path, monkeypatch):

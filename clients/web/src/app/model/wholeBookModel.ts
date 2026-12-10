@@ -2,7 +2,17 @@
  * The whole-book plan (WB-2): presentation rules only. Every figure, step and cost is the
  * server's (`application/whole_book_view.py`); this file picks words, signs and grouping.
  */
-import type { WholeBookEndingDTO, WholeBookFlowDTO, WholeBookOptionDTO, WholeBookPlanDTO, WholeBookSendOutDTO, WholeBookStorageMoveDTO, WholeBookTakeDTO } from "@/api/wholeBook";
+import type {
+  WholeBookEndingDTO,
+  WholeBookFlowDTO,
+  WholeBookNowDTO,
+  WholeBookNowStepDTO,
+  WholeBookOptionDTO,
+  WholeBookPlanDTO,
+  WholeBookSendOutDTO,
+  WholeBookStorageMoveDTO,
+  WholeBookTakeDTO,
+} from "@/api/wholeBook";
 import { formatGasDay } from "../time/timeFormat.ts";
 
 const TRIGGERS = new Set([
@@ -58,6 +68,44 @@ export function sendOutStepKey(row: Pick<WholeBookSendOutDTO, "mwh">): string {
 /** The i18n key of a moved take's verb: more or less than scheduled under the contract. */
 export function takeStepKey(take: Pick<WholeBookTakeDTO, "mwh" | "scheduled_mwh">): string {
   return `wholebook.step.${take.mwh > take.scheduled_mwh ? "take_more" : "take_less"}`;
+}
+
+/** The i18n key of the verb of a step to take now; a nomination the plan drops to nothing says so. */
+export function nowStepKey(step: Pick<WholeBookNowStepDTO, "kind" | "mwh" | "scheduled_mwh">): string {
+  switch (step.kind) {
+    case "take":
+      return takeStepKey({ mwh: step.mwh, scheduled_mwh: step.scheduled_mwh ?? 0 });
+    case "inject":
+    case "withdraw":
+      return storageStepKey({ kind: step.kind, mwh: step.mwh });
+    case "send_out":
+      return sendOutStepKey(step);
+    case "flow":
+      return `wholebook.step.${step.mwh > SAME_MOVE_MWH ? "flow" : "no_flow"}`;
+    default:
+      return stepKey(step.kind);
+  }
+}
+
+/** The steps of the gas days that have a schedule, and the bookings the plan makes ahead. */
+export function splitNow(now: Pick<WholeBookNowDTO, "steps">): { soon: WholeBookNowStepDTO[]; ahead: WholeBookNowStepDTO[] } {
+  return { soon: now.steps.filter((step) => !step.ahead), ahead: now.steps.filter((step) => step.ahead) };
+}
+
+export type LeftOut =
+  | { kind: "needed" }
+  | { kind: "not_costed" }
+  | { kind: "same" }
+  /** `amount` is what the plan loses (0 when only firm gas goes short); `shortMwh` the firm gas that goes short on top. */
+  | { kind: "worse"; amount: number; shortMwh: number };
+
+/** What leaving a step out does to the plan, as the run costed it. */
+export function leftOut(step: Pick<WholeBookNowStepDTO, "costed" | "needed" | "worth" | "short_mwh">): LeftOut {
+  if (step.needed) return { kind: "needed" };
+  if (!step.costed || step.worth === null) return { kind: "not_costed" };
+  const shortMwh = step.short_mwh > SAME_MOVE_MWH ? step.short_mwh : 0;
+  if (step.worth < 0.5 && shortMwh === 0) return { kind: "same" };
+  return { kind: "worse", amount: step.worth < 0.5 ? 0 : step.worth, shortMwh };
 }
 
 /** Contracts whose ending pays (the desk's to weigh) and those it does not, each best first. */
