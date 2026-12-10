@@ -23,6 +23,7 @@ from eurogas_nexus.optimization.whole_book import (
     Store,
     TakeFloor,
     TradeLimit,
+    Worth,
     hold_costs,
     optimise,
     result_dict,
@@ -1957,3 +1958,129 @@ def test_what_a_floor_asks_and_what_its_gas_days_can_carry() -> None:
     assert wb.floor_owed(_tender(days=(D1, D2)), floor) == (1100.0, 1200.0)
     assert wb.floor_owed(_tender(), replace(floor, carried_mwh=-2000.0)) == (0.0, 1800.0)
     assert wb.floor_owed(_tender(), replace(floor, inflow_id="other")) == (0.0, 0.0)
+
+
+# ------------------------------------------------- money paid later is worth less (financing)
+
+
+def _carry(bid_later: float = 20.4, **parts) -> Book:
+    """Gas bought on the first gas day can be kept in a free store and sold on the second."""
+
+    store = Store(
+        "cavern",
+        "TTF",
+        opening_mwh=0.0,
+        maximum_mwh=1000.0,
+        injection_limit_mwh=300.0,
+        withdrawal_limit_mwh=300.0,
+    )
+    return _book(
+        days=(D1, D2),
+        markets=(
+            Market("TTF", D1, bid=19.8, ask=20.0, max_buy_mwh=1000.0, max_sell_mwh=1000.0),
+            Market("TTF", D2, bid=bid_later, ask=21.0, max_buy_mwh=1000.0, max_sell_mwh=1000.0),
+        ),
+        stores=(store,),
+        **parts,
+    )
+
+
+def test_a_gas_day_paid_later_counts_for_less_and_the_wait_is_stated() -> None:
+    plain = _plans(optimise(_book(**_desk())))["trade"]
+    later = _plans(optimise(_book(**_desk(), worth=(Worth(D1, 0.99),))))["trade"]
+
+    # One gas day alone: the same plan at the same prices, each part of the money as it is
+    # invoiced, and the wait for the payment as its own part.
+    assert later.actions == plain.actions
+    assert replace(later.money, financing=0.0) == plain.money
+    assert (plain.money.financing, plain.value) == (0.0, 7802.0)
+    assert later.money.financing == 78.02
+    assert later.value == 7802.0 - 78.02
+    stored = json.loads(
+        json.dumps(result_dict(optimise(_book(**_desk(), worth=(Worth(D1, 0.99),)))))
+    )
+    assert {p["key"]: p["money"]["financing"] for p in stored["plans"]}["trade"] == 78.02
+
+
+@pytest.mark.parametrize("highs", [True, False])
+def test_gas_carried_to_a_gas_day_paid_later_has_to_earn_the_wait(monkeypatch, highs: bool) -> None:
+    if not highs:
+        monkeypatch.setattr(wb, "_highs", lambda: None)
+    # Bought at 20.0 and sold the next gas day at 20.4: 0.40 a MWh on 300 MWh.
+    free = optimise(_carry()).best
+    assert free.days[0].buys == (("TTF", 300.0),) and free.days[1].sells == (("TTF", 300.0),)
+    assert (free.value, free.money.financing) == (120.0, 0.0)
+
+    # The second gas day is paid a month later, worth 1% less: 20.4 counts as 20.196, still
+    # above 20.0, so the gas is carried and the wait takes 61.20 of the 120.
+    thin = optimise(_carry(worth=(Worth(D2, 0.99),))).best
+    assert thin.days[0].buys == (("TTF", 300.0),)
+    assert (thin.money.sold_at_hubs, thin.money.bought_at_hubs) == (6120.0, 6000.0)
+    assert thin.money.financing == 61.2
+    assert thin.value == 58.8
+
+    # Worth 3% less it counts as 19.788, below what the gas costs: nothing is carried.
+    dear = optimise(_carry(worth=(Worth(D2, 0.97),))).best
+    assert (dear.actions, dear.value, dear.money.financing) == ((), 0.0, 0.0)
+
+
+def test_paying_later_counts_for_the_book() -> None:
+    # A firm delivery on the second gas day can be bought for that day at 21.0, or bought the
+    # day before at 20.9 and kept. Paid for a month later, 21.0 counts as 20.79: the gas is
+    # bought on the day, and the later payment is in the book's favour.
+    need = (Outflow("sale", "sale", "TTF", D2, 300.0, firm_mwh=300.0, value_per_mwh=25.0),)
+    early = replace(
+        _carry(outflows=need),
+        markets=(
+            Market("TTF", D1, bid=19.8, ask=20.9, max_buy_mwh=1000.0, max_sell_mwh=1000.0),
+            Market("TTF", D2, bid=20.4, ask=21.0, max_buy_mwh=1000.0, max_sell_mwh=1000.0),
+        ),
+    )
+    assert optimise(early).best.days[0].buys == (("TTF", 300.0),)
+
+    late = optimise(replace(early, worth=(Worth(D2, 0.99),))).best
+    assert late.days[0].buys == () and late.days[1].buys == (("TTF", 300.0),)
+    # 7,500 received and 6,300 paid, both a month later: the net 1,200 is worth 12 less.
+    assert late.money.financing == 12.0
+    assert late.value == 1200.0 - 12.0
+
+
+def test_stock_left_at_the_end_is_worth_what_the_day_after_is_paid_at() -> None:
+    kept = Store(
+        "cavern",
+        "TTF",
+        opening_mwh=0.0,
+        maximum_mwh=1000.0,
+        injection_limit_mwh=300.0,
+        withdrawal_limit_mwh=300.0,
+        closing_value_per_mwh=20.3,
+    )
+    book = replace(_carry(bid_later=19.9), stores=(kept,))
+    # Bought at 20.0 on the first gas day and left in the store, where it is worth 20.3.
+    full = optimise(book).best
+    assert full.days[0].buys == (("TTF", 300.0),) and full.days[1].stock == (("cavern", 300.0),)
+    assert (full.money.closing_stock, full.money.financing, full.value) == (6090.0, 0.0, 90.0)
+
+    # The day after the last is paid a month later. Worth 1% less, 20.3 counts as 20.097:
+    # the gas is still left, and the wait takes 60.90 of the 90.
+    after = D2 + timedelta(days=1)
+    thin = optimise(replace(book, worth=(Worth(after, 0.99),))).best
+    assert (thin.money.closing_stock, thin.money.financing, thin.value) == (6090.0, 60.9, 29.1)
+    # Worth 2% less it counts as 19.894, under what the gas costs: none is bought to be left.
+    none = optimise(replace(book, worth=(Worth(after, 0.98),))).best
+    assert (none.actions, none.money.closing_stock, none.value) == ((), 0.0, 0.0)
+
+
+@pytest.mark.parametrize(
+    ("worth", "message"),
+    [
+        ((Worth(D1 - timedelta(days=1), 0.99),), "no gas day of the run"),
+        ((Worth(D2 + timedelta(days=2), 0.99),), "no gas day of the run"),
+        ((Worth(D1, 0.0),), "must be above zero"),
+        ((Worth(D1, float("nan")),), "finite number"),
+        ((Worth(D1, 0.99), Worth(D1, 0.98)), "duplicate worth"),
+    ],
+)
+def test_a_worth_that_does_not_fit_is_refused(worth: tuple[Worth, ...], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        optimise(_carry(worth=worth))

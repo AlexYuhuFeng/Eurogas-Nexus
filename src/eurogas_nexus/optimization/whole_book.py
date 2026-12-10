@@ -35,7 +35,11 @@ constraint is answered for the whole book at once:
 - **floors**: the least a contract's takes add up to over a run of gas days (the share of its
   quantity the contract obliges the book to lift), so a take may dip on one gas day and be
   made up on another. Where a move is worth the same on several gas days the later ones
-  move: the nearer take is the first that can no longer be taken back.
+  move: the nearer take is the first that can no longer be taken back;
+- **worth**: what money settled for a gas day is worth against money settled for the first,
+  where a later gas day is paid later (the cost of money over the wait). Every price of that
+  gas day counts at that worth, so gas bought for one payment date and sold for a later one
+  has to earn the wait. What the waits come to is stated as the plan's ``financing``.
 
 The result is never one answer (Decision 36): it is the complete plan at each level of new
 commitment, ranked. ``held`` uses only what the book already holds; ``trade`` adds hub
@@ -321,6 +325,20 @@ class TakeFloor:
 
 
 @dataclass(frozen=True, slots=True)
+class Worth:
+    """What money settled for a gas day is worth against money settled for the first.
+
+    A gas day paid later than the first is worth less by what money costs over the wait
+    (``factor`` below 1; above 1 where waiting pays). ``day`` is a gas day of the book, or
+    the day after the last: the gas day stock left at the end is valued for. A gas day with
+    no entry counts in full.
+    """
+
+    day: date
+    factor: float
+
+
+@dataclass(frozen=True, slots=True)
 class Restriction:
     """A changed constraint: ``target_id`` (an inflow, outflow or link) can carry at most
     ``maximum_mwh`` a day from ``first_day`` to ``last_day`` inclusive.
@@ -356,6 +374,7 @@ class Book:
     bounds: tuple[Bound, ...] = ()
     limits: tuple[TradeLimit, ...] = ()
     floors: tuple[TakeFloor, ...] = ()
+    worth: tuple[Worth, ...] = ()
 
 
 def floor_owed(book: Book, floor: TakeFloor) -> tuple[float, float]:
@@ -485,6 +504,9 @@ class Money:
     #: What the system operator pays for gas left long, and charges for firm gas short.
     cash_out_received: float = 0.0
     cash_out_paid: float = 0.0
+    #: What the money above is worth less for the part of it paid later than the first gas
+    #: day's (negative where the later payments are mostly the book's own).
+    financing: float = 0.0
 
     @property
     def value(self) -> float:
@@ -501,6 +523,7 @@ class Money:
             - self.storage
             - self.penalties
             - self.cash_out_paid
+            - self.financing
         )
 
 
@@ -805,6 +828,8 @@ class _Run:
             if item.first_day <= day <= item.last_day
         }
         self.must_serve = _must_serve_price(book)
+        # Per gas day, what its money is worth against the first gas day's.
+        self.worth: dict[date, float] = {item.day: item.factor for item in book.worth}
         # Per gas day and node, what a long and a short imbalance settle at, and what the
         # run plans them at.
         self.cash_out = _cash_out_prices(book)
@@ -1007,6 +1032,7 @@ class _Run:
             if item.day not in wanted:
                 continue
             cap = self._cap("inflow", item.inflow_id, item.day, skip)
+            price = item.cost_per_mwh * self.worth.get(item.day, 1.0)
             upper = min(item.maximum_mwh, cap)
             lower = min(item.minimum_mwh if item.priced else item.maximum_mwh, upper)
             arrives += lower
@@ -1036,7 +1062,7 @@ class _Run:
                         _hub(item.day, item.node),
                         lower,
                         held,
-                        item.cost_per_mwh - bias,
+                        price - bias,
                     )
                 )
                 if upper - held > _QUANTITY:
@@ -1047,7 +1073,7 @@ class _Run:
                             _hub(item.day, item.node),
                             0.0,
                             upper - held,
-                            item.cost_per_mwh + bias,
+                            price + bias,
                         )
                     )
                 continue
@@ -1058,7 +1084,7 @@ class _Run:
                     _hub(item.day, item.node),
                     lower,
                     upper,
-                    item.cost_per_mwh if item.priced else 0.0,
+                    price if item.priced else 0.0,
                 )
             )
         for under, (owed_under, most_under) in sorted(floored.items()):
@@ -1081,11 +1107,12 @@ class _Run:
             cap = self._cap("outflow", item.outflow_id, item.day, skip)
             upper = min(item.maximum_mwh, cap)
             firm = min(item.firm_mwh, upper)
-            value = item.value_per_mwh if item.priced else 0.0
+            at = self.worth.get(item.day, 1.0)
+            value = item.value_per_mwh * at if item.priced else 0.0
             penalty = (
                 self.must_serve
                 if item.shortfall_cost_per_mwh is None
-                else item.shortfall_cost_per_mwh
+                else item.shortfall_cost_per_mwh * at
             )
             hubs.add((item.day, item.node))
             if firm > 0 and item.shortfall_cost_per_mwh is None:
@@ -1121,6 +1148,7 @@ class _Run:
                 if item.day not in wanted:
                     continue
                 hubs.add((item.day, item.node))
+                at = self.worth.get(item.day, 1.0)
                 held_to = self.limit_at.get((item.day, item.node))
                 account = "source" if held_to is None else f"account:{held_to}"
                 if item.max_buy_mwh > 0:
@@ -1131,7 +1159,7 @@ class _Run:
                             _hub(item.day, item.node),
                             0.0,
                             item.max_buy_mwh,
-                            item.buy_cost + _COMMITMENT_BIAS,
+                            item.buy_cost * at + _COMMITMENT_BIAS,
                         )
                     )
                 if item.max_sell_mwh > 0:
@@ -1142,7 +1170,7 @@ class _Run:
                             "sink" if held_to is None else account,
                             0.0,
                             item.max_sell_mwh,
-                            -item.sell_value + _COMMITMENT_BIAS,
+                            -item.sell_value * at + _COMMITMENT_BIAS,
                         )
                     )
                 if held_to is not None:
@@ -1191,7 +1219,8 @@ class _Run:
                         _hub(item.day, item.target),
                         0.0,
                         upper,
-                        item.cost_per_mwh + (_COMMITMENT_BIAS if item.level == "capacity" else 0.0),
+                        item.cost_per_mwh * self.worth.get(item.day, 1.0)
+                        + (_COMMITMENT_BIAS if item.level == "capacity" else 0.0),
                     ),
                     "link",
                     item.link_id,
@@ -1214,6 +1243,7 @@ class _Run:
             )
             for index, day in enumerate(days):
                 before = f"before:{store.store_id}:{index}"
+                at = self.worth.get(day, 1.0)
                 hubs.add((day, store.node))
                 arcs.append(
                     Arc(
@@ -1234,7 +1264,7 @@ class _Run:
                                 before,
                                 0.0,
                                 store.injection_limit_mwh,
-                                store.injection_cost_per_mwh + _COMMITMENT_BIAS,
+                                store.injection_cost_per_mwh * at + _COMMITMENT_BIAS,
                             ),
                             "injection",
                             store.store_id,
@@ -1253,7 +1283,7 @@ class _Run:
                                 _hub(day, store.node),
                                 0.0,
                                 store.withdrawal_limit_mwh / kept,
-                                (store.withdrawal_cost_per_mwh + _COMMITMENT_BIAS) * kept,
+                                (store.withdrawal_cost_per_mwh * at + _COMMITMENT_BIAS) * kept,
                             ),
                             "withdrawal",
                             store.store_id,
@@ -1268,7 +1298,7 @@ class _Run:
                         _state(store, index + 1),
                         store.minimum_mwh,
                         store.limit(day),
-                        store.holding_cost_per_mwh,
+                        store.holding_cost_per_mwh * at,
                     )
                 )
             arcs.append(
@@ -1278,7 +1308,8 @@ class _Run:
                     "sink",
                     store.closing_minimum_mwh,
                     store.maximum_mwh,
-                    -(store.closing_value_per_mwh or 0.0),
+                    -(store.closing_value_per_mwh or 0.0)
+                    * self.worth.get(days[-1] + timedelta(days=1), 1.0),
                 )
             )
         if holds:
@@ -1297,7 +1328,8 @@ class _Run:
                         _hub(day, node),
                         0.0,
                         room,
-                        self.cash_planned[(day, node)][1] + _COMMITMENT_BIAS / 2,
+                        self.cash_planned[(day, node)][1] * self.worth.get(day, 1.0)
+                        + _COMMITMENT_BIAS / 2,
                     )
                 )
         if arrives > 0:
@@ -1320,7 +1352,8 @@ class _Run:
                             "sink",
                             0.0,
                             forced[day],
-                            -self.cash_planned[(day, node)][0] + _COMMITMENT_BIAS / 2,
+                            -self.cash_planned[(day, node)][0] * self.worth.get(day, 1.0)
+                            + _COMMITMENT_BIAS / 2,
                         )
                     )
             # Gas that arrives whatever is decided always has somewhere to go: left long,
@@ -1355,6 +1388,10 @@ class _Run:
             value = flows.get(arc_id, 0.0)
             return value if value > _QUANTITY else 0.0
 
+        # The share of a gas day's money the wait for its payment takes, and what the waits
+        # come to over the plan: money received later counts for, money paid later against.
+        late = {day: 1.0 - factor for day, factor in self.worth.items()}
+        financing = 0.0
         plans = {day: _DayLists() for day in book.days}
         delivered = supply = transport = capacity = 0.0
         bought = sold = fees = storage = closing = penalties = 0.0
@@ -1367,6 +1404,7 @@ class _Run:
                 plans[item.day].takes.append((item.inflow_id, _quantity(taken)))
                 if item.priced:
                     supply += taken * item.cost_per_mwh
+                    financing -= taken * item.cost_per_mwh * late.get(item.day, 0.0)
         for item in sorted(book.outflows, key=lambda x: (x.day, x.outflow_id)):
             cap = self._cap("outflow", item.outflow_id, item.day, skip)
             firm = min(item.firm_mwh, item.maximum_mwh, cap)
@@ -1376,6 +1414,7 @@ class _Run:
                 plans[item.day].deliveries.append((item.outflow_id, _quantity(served)))
                 if item.priced:
                     delivered += served * item.value_per_mwh
+                    financing += served * item.value_per_mwh * late.get(item.day, 0.0)
             # A restriction on the outflow itself lowers what is owed that day: what is
             # short is measured against what can be taken, not the contract's full quantity.
             short = firm - served_firm
@@ -1385,6 +1424,7 @@ class _Run:
                     short_unpenalised += short
                 else:
                     penalties += short * item.shortfall_cost_per_mwh
+                    financing -= short * item.shortfall_cost_per_mwh * late.get(item.day, 0.0)
                 short_rows.append(
                     (
                         item.outflow_id,
@@ -1397,6 +1437,9 @@ class _Run:
         for item in sorted(book.markets, key=lambda x: (x.day, x.node)):
             buy, sell = flow(f"buy:{item.day}:{item.node}"), flow(f"sell:{item.day}:{item.node}")
             label = item.label or item.node
+            financing += (
+                sell * (item.bid - item.fee_per_mwh) - buy * (item.ask + item.fee_per_mwh)
+            ) * late.get(item.day, 0.0)
             if buy:
                 plans[item.day].buys.append((item.node, _quantity(buy)))
                 bought += buy * item.ask
@@ -1412,6 +1455,7 @@ class _Run:
             if not moved:
                 continue
             plans[item.day].flows.append((item.link_id, _quantity(moved)))
+            financing -= moved * item.cost_per_mwh * late.get(item.day, 0.0)
             if item.level == "capacity":
                 capacity += moved * item.cost_per_mwh
                 action_rows.append(
@@ -1449,6 +1493,7 @@ class _Run:
                     + withdrawn * store.withdrawal_cost_per_mwh
                     + kept * store.holding_cost_per_mwh
                 )
+                financing -= moved * late.get(day, 0.0)
                 if store.level == "capacity":
                     capacity += moved
                     if kept:
@@ -1464,7 +1509,9 @@ class _Run:
                 else:
                     storage += moved
             if store.closing_value_per_mwh is not None:
-                closing += flows.get(f"close:{store.store_id}", 0.0) * store.closing_value_per_mwh
+                ending = flows.get(f"close:{store.store_id}", 0.0) * store.closing_value_per_mwh
+                closing += ending
+                financing += ending * late.get(book.days[-1] + timedelta(days=1), 0.0)
         unplaced_rows: list[tuple[str, date, float]] = []
         unplaced_total = 0.0
         for arc_id, value in sorted(flows.items()):
@@ -1483,11 +1530,13 @@ class _Run:
                 plans[day].imbalance.append((node, _quantity(left)))
                 imbalance_rows.append((node, "long", day, left, long_price))
                 received += left * long_price
+                financing += left * long_price * late.get(day, 0.0)
                 long_total += left
             if owed:
                 plans[day].imbalance.append((node, -_quantity(owed)))
                 imbalance_rows.append((node, "short", day, owed, short_price))
                 paid += owed * short_price
+                financing -= owed * short_price * late.get(day, 0.0)
                 short_cashed += owed
         money = Money(
             delivered=_money(delivered),
@@ -1502,6 +1551,7 @@ class _Run:
             penalties=_money(penalties),
             cash_out_received=_money(received),
             cash_out_paid=_money(paid),
+            financing=_money(financing),
         )
         return _Outcome(
             money=money,
@@ -2097,6 +2147,13 @@ def _validate(book: Book) -> None:
         ],
         "floor under an inflow on one gas day",
     )
+    for item in book.worth:
+        if item.day not in days and item.day != book.days[-1] + timedelta(days=1):
+            raise ValueError(f"worth: {item.day} is no gas day of the run, nor the day after")
+        number(item.factor, f"worth of {item.day}")
+        if item.factor <= 0:
+            raise ValueError(f"worth of {item.day} must be above zero")
+    unique([item.day for item in book.worth], "worth of one gas day")
     for item in book.restrictions:
         named(item.restriction_id, "restriction id")
         if item.target not in RESTRICTION_TARGETS:

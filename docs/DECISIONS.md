@@ -144,6 +144,15 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   names no counterparty every line is given, and the answer says so. A sale that cannot be
   put in a line's currency is not judged. Read on request, outside the run; nothing deals or
   picks a counterparty (2026-12-10).
+- The whole-book plan counts what money costs over the wait for a payment. What a gas day
+  settles is taken as paid on the 20th of the month after it, the payment date the valuation
+  discounts to; no payment terms are recorded per contract. Where the plan's gas days, or the
+  stock it leaves at the end, fall in two delivery months, the later month's money counts for
+  less by the organisation's approved financing rate (`financing.rate`), simple interest over
+  the days between the two payment dates, so gas bought for one month and kept for the next
+  has to earn the wait. A step still shows the quote; the wait is its own part of the plan's
+  money. With no rate approved the money counts in full and the plan says so; a benchmark is
+  never put in its place. A plan inside one delivery month is not touched (2026-12-10).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

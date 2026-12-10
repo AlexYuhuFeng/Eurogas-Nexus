@@ -21,6 +21,13 @@ said once for the span:
   sale also count the fee to trade held in the approved assumption set (``trading.fee``:
   exchange, clearing and broker fees per MWh); a hub with none held is traded at its quote
   and named;
+* what money costs over the wait for a payment: what a gas day settles is taken as paid on
+  the 20th of the month after it, so where the plan's gas days, or the stock it leaves at the
+  end, fall in two delivery months the later month's money counts for less, by the
+  organisation's approved financing rate (``financing.rate``) over the days between the two
+  payment dates. Gas bought for one month and kept for the next has to earn that wait. With
+  no rate approved the money counts in full and the plan says so; a plan inside one delivery
+  month is not touched;
 * routes on capacity the firm holds (``route_candidates`` with booked capacity) at what
   flowing costs a holder, and daily capacity that would have to be booked between the book's
   hubs at the public tariff (``application/route_tariff_cost``);
@@ -128,6 +135,7 @@ from eurogas_nexus.optimization.whole_book import (
     Result,
     Store,
     TakeFloor,
+    Worth,
     floor_owed,
     optimise,
     result_dict,
@@ -186,6 +194,8 @@ _STORE_MOVES = {"storage_injection": "injection_mwh", "storage_withdrawal": "wit
 _STORE_FEE_CURRENCY = "GBP"
 #: The approved assumption that holds what trading one MWh at a hub costs in fees.
 TRADE_FEE_KEY = "trading.fee"
+#: The approved assumption that holds what money costs the organisation, in % a year.
+FINANCING_KEY = "financing.rate"
 _MOVED = 0.5  # MWh: a planned quantity this close to the scheduled one is the same
 #: Contracts valued as ended in one run (each is one more plan of the book).
 MAX_ENDINGS = 6
@@ -281,6 +291,11 @@ class Composed:
     #: Per hub the plan trades at with a fee held, the fee to trade counted: ``{"hub",
     #: "source", "currency", "fee"}`` in the fee's own currency per MWh.
     trade_fees: list[dict[str, Any]] = field(default_factory=list)
+    #: Where the plan's money falls on more than one payment date and a financing rate is
+    #: approved, what the later money counts for: ``{"rate_pct", "source", "first_paid_on",
+    #: "later": [{"paid_on", "days_later", "worth", "gas_days" (first and last, or none),
+    #: "closing_stock"}]}``.
+    financing: dict[str, Any] = field(default_factory=dict)
     reader: Any = None
 
     @property
@@ -542,6 +557,107 @@ class _TradeFees:
                 f"{hub}: its fee to trade is recorded in {currency} and no "
                 f"{currency}/{CURRENCY} rate is held for {_day_spans(days)}; trades there are "
                 "counted at the quote."
+            )
+
+
+class _Financing:
+    """What money paid for a later gas day is worth against money paid for the first.
+
+    What a gas day settles is taken as paid on the 20th of the month after it (the payment
+    date the valuation discounts to), so the plan's money falls on one payment date per
+    delivery month, and the stock left at the end on the payment date of the gas day after
+    the last. Money paid later counts for less by the organisation's financing rate over the
+    days between the two dates (simple interest, actual days over 365), read from the
+    approved assumption set (``financing.rate``). With no rate approved nothing is counted
+    and the plan says so: a benchmark is never put in its place.
+    """
+
+    def __init__(self, reader, days: Sequence[date], *, stock: bool) -> None:
+        from eurogas_nexus.domain.portfolio.mtm_valuation import payment_date
+
+        def paid(day: date) -> date:
+            return payment_date(f"{day:%Y-%m}")
+
+        self._first = paid(days[0])
+        after = days[-1] + timedelta(days=1)
+        # Per later payment date: the gas days paid then, and whether the stock left is.
+        self._later: dict[date, list[date]] = defaultdict(list)
+        for day in days:
+            if paid(day) > self._first:
+                self._later[paid(day)].append(day)
+        self._ending = paid(after) if stock and paid(after) > self._first else None
+        if self._ending is not None:
+            self._later.setdefault(self._ending, [])
+        #: What the engine counts each later gas day's money at; empty where nothing waits.
+        self.worth: tuple[Worth, ...] = ()
+        self.said: dict[str, Any] = {}
+        self._missing = False
+        if not self._later:
+            return
+        try:
+            rate = reader.assumption(FINANCING_KEY)
+        except Exception:  # noqa: BLE001 - no assumption store: not estimated
+            rate = None
+        if rate is None or not rate.held or rate.value is None:
+            self._missing = True
+            return
+        pct = float(rate.value)
+        if pct == 0.0:
+            return
+        worth: list[Worth] = []
+        later: list[dict[str, Any]] = []
+        for on, found in sorted(self._later.items()):
+            waited = (on - self._first).days
+            factor = round(1.0 / (1.0 + pct / 100.0 * waited / 365.0), 10)
+            worth.extend(Worth(day, factor) for day in found)
+            if on == self._ending:
+                worth.append(Worth(after, factor))
+            later.append(
+                {
+                    "paid_on": on.isoformat(),
+                    "days_later": waited,
+                    "worth": factor,
+                    "gas_days": [found[0].isoformat(), found[-1].isoformat()] if found else [],
+                    "closing_stock": on == self._ending,
+                }
+            )
+        self.worth = tuple(sorted(worth, key=lambda item: item.day))
+        self.said = {
+            "rate_pct": pct,
+            "source": f"{rate.detail.get('set_name', '')} v{rate.detail.get('version', '')}",
+            "first_paid_on": self._first.isoformat(),
+            "later": later,
+        }
+
+    def _what(self, on: date) -> str:
+        found = self._later[on]
+        parts = ([_day_spans(found)] if found else []) + (
+            ["the stock left at the end"] if on == self._ending else []
+        )
+        return (
+            f"{' and '.join(parts)}, paid on {on:%d %b}, {(on - self._first).days} days after "
+            f"{self._first:%d %b}"
+        )
+
+    def say(self, assumptions: _Notes, left_out: _Notes) -> None:
+        """Say what the later money counts for, or that no rate is approved to count it."""
+
+        if self._missing:
+            left_out.add(
+                "No financing rate is approved, so money paid later counts in full: "
+                + "; ".join(self._what(on) for on in sorted(self._later))
+                + "."
+            )
+        elif self.said:
+            parts = "; ".join(
+                f"{(1.0 - item['worth']) * 100:.2f}% less for "
+                f"{self._what(date.fromisoformat(item['paid_on']))}"
+                for item in self.said["later"]
+            )
+            assumptions.add(
+                "Money paid later counts for less, at the financing rate of "
+                f"{self.said['rate_pct']:g}% a year ({self.said['source']}): {parts}. A gas "
+                "day is taken as paid on the 20th of the month after it."
             )
 
 
@@ -2866,6 +2982,15 @@ def compose(
         )
     with firm_wide_scope():
         floors = _take_floors(session, swung, inflows, restrictions, assumptions)
+    # ---- money paid later counts for less (WB-22)
+    financing = _Financing(
+        reader,
+        days,
+        stock=any(
+            store.closing_value_per_mwh is not None for store in (*stores, *terminals.stores)
+        ),
+    )
+    financing.say(assumptions, left_out)
     book = Book(
         currency=CURRENCY,
         days=tuple(days),
@@ -2879,6 +3004,7 @@ def compose(
         bounds=tuple(bounds),
         limits=tuple(limits),
         floors=tuple(floors),
+        worth=financing.worth,
     )
     return Composed(
         book=book,
@@ -2899,6 +3025,7 @@ def compose(
         indexed=indexed,
         cash_out=cash_out_basis,
         trade_fees=fees.said,
+        financing=financing.said,
         access={
             "limited": [kind for kind in PLANNED_KINDS if access.recorded(kind)],
             "not_recorded": not_recorded,
@@ -2944,6 +3071,7 @@ def given_document(composed: Composed) -> dict[str, Any]:
         ({"paper": composed.paper, "indexed": composed.indexed} if composed.paper else {})
         | ({"cash_out": composed.cash_out} if composed.cash_out else {})
         | ({"trade_fees": composed.trade_fees} if composed.trade_fees else {})
+        | ({"financing": composed.financing} if composed.financing else {})
         | ({"cutoffs": composed.cutoffs} if composed.cutoffs else {})
     )
 
