@@ -316,6 +316,33 @@ AI_USES: tuple[AiUse, ...] = (
         timing="draft",
     ),
     AiUse(
+        use="contract_terms_draft",
+        title="Contract terms proposed from the contract's signed or scanned copy",
+        owner="Product owner, desk",
+        purpose="Propose the terms of one contract that the product's own reading missed, each "
+        "quoting the words on the page it names and with parameters that read; a person "
+        "confirms each before it drives a calculation",
+        level="propose",
+        surfaces=("POST /api/contracts/{contract_id}/terms/documents?use_model=true",),
+        data=(
+            "the text of the contract's pages, only when the administrator allows individual "
+            "contracts and counterparty names to be sent (only its SHA-256 is kept)",
+        ),
+        tools=(),
+        controls=("T", "G", "E", "A", "U"),
+        prompt_refs=(
+            f"{_NOTE}:ANSWER_CALL",
+            "application.contract_terms:DRAFT_RULES",
+            "application.contract_terms:draft_messages",
+            "application.contract_terms:draft_from_pages",
+        ),
+        prompt_version="contract-terms-draft-2026.12.04",
+        evaluation_set="tests/evals/contract_terms_draft_cases.json",
+        scorer="pytest:tests/evals/test_contract_terms_draft_evals.py",
+        threshold=1.0,
+        timing="draft",
+    ),
+    AiUse(
         use="news_note",
         title='"What this means for my book" on a news item',
         owner="Product owner, desk analytics",

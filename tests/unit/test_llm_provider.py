@@ -150,7 +150,8 @@ def test_every_registered_use_has_a_timing_and_interactive_uses_get_three_second
         expected = 3.0 if item.timing == "interactive" else 240.0
         assert call_budget(item.use, {})["timeout_seconds"] == expected
     drafts = {item.use for item in AI_USES if item.timing == "draft"}
-    assert drafts == {"report_editor", "enrichment", "benchmark_methodology_draft"}
+    assert drafts == {"report_editor", "enrichment", "benchmark_methodology_draft",
+                      "contract_terms_draft"}
 
 
 def test_counterparty_names_are_aliased_out_and_restored_in_the_reply():

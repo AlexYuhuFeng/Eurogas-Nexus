@@ -37,6 +37,7 @@ from eurogas_nexus.db.models.commercial_assumptions import (
     ValuationSnapshotInputRecord,
     ValuationSnapshotRecord,
 )
+from eurogas_nexus.db.models.contract_terms import ContractDocumentRecord, ContractTermRecord
 from eurogas_nexus.db.models.cost_observation import CostObservationRecord
 from eurogas_nexus.db.models.data_platform import AnalysisSnapshotRecord
 from eurogas_nexus.db.models.dataops import (
@@ -420,6 +421,8 @@ __all__ = [
     "BeachBenchmarkValueRecord",
     "BeachDailyQuantityRecord",
     "BenchmarkMethodologyRecord",
+    "ContractDocumentRecord",
+    "ContractTermRecord",
     "CapacityBookingRecord",
     "CapacityNoticeRecord",
     "OptionSettlementRecord",

@@ -203,6 +203,14 @@ ROUTE_PERMISSIONS: tuple[tuple[str, Permission], ...] = (
     ("/api/desk/benchmarks/methodologies", Permission.READ),
     ("/api/desk/benchmarks/methodologies/{series}", Permission.READ),
     ("/api/desk/benchmarks/methodologies/{series}/draft", Permission.GOVERNED),
+    # A contract's term bank: reads (portfolio.read in the handler, book scope); a term
+    # recorded, confirmed, rejected or removed is a governed write (portfolio.write, audited);
+    # reading the signed or scanned copy records proposals and may call the model (GOVERNED).
+    ("/api/contracts/{contract_id}/terms", Permission.READ),
+    ("/api/contracts/{contract_id}/terms/ledger", Permission.READ),
+    ("/api/contracts/{contract_id}/terms/{term_key}/revisions", Permission.READ),
+    ("/api/contracts/{contract_id}/terms/{term_key}", Permission.WRITE),
+    ("/api/contracts/{contract_id}/terms/documents", Permission.GOVERNED),
     # Market reports (application/reports): the catalogue is a declaration; reading a stored
     # report is a read of figures the reader is re-checked for (sources and books). Proposing
     # a plan may call the model, and generating one stores a record and may call the model,
@@ -536,6 +544,9 @@ METHOD_ROUTE_PERMISSIONS: tuple[tuple[str, str, Permission], ...] = (
     ("POST", "/api/portfolio/change-requests/{change_id}/withdraw", Permission.REVIEW),
     # Reading a contract PDF into a draft (nothing stored); the save stays the governed write.
     ("POST", "/api/contracts/intake", Permission.GOVERNED),
+    # The term bank's writes (portfolio.write in the handler, audited).
+    ("PUT", "/api/contracts/{contract_id}/terms/{term_key}", Permission.WRITE),
+    ("POST", "/api/contracts/{contract_id}/terms/documents", Permission.GOVERNED),
     # The tariff publication register is reference data everyone reads; the desk maintains it.
     ("GET", "/api/route-cost/tariff-publications", Permission.READ),
     ("GET", "/api/route-cost/tariff-entries", Permission.READ),

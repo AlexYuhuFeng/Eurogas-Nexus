@@ -279,6 +279,21 @@ DELIBERATE: dict[str, str] = {
     "/api/desk/benchmarks/methodologies/{series}/draft": (
         "benchmark methodology backend first; its screens are the client session's package"
     ),
+    "/api/contracts/{contract_id}/terms": (
+        "contract term bank backend first; its screens are the client session's package"
+    ),
+    "/api/contracts/{contract_id}/terms/ledger": (
+        "contract term bank backend first; its screens are the client session's package"
+    ),
+    "/api/contracts/{contract_id}/terms/{term_key}/revisions": (
+        "contract term bank backend first; its screens are the client session's package"
+    ),
+    "/api/contracts/{contract_id}/terms/{term_key}": (
+        "contract term bank backend first; its screens are the client session's package"
+    ),
+    "/api/contracts/{contract_id}/terms/documents": (
+        "contract term bank backend first; its screens are the client session's package"
+    ),
 }
 
 

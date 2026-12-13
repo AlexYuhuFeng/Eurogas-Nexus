@@ -261,6 +261,13 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/contracts/delivery-performance",
         "/api/contracts/{contract_id}/price",
         "/api/contracts/intake",
+        # A contract's term bank (application/contract_terms.py): the terms and the
+        # methodology, the ledger, one term's revisions, recording a term and reading a document.
+        "/api/contracts/{contract_id}/terms",
+        "/api/contracts/{contract_id}/terms/ledger",
+        "/api/contracts/{contract_id}/terms/{term_key}/revisions",
+        "/api/contracts/{contract_id}/terms/{term_key}",
+        "/api/contracts/{contract_id}/terms/documents",
         "/api/route-cost/upstream-contracts/{contract_id}/retire",
         "/api/route-cost/upstream-contracts/{contract_id}/reinstate",
         "/api/portfolio/sell-down-plan",
