@@ -9275,6 +9275,8 @@
   "wholebook.up_to": "至多 {{quantity}}",
   "wholebook.per_day_held": "每 MWh 每燃气日",
   "wholebook.month_price": "月度价格",
+  "wholebook.weekend_price": "周末价格",
+  "wholebook.bom_price": "当月剩余价格",
   "wholebook.takes_worth": "调整合同提气量，较按原排程提气 {{amount}}。",
   "wholebook.flow": "{{route}} 流量：{{flows}}",
   "wholebook.flow_day": "{{day}} {{quantity}}",

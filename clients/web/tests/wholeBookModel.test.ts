@@ -14,6 +14,7 @@ import {
   nowStepKey,
   planNameKey,
   planTone,
+  priceBasisKey,
   priceText,
   quantityText,
   roomKey,
@@ -247,4 +248,12 @@ test("a credit line fits the sale, is short for it, or cannot be judged", () => 
   assert.equal(roomKey({ fits: null }), "wholebook.room.unknown");
   assert.equal(roomLeftOut({ left_out: { not_onboarded: 2, expired: 1 } }), 3);
   assert.equal(roomLeftOut({ left_out: { not_onboarded: 0, expired: 0 } }), 0);
+});
+
+test("a step priced from a wider product than its gas day says which", () => {
+  assert.equal(priceBasisKey("gas day"), null);
+  assert.equal(priceBasisKey(null), null);
+  assert.equal(priceBasisKey("weekend"), "wholebook.weekend_price");
+  assert.equal(priceBasisKey("balance of month"), "wholebook.bom_price");
+  assert.equal(priceBasisKey("month"), "wholebook.month_price");
 });
