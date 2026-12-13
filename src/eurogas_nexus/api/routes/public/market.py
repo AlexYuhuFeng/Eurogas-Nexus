@@ -373,10 +373,13 @@ def list_quotes(
 
         now = datetime.now(UTC)
         # The window the newest-per-series read ranks in: the caller's from_utc, else the
-        # lookback behind the page's high-water mark (fixed by the cursor after page one).
+        # lookback behind to_utc/now on page one, which the cursor carries so every page of
+        # one walk reads the same floor. A cursor without it (issued before) falls back to
+        # the lookback behind its anchor.
+        carried = page.position.since if page.position is not None else None
         since = (
             None if not latest_per_series or page.from_utc is not None
-            else (page.anchor or now) - timedelta(days=LATEST_QUOTE_LOOKBACK_DAYS)
+            else carried or (page.anchor or now) - timedelta(days=LATEST_QUOTE_LOOKBACK_DAYS)
         )
         with get_session_factory()() as session:
             found, more = market_quotes(

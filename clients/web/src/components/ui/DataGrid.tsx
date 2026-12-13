@@ -31,6 +31,7 @@ import {
   Fragment,
   memo,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useId,
   useRef,
@@ -46,7 +47,7 @@ import { gridRowPx, pxFromToken } from "@/app/model/readingSize";
 import { useDensityStore } from "@/stores/density";
 import { useReadingSizeStore } from "@/stores/readingSize";
 import { EmptyState } from "./EmptyState";
-import { gridRowIndex } from "./keyboard";
+import { gridRowIndex, gridScrollTopForRow } from "./keyboard";
 import { Skeleton } from "./Skeleton";
 import { LiveValue } from "./LiveValue";
 import {
@@ -438,8 +439,33 @@ export function DataGrid<R>({
     if (next === null) return;
     event.preventDefault();
     setFocusKey(keys[next] ?? null);
-    const target = body.current?.querySelector<HTMLTableRowElement>(`tr[data-row-index="${next}"]`);
-    target?.focus();
+    const wrap = scrollWrapRef.current;
+    if (virtualize && wrap) {
+      // A windowed grid mounts only the rows near the scroll offset: bring the destination into
+      // the window first; the layout effect below focuses it once it is mounted.
+      const scrollTarget = gridScrollTopForRow(next, {
+        scrollTop: wrap.scrollTop,
+        viewportPx: wrap.clientHeight || viewportPx,
+        rowPx,
+        headerPx: wrap.querySelector("thead")?.clientHeight ?? 0,
+        count: sorted.length,
+      });
+      pendingFocusIndex.current = next;
+      if (scrollTarget !== wrap.scrollTop) {
+        wrap.scrollTop = scrollTarget;
+        setScrollTop(scrollTarget);
+      }
+    }
+    focusRowAt(next);
+  };
+
+  // Focus a mounted row; false when the window has not mounted it yet.
+  const focusRowAt = (index: number): boolean => {
+    const target = body.current?.querySelector<HTMLTableRowElement>(`tr[data-row-index="${index}"]`);
+    if (!target) return false;
+    target.focus();
+    if (pendingFocusIndex.current === index) pendingFocusIndex.current = null;
+    return true;
   };
 
   const onClick = (event: MouseEvent<HTMLTableSectionElement>) => {
@@ -470,6 +496,7 @@ export function DataGrid<R>({
   // then, and where styles are absent, the model's table of the same values stands in.
   const globalDensity = useDensityStore((store) => store.density);
   const reading = useReadingSizeStore((store) => store.size);
+  const pendingFocusIndex = useRef<number | null>(null);
   const [measuredRowPx, setMeasuredRowPx] = useState<number | null>(null);
   const rowPx = measuredRowPx ?? gridRowPx(density, globalDensity, reading);
   const overscan = 12;
@@ -495,6 +522,14 @@ export function DataGrid<R>({
       if (raf) cancelAnimationFrame(raf);
     };
   }, [virtualize, density, globalDensity, reading]);
+
+  // A keyboard move that scrolled the window: focus the row once the render has mounted it.
+  useLayoutEffect(() => {
+    const pending = pendingFocusIndex.current;
+    if (pending === null) return;
+    focusRowAt(pending);
+    pendingFocusIndex.current = null; // one attempt per move, mounted or not
+  });
 
   const startIndex = virtualize ? Math.max(0, Math.floor(scrollTop / rowPx) - overscan) : 0;
   const endIndex = virtualize

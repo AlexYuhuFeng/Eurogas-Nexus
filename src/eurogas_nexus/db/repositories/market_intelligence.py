@@ -116,6 +116,7 @@ def list_market_quotes(
             page, returned=len(found), has_more=more,
             last=(found[-1].observed_at_utc, str(found[-1].quote_id)) if found else None,
             first=found[0].observed_at_utc if found else None,
+            since=since_utc if latest_per_series else None,
         )
     rows = query.order_by(MarketQuoteRecord.observed_at_utc.desc()).limit(limit).all()
     return [_quote_dict(row) for row in rows]

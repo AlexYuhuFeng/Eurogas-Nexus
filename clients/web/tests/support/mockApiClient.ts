@@ -66,6 +66,10 @@ export function openEventStream(path: string, handlers: Record<string, (payload:
 /** Session material belongs to the api client in the product; the store only hands a token over. */
 let mockCsrfToken = false;
 
+export function canUseSharedLiveStream(): boolean {
+  return false;
+}
+
 export function setCsrfToken(csrfToken = ""): void {
   mockCsrfToken = Boolean(csrfToken.trim());
 }

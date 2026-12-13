@@ -31,7 +31,7 @@
  * The store turns it on for an authenticated commercial session and off at every identity
  * change (stores/api.ts); a `revoked` event ends it until then.
  */
-import { openEventStream } from "@/api/client";
+import { canUseSharedLiveStream, openEventStream } from "@/api/client";
 
 export type LiveTopic =
   | "prices"
@@ -255,6 +255,9 @@ function openSharedWorkerStream(
 ): { close: () => void } | null {
   if (typeof globalThis.SharedWorker !== "function") return null;
   if (opener !== openEventStream) return null;
+  // The worker's EventSource is cookie-only at `/api`: a bearer token or another API base needs
+  // the page's own transport (openEventStream), so those fall through.
+  if (!canUseSharedLiveStream()) return null;
   try {
     const worker = new globalThis.SharedWorker("/live-stream-worker.js", {
       name: "eurogas-nexus-live-v1",

@@ -445,6 +445,22 @@ export function configuredApiBaseUrl(): string {
   }
 }
 
+/**
+ * Whether the shared live-stream worker (`public/live-stream-worker.js`) may carry the stream:
+ * only the default transport, a same-origin `/api` base with no deployment API token. The
+ * worker opens a cookie-only `EventSource` at `/api`; it cannot send the bearer header or reach
+ * another backend, so any other configuration reads the stream through `openEventStream`.
+ * Pure: the base and token are passed in.
+ */
+export function sharedLiveStreamAllowed(apiBase: string, apiToken: string): boolean {
+  return apiBase === DEFAULT_BROWSER_BASE && apiToken.trim() === "";
+}
+
+/** `sharedLiveStreamAllowed` for the transport this client is configured with right now. */
+export function canUseSharedLiveStream(): boolean {
+  return sharedLiveStreamAllowed(configuredApiBaseUrl(), configuredApiToken());
+}
+
 export function saveApiBaseUrl(value: string): string {
   const normalized = normalizeApiBaseUrl(value);
   localStorage.setItem(API_BASE_STORAGE_KEY, normalized);

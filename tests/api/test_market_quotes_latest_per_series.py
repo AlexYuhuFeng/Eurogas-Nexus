@@ -166,3 +166,49 @@ def test_entitlement_is_applied_to_the_latest_rows_as_to_the_default_read(store)
         anonymous.get("/api/market/quotes", params={"latest_per_series": "true"}).status_code
         == anonymous.get("/api/market/quotes").status_code
     )
+
+
+def test_paged_walk_keeps_the_page_one_lookback_floor(store):
+    """The cutoff is fixed on page one: a stale newest quote must not widen later pages."""
+
+    from eurogas_nexus.core.keyset_paging import decode_cursor
+
+    day = 86_400
+    with Session(store) as session:
+        session.add_all([
+            # Newest quote is 6 days old; page one's floor is now - 7d.
+            _row("a-new", hub="TTF", age_s=6 * day),
+            _row("b-mid", hub="NBP", age_s=6 * day + 60),
+            # 10 days old: inside anchor - 7d (13 days) but outside now - 7d.
+            _row("c-old", hub="THE", age_s=10 * day),
+        ])
+        session.commit()
+    client = TestClient(create_app())
+    params = {"limit": 1, "latest_per_series": "true"}
+    first = client.get("/api/market/quotes", params=params).json()
+    floor = first["meta"]["latest_per_series"]["window_from_utc"]
+    seen = [row["quote_id"] for row in first["data"]]
+    cursor = first["meta"]["continuation"]["cursor"]
+    assert cursor
+    while cursor:
+        page = client.get("/api/market/quotes", params={**params, "cursor": cursor}).json()
+        assert page["meta"]["latest_per_series"]["window_from_utc"] == floor
+        seen += [row["quote_id"] for row in page["data"]]
+        cursor = page["meta"]["continuation"]["cursor"]
+    assert seen == ["a-new", "b-mid"]
+
+    # A cursor issued before the floor was carried still pages (no 500).
+    import base64
+    import json
+
+    first_cursor = first["meta"]["continuation"]["cursor"]
+    payload = json.loads(base64.urlsafe_b64decode(first_cursor + "=" * (-len(first_cursor) % 4)))
+    assert decode_cursor(first_cursor, {
+        "hub": "", "product": "", "source_system": "", "latest_per_series": "1",
+        "from_utc": "", "to_utc": "",
+    }).since is not None
+    payload.pop("s")
+    legacy = base64.urlsafe_b64encode(
+        json.dumps(payload, separators=(",", ":")).encode()
+    ).decode().rstrip("=")
+    assert client.get("/api/market/quotes", params={**params, "cursor": legacy}).status_code == 200
