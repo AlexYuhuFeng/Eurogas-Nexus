@@ -7,7 +7,9 @@ recognised by its headers, and every row becomes a canonical deal or a listed pr
 same trade in a repeated export of the day adds nothing, a correction or a cancellation
 adds a version and supersedes the earlier one, which is kept. A deal entered by hand (a
 broker or bilateral deal) is the same record with ``origin = manual`` and the fields the
-person typed listed, so every result built from it can say so (AGENTS.md rule 19).
+person typed listed, so every result built from it can say so (AGENTS.md rule 19). A phone trade
+is recorded once the same way with ``origin = phone``, its call reference and the fields the ETRM
+books it with, behind a duplicate guard; its ETRM ticket is ``application/etrm_ticket``.
 
 The ETRM is the sole record (D44): every captured trade is a provisional copy until
 the ETRM's bookings, read through ``etrm.bookings.v1`` (``application/etrm_bookings``), show it
@@ -36,6 +38,12 @@ from eurogas_nexus.domain.deals.formats import DealFormat, FormatError
 from eurogas_nexus.domain.deals.record import FIELDS, CanonicalDeal, RowProblem
 
 MAX_FILE_BYTES = 16 * 1024 * 1024
+#: The fields that record the last ETRM ticket made for a trade (``etrm.ticket.v1``).
+TICKET_FIELDS = ("ticket_id", "ticket_made_at_utc", "ticket_made_by", "ticket_file_name",
+                 "tickets_made")
+#: What a phone trade must state: the fields the ETRM needs to book it.
+PHONE_REQUIRED = ("book", "counterparty", "side", "hub", "volume", "volume_unit", "price",
+                  "price_unit")
 
 
 class DealCaptureError(ValueError):
@@ -103,9 +111,12 @@ def formats_catalogue() -> dict[str, Any]:
         layout = load_layout(sheet_layout_path()).describe()
     except (OSError, FormatError) as exc:
         layout, errors = None, [*errors, str(exc)]
+    from eurogas_nexus.domain.deals.ticket import TICKET_CONTRACT
+
     return {
         "formats": [item.describe() for item in sorted(found.values(), key=lambda f: f.name)],
         "sheet_layout": layout,
+        "ticket_contract": TICKET_CONTRACT.as_dict(),
         "errors": errors,
     }
 
@@ -197,11 +208,14 @@ def _hidden_version(session, key: str) -> int:
 
 
 def store_deal(session, deal: CanonicalDeal, *, entered_by: str, now: datetime,
-               file_id: str | None = None, reason: str | None = None) -> str:
+               file_id: str | None = None, reason: str | None = None,
+               call_reference: str | None = None) -> str:
     """Store one deal as a new version unless it is a repeat; returns what happened.
 
     ``new``, ``amended``, ``cancelled`` or ``duplicate``. A key held only in a book the
-    caller cannot see is refused (``held_elsewhere``) without saying where.
+    caller cannot see is refused (``held_elsewhere``) without saying where. A new version keeps
+    the booking state, the call reference (unless one is given) and the record of the ETRM
+    tickets made, as the earlier version had them.
     """
 
     from eurogas_nexus.db.models import CapturedDealRecord
@@ -226,9 +240,14 @@ def store_deal(session, deal: CanonicalDeal, *, entered_by: str, now: datetime,
         if visible is None:
             return "held_elsewhere"
     held_booking = (None, None, None)
+    held_ticket: dict[str, Any] = {"tickets_made": 0}
     if current is not None:
         current.superseded_at_utc = now
         held_booking = (current.booking_state, current.etrm_booking_id, current.booked_at_utc)
+        held_ticket = {name: getattr(current, name) for name in TICKET_FIELDS}
+        held_ticket["tickets_made"] = current.tickets_made or 0
+        if call_reference is None:
+            call_reference = current.call_reference
         outcome = "cancelled" if deal.status == "cancelled" else "amended"
     else:
         outcome = "cancelled" if deal.status == "cancelled" else "new"
@@ -280,6 +299,8 @@ def store_deal(session, deal: CanonicalDeal, *, entered_by: str, now: datetime,
         booking_state=held_booking[0] or "provisional",
         etrm_booking_id=held_booking[1],
         booked_at_utc=held_booking[2],
+        call_reference=(call_reference or None) and call_reference[:200],
+        **held_ticket,
     ))
     session.flush()
     return outcome
@@ -418,23 +439,38 @@ def import_file(
     return outcome
 
 
-def enter_manual_deal(session, caller, values: dict[str, Any], *, now: datetime | None = None
-                      ) -> dict[str, Any]:
-    """A broker or bilateral deal entered by hand: checked like a file row, marked manual.
+def enter_manual_deal(session, caller, values: dict[str, Any], *, source: str = "hand",
+                      call_reference: str | None = None, keep_both: bool = False,
+                      now: datetime | None = None) -> dict[str, Any]:
+    """A deal entered by hand, or a phone trade recorded once: checked like a file row.
 
     ``values`` uses the canonical field names. Without a ``venue_trade_id`` one is made
-    (``M-...``). With the ``deal_key`` of an earlier manual deal it corrects or cancels it.
+    (``M-...`` by hand, ``P-...`` for a phone trade). With the ``deal_key`` of an earlier deal
+    entered by hand or by phone it corrects or cancels it.
+
+    ``source`` ``phone`` (D44): the trade is recorded once, here, with the fields
+    the ETRM needs to book it (``PHONE_REQUIRED``, else ``phone_trade_incomplete``) and its call
+    reference; it is provisional and an ETRM ticket can be made from it (``etrm_ticket``).
+    Before a new phone trade is stored, a live trade of the same day with the same
+    counterparty, side, hub, delivery period, volume (MWh) and price (per MWh) is a possible
+    duplicate: the answer is ``409 possible_duplicate_trade`` with those trades, and the trader
+    sends it again with ``keep_both`` to keep both (recorded in the audit trail).
     """
 
     from eurogas_nexus.db.models import CapturedDealRecord
     from eurogas_nexus.db.repositories.audit import record_audit_event
     from eurogas_nexus.domain.deals.parse import RowError, canonical_deal, hand_entry_row
 
+    if source not in ("hand", "phone"):
+        raise DealCaptureError("source_unknown", "a deal is entered by hand or by phone")
     now = now or datetime.now(UTC)
     actor = actor_of(caller)
     given = {k: str(v).strip() for k, v in values.items()
              if k in FIELDS and v is not None and str(v).strip() != ""}
     correcting = str(values.get("deal_key") or "").strip()
+    origin = "phone" if source == "phone" else "manual"
+    call_reference = (call_reference or "").strip()[:200] or None
+    current = None
     if correcting:
         current = (
             session.query(CapturedDealRecord)
@@ -444,49 +480,108 @@ def enter_manual_deal(session, caller, values: dict[str, Any], *, now: datetime 
         )
         if current is None:
             raise DealCaptureError("deal_not_found", "no such deal in your books", status=404)
-        if current.origin != "manual":
+        if current.origin not in ("manual", "phone"):
             raise DealCaptureError(
                 "deal_from_file",
                 "this deal came from an exchange file; a correction comes with the next export",
                 status=409,
             )
+        origin = current.origin
         base = _record_fields(current)
         base.update(given)
         given = base
+    elif origin == "phone":
+        missing = [name for name in PHONE_REQUIRED if not given.get(name)]
+        if not given.get("product") and not (given.get("delivery_start")
+                                             and given.get("delivery_end")):
+            missing.append("period")
+        if missing:
+            raise DealCaptureError(
+                "phone_trade_incomplete",
+                "a phone trade needs the fields the ETRM books it with: "
+                + ", ".join(missing), fields=missing)
     book = _require_book(session, given.get("book"))
     given["book"] = book
     if not given.get("venue_trade_id"):
-        given["venue_trade_id"] = f"M-{uuid.uuid4().hex[:10].upper()}"
+        prefix = "P" if origin == "phone" else "M"
+        given["venue_trade_id"] = f"{prefix}-{uuid.uuid4().hex[:10].upper()}"
     given.setdefault("venue", "OTC")
     given.setdefault("trader", actor)
-    given.setdefault("trade_date", now.date().isoformat())
+    if origin == "phone" and not given.get("trade_time") and not given.get("trade_date"):
+        # Recorded as the call ends: the time of recording stands for the time struck.
+        given["trade_time"] = now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S")
+    if not given.get("trade_time"):
+        given.setdefault("trade_date", now.date().isoformat())
     typed = tuple(sorted(k for k in values if k in FIELDS and values.get(k) not in (None, "")))
     row = hand_entry_row(MANUAL_FORMAT, given)
     try:
         deal = canonical_deal(row, file_name=None, default_trader=actor, book_id=book,
-                              origin="manual", entered_by_hand=typed)
+                              origin=origin, entered_by_hand=typed)
     except RowError as exc:
         raise DealCaptureError(exc.code, str(exc), field=exc.field, value=exc.value) from exc
     if correcting and deal.deal_key != correcting:
         raise DealCaptureError("deal_key_changed", "the venue and trade id of a deal stay as "
                                "they are; enter a new deal instead")
+    duplicates = [] if (correcting or origin != "phone") else possible_duplicates(session, deal)
+    if duplicates and not keep_both:
+        raise DealCaptureError(
+            "possible_duplicate_trade",
+            "a live trade of the same day has the same counterparty, side, hub, period, volume "
+            "and price; send it again with keep_both to keep both",
+            status=409, trades=[deal_row(record) for record in duplicates])
     outcome = store_deal(session, deal, entered_by=actor, now=now,
+                         call_reference=call_reference,
                          reason=None if not correcting else
                          ("cancelled by hand" if deal.status == "cancelled" else
                           "corrected by hand"))
     if outcome == "held_elsewhere":
         raise DealCaptureError("held_elsewhere", "this trade id is already captured in another "
                                "book", status=409)
+    if (outcome == "duplicate" and current is not None and call_reference
+            and call_reference != current.call_reference):
+        # The call reference is not part of the trade's terms: changed on the current version.
+        current.call_reference = call_reference
+        outcome = "call_reference_changed"
+        session.flush()
     from eurogas_nexus.application.etrm_bookings import refresh_booking_states
 
     refresh_booking_states(session, {deal.trade_date}, now=now)
+    detail = ("recorded by phone" if origin == "phone" else "entered by hand")
+    detail += f": {', '.join(typed)}"
+    if call_reference:
+        detail += f"; call {call_reference}"
+    if duplicates:
+        detail += ("; kept beside the possible duplicate "
+                   + ", ".join(record.deal_key for record in duplicates))
     record_audit_event(
-        session, event_type="desk.deal_capture", principal=actor, action="deals.manual",
-        resource=f"deal:{deal.deal_key}", outcome=outcome, now_utc=now,
-        detail=f"entered by hand: {', '.join(typed)}",
+        session, event_type="desk.deal_capture", principal=actor,
+        action="deals.phone" if origin == "phone" else "deals.manual",
+        resource=f"deal:{deal.deal_key}", outcome=outcome, now_utc=now, detail=detail[:500],
     )
-    return {"deal_key": deal.deal_key, "outcome": outcome, "origin": "manual",
-            "entered_by_hand": list(typed)}
+    return {"deal_key": deal.deal_key, "outcome": outcome, "origin": origin,
+            "entered_by_hand": list(typed), "call_reference": call_reference,
+            "kept_beside": [record.deal_key for record in duplicates]}
+
+
+def possible_duplicates(session, deal: CanonicalDeal) -> list:
+    """Live trades of the deal's day with the same counterparty, side, hub, delivery period,
+    volume in MWh and price per MWh (in the same currency): the same trade recorded twice?"""
+
+    from eurogas_nexus.domain.deals.parse import price_per_mwh as deal_price_per_mwh
+
+    price = deal_price_per_mwh(deal)
+    counterparty = (deal.counterparty or "").strip().casefold()
+    return [
+        record for record in current_deals(session, day=deal.trade_date)
+        if record.status == "live" and record.deal_key != deal.deal_key
+        and (record.counterparty or "").strip().casefold() == counterparty
+        and record.side == deal.side and record.hub == deal.hub
+        and record.delivery_start == deal.delivery_start
+        and record.delivery_end == deal.delivery_end
+        and Decimal(record.total_mwh) == deal.total_mwh
+        and record.price_currency == deal.price_currency
+        and price_per_mwh(record) == price
+    ]
 
 
 def _record_fields(record) -> dict[str, str]:
@@ -608,6 +703,10 @@ def source_of(record) -> dict[str, Any]:
     if record.origin == "manual":
         return {"kind": "manual", "entered_by": record.entered_by,
                 "fields": list(record.entered_by_hand or [])}
+    if record.origin == "phone":
+        return {"kind": "phone", "entered_by": record.entered_by,
+                "call_reference": record.call_reference,
+                "fields": list(record.entered_by_hand or [])}
     return {"kind": "file", "file_name": record.file_name, "line": record.line}
 
 
@@ -616,7 +715,28 @@ def source_text(record) -> str:
         return f"the ETRM's booking {record.etrm_booking_id or ''}".strip()
     if record.origin == "manual":
         return f"entered by hand by {record.entered_by}"
+    if record.origin == "phone":
+        text = f"phone trade recorded by {record.entered_by}"
+        if record.call_reference:
+            text += f", call {record.call_reference}"
+        if record.ticket_made_at_utc is not None:
+            # Whoever keys the sheet sees the ETRM already has a ticket for this trade.
+            text += f"; ETRM ticket made {_aware_utc(record.ticket_made_at_utc).isoformat()}"
+        return text
     return f"{record.file_name} line {record.line}"
+
+
+def _aware_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def etrm_state(record) -> str:
+    """What the trade shows about the ETRM: ``booked`` once a booking pairs with it, else
+    ``ticket_made`` once an ETRM ticket was made for it, else ``provisional``."""
+
+    if (record.booking_state or "provisional") == "booked":
+        return "booked"
+    return "ticket_made" if record.ticket_id else "provisional"
 
 
 def deal_row(record, versions: int = 1) -> dict[str, Any]:
@@ -640,6 +760,14 @@ def deal_row(record, versions: int = 1) -> dict[str, Any]:
         "booking_state": record.booking_state or "provisional",
         "etrm_booking_id": record.etrm_booking_id,
         "booked_at_utc": record.booked_at_utc.isoformat() if record.booked_at_utc else None,
+        "call_reference": record.call_reference,
+        "etrm_state": etrm_state(record),
+        "ticket_id": record.ticket_id,
+        "ticket_made_at_utc": (_aware_utc(record.ticket_made_at_utc).isoformat()
+                               if record.ticket_made_at_utc else None),
+        "ticket_made_by": record.ticket_made_by,
+        "ticket_file_name": record.ticket_file_name,
+        "tickets_made": record.tickets_made or 0,
     }  # fmt: skip
 
 
@@ -823,6 +951,7 @@ def blotter(session, *, day: date, trader: str | None = None, hub: str | None = 
                                and (r.booking_state or "provisional") == "provisional"),
             "cancelled": sum(1 for r in shown if r.status == "cancelled"),
             "manual": sum(1 for r in shown if r.origin == "manual"),
+            "phone": sum(1 for r in shown if r.origin == "phone"),
             "unreadable": len(problems),
         },
         "choices": choices,

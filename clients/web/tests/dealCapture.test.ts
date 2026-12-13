@@ -3,7 +3,20 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import type { OpenDifferenceDTO } from "../src/api/deals.ts";
-import { closeNeedsNote, dealSourceText, differenceText, importNoteLines, isProvisional, shownDecimal, todayIso } from "../src/app/model/dealCaptureModel.ts";
+import {
+  canMakeTicket,
+  canMakeTicketAgain,
+  closeNeedsNote,
+  dealSourceText,
+  differenceText,
+  duplicateTrades,
+  etrmBadge,
+  importNoteLines,
+  isProvisional,
+  shownDecimal,
+  ticketableKeys,
+  todayIso,
+} from "../src/app/model/dealCaptureModel.ts";
 import { PRODUCT_MODES } from "../src/app/navigation/modeNavigation.ts";
 
 const t = (key: string, options?: Record<string, unknown>) => `${key}${options ? JSON.stringify(options) : ""}`;
@@ -21,6 +34,47 @@ test("each row says where the deal came from: file and line, by hand, or the ETR
   assert.equal(dealSourceText({ source: { kind: "file", file_name: "ice.csv", line: 4 } }, t), 'deals.source_file{"file":"ice.csv","line":4}');
   assert.equal(dealSourceText({ source: { kind: "manual", entered_by: "trader.a" } }, t), 'deals.source_manual{"who":"trader.a"}');
   assert.equal(dealSourceText({ source: { kind: "etrm", booking_id: "E-3", entered_by: "trader.a" } }, t), 'deals.source_etrm{"booking":"E-3","who":"trader.a"}');
+});
+
+test("a phone trade says so, with its call reference when there is one", () => {
+  assert.equal(dealSourceText({ source: { kind: "phone", entered_by: "trader.a" } }, t), 'deals.source_phone{"who":"trader.a"}');
+  assert.equal(
+    dealSourceText({ source: { kind: "phone", entered_by: "trader.a", call_reference: "line 3" } }, t),
+    'deals.source_phone_call{"who":"trader.a","call":"line 3"}',
+  );
+});
+
+test("one quiet badge: provisional, then ticket made, then nothing once booked", () => {
+  const phone = { status: "live", origin: "phone", booking_state: "provisional", etrm_state: "provisional", ticket_id: null } as const;
+  assert.equal(etrmBadge(phone), "provisional");
+  assert.equal(canMakeTicket(phone), true);
+  assert.equal(canMakeTicketAgain(phone), false);
+  const ticketed = { ...phone, etrm_state: "ticket_made", ticket_id: "abc" } as const;
+  assert.equal(etrmBadge(ticketed), "ticket_made");
+  assert.equal(canMakeTicket(ticketed), false);
+  assert.equal(canMakeTicketAgain(ticketed), true);
+  const booked = { ...ticketed, booking_state: "booked", etrm_state: "booked" } as const;
+  assert.equal(etrmBadge(booked), null);
+  assert.equal(canMakeTicketAgain(booked), false);
+  // A screen trade from a file is never ticketed here; a cancelled phone trade neither.
+  assert.equal(canMakeTicket({ ...phone, origin: "file" }), false);
+  assert.equal(canMakeTicket({ ...phone, status: "cancelled" }), false);
+  assert.deepEqual(
+    ticketableKeys([
+      { ...phone, deal_key: "OTC:P-1" },
+      { ...ticketed, deal_key: "OTC:P-2" },
+      { ...phone, origin: "file", deal_key: "ICE:1" },
+    ]),
+    ["OTC:P-1"],
+  );
+});
+
+test("a possible duplicate is read from the answer; any other failure is not", () => {
+  const trade = { deal_key: "OTC:P-1" };
+  assert.deepEqual(duplicateTrades({ detail: { code: "possible_duplicate_trade", trades: [trade] } }), [trade]);
+  assert.equal(duplicateTrades({ detail: { code: "hub_unknown" } }), null);
+  assert.equal(duplicateTrades(new Error("API 500")), null);
+  assert.equal(duplicateTrades(null), null);
 });
 
 test("a live trade is provisional until the ETRM books it; a cancelled one is not marked", () => {
@@ -68,6 +122,9 @@ test("both locales carry every deal capture string", () => {
   assert.equal(zh["deals.status_estimate"], "交易台估算，ETRM 日结前");
   for (const kind of ["field_differs", "not_booked", "etrm_only"]) assert.ok(en[`eod.kind.${kind}`] && zh[`eod.kind.${kind}`], kind);
   for (const field of ["status", "book", "side", "hub", "period", "volume", "price", "counterparty"]) assert.ok(zh[`eod.field.${field}`], field);
+  for (const key of ["deals.phone_title", "deals.phone_duplicate", "deals.ticket_make", "deals.ticket_made", "deals.ticket_again"]) {
+    assert.ok(en[key] && zh[key] && en[key] !== zh[key], key);
+  }
 });
 
 

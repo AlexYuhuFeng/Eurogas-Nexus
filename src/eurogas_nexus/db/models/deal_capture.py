@@ -6,7 +6,10 @@ earlier one superseded; nothing is deleted. Money and volume are exact decimals.
 says where it came from (file and line, or entered by hand, by whom). These are the desk's
 own provisional copy of the day's trades; the ETRM stays the sole record (D44):
 ``booking_state`` says whether the ETRM has booked a trade (``booked``, with its deal number
-and when) or not yet (``provisional``, the default).
+and when) or not yet (``provisional``, the default). A phone trade (``origin`` ``phone``) carries
+its call reference, and the ``ticket_*`` fields say when a pre-filled ETRM ticket was made for
+it (``etrm.ticket.v1``), by whom and in which file; a ticket made does not change
+``booking_state``.
 
 ``etrm_bookings`` holds every booking read from the ETRM (``etrm.bookings.v1``), one row per
 system and ETRM deal number; a cancelled booking keeps its row.
@@ -143,6 +146,18 @@ class CapturedDealRecord(Base):
     #: When the ETRM booked it (as the ETRM states, else when Nexus first read the booking).
     booked_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True),
                                                            nullable=True)
+    #: A phone trade's call reference as the trader typed it (free text; ``origin`` ``phone``).
+    call_reference: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    #: The last ETRM ticket made for the trade (``etrm.ticket.v1``): its id, when, by whom and
+    #: the file's name. Kept apart from ``booking_state``: a ticket made is not a booking.
+    ticket_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    ticket_made_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True),
+                                                                nullable=True)
+    ticket_made_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    ticket_file_name: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    #: How many tickets were made for the trade (more than one only when made again).
+    tickets_made: Mapped[int] = mapped_column(Integer, nullable=False, default=0,
+                                              server_default="0")
 
 
 class EtrmBookingRecord(Base):

@@ -147,7 +147,8 @@ _TEXT: dict[str, tuple[str, str]] = {
                    "close. Currencies are not added together.",
                    "捕获交易按头寸阶梯价格估值：（价格 - 成交价）× 每交割月 MWh；"
                    "当日损益为与上一次日结相比的变动。不同币种不相加。"),
-    "manual_note": ("{n} deal(s) were entered by hand.", "{n} 笔交易为手工录入。"),
+    "manual_note": ("{n} deal(s) were entered by hand or recorded from a phone call.",
+                    "{n} 笔交易为手工录入或电话交易录入。"),
     "flag.option": ("option: the mandate allows no options", "期权：授权不允许期权"),
     "flag.tenor": ("tenor {months} months exceeds {limit}", "期限 {months} 个月超过 {limit}"),
     "flag.volume": ("{mwh} MWh in a month exceeds {limit}", "单月 {mwh} MWh 超过 {limit}"),
@@ -441,7 +442,7 @@ def pack_data(session, caller, *, day: date, now: datetime | None = None) -> dic
                                           "simulated_marks", "method")},
         "volume": totals(records),
         "deals": len(records),
-        "manual_deals": sum(1 for r in records if r.origin == "manual"),
+        "manual_deals": sum(1 for r in records if r.origin in ("manual", "phone")),
         "position": position,
         "overlay_deals": len(captured.orders) if captured else 0,
         "overlay_left_out": sum(1 for d in (captured.deals if captured else [])

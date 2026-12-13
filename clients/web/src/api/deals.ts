@@ -5,7 +5,9 @@
  */
 
 export interface DealSourceDTO {
-  kind: "file" | "manual" | "etrm";
+  kind: "file" | "manual" | "phone" | "etrm";
+  /** A phone trade's call reference, as the trader typed it. */
+  call_reference?: string | null;
   file_name?: string | null;
   /** For a trade that took the ETRM's booking: that booking's id. */
   booking_id?: string | null;
@@ -43,12 +45,22 @@ export interface DealRowDTO {
   fees: string | null;
   fee_currency: string | null;
   book_id: string | null;
-  origin: "file" | "manual" | "etrm";
+  origin: "file" | "manual" | "phone" | "etrm";
   source: DealSourceDTO;
   /** Provisional until the ETRM books it; booked once a booking of the ETRM pairs with it. */
   booking_state: "provisional" | "booked";
   etrm_booking_id: string | null;
   booked_at_utc: string | null;
+  /** A phone trade's call reference. */
+  call_reference?: string | null;
+  /** What the trade shows about the ETRM: provisional, an ETRM ticket made for it, or booked. */
+  etrm_state?: "provisional" | "ticket_made" | "booked";
+  /** The last ETRM ticket made for the trade (etrm.ticket.v1): id, when, by whom, the file. */
+  ticket_id?: string | null;
+  ticket_made_at_utc?: string | null;
+  ticket_made_by?: string | null;
+  ticket_file_name?: string | null;
+  tickets_made?: number;
   recorded_at_utc: string;
   change_reason: string | null;
   superseded_at_utc?: string | null;
@@ -119,7 +131,7 @@ export interface DealBlotterDTO {
   deals: DealRowDTO[];
   unreadable: DealProblemDTO[];
   totals: DealTotalDTO[];
-  counts: { deals: number; live: number; cancelled: number; manual: number; unreadable: number; provisional?: number };
+  counts: { deals: number; live: number; cancelled: number; manual: number; unreadable: number; provisional?: number; phone?: number };
   choices: { traders: string[]; hubs: string[]; venues: string[]; books: string[] };
   status: DayStatusDTO;
   books: { book_id: string; name: string; legal_entity: string }[];
@@ -145,6 +157,8 @@ export interface DealFormatDTO {
 export interface DealFormatsDTO {
   formats: DealFormatDTO[];
   sheet_layout: { title: string; headers: string[]; source_path: string } | null;
+  /** The export contract of the ETRM ticket (etrm.ticket.v1). */
+  ticket_contract?: { contract_id: string; title: string; columns: { name: string; required: boolean; description: string }[] };
   errors: string[];
 }
 
@@ -187,13 +201,41 @@ export interface ManualDealInput {
   physical?: boolean;
   instrument?: string;
   status?: "live" | "cancelled";
+  /** When the trade was struck (ISO 8601); a phone trade defaults to when it is recorded. */
+  trade_time?: string;
+  /** "phone": a phone trade recorded once, with the ETRM's fields and the call reference. */
+  source?: "hand" | "phone";
+  call_reference?: string;
+  /** Keep the trade beside the possible duplicate the server named. */
+  keep_both?: boolean;
 }
 
 export interface ManualDealResultDTO {
   deal_key: string;
   outcome: string;
-  origin: "manual";
+  origin: "manual" | "phone";
   entered_by_hand: string[];
+  call_reference?: string | null;
+  /** The trades it was kept beside after a duplicate warning. */
+  kept_beside?: string[];
+}
+
+/** A pre-filled ETRM ticket (etrm.ticket.v1): a file now, the ETRM's import interface later. */
+export interface EtrmTicketDTO {
+  ticket_id: string;
+  contract_id: string;
+  channel: "file" | "connection";
+  reference: string;
+  file_name: string | null;
+  media_type: string | null;
+  /** The file's text (CSV); absent when delivered by a connection. */
+  content: string | null;
+  sha256: string | null;
+  made_at_utc: string;
+  made_by: string;
+  /** A trade in it was ticketed before (made again on purpose). */
+  again: boolean;
+  trades: { deal_key: string; resent: boolean; tickets_made: number }[];
 }
 
 /** One field where our trade and the ETRM's booking differ. */

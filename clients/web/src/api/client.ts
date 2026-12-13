@@ -20,6 +20,7 @@ import type {
   DealRowDTO,
   EtrmBookingsDTO,
   EtrmBookingsImportDTO,
+  EtrmTicketDTO,
   ManualDealInput,
   ManualDealResultDTO,
   PackScheduleDTO,
@@ -840,6 +841,15 @@ export async function downloadReport(
   URL.revokeObjectURL(link.href);
 }
 
+/** Save text the server answered as a file (an ETRM ticket) under the name it chose. */
+export function saveTextFile(content: string, fileName: string, mediaType = "text/csv;charset=utf-8"): void {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([content], { type: mediaType }));
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
 /** A stored market report's self-contained HTML, read with the caller's credentials. */
 export async function fetchReportHtml(reportId: string): Promise<string> {
   const response = await trackedFetch(apiUrl(`/reports/market/${encodeURIComponent(reportId)}/html`), requestInit());
@@ -1004,6 +1014,7 @@ export type {
   DealRowDTO,
   EtrmBookingsDTO,
   EtrmBookingsImportDTO,
+  EtrmTicketDTO,
   ManualDealInput,
   ManualDealResultDTO,
   OpenDifferenceDTO,
@@ -2160,6 +2171,9 @@ export const api = {
   importDeals: (file: File, bookId: string, format?: string) =>
     postFile<DealImportDTO>("/desk/deals/import", file, { book_id: bookId, file_name: file.name, ...(format ? { format } : {}) }),
   enterManualDeal: (body: ManualDealInput) => post<ManualDealResultDTO>("/desk/deals/manual", body),
+  /** Make the pre-filled ETRM ticket (etrm.ticket.v1) for provisional phone trades; `again` for a trade ticketed before. */
+  makeEtrmTicket: (dealKeys: string[], again = false) =>
+    post<EtrmTicketDTO>("/desk/deals/etrm-ticket", { deal_keys: dealKeys, again }),
   /** Count a captured deal as physical or financial by hand (null: the rule file decides). */
   setDealPositionKind: (dealKey: string, kind: "physical" | "financial" | null, note?: string) =>
     post<{ deal_key: string; kind: string | null; entered_by: string }>("/desk/deals/position-kind", { deal_key: dealKey, kind, note }),

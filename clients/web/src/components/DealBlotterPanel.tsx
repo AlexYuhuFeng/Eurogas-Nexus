@@ -1,21 +1,35 @@
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { api, type DealBlotterDTO, type DealRowDTO } from "@/api/client";
+import { api, saveTextFile, type DealBlotterDTO, type DealRowDTO } from "@/api/client";
 import type { DealProblemDTO, DealTotalDTO, ManualDealInput } from "@/api/deals";
 import { readKey, useCachedRead } from "@/app/data/readCache";
 import { DEAL_LIVE_MS, DEAL_TOPICS, useLiveTopics } from "@/app/hooks/useLive";
-import { dealSourceText, importNoteLines, isProvisional, positionKindText, shownDecimal, todayIso } from "@/app/model/dealCaptureModel";
+import {
+  canMakeTicket,
+  canMakeTicketAgain,
+  dealSourceText,
+  duplicateTrades,
+  etrmBadge,
+  importNoteLines,
+  positionKindText,
+  shownDecimal,
+  ticketableKeys,
+  todayIso,
+} from "@/app/model/dealCaptureModel";
 import { Button, DataGrid, Field, FileDrop, Instant, PeriodPicker, Select, Skeleton, StatusBadge, type DataGridColumn } from "@/components/ui";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 const PRICE_DIGITS: Record<string, number> = { "GBp/th": 2, "EUR/MWh": 3 };
 
-const EMPTY_MANUAL: ManualDealInput = {
+// A phone trade, recorded once in the ETRM's own fields (D44).
+const EMPTY_PHONE: ManualDealInput = {
   book: "",
-  venue: "BROKER",
+  source: "phone",
   counterparty: "",
+  trader: "",
+  call_reference: "",
   hub: "",
   product: "",
   side: "buy",
@@ -28,10 +42,12 @@ const EMPTY_MANUAL: ManualDealInput = {
 };
 
 /**
- * Book → Blotter: the day's deals as captured from the exchange exports and entered by hand.
- * Each row says where it came from (file and line, or by hand); rows a file could not read are
- * listed above the deals, never dropped; totals by hub and delivery period follow. Imports,
- * manual entry and the ETRM entry sheet are the panel's actions. Nothing here places an order.
+ * Book → Blotter: the day's deals as captured from the exchange exports and phone trades recorded
+ * once here. Each row says where it came from (file and line, by hand, by phone) and, in one quiet
+ * badge, whether it is provisional, has its ETRM ticket made, or is booked (nothing shown). Rows a
+ * file could not read are listed above the deals, never dropped; totals by hub and delivery period
+ * follow. Imports, recording a phone trade, its ETRM ticket and the ETRM entry sheet are the
+ * panel's actions. Nothing here places an order or writes to the ETRM.
  */
 export function DealBlotterPanel({ t, canWrite }: { t: Translate; canWrite: boolean }) {
   const { i18n } = useTranslation();
@@ -44,7 +60,9 @@ export function DealBlotterPanel({ t, canWrite }: { t: Translate; canWrite: bool
   const [format, setFormat] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [manual, setManual] = useState<ManualDealInput>(EMPTY_MANUAL);
+  const [manual, setManual] = useState<ManualDealInput>(EMPTY_PHONE);
+  const [phoneTime, setPhoneTime] = useState("");
+  const [duplicates, setDuplicates] = useState<DealRowDTO[] | null>(null);
   const [history, setHistory] = useState<DealRowDTO[] | null>(null);
   const [resolving, setResolving] = useState<{ id: string; note: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -80,14 +98,48 @@ export function DealBlotterPanel({ t, canWrite }: { t: Translate; canWrite: bool
       });
   };
 
-  const saveManual = () => {
+  // Record a phone trade once. A possible duplicate of the day comes back as a warning: the
+  // trader keeps both or does not record it.
+  const savePhone = (keepBoth = false) => {
+    setBusy(true);
+    setMessage(null);
+    const when = phoneTime ? { trade_time: new Date(phoneTime).toISOString() } : day !== todayIso() ? { trade_date: day } : {};
+    api
+      .enterManualDeal({
+        ...manual,
+        ...when,
+        source: "phone",
+        book: manual.book || chosenBook,
+        trader: manual.trader?.trim() || undefined,
+        call_reference: manual.call_reference?.trim() || undefined,
+        keep_both: keepBoth || undefined,
+      })
+      .then((response) => {
+        setDuplicates(null);
+        setMessage(t("deals.phone_saved", { key: response.data.deal_key }));
+        setManual({ ...EMPTY_PHONE, book: manual.book });
+        setPhoneTime("");
+        read.refresh();
+      })
+      .catch((caught) => {
+        const found = duplicateTrades(caught);
+        if (found) setDuplicates(found);
+        else fail(caught);
+      })
+      .finally(() => setBusy(false));
+  };
+
+  // The ETRM ticket (etrm.ticket.v1) is saved as a file; each trade then shows "Ticket made".
+  const makeTicket = (keys: string[], again = false) => {
+    if (!keys.length) return;
     setBusy(true);
     setMessage(null);
     api
-      .enterManualDeal({ ...manual, book: manual.book || chosenBook, trade_date: day })
+      .makeEtrmTicket(keys, again)
       .then((response) => {
-        setMessage(t("deals.manual_saved", { key: response.data.deal_key }));
-        setManual({ ...EMPTY_MANUAL, book: manual.book });
+        const ticket = response.data;
+        if (ticket.content && ticket.file_name) saveTextFile(ticket.content, ticket.file_name, ticket.media_type ?? undefined);
+        setMessage(t("deals.ticket_saved", { file: ticket.file_name ?? ticket.reference }));
         read.refresh();
       })
       .catch(fail)
@@ -179,7 +231,22 @@ export function DealBlotterPanel({ t, canWrite }: { t: Translate; canWrite: bool
             </button>
           )}
           {row.status === "cancelled" && <span className="limit-badge" data-status="watch"> {t("deals.cancelled")}</span>}
-          {isProvisional(row) && <span className="limit-badge" data-provisional="true" title={t("deals.provisional_hint")}> {t("deals.provisional")}</span>}
+          {etrmBadge(row) === "provisional" && <span className="limit-badge" data-provisional="true" title={t("deals.provisional_hint")}> {t("deals.provisional")}</span>}
+          {etrmBadge(row) === "ticket_made" && (
+            <span className="limit-badge" data-provisional="true" data-etrm-ticket="made" title={t("deals.ticket_made_hint", { file: row.ticket_file_name ?? "", who: row.ticket_made_by ?? "" })}>
+              {" "}<Instant value={row.ticket_made_at_utc} prefix={t("deals.ticket_made")} />
+            </span>
+          )}
+          {canWrite && canMakeTicket(row) && (
+            <button type="button" className="link-button" data-etrm-ticket-make={row.deal_key} onClick={() => makeTicket([row.deal_key])}>
+              {" "}{t("deals.ticket_make")}
+            </button>
+          )}
+          {canWrite && canMakeTicketAgain(row) && (
+            <button type="button" className="link-button" data-etrm-ticket-again={row.deal_key} title={t("deals.ticket_again_hint")} onClick={() => makeTicket([row.deal_key], true)}>
+              {" "}{t("deals.ticket_again")}
+            </button>
+          )}
         </>
       ),
       priority: "secondary",
@@ -232,8 +299,13 @@ export function DealBlotterPanel({ t, canWrite }: { t: Translate; canWrite: bool
     ...(values ?? []).map((value) => ({ value, label: value })),
   ];
   const field = (key: keyof ManualDealInput) => (event: { target: { value: string } }) =>
-    setManual({ ...manual, [key]: event.target.value });
+    changePhone({ ...manual, [key]: event.target.value });
   const unverified = (formats.data?.formats ?? []).filter((item) => !item.verified);
+  const ticketable = ticketableKeys(data?.deals ?? []);
+  const changePhone = (next: ManualDealInput) => {
+    setDuplicates(null);
+    setManual(next);
+  };
 
   return (
     <section className="workspace-panel span-3 desk-panel" aria-labelledby="deal-blotter-title" data-deal-blotter="true">
@@ -366,6 +438,9 @@ export function DealBlotterPanel({ t, canWrite }: { t: Translate; canWrite: bool
           </Field>
         )}
         <div className="ds-form-grid-action desk-actions">
+          {canWrite && ticketable.length > 0 && (
+            <Button onClick={() => makeTicket(ticketable)} disabled={busy} data-etrm-ticket="day">{t("deals.ticket_make_all", { count: ticketable.length })}</Button>
+          )}
           <Button onClick={() => api.downloadEtrmSheet(day, "xlsx").catch(fail)} data-etrm-sheet="xlsx">{t("deals.etrm_sheet_xlsx")}</Button>
           <Button onClick={() => api.downloadEtrmSheet(day, "csv").catch(fail)} data-etrm-sheet="csv">{t("deals.etrm_sheet_csv")}</Button>
           <Button onClick={() => api.downloadDealBlotter(filters).catch(fail)}>{t("deals.blotter_csv")}</Button>
@@ -375,36 +450,54 @@ export function DealBlotterPanel({ t, canWrite }: { t: Translate; canWrite: bool
       {message && <p role="status">{message}</p>}
 
       {canWrite && (
-        <details className="scope-fold" data-deal-manual="true">
-          <summary>{t("deals.manual_title")}</summary>
-          <p className="muted">{t("deals.manual_hint")}</p>
+        <details className="scope-fold" data-deal-phone="true">
+          <summary>{t("deals.phone_title")}</summary>
+          <p className="muted">{t("deals.phone_hint")}</p>
           <div className="ds-form-grid">
-            <Field label={t("deals.venue")}><input value={manual.venue ?? ""} onChange={field("venue")} /></Field>
             <Field label={t("deals.col.counterparty")}><input value={manual.counterparty ?? ""} onChange={field("counterparty")} /></Field>
+            <Field label={t("deals.col.side")}>
+              <Select value={manual.side ?? "buy"} onChange={(value) => changePhone({ ...manual, side: value as "buy" | "sell" })} options={[{ value: "buy", label: t("deals.side.buy") }, { value: "sell", label: t("deals.side.sell") }]} />
+            </Field>
             <Field label={t("deals.col.hub")}>
-              <Select value={manual.hub ?? ""} onChange={(value) => setManual({ ...manual, hub: value, price_unit: value === "NBP" ? "GBp/th" : "EUR/MWh", volume_unit: value === "NBP" ? "th/d" : manual.volume_unit })} options={[{ value: "", label: "–" }, ...["NBP", "TTF", "ZTP", "THE", "PEG", "PVB"].map((code) => ({ value: code, label: code }))]} />
+              <Select value={manual.hub ?? ""} onChange={(value) => changePhone({ ...manual, hub: value, price_unit: value === "NBP" ? "GBp/th" : "EUR/MWh", volume_unit: value === "NBP" ? "th/d" : manual.volume_unit })} options={[{ value: "", label: "–" }, ...["NBP", "TTF", "ZTP", "THE", "PEG", "PVB"].map((code) => ({ value: code, label: code }))]} />
             </Field>
             <Field label={t("deals.col.period")} hint={t("deals.period_hint")}><input value={manual.product ?? ""} onChange={field("product")} /></Field>
-            <Field label={t("deals.col.side")}>
-              <Select value={manual.side ?? "buy"} onChange={(value) => setManual({ ...manual, side: value as "buy" | "sell" })} options={[{ value: "buy", label: t("deals.side.buy") }, { value: "sell", label: t("deals.side.sell") }]} />
+            <Field label={t("deals.col.volume")}><input inputMode="decimal" value={manual.volume ?? ""} onChange={field("volume")} /></Field>
+            <Field label={t("deals.volume_unit")}>
+              <Select value={manual.volume_unit ?? "MWh/d"} onChange={(value) => changePhone({ ...manual, volume_unit: value })} options={["MWh/d", "MW", "MWh", "th/d"].map((unit) => ({ value: unit, label: unit }))} />
             </Field>
             <Field label={t("deals.col.price")}><input inputMode="decimal" value={manual.price ?? ""} onChange={field("price")} /></Field>
             <Field label={t("deals.price_unit")}>
-              <Select value={manual.price_unit ?? "EUR/MWh"} onChange={(value) => setManual({ ...manual, price_unit: value })} options={["EUR/MWh", "GBp/th"].map((unit) => ({ value: unit, label: unit }))} />
-            </Field>
-            <Field label={t("deals.col.volume")}><input inputMode="decimal" value={manual.volume ?? ""} onChange={field("volume")} /></Field>
-            <Field label={t("deals.volume_unit")}>
-              <Select value={manual.volume_unit ?? "MWh/d"} onChange={(value) => setManual({ ...manual, volume_unit: value })} options={["MWh/d", "MW", "MWh", "th/d"].map((unit) => ({ value: unit, label: unit }))} />
+              <Select value={manual.price_unit ?? "EUR/MWh"} onChange={(value) => changePhone({ ...manual, price_unit: value })} options={["EUR/MWh", "GBp/th"].map((unit) => ({ value: unit, label: unit }))} />
             </Field>
             <Field label={t("deals.physical")}>
-              <Select value={manual.physical ? "yes" : "no"} onChange={(value) => setManual({ ...manual, physical: value === "yes" })} options={[{ value: "yes", label: t("deals.physical_yes") }, { value: "no", label: t("deals.physical_no") }]} />
+              <Select value={manual.physical ? "yes" : "no"} onChange={(value) => changePhone({ ...manual, physical: value === "yes" })} options={[{ value: "yes", label: t("deals.physical_yes") }, { value: "no", label: t("deals.physical_no") }]} />
             </Field>
+            <Field label={t("deals.phone_trade_time")} hint={t("deals.phone_trade_time_hint")}>
+              <PeriodPicker kind="datetime" label={t("deals.phone_trade_time")} value={phoneTime} clearable placeholder={t("deals.phone_trade_time_hint")} onChange={(value) => { setDuplicates(null); setPhoneTime(value); }} />
+            </Field>
+            <Field label={t("deals.col.trader")} hint={t("deals.phone_trader_hint")}><input value={manual.trader ?? ""} onChange={field("trader")} /></Field>
+            <Field label={t("deals.phone_call_reference")} hint={t("deals.phone_call_hint")}><input value={manual.call_reference ?? ""} maxLength={200} onChange={field("call_reference")} /></Field>
             <div className="ds-form-grid-action">
-              <button type="button" disabled={busy || !manual.hub || !manual.product || !manual.price || !manual.volume || !chosenBook} onClick={saveManual}>
-                {t("deals.manual_save")}
+              <button type="button" disabled={busy || !manual.counterparty?.trim() || !manual.hub || !manual.product || !manual.price || !manual.volume || !chosenBook} onClick={() => savePhone()}>
+                {t("deals.phone_save")}
               </button>
             </div>
           </div>
+          {duplicates && (
+            <div role="alert" className="deal-unreadable" data-deal-duplicate={duplicates.length}>
+              <p>{t("deals.phone_duplicate")}</p>
+              <ul>
+                {duplicates.map((trade) => (
+                  <li key={trade.deal_key}>
+                    <Instant value={trade.trade_time_utc} /> · {trade.venue} {trade.venue_trade_id} · {dealSourceText(trade, t)}
+                  </li>
+                ))}
+              </ul>
+              <button type="button" disabled={busy} data-deal-keep-both="true" onClick={() => savePhone(true)}>{t("deals.phone_keep_both")}</button>{" "}
+              <button type="button" disabled={busy} onClick={() => setDuplicates(null)}>{t("deals.phone_dont_save")}</button>
+            </div>
+          )}
         </details>
       )}
     </section>

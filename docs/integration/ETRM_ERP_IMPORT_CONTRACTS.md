@@ -9,7 +9,10 @@ is sent again, and where the rows land. The contracts are defined in code
 Eurogas Nexus is a decision-support layer. Importing a deal or a booking records a trade the
 ETRM already booked. Importing a nomination status records what the scheduler or the TSO already
 confirmed. Importing an invoice records a reference the ERP already holds. Nothing is booked,
-nominated, posted or paid from here, and the ETRM and the ERP stay the books of record.
+nominated, posted or paid from here, and the ETRM and the ERP stay the books of record. One file
+goes the other way: the pre-filled ETRM ticket for a phone trade (`etrm.ticket.v1`, see
+[the export contract](#export-contract-etrmticketv1-a-pre-filled-etrm-ticket-for-phone-trades)
+below), which the ETRM's own controls book or not.
 
 ## How a file is checked and stored
 
@@ -285,6 +288,65 @@ counterparty must already be known from the same system's counterparty file
 | `status` | no | `open` (default), `partially_paid`, `paid`, `cancelled` |
 | `paid_amount` | no | Between 0 and the amount |
 | `period_start`, `period_end`, `legal_entity` | no | Delivery period invoiced, and company code |
+
+## Export contract `etrm.ticket.v1`: a pre-filled ETRM ticket for phone trades
+
+A phone trade is recorded once in Nexus (Book → Close the business day, *Record a phone trade*;
+`POST /api/desk/deals/manual` with `source` `phone`), with the fields the ETRM books a trade with
+and the call's reference. It is provisional. *Make ETRM ticket* (`POST
+/api/desk/deals/etrm-ticket`) writes it, with any other phone trades chosen, as one ticket in
+this layout for the ETRM's trade import (D44 in [DECISIONS.md](../DECISIONS.md)).
+The ETRM's own controls decide whether each row is booked. Nexus never edits, cancels or deletes
+a booking in the ETRM.
+
+- **Our trade id travels in `external_reference`.** Whoever runs the ETRM maps this column to
+  the field the ETRM keeps as the external (third-party) reference. The ETRM's bookings export
+  then carries it back in `etrm.bookings.v1` `external_reference`, and the booking replaces the
+  provisional trade one to one (rule 2 above). Until a booking pairs, the trade shows *Ticket
+  made* with the time; once it pairs, it is booked.
+- **Which trades.** Only a live phone trade the ETRM has not booked
+  (`409 ticket_trade_not_eligible` otherwise, with each trade's reason: `not_a_phone_trade`,
+  `cancelled` or `booked`). Each trade is ticketed once: a second ticket needs `again`
+  (`409 ticket_already_made` without it, naming when, by whom and the file of the first) and
+  its rows say `resent` `YES`, so the ETRM's owner can avoid booking a trade twice.
+- **What is recorded.** Each trade keeps its last ticket (id, when, by whom, the file's name)
+  and how many were made, and the audit trail has one row per trade with the file's name and
+  SHA-256 digest. The ticket's content is not stored: the trade and the audit say what it held.
+  A correction of the trade after its ticket keeps that record; if the ETRM booked the earlier
+  terms, the difference shows on Close the business day and the ETRM's booking wins.
+- **File now, connection later.** The ticket is written by a writer behind one small interface
+  (`TicketWriter` in `src/eurogas_nexus/application/etrm_ticket.py`). Today it is a file the
+  desk downloads and the ETRM imports. Where the firm provides the ETRM's own import interface,
+  a connection writer takes its place (`ticket_writer()` says where it plugs in); the contract,
+  the checks, the record on each trade and the audit stay the same.
+- **Format.** CSV, UTF-8 without a byte-order mark, one header row, comma-separated, CRLF line
+  ends, decimals with a point and no grouping, dates `YYYY-MM-DD`, times ISO 8601 in UTC. A
+  text cell that a spreadsheet would run as a formula starts with a single quote. The file is
+  named `etrm-ticket-<UTC time>-<first 8 of the ticket id>.csv`. `GET /api/desk/deals/formats`
+  lists the contract as `ticket_contract`.
+
+| Column | Always filled | Content |
+|---|---|---|
+| `ticket_id` | yes | The ticket the row was made in: one file, one id |
+| `external_reference` | yes | Our trade id, the deal key on the blotter (for example `OTC:P-1A2B3C4D5E`), for the ETRM's external reference field |
+| `resent` | yes | `YES` when a ticket for this trade was made before and this one was made again on purpose; else `NO` |
+| `source` | yes | `PHONE` |
+| `book_id` | yes | Book (portfolio) the trade belongs in |
+| `trade_date` | yes | Trade date, `YYYY-MM-DD` |
+| `trade_time` | yes | When the trade was struck, ISO 8601 in UTC (`2026-11-26T09:41:00Z`); when the trader typed none, the time it was recorded |
+| `trader` | yes | The trader who did the trade (the person recording it when none is named) |
+| `counterparty` | yes | Counterparty short name as typed |
+| `side` | yes | `BUY` or `SELL`, from the desk's side |
+| `hub` | yes | Delivery hub (TTF, THE, NBP, PEG, PSV, ZTP...) |
+| `product` | yes | The delivery period as the desk names it (`Dec-26`, `Q1-27`, `Cal-27`, `WD`...) |
+| `delivery_start`, `delivery_end` | yes | First and last gas day, `YYYY-MM-DD`, inclusive |
+| `quantity`, `quantity_unit` | yes | Positive quantity as traded, in `MW`, `MWh/d`, `th/d` or `MWh` (total) |
+| `total_mwh` | yes | The quantity over the whole period in MWh: a check figure |
+| `price`, `price_unit`, `currency` | yes | The price as traded, its quote (`EUR/MWh`, `GBp/th`) and the ISO currency |
+| `instrument` | yes | `forward`, `spot`, `future`, `swap` or `option` |
+| `physical` | yes | `YES` for physical delivery, `NO` for financial |
+| `venue` | no | `OTC` for a bilateral trade, or the broker |
+| `call_reference` | no | The call's reference as the trader typed it (a recorder id, a line and time) |
 
 ## Mapping from common systems
 

@@ -1,9 +1,11 @@
-"""Deal capture over HTTP: import exchange exports, the blotter, the ETRM entry sheet, the
-ETRM's bookings and the open differences, the close, and the daily pack (SMALL_DESK_PLAN
-section 4, steps 1-2; D44: trades are provisional until the ETRM books them).
+"""Deal capture over HTTP: import exchange exports, the blotter, phone trades and their ETRM
+ticket, the ETRM entry sheet, the ETRM's bookings and the open differences, the close, and the
+daily pack (SMALL_DESK_PLAN section 4, steps 1-2; D44: trades are provisional until the ETRM
+books them).
 
 Reads need ``portfolio.read`` and show only the caller's books (the ORM applies book scope);
-writes (an import, a manual deal, a close, sending a pack, the pack schedule) need
+writes (an import, a manual or phone deal, an ETRM ticket, a close, sending a pack, the pack
+schedule) need
 ``portfolio.write`` and are audited. The risk pack needs ``risk.limits.read`` as well. Nothing
 here places, sends or pre-fills an order, nominates, settles or books (AGENTS.md rule 8).
 
@@ -370,20 +372,33 @@ class ManualDeal(BaseModel):
     fee_currency: str | None = Field(default=None, pattern="^[A-Z]{3}$")
     status: str | None = Field(default=None, pattern="^(live|cancelled)$")
     book: str = Field(min_length=1, max_length=64)
+    #: ``phone``: a phone trade recorded once (D44); default ``hand``.
+    source: str | None = Field(default=None, pattern="^(hand|phone)$")
+    #: A phone trade's call reference (free text: a recorder id, a line and time).
+    call_reference: str | None = Field(default=None, max_length=200)
+    #: Keep the trade beside a possible duplicate the answer named (``possible_duplicate_trade``).
+    keep_both: bool = False
 
 
 @router.post("/api/desk/deals/manual")
 def post_manual_deal(body: ManualDeal, request: Request) -> dict:
-    """Enter a broker or bilateral deal by hand, or correct or cancel one entered by hand.
+    """Enter a broker or bilateral deal by hand, record a phone trade once (``source``
+    ``phone``: the ETRM's fields and the call reference), or correct or cancel either.
 
-    手工录入经纪或双边交易，或更正、取消手工交易（标注为手工录入并审计）。
+    A new phone trade that looks like a live trade of the same day (same counterparty, side,
+    hub, period, volume and price) answers ``409 possible_duplicate_trade`` with those trades;
+    sent again with ``keep_both`` it is kept beside them. Audited.
+
+    手工录入经纪或双边交易，或一次性录入电话交易（ETRM 字段与通话参考），
+    或更正、取消（标注来源并审计）；疑似重复时提示，确认后保留两笔。
     """
 
     from eurogas_nexus.application.caller import caller_of
     from eurogas_nexus.application.deal_capture import enter_manual_deal
 
     _require(request, "portfolio.write")
-    values = body.model_dump(exclude_none=True)
+    values = body.model_dump(exclude_none=True,
+                             exclude={"source", "call_reference", "keep_both"})
     for name in ("cleared", "physical"):
         if name in values:
             values[name] = "yes" if values[name] else "no"
@@ -396,9 +411,49 @@ def post_manual_deal(body: ManualDeal, request: Request) -> dict:
             moment = moment.replace(tzinfo=UTC)
         values["trade_time"] = moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S")
     caller = caller_of(request)
-    data = _run(lambda session: enter_manual_deal(session, caller, values), commit=True)
+    data = _run(lambda session: enter_manual_deal(
+        session, caller, values, source=body.source or "hand",
+        call_reference=body.call_reference, keep_both=body.keep_both), commit=True)
     _deals_changed()
-    return _env(data, request, _SOURCE, [])
+    warnings = [] if not data.get("kept_beside") else [
+        f"kept beside a possible duplicate: {', '.join(data['kept_beside'])}"]
+    return _env(data, request, _SOURCE, warnings)
+
+
+class EtrmTicket(BaseModel):
+    """Make the ETRM ticket (``etrm.ticket.v1``) for provisional phone trades."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    deal_keys: list[str] = Field(min_length=1, max_length=200)
+    #: Make it again for a trade ticketed before (the file says ``resent YES``; recorded).
+    again: bool = False
+
+
+@router.post("/api/desk/deals/etrm-ticket")
+def post_etrm_ticket(body: EtrmTicket, request: Request) -> dict:
+    """Make the pre-filled ETRM ticket for provisional phone trades not yet ticketed.
+
+    The answer carries the ticket file (``content``, ``file_name``, ``media_type``; our trade
+    id in the ``external_reference`` column). Each trade records the ticket (when, by whom, the
+    file's name), audited. A trade ticketed before needs ``again`` (``409
+    ticket_already_made``); a trade that is not a live, provisional phone trade is refused
+    (``409 ticket_trade_not_eligible``). Nothing is written to the ETRM: its own controls book
+    the ticket.
+
+    为临时电话交易生成 ETRM 预填单（etrm.ticket.v1），在每笔交易上记录并审计；不写入 ETRM。
+    """
+
+    from eurogas_nexus.application.caller import caller_of
+    from eurogas_nexus.application.etrm_ticket import make_ticket
+
+    _require(request, "portfolio.write")
+    caller = caller_of(request)
+    data = _run(lambda session: make_ticket(session, caller, body.deal_keys, again=body.again),
+                commit=True)
+    _deals_changed()
+    warnings = [] if not data["again"] else [
+        "made again: the ETRM may already hold a ticket for these trades (resent YES)"]
+    return _env(data, request, _SOURCE, warnings)
 
 
 class ResolveProblem(BaseModel):

@@ -255,6 +255,30 @@ ERROR_CATALOGUE: dict[str, ErrorDefinition] = {
             ErrorFamily.VALIDATION,
             recoverability=Recoverability.AFTER_USER_ACTION,
         ),
+        # A phone trade and its ETRM ticket (D44). A possible duplicate is a
+        # warning the trader answers (keep both), so it is not an error of the request.
+        _definition(
+            "possible_duplicate_trade",
+            ErrorFamily.VALIDATION,
+            severity=ErrorSeverity.WARNING,
+            recoverability=Recoverability.AFTER_USER_ACTION,
+        ),
+        _definition(
+            "phone_trade_incomplete",
+            ErrorFamily.VALIDATION,
+            recoverability=Recoverability.AFTER_USER_ACTION,
+        ),
+        _definition(
+            "ticket_already_made",
+            ErrorFamily.VALIDATION,
+            severity=ErrorSeverity.WARNING,
+            recoverability=Recoverability.AFTER_USER_ACTION,
+        ),
+        _definition(
+            "ticket_trade_not_eligible",
+            ErrorFamily.VALIDATION,
+            recoverability=Recoverability.AFTER_USER_ACTION,
+        ),
         # Generic HTTP failures an endpoint may raise without a domain code. They
         # exist so the error envelope never has to label a plain 404 or 409 as an
         # unclassified SYSTEM fault.
