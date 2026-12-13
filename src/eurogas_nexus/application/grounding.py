@@ -99,7 +99,7 @@ _SOURCE_NAMES = (
 )
 #: Acronyms a desk note may use without the evidence spelling them.
 _ACRONYM_OK = frozenset(
-    {"UTC", "EUR", "GBP", "USD", "CET", "CEST", "GMT", "LNG", "OK", "MTM", "OTC"}
+    {"UTC", "EUR", "GBP", "USD", "CET", "CEST", "GMT", "LNG", "OK", "MTM", "OTC", "ETA"}
 )
 _ACRONYM = re.compile(r"(?<![A-Za-z])([A-Z][A-Z&]{2,})(?![A-Za-z])")
 

@@ -880,6 +880,30 @@ def _contract_name(month: str, today: date) -> str:
     return "BOM" if month == f"{today.year:04d}-{today.month:02d}" else _month_label(month)
 
 
+#: The sections of a case's stored inputs that ``build`` reads (``normalise`` writes them all).
+REQUIRED_INPUT_SECTIONS = ("terminal", "slot", "auction", "offer", "owner", "profile", "costs",
+                           "prices")
+
+
+def require_complete_inputs(inputs: Any) -> None:
+    """Refuse a stored case whose inputs lack a section the answer needs.
+
+    A case stored by an older build, or a placeholder row, may hold no terminal or slot. Nothing
+    is guessed for it (a terminal least of all): the desk is told to enter the case again.
+
+    Raises:
+        RegasAuctionCaseError: ``case_inputs_incomplete`` (409), naming the missing sections.
+    """
+
+    held = inputs if isinstance(inputs, dict) else {}
+    missing = [k for k in REQUIRED_INPUT_SECTIONS if not isinstance(held.get(k), dict)]
+    if missing:
+        raise RegasAuctionCaseError(
+            "case_inputs_incomplete",
+            "this case was stored without " + ", ".join(missing) + " (an older version or a "
+            "placeholder): enter the case again to get an answer", status=409)
+
+
 def build(session, caller, inputs: dict[str, Any], *, book_id: str | None = None,
           now: datetime | None = None, reader=None, definition: Definition | None = None):
     """The domain case and market for a case's inputs, what was read, and the reader."""
@@ -888,6 +912,7 @@ def build(session, caller, inputs: dict[str, Any], *, book_id: str | None = None
     from eurogas_nexus.domain.market.units import slot_energy_mwh
     from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
 
+    require_complete_inputs(inputs)
     definition = definition or load_definition()
     now = _aware(now) or datetime.now(UTC)
     if reader is None:

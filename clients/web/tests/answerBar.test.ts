@@ -357,6 +357,7 @@ test("what's my portfolio: positions by hub and month, open P&L, cargoes under w
 test("the answer row: an option with the value in tabular figures and the simulated mark beside it", async () => {
   const harness = await loadApiStore();
   const { AnswerRow, AskRow, AskPanel } = await harness.load<typeof import("../src/components/AnswerBar.tsx")>("/src/components/AnswerBar.tsx");
+  const { answerTargetAllowed } = await harness.load<typeof import("../src/app/hooks/useAnswerBar.ts")>("/src/app/hooks/useAnswerBar.ts");
   const answer = await answerFor("TTF");
   const row = renderToStaticMarkup(React.createElement("ul", { role: "listbox" },
     React.createElement(AnswerRow, { answer, active: true, onHover: () => {}, onChoose: () => {} })));
@@ -392,6 +393,33 @@ test("the answer row: an option with the value in tabular figures and the simula
     onCancel: () => {}, onRetry: () => {}, onOpen: () => {}, onOpenReport: () => {},
   }));
   assert.match(model, /answer\.ask\.ai_summary · why\.basis_model/);
+  // A refused text says which check withheld it and still gives the rule-based answer.
+  const refused = renderToStaticMarkup(React.createElement(AskPanel, {
+    state: { status: "done", question: "when's the next cargo?", result: {
+      ...result, topics: ["cargo"], ai: "refused", headline: "Next cargo: Demo Alpha at Demo Gate.",
+      warnings: ["ASK_MODEL_TEXT_REFUSED:advice:buy"],
+    } },
+    onCancel: () => {}, onRetry: () => {}, onOpen: () => {}, onOpenReport: () => {},
+  }));
+  assert.match(refused, /data-ai-state="refused"/);
+  assert.match(refused, /answer\.ask\.state\.withheld/);
+  assert.match(refused, /data-answer-headline="true">Next cargo: Demo Alpha at Demo Gate\./);
+  assert.match(refused, /answer\.ask\.open\.cargo/);
+  // A link is offered only to a caller who can open its page; a skipped AI says why.
+  const gated = renderToStaticMarkup(React.createElement(AskPanel, {
+    state: { status: "done", question: "q", result: { ...result, topics: ["cargo", "today", "prices"], ai: "skipped" } },
+    onCancel: () => {}, onRetry: () => {}, onOpen: () => {}, onOpenReport: () => {},
+    canOpen: (target, needs) => (!needs || ["market.read"].includes(needs)) && answerTargetAllowed(target, ["market.read"]),
+  }));
+  assert.match(gated, /answer\.ask\.open\.prices/);
+  assert.doesNotMatch(gated, /answer\.ask\.open\.(cargo|today)/);
+  assert.match(gated, /answer\.ask\.ai_skipped/);
+  assert.equal(answerTargetAllowed({ kind: "task", mode: "operations", task: "cargoes" }, ["market.read", "portfolio.read"]), true);
+  assert.equal(answerTargetAllowed({ kind: "task", mode: "operations", task: "gasday" }, ["market.read"]), false);
+  const { refusalOf } = await harness.load<typeof import("../src/components/AnswerBar.tsx")>("/src/components/AnswerBar.tsx");
+  assert.deepEqual(refusalOf(["X", "ASK_MODEL_TEXT_REFUSED:unit:EUR/MWh"]), { check: "unit", detail: "EUR/MWh" });
+  assert.deepEqual(refusalOf(["ASK_MODEL_TEXT_REFUSED:length:120 words"]), { check: "length", detail: "120 words" });
+  assert.equal(refusalOf([]), null);
   const running = renderToStaticMarkup(React.createElement(AskPanel, {
     state: { status: "running", question: "q", stage: "reading" }, onCancel: () => {}, onRetry: () => {}, onOpen: () => {}, onOpenReport: () => {},
   }));
