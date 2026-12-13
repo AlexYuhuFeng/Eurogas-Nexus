@@ -7,9 +7,9 @@ licensed data is returned.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, ValidationError
 
 from eurogas_nexus.api.errors import ApiError
@@ -852,6 +852,280 @@ def export_dataset(dataset_snapshot_id: str, body: DatasetExportRequest, request
             "returns a governed reference, not dataset rows."
         ],
     )
+
+
+@router.get("/api/research/datasets/{dataset_snapshot_id}/download")
+def download_dataset(
+    dataset_snapshot_id: str,
+    request: Request,
+    format: Literal["parquet", "csv"] = Query(default="csv"),
+) -> Response:
+    """Stream the verified, entitled dataset artifact (Parquet or CSV) over HTTP.
+
+    Applies the identical server-side entitlement, STRICT-block, and artifact integrity
+    gates as ``POST .../export``, then returns raw bytes with ``X-Content-SHA256`` and
+    ``Cache-Control: no-store`` so quant workflows can pull training data directly.
+    """
+
+    from eurogas_nexus.application import research_artifacts
+    from eurogas_nexus.db.repositories.research import (
+        get_dataset_snapshot,
+        list_dataset_artifacts,
+    )
+
+    principal = _request_principal(request)
+    with _session() as session:
+        row = get_dataset_snapshot(session, dataset_snapshot_id)
+        if row is None:
+            raise ApiError(
+                404,
+                "dataset_snapshot_not_found",
+                f"Unknown dataset snapshot: {dataset_snapshot_id}",
+                params={"dataset_snapshot_id": dataset_snapshot_id},
+            )
+        definitions = principal_can_read_snapshot(principal, row.metadata_json)
+        if definitions is None:
+            raise _source_access_denied()
+        if getattr(row, "status", None) == "BLOCKED":
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "snapshot_blocked",
+                    "message": (
+                        "This snapshot failed its STRICT leakage checks and cannot be "
+                        "downloaded for training. See its quality report."
+                    ),
+                    "reason": "BUILD_BLOCKED",
+                },
+            )
+        envelope = effective_entitlement_envelope(definitions)
+        policy = envelope["export_policy"]
+        if policy != "EXPORT_ALLOWED":
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "export_denied_entitlement",
+                    "message": "Export is not permitted by the canonical source policy.",
+                    "policy": policy,
+                },
+            )
+        artifacts = list_dataset_artifacts(session, dataset_snapshot_id)
+        available_formats = sorted({item.format for item in artifacts})
+        artifact = next((item for item in artifacts if item.format == format), None)
+        if artifact is None:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "artifact_not_available",
+                    "message": (
+                        "No stored artifact matches the requested format for this snapshot."
+                    ),
+                    "format": format,
+                    "available_formats": available_formats,
+                    "reason": "FORMAT_NOT_REGISTERED",
+                },
+            )
+        try:
+            artifact_file = research_artifacts.resolve_artifact_file(artifact.artifact_path)
+            if not artifact_file.is_file():
+                raise research_artifacts.ArtifactStoreUnavailable("missing")
+            content = artifact_file.read_bytes()
+        except research_artifacts.ArtifactStoreUnavailable as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "artifact_not_available",
+                    "message": "The registered artifact is no longer present in storage.",
+                    "format": format,
+                    "available_formats": available_formats,
+                    "reason": "FILE_MISSING",
+                },
+            ) from exc
+        sha256 = artifact.sha256
+
+    media_type = "application/vnd.apache.parquet" if format == "parquet" else "text/csv"
+    safe_name = "".join(
+        ch if ch.isalnum() or ch in ("-", "_", ".") else "_" for ch in dataset_snapshot_id
+    )
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_name}.{format}"',
+            "X-Content-SHA256": str(sha256 or ""),
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+class ExternalForecastPointRequest(BaseModel):
+    """One probabilistic forecast point pushed from an external quant workbench (EurogasQuant)."""
+
+    series_id: str = Field(..., min_length=1, max_length=160)
+    entity_id: str = Field(..., min_length=1, max_length=128)
+    forecast_issued_at: datetime
+    forecast_valid_start: datetime
+    forecast_valid_end: datetime
+    horizon: str = Field(..., min_length=1, max_length=32)
+    p50: float
+    unit: str = Field(..., min_length=1, max_length=32)
+    p10: float | None = None
+    p90: float | None = None
+    provenance: dict[str, Any] = Field(default_factory=dict)
+
+
+class ExternalForecastPublishRequest(BaseModel):
+    """Versioned batch of external forecasts published into ``forecast_observations``."""
+
+    model_provider: str = Field(..., min_length=1, max_length=64)
+    model_version: str = Field(..., min_length=1, max_length=64)
+    source_system: str = Field(default="EXTERNAL_QUANT", min_length=1, max_length=64)
+    dataset_snapshot_id: str | None = Field(default=None, max_length=128)
+    points: list[ExternalForecastPointRequest] = Field(..., min_length=1, max_length=1000)
+
+
+@router.post("/api/research/forecasts/external")
+def publish_external_forecasts(body: ExternalForecastPublishRequest, request: Request) -> dict:
+    """Ingest versioned probabilistic forecasts (P10/P50/P90) from EurogasQuant or a quant repo."""
+
+    import hashlib
+
+    from eurogas_nexus.db.models.research import ForecastObservationRecord
+
+    principal = _request_principal(request)
+    published_by = getattr(principal, "name", None) or getattr(principal, "principal_id", "quant")
+    now = datetime.now(UTC)
+
+    def _aware_utc(ts: datetime) -> datetime:
+        return ts.replace(tzinfo=UTC) if ts.tzinfo is None else ts.astimezone(UTC)
+
+    inserted = 0
+    updated = 0
+    ids: list[str] = []
+    with _session() as session:
+        for pt in body.points:
+            issued = _aware_utc(pt.forecast_issued_at)
+            v_start = _aware_utc(pt.forecast_valid_start)
+            v_end = _aware_utc(pt.forecast_valid_end)
+            if v_end < v_start:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "invalid_forecast_window",
+                        "message": "forecast_valid_end must be >= forecast_valid_start",
+                    },
+                )
+            key_material = (
+                f"{body.source_system}|{body.model_provider}|{body.model_version}|"
+                f"{pt.series_id}|{pt.entity_id}|{issued.isoformat()}|"
+                f"{v_start.isoformat()}|{pt.horizon}"
+            )
+            obs_id = f"extfc-{hashlib.sha256(key_material.encode('utf-8')).hexdigest()[:32]}"
+            ids.append(obs_id)
+            prov = {
+                **dict(pt.provenance or {}),
+                "model_provider": body.model_provider,
+                "model_version": body.model_version,
+                "dataset_snapshot_id": body.dataset_snapshot_id,
+                "published_by": str(published_by),
+                "quantiles": {"p10": pt.p10, "p50": pt.p50, "p90": pt.p90},
+            }
+            existing = session.get(ForecastObservationRecord, obs_id)
+            if existing is None:
+                session.add(
+                    ForecastObservationRecord(
+                        forecast_observation_id=obs_id,
+                        series_id=pt.series_id,
+                        entity_id=pt.entity_id,
+                        forecast_issued_at=issued,
+                        forecast_valid_start=v_start,
+                        forecast_valid_end=v_end,
+                        horizon=pt.horizon,
+                        value=float(pt.p50),
+                        unit=pt.unit,
+                        source_system=body.source_system,
+                        model_provider=body.model_provider,
+                        available_at_utc=issued,
+                        ingested_at_utc=now,
+                        provenance=prov,
+                        quality_state="OBSERVED",
+                    )
+                )
+                inserted += 1
+            else:
+                existing.value = float(pt.p50)
+                existing.unit = pt.unit
+                existing.forecast_valid_end = v_end
+                existing.provenance = prov
+                existing.ingested_at_utc = now
+                updated += 1
+        session.commit()
+
+    return _env(
+        {
+            "model_provider": body.model_provider,
+            "model_version": body.model_version,
+            "source_system": body.source_system,
+            "dataset_snapshot_id": body.dataset_snapshot_id,
+            "inserted": inserted,
+            "updated": updated,
+            "forecast_observation_ids": ids,
+        },
+        request,
+        source="runtime-postgresql",
+    )
+
+
+@router.get("/api/research/forecasts/external")
+def list_external_forecasts(
+    request: Request,
+    series_id: str | None = Query(default=None),
+    entity_id: str | None = Query(default=None),
+    model_provider: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> dict:
+    """List ingested external probabilistic forecast points."""
+
+    from eurogas_nexus.db.models.research import ForecastObservationRecord
+
+    with _session() as session:
+        query = session.query(ForecastObservationRecord)
+        if series_id:
+            query = query.filter(ForecastObservationRecord.series_id == series_id)
+        if entity_id:
+            query = query.filter(ForecastObservationRecord.entity_id == entity_id)
+        if model_provider:
+            query = query.filter(ForecastObservationRecord.model_provider == model_provider)
+        rows = (
+            query.order_by(
+                ForecastObservationRecord.forecast_issued_at.desc(),
+                ForecastObservationRecord.forecast_valid_start.asc(),
+            )
+            .limit(limit)
+            .all()
+        )
+        items = [
+            {
+                "forecast_observation_id": row.forecast_observation_id,
+                "series_id": row.series_id,
+                "entity_id": row.entity_id,
+                "forecast_issued_at": row.forecast_issued_at.isoformat(),
+                "forecast_valid_start": row.forecast_valid_start.isoformat(),
+                "forecast_valid_end": row.forecast_valid_end.isoformat(),
+                "horizon": row.horizon,
+                "p50": row.value,
+                "p10": ((row.provenance or {}).get("quantiles") or {}).get("p10"),
+                "p90": ((row.provenance or {}).get("quantiles") or {}).get("p90"),
+                "unit": row.unit,
+                "source_system": row.source_system,
+                "model_provider": row.model_provider,
+                "model_version": (row.provenance or {}).get("model_version"),
+                "dataset_snapshot_id": (row.provenance or {}).get("dataset_snapshot_id"),
+                "provenance": row.provenance or {},
+            }
+            for row in rows
+        ]
+    return _env(items, request, source="runtime-postgresql")
 
 
 def _build_from_runtime(

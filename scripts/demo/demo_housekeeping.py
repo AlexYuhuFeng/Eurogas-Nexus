@@ -456,6 +456,7 @@ def _simulated_rules(now: datetime, windows: Mapping[str, timedelta]) -> list[Ru
 
     cutoff = now - windows["simulated"]
     label = f"simulated {window_label(windows['simulated'])}"
+    older_than = window_label(windows["simulated"])
     return [
         Rule(
             "simulated",
@@ -467,6 +468,7 @@ def _simulated_rules(now: datetime, windows: Mapping[str, timedelta]) -> list[Ru
             ),
             label,
             "simulated quotes older than the feed's retention",
+            values={"older_than": older_than},
             window_key="simulated",
         ),
         Rule(
@@ -479,6 +481,7 @@ def _simulated_rules(now: datetime, windows: Mapping[str, timedelta]) -> list[Ru
             ),
             label,
             "simulated prints older than the feed's retention",
+            values={"older_than": older_than},
             window_key="simulated",
         ),
         Rule(
@@ -808,6 +811,22 @@ def _delete_rule(session, rule: Rule) -> int:
         return _update_in_batches(
             session, rule.model, rule.condition, rule.values or {}, log=_log
         )
+    if (
+        session.get_bind().dialect.name == "postgresql"
+        and rule.table in {"market_quotes", "market_trades", "raw_payload_archives"}
+        and isinstance(rule.values, dict)
+        and rule.values.get("older_than")
+    ):
+        from eurogas_nexus.db.timescale import _hypertable_flags, drop_expired_chunks
+
+        conn = session.connection()
+        if _hypertable_flags(conn, rule.table)[0]:
+            # Compressed TimescaleDB columnstore chunks reject row-level DELETE/ctid scans;
+            # drop expired whole chunks in O(1) without VACUUM bloat.
+            dropped = drop_expired_chunks(conn, rule.table, str(rule.values["older_than"]))
+            session.commit()
+            _log(f"{rule.table}: dropped {dropped} expired TimescaleDB chunk(s)")
+            return dropped
     seed = _seed_module()
     table = rule.model.__table__
     if rule.action == "update":

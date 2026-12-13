@@ -385,6 +385,59 @@ def list_quotes(
         raise _db_unavailable(exc) from exc
 
 
+@router.get("/api/market/quotes/bars")
+def list_quote_bars(
+    request: Request,
+    hub: str | None = None,
+    product: str | None = None,
+    source_system: str | None = None,
+    from_utc: str | None = _FROM_UTC,
+    to_utc: str | None = _TO_UTC,
+    limit: int = Query(default=500, ge=1, le=2000),
+) -> dict:
+    """Return entitled 1-hour OHLC/average quote bars via TimescaleDB CAGG or SQL fallback."""
+
+    if not _db_is_configured():
+        return _env(
+            [],
+            source="runtime-db-not-configured",
+            warnings=["Runtime DB is not configured; quote bars are unavailable."],
+        )
+
+    from eurogas_nexus.application.market_bars import hourly_quote_bars
+    from eurogas_nexus.db.session import get_session_factory
+
+    def _parse_dt(raw: str | None) -> datetime | None:
+        if not raw:
+            return None
+        try:
+            dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail={"code": "invalid_timestamp", "message": str(exc)}
+            ) from exc
+        return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+
+    sqlalchemy_error = _sqlalchemy_error_type()
+    try:
+        with get_session_factory()() as session:
+            bars, backend = hourly_quote_bars(
+                session,
+                current_principal(request),
+                hub=hub,
+                product=product,
+                source_system=source_system,
+                from_utc=_parse_dt(from_utc),
+                to_utc=_parse_dt(to_utc),
+                limit=limit,
+            )
+        envelope = _env(bars, source="runtime-postgresql")
+        envelope["meta"]["backend"] = backend
+        return envelope
+    except sqlalchemy_error as exc:
+        raise _db_unavailable(exc) from exc
+
+
 @router.get("/api/market/prices")
 def list_prices(
     request: Request,

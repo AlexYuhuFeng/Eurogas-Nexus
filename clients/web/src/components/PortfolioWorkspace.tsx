@@ -16,7 +16,7 @@ import { PositionLadderPanel } from "@/components/PositionLadderPanel";
 import { TradingBooksPanel } from "@/components/TradingBooksPanel";
 import { RiskLimitsPanel } from "@/components/RiskLimitsPanel";
 import { PendingChangesPanel } from "@/components/PendingChangesPanel";
-import { DealBlotterPanel } from "@/components/DealBlotterPanel";
+import { TradesPanel } from "@/components/TradesPanel";
 import { EndOfDayPanel } from "@/components/EndOfDayPanel";
 import { DeliveryPerformancePanel } from "@/components/DeliveryPerformancePanel";
 import { DailyBalancePanel } from "@/components/DailyBalancePanel";
@@ -330,10 +330,12 @@ export function PortfolioWorkspace({ controller }: { controller: AppController }
         )}
         {/* Book → Delivery (WF-05): what was delivered against what was nominated, the day's
             balance and the sell-down plan, apart from the contract terms they used to sit under. */}
-        {/* Book → Blotter (SMALL_DESK_PLAN step 1): the day's captured deals, the ETRM entry
-            sheet, the end-of-day check against the ETRM and the daily pack. */}
-        {task === "deals" && <DealBlotterPanel t={t} canWrite={canWriteDeals} />}
-        {task === "deals" && <EndOfDayPanel t={t} canWrite={canWriteDeals} canReadLimits={canReadLimits} />}
+        {/* Book → Trades (D44): every trade as it is done with its ETRM state, the
+            phone trade recorded once and its ticket, trader, book and decision. Book → Close the
+            business day: the ETRM's bookings, the open differences, the close and the daily pack;
+            it links to Trades instead of repeating the trades (rule 9: one home). */}
+        {task === "trades" && <TradesPanel t={t} canWrite={canWriteDeals} onOpenClose={() => openTask("deals")} />}
+        {task === "deals" && <EndOfDayPanel t={t} canWrite={canWriteDeals} canReadLimits={canReadLimits} onOpenTrades={() => openTask("trades")} />}
         {task === "delivery" && <DeliveryPerformancePanel t={t} />}
         {task === "delivery" && <DailyBalancePanel t={t} />}
         {task === "delivery" && <SellDownPanel t={t} />}

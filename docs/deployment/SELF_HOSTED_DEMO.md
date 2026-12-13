@@ -40,6 +40,9 @@ python3 -c "import secrets;print(secrets.token_urlsafe(18))"          # password
 python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"  # secret key
 DEMO_GIT_SHA=$(git rev-parse HEAD) DEMO_GIT_REF=$(git rev-parse --abbrev-ref HEAD) \
   docker compose up -d --build
+# Optional: run with TimescaleDB Community Edition hypertable compression (docs/deployment/TIMESCALEDB.md):
+# DEMO_GIT_SHA=$(git rev-parse HEAD) DEMO_GIT_REF=$(git rev-parse --abbrev-ref HEAD) \
+#   docker compose -f compose.yaml -f compose.timescale.yaml up -d --build
 ```
 
 Windows (PowerShell, Docker Desktop running):
@@ -131,7 +134,8 @@ Planted prompt cases (CET/CEST, while the feed quotes), so a test session of any
 | `DEMO_DATABASE_URL` | An external PostgreSQL instead of the stack's own | no |
 | `EUROGAS_NEXUS_DB_SSL_ROOT_CERT` | CA for `sslmode=verify-full` (PEM text or a path in the container) | no |
 | `EUROGAS_NEXUS_DEMO_RESET_TOKEN` | Change it to re-seed the demo on the next start | no |
-| `EUROGAS_NEXUS_LLM_API_KEY` | Model key; turns AI on | no |
+| `EUROGAS_NEXUS_TIMESCALE` | Optional TimescaleDB CE mode (`off` default; `require` with `compose.timescale.yaml`; see [TIMESCALEDB.md](TIMESCALEDB.md)) | no |
+| `EUROGAS_NEXUS_LLM_API_KEY`, `DEEPSEEK_API_KEY` | Model key; turns AI on (`EUROGAS_NEXUS_LLM_BASE_URL`, `EUROGAS_NEXUS_LLM_MODEL`, `EUROGAS_NEXUS_LLM_PROVIDER_NAME` may also be overridden) | no |
 | `GIE_API_KEY`, `EIA_API_KEY`, `ENTSOE_SECURITY_TOKEN` | Public-source keys; any one turns live refresh on | no |
 | `EUROGAS_NEXUS_DEMO_LIVE_SOURCES` | `auto` (on when a key is set), `on`, `off` | no |
 | `EUROGAS_NEXUS_DEMO_CATCH_UP_MAX_DAYS`, `EUROGAS_NEXUS_DEMO_REFRESH_HOURS` | Catch-up bound (45 days) and refresh interval (6 h) | no |

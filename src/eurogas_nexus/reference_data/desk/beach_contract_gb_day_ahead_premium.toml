@@ -1,0 +1,102 @@
+# A beach supply contract as the desk declares it. A STARTING POINT the desk edits: a contract
+# started from it keeps its own copy of the terms (domain/beach/terms.py, beach-supply/v1).
+# Names and figures are invented.
+#
+# GB beach, benchmark plus premium: the seller nominates its production each day; the desk is
+# the shipper at the terminal's entry point into NBP, books entry capacity in three stages and
+# pays the day-ahead benchmark of each gas day plus 0.5 p/th. The benchmark is a licensed
+# assessment: its values enter only by hand or from the customer's own exported file.
+
+name = "GB beach: day-ahead benchmark + premium"
+description = """NBP day-ahead benchmark of each gas day + 0.5 p/th, th/d with a 10 % \
+tolerance; entry capacity booked to 70 % annual, 90 % monthly and 101 % daily; capacity, \
+overrun, the entry commodity charge and imbalance passed back at cost."""
+
+[terms]
+seller_name = "Esker Bank Producers"
+desk_role = "shipper"
+nominated_by = "seller"
+quantity_unit = "th/d"
+dcq = "500000"
+tolerance_pct = "10"
+payment_lag_days = 20
+financing_rate_pct = "5"
+
+[terms.entry_point]
+name = "Esker Point terminal"
+key = "GB-ESKER-POINT"
+system = "GB"
+hub = "NBP"
+
+[terms.price_terms]
+basis = "index"
+unit = "GBp/th"
+premium = 0.5
+
+[terms.price_terms.index]
+index = "NBP"
+product = "day_ahead"
+averaging = "delivery_day"
+
+[terms.benchmark]
+series = "nbp-da-assessment"
+licence = "licensed"
+label = "NBP day-ahead assessment"
+
+[terms.capacity]
+capacity_unit = "kWh/d"
+
+[[terms.capacity.stages]]
+key = "annual"
+label = "Annual base"
+target_pct = "70"
+product = "annual"
+booked_by = "desk"
+window = { opens_days_before = 210, opens_at = "09:00", closes_days_before = 180, closes_at = "17:00" }
+
+[[terms.capacity.stages]]
+key = "monthly"
+label = "Monthly top-up"
+target_pct = "90"
+product = "monthly"
+booked_by = "desk"
+window = { opens_days_before = 25, opens_at = "08:00", closes_days_before = 10, closes_at = "17:00" }
+
+[[terms.capacity.stages]]
+key = "daily"
+label = "Day-ahead top-up"
+target_pct = "101"
+product = "daily"
+booked_by = "desk"
+window = { opens_days_before = 3, opens_at = "08:00", closes_days_before = 1, closes_at = "15:00" }
+
+# GB overrun: the allocated input above the entry capacity held, at 3 times the highest price
+# paid for the day's capacity (UNC TPD Section B 2.12; multiplier 3 at entry since UNC 0716).
+[terms.capacity.overrun]
+multiplier = "3"
+of = "highest_capacity_price"
+
+# The scheduling agent's own cut-off for the desk's instruction (invented). The TSO's deadline
+# is the system's: 14:30 UK time on the day before (UNC TPD Section C 1.2), renominations to
+# 03:00 within the gas day (C 4.1.3(b)).
+[terms.nominations]
+instruction_by = "13:30"
+
+[[terms.pass_back]]
+line = "entry_capacity"
+basis = "at_cost"
+
+[[terms.pass_back]]
+line = "overrun"
+basis = "at_cost"
+
+[[terms.pass_back]]
+line = "commodity_charge"
+basis = "rate"
+rate = "0.035"
+rate_unit = "p/kWh"
+label = "Entry commodity charge"
+
+[[terms.pass_back]]
+line = "imbalance"
+basis = "at_cost"

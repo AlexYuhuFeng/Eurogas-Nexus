@@ -85,8 +85,9 @@ def test_gas_day_ref_uses_versioned_cam_calendar() -> None:
 def test_gas_year_ref_boundaries() -> None:
     year = GasYearRef.containing(datetime(2025, 6, 1, tzinfo=UTC))
     assert year.year == 2024
-    assert year.start_utc == datetime(2024, 10, 1, 5, 0, tzinfo=UTC)
-    assert year.end_utc == datetime(2025, 10, 1, 5, 0, tzinfo=UTC)
+    # Oct 1 is CEST (UTC+2), so 06:00 Europe/Berlin = 04:00 UTC.
+    assert year.start_utc == datetime(2024, 10, 1, 4, 0, tzinfo=UTC)
+    assert year.end_utc == datetime(2025, 10, 1, 4, 0, tzinfo=UTC)
 
 
 def test_jurisdiction_carries_recast_instruments() -> None:
@@ -98,6 +99,10 @@ def test_jurisdiction_carries_recast_instruments() -> None:
 
 
 def test_applicable_instrument_resolves_supersession() -> None:
+    # Before the 2024 recast took effect, historical lookup still returns REG-2009-715.
+    historical = applicable_instrument("REG-2009-715", date(2020, 1, 1))
+    assert historical is not None
+    assert historical.instrument_id == "REG-2009-715"
     # After the recast effective date, 2009/715 resolves to 2024/1789.
     resolved = applicable_instrument("REG-2009-715", date(2025, 1, 1))
     assert resolved is not None

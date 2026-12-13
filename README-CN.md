@@ -91,12 +91,26 @@ flowchart LR
 
 ## 部署
 
-两种角色：**服务器**（PostgreSQL、API、HTTPS 网关、采集任务，运行于 Docker Compose）与
-**客户端**（Windows 或 Linux 桌面安装包，或浏览器）。
+两种角色：**服务器**（PostgreSQL 16、API、HTTPS 网关、采集任务，运行于 Docker Compose）与
+**客户端**（Windows 或 Linux 桌面安装包，或浏览器）。可选服务器扩展：**TimescaleDB Community Edition**
+压缩超表（`compose.timescale.yaml`，默认关闭，见 [TIMESCALEDB.md](docs/deployment/TIMESCALEDB.md)）与
+**Valkey** 多进程共享缓存（`compose.scale.yaml`）。
+
+### 部署形态选择
+
+| 适用场景 | 编排目录 | 数据库与可选叠加 | 说明 |
+| --- | --- | --- | --- |
+| **单机测试 / 演示服务器** | [deploy/demo](deploy/demo/compose.yaml)（[指南](docs/deployment/SELF_HOSTED_DEMO.md)） | PostgreSQL 16 + 可选 [compose.timescale.yaml](deploy/demo/compose.timescale.yaml) | 单端口 8080 集成 API 与 Web 前端，含演示台账与可选实时公开源/AI；非客户生产栈。 |
+| **小型交易台（单台 Linux 主机）** | [deploy/small-desk](deploy/small-desk/compose.yaml) | PostgreSQL 16 + Caddy | 由 `deploy/small-desk/nexus` 管理，`release` 模式、本地账号+MFA、无演示数据。 |
+| **标准生产服务器** | [deploy/runtime](deploy/runtime/README-CN.md) | PostgreSQL 16 + 可选 [compose.scale.yaml](deploy/runtime/compose.scale.yaml)（Valkey）+ [compose.timescale.yaml](deploy/runtime/compose.timescale.yaml) | 客户生产运行时栈，受控数据库升级与 Caddy HTTPS 网关。 |
+| **高可用数据库拓扑** | [deploy/ha](deploy/ha/compose.yaml) | 主备 PostgreSQL 16 | 支持自动故障转移。 |
+
+> **根目录 `docker-compose.yml` 说明**：根目录的 [docker-compose.yml](docker-compose.yml) 仅用于内部本地验收数据库验证（依赖预置外部卷），标准部署请使用上述 `deploy/` 目录下的对应编排。
 
 1. 服务器：按 [DEPLOYMENT_ROLES-CN.md](docs/deployment/DEPLOYMENT_ROLES-CN.md) 操作。Windows
    服务器使用 `Deploy-EurogasNexus.ps1 -Role Server`；Linux 服务器见
-   [deploy/runtime](deploy/runtime/README-CN.md)。配置来自 `deploy/runtime/env.server.example`，
+   [deploy/runtime](deploy/runtime/README-CN.md)（如需 TimescaleDB 或多进程 Valkey，可叠加
+   `-f compose.timescale.yaml` / `-f compose.scale.yaml`）。配置来自 `deploy/runtime/env.server.example`，
    启动时校验（`python scripts/ops/check_config.py --strict`）。
 2. 登录：在身份提供方配置 OIDC（[OIDC_ACCESS_TOKEN.md](docs/operations/OIDC_ACCESS_TOKEN.md)），
    再分配角色与数据范围。

@@ -40,6 +40,13 @@ its customers away from schema changes (it gives them none today).
 
 ## Enable it
 
+For Docker Compose deployments, ready-made overlays ship in the repository:
+
+- Server runtime: `docker compose -f compose.yaml -f compose.timescale.yaml --env-file .env up -d` inside [deploy/runtime](../../deploy/runtime/compose.timescale.yaml) (combinable with `compose.scale.yaml`).
+- Self-hosted demo: `docker compose -f compose.yaml -f compose.timescale.yaml up -d --build` inside [deploy/demo](../../deploy/demo/compose.timescale.yaml).
+
+For manual / self-managed PostgreSQL servers:
+
 1. Install TimescaleDB 2.13 or later for the server's PostgreSQL major version (the official
    packages, or the `timescale/timescaledb:<version>-pg16` image). The Community Edition is the
    default of those packages; packages labelled `oss` (and managed services that offer only the Apache-2 edition) lack compression.

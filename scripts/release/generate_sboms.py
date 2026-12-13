@@ -50,7 +50,9 @@ from scripts.release.reviewed_cargo_license_choices import (
 ROOT = Path(__file__).resolve().parents[2]
 
 #: This repository's own packages are the SBOM subject, not third-party components.
-PROJECT_PACKAGE_NAMES = frozenset({"eurogas-nexus", "eurogas-nexus-web", "eurogas-nexus-desktop"})
+PROJECT_PACKAGE_NAMES = frozenset(
+    {"eurogas-nexus", "eurogas-nexus-web", "eurogas-nexus-desktop", "eurogas-compute"}
+)
 
 DOCUMENT_NAMESPACE_BASE = "https://eurogas-nexus.invalid/spdx"
 
@@ -58,8 +60,6 @@ DOCUMENT_NAMESPACE_BASE = "https://eurogas-nexus.invalid/spdx"
 LOCK_INPUTS: tuple[tuple[str, str, str], ...] = (
     ("python-runtime", "requirements-runtime.lock", "pypi"),
     ("web-node", "clients/web/package-lock.json", "npm"),
-    ("desktop-node", "clients/desktop/package-lock.json", "npm"),
-    ("desktop-rust", "clients/desktop/src-tauri/Cargo.lock", "cargo"),
 )
 
 #: Machine-readable statement of what these lock-derived documents do and do not cover.

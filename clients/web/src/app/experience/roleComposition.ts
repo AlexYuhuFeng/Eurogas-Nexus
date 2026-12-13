@@ -111,12 +111,12 @@ const page = (id: WorkspacePageId): PlaceRef => ({ kind: "page", page: id });
 /** §4.2, one row per composition. */
 export const ROLE_COMPOSITIONS: Readonly<Record<CompositionId, RoleComposition>> = {
   // The small desk's trader lands on Desk → Board, the one screen beside the trading screen
-  // (SMALL_DESK_PLAN step 4); place 3 is Book → Blotter, the end-of-day work (step 1); Limits
-  // last.
+  // (SMALL_DESK_PLAN step 4); place 2 is Book → Trades, where the blotter moved (every trade as
+  // it is done, recorded and assigned there); Limits third.
   trader: {
     id: "trader",
     landing: task("opportunities", "board"),
-    shortlist: [task("opportunities", "board"), task("book", "close"), task("book", "limits"), task("opportunities", "network")],
+    shortlist: [task("opportunities", "board"), task("book", "trades"), task("book", "limits"), task("opportunities", "network")],
     panels: {},
     stripAudience: "trader",
   },

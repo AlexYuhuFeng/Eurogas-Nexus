@@ -56,14 +56,23 @@ def risk_function_refusal(identity: Any, *, what: str) -> dict[str, str] | None:
         for fn in (getattr(identity, "job_functions", ()) or ())
         if str(fn).strip()
     }
-    if functions and "LEGAL_COMPLIANCE" in functions and "RISK_MANAGER" not in functions:
-        return {
-            "code": "risk_function_required",
-            "message": (
-                f"{what} are maintained by market/credit risk, not legal & compliance. "
-                "Compliance reviews contracts and audit records without altering risk limits."
-            ),
-        }
+    if functions and "RISK_MANAGER" not in functions:
+        if "LEGAL_COMPLIANCE" in functions:
+            return {
+                "code": "risk_function_required",
+                "message": (
+                    f"{what} are maintained by market/credit risk, not legal & compliance. "
+                    "Compliance reviews contracts and audit records without altering risk limits."
+                ),
+            }
+        if functions & {"MANAGEMENT", "REVIEWER_MANAGEMENT"}:
+            return {
+                "code": "segregation_of_duties",
+                "message": (
+                    f"{what} are maintained by an independent risk function, not desk "
+                    "management. Sign in with a risk identity."
+                ),
+            }
     return None
 
 
@@ -78,8 +87,26 @@ def names_of(identity: Any) -> frozenset[str]:
     return frozenset(str(value).strip().casefold() for value in values if value)
 
 
-def grant_conflict(roles: Any) -> dict[str, Any] | None:
-    """The segregation-of-duties warning for a grant of ``roles``, or ``None`` (QA-R-03).
+def valuation_control_refusal(
+    identity: Any, *, what: str = "Official IPV marks"
+) -> dict[str, str] | None:
+    """Ensure independent IPV Valuation Control authority is separated from front-office trading."""
+
+    held = held_roles(identity)
+    front = sorted(held & FRONT_OFFICE_ROLES)
+    if front:
+        return {
+            "code": "segregation_of_duties",
+            "message": (
+                f"{what} under independent valuation control cannot be exercised by a principal "
+                f"who also holds front-office role(s): {', '.join(front)}."
+            ),
+        }
+    return None
+
+
+def grant_conflict(roles: Any, *, job_functions: Any = None) -> dict[str, Any] | None:
+    """The segregation-of-duties warning for a grant of ``roles`` / ``job_functions``, or ``None``.
 
     An administrator may grant a front-office role and the risk role together (a combined
     test account, a small desk); the grant is not refused. It is answered with this warning,
@@ -89,14 +116,26 @@ def grant_conflict(roles: Any) -> dict[str, Any] | None:
 
     held = frozenset(str(role).strip().upper() for role in (roles or ()) if role)
     front = sorted(held & FRONT_OFFICE_ROLES)
-    if not front or RISK_FUNCTION_ROLE not in held:
-        return None
-    return {
-        "code": "segregation_of_duties",
-        "roles": [*front, RISK_FUNCTION_ROLE],
-        "message": (
-            f"{' and '.join(front)} with {RISK_FUNCTION_ROLE}: this person trades or originates "
-            "and holds the risk role. Their limit, mandate, hedge-band and threshold changes "
-            "are refused (segregation of duties); give risk work to a separate risk identity."
-        ),
-    }
+    if front and RISK_FUNCTION_ROLE in held:
+        return {
+            "code": "segregation_of_duties",
+            "roles": [*front, RISK_FUNCTION_ROLE],
+            "message": (
+                f"{' and '.join(front)} with {RISK_FUNCTION_ROLE}: this person trades or "
+                "originates and holds the risk role. Their limit, mandate, hedge-band and "
+                "threshold changes are refused (segregation of duties); give risk work to a "
+                "separate risk identity."
+            ),
+        }
+    if job_functions:
+        from eurogas_nexus.security.desk_functions import desk_function_conflicts
+
+        conflicts = desk_function_conflicts(job_functions)
+        if conflicts:
+            first = conflicts[0]
+            return {
+                "code": "segregation_of_duties",
+                "functions": [first["left"], first["right"]],
+                "message": first["message"],
+            }
+    return None

@@ -507,6 +507,9 @@ def main() -> int:
                             "records": len(rows) + len(fx_rows),
                             "dataset": "fx-reference-rates",
                         }
+                    # Release the audit-chain advisory lock (SEAL_LOCK_KEY) before starting
+                    # subsequent provider HTTP calls so concurrent API logins/writes never block.
+                    session.commit()
 
                 for entsog_route in (
                     "entsog-reference",
@@ -520,6 +523,7 @@ def main() -> int:
                             started=started, report=report,
                             point_directions=args.entsog_point_direction,
                         )
+                        session.commit()
 
                 if selected & {"gie-agsi", "gie-alsi"}:
                     for skipped in _gie_unpublished(getattr(args, "gie_country", None)):
@@ -564,6 +568,7 @@ def main() -> int:
                             f"{source_name} fetch failed explicitly ({exc.code}); "
                             "no synthetic data was substituted."
                         )
+                        session.commit()
                         continue
 
                     model = (
@@ -605,6 +610,7 @@ def main() -> int:
                     if persist_outcome["failure"] is not None:
                         report["failures"].append(persist_outcome["failure"])
                         report["warnings"].append(persist_outcome["warning"])
+                    session.commit()
 
                 session.commit()
 

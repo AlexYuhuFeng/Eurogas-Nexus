@@ -90,9 +90,23 @@ def voyage_days(voyage: Voyage) -> VoyageDays:
     return VoyageDays(laden=laden, ballast=ballast, port=voyage.port_days)
 
 
-def boil_off_mmbtu(q_load_mmbtu: Decimal, bor_pct_per_day: Decimal, days_laden: Decimal) -> Decimal:
-    """Energy boiled off on the laden leg."""
+def boil_off_mmbtu(
+    q_load_mmbtu: Decimal,
+    bor_pct_per_day: Decimal,
+    days_laden: Decimal,
+    *,
+    compound: bool = False,
+) -> Decimal:
+    """Energy boiled off on the laden leg.
 
+    By default uses the linear voyage convention ``Q_load * bor * d``. Pass
+    ``compound=True`` for exact geometric boil-off ``Q_load * (1 - (1 - bor)^d)``.
+    """
+
+    if compound:
+        rate = bor_pct_per_day / _HUNDRED
+        remaining = Decimal(str((1.0 - float(rate)) ** float(days_laden)))
+        return q_load_mmbtu * (Decimal(1) - remaining)
     return q_load_mmbtu * bor_pct_per_day / _HUNDRED * days_laden
 
 

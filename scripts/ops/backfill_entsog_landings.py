@@ -37,8 +37,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 INGEST = ROOT / "scripts" / "ops" / "ingest_public_sources.py"
-#: A quarter of a gas year per read (Oct-Dec, Jan-Mar, Apr-Jun, Jul-Sep).
-QUARTER_MONTHS = ((10, 12), (1, 3), (4, 6), (7, 9))
+#: Maximum inclusive-endpoint date span accepted by ``validate_entsog_window`` (<= 31 days).
+MAX_ENTSOG_WINDOW_SPAN_DAYS = 30
 HELD_SHARE = 0.9
 REVISION_DAYS = 7
 STOP_CODES = {"source_gate_blocked", "source_not_approved", "certification_required",
@@ -55,6 +55,27 @@ class Window:
         return (self.last - self.first).days + 1
 
 
+def split_valid_entsog_windows(window: Window) -> list[Window]:
+    """Split ``window`` into sub-windows satisfying ``0 < (last - first).days <= 31``.
+
+    ``validate_entsog_window`` in ``entsog_transport.py`` strictly enforces a 31-day
+    ceiling and rejects zero-day spans (``first == last``). Chunking every planned or
+    refresh window into <= 30-day spans guarantees zero ``entsog_window_invalid`` failures.
+    """
+
+    if window.last < window.first:
+        return []
+    if window.first == window.last:
+        return [Window(window.first - timedelta(days=1), window.last)]
+    chunks: list[Window] = []
+    cur = window.first
+    while cur < window.last:
+        chunk_end = min(cur + timedelta(days=MAX_ENTSOG_WINDOW_SPAN_DAYS), window.last)
+        chunks.append(Window(cur, chunk_end))
+        cur = chunk_end
+    return chunks
+
+
 def point_directions() -> list[str]:
     """The landing registry's entry point-directions as ENTSOG spells them."""
 
@@ -64,20 +85,21 @@ def point_directions() -> list[str]:
 
 
 def quarter_windows(years: int, today: date) -> list[Window]:
-    """``years`` complete gas years and the current one, by quarter, ending yesterday."""
+    """``years`` complete gas years and the current one, in <=31-day monthly windows."""
 
     current = today.year if today.month >= 10 else today.year - 1
     yesterday = today - timedelta(days=1)
-    windows = []
+    windows: list[Window] = []
     for gas_year in range(current - years, current + 1):
-        for first_month, last_month in QUARTER_MONTHS:
-            year = gas_year if first_month >= 10 else gas_year + 1
-            first = date(year, first_month, 1)
-            last_day = (date(year + (last_month == 12), last_month % 12 + 1, 1)
-                        - timedelta(days=1))
+        for month in (10, 11, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9):
+            year = gas_year if month >= 10 else gas_year + 1
+            first = date(year, month, 1)
+            last_day = (
+                date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1)
+            )
             last = min(last_day, yesterday)
             if first <= last:
-                windows.append(Window(first, last))
+                windows.extend(split_valid_entsog_windows(Window(first, last)))
     return windows
 
 
@@ -163,10 +185,9 @@ def main(argv: list[str] | None = None) -> int:
         newest = newest_day(session) if args.refresh else None
     if newest is not None:
         refresh = Window(newest - timedelta(days=REVISION_DAYS), today - timedelta(days=1))
-        if refresh.first <= refresh.last and not any(
-            w.first <= refresh.first and w.last >= refresh.last for w in plan
-        ):
-            plan.append(refresh)
+        for chunk in split_valid_entsog_windows(refresh):
+            if not any(w.first <= chunk.first and w.last >= chunk.last for w in plan):
+                plan.append(chunk)
     report: dict = {"ok": False, "planned": len(plan), "done": [], "failed": [],
                     "remaining": [], "stopped": None, "sources": {}}
     if args.dry_run:

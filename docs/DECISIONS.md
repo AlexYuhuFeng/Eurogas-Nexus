@@ -7,9 +7,15 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
 
 - Decision support for European gas desks: not an ETRM, execution venue, order router, nomination
   or settlement system, and no legal advice (D11; AGENTS rule 8, 2026-11-27).
-- The product records the desk's deals, hedges and nominations it is told about and may pre-fill
-  an order in the firm's own execution tool; a trader confirms every order there and the product
-  never sends an order, nomination, tender or settlement itself (D29, AGENTS rule 8).
+- The product keeps a copy of the desk's deals, hedges and nominations it is told about (a deal
+  stays provisional until the ETRM books it, D44) and may pre-fill an order in the firm's own
+  execution tool; a trader confirms every order there and the product never sends an order,
+  nomination, tender or settlement itself (D29, AGENTS rule 8).
+- The ETRM is the sole record of trades: the product keeps provisional copies from the venues'
+  trade feeds and from a phone trade recorded once, pre-fills an ETRM ticket by file first and by
+  the ETRM's own import interface later, and the ETRM's bookings replace the provisional trades at
+  the close and win on any difference; it never edits or deletes an ETRM booking (D44, owner,
+  2026-12-04).
 - Material decisions stay with a person; no screen implies a submission.
 - AI never produces a number a decision rests on, explains only figures it was given, and never
   sits in the flow when a person commits a trade, nomination, limit, approval or access grant.
@@ -77,7 +83,8 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
 ## Presentation
 
 - Screens follow the user's task, not backend capability; a new capability goes into an existing
-  workspace and a new page needs a recorded reason (AGENTS rule 9).
+  workspace and a new page needs a job and workflow no existing page serves (AGENTS rule 9, D44,
+  2026-12-04).
 - Counterparty guarantees are shown beside exposure, not subtracted, until risk says otherwise.
 - The interface is complete in English and Chinese (`scripts/uat/check_i18n_parity.py`). For the
   first small desk, traders work in English and Chinese serves the managers' emailed reports

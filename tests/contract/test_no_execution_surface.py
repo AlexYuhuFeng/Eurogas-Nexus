@@ -78,6 +78,11 @@ ALLOWED_WRITE_ROUTES: dict[tuple[str, str], str] = {
         "/api/desk/deals/pack/send",
     ): "Queues the daily management and risk packs for e-mail to the firm's own configured "
     "recipient lists; it sends a report, never an instruction to a venue or counterparty.",
+    (
+        "POST",
+        "/api/desk/beach/{contract_id}/nominations",
+    ): "Records the nomination an upstream seller sent the desk for a gas day, as received; "
+    "it sends nothing to the seller, a TSO or the scheduling agent.",
 }
 
 #: Python libraries that speak an order-entry protocol (FIX) or route orders to a venue.
