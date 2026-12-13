@@ -174,6 +174,14 @@ ROUTE_PERMISSIONS: tuple[tuple[str, Permission], ...] = (
     ("/api/desk/deals/pack", Permission.READ),
     ("/api/desk/deals/pack-schedule", Permission.READ),
     ("/api/desk/deals/eod-check", Permission.READ),
+    # The ETRM's bookings and the open differences (portfolio.read in the handler); reading
+    # the export and taking a booking are declared per method below.
+    ("/api/desk/deals/etrm-bookings", Permission.READ),
+    ("/api/desk/deals/etrm-bookings/take", Permission.WRITE),
+    # ADR 44 slice 2: the pre-filled ETRM ticket for phone trades (portfolio.write, audited).
+    ("/api/desk/deals/etrm-ticket", Permission.WRITE),
+    # ADR 44 slice 3: a trade's trader, book and decision assigned (portfolio.write, audited).
+    ("/api/desk/deals/assign", Permission.WRITE),
     ("/api/desk/deals/pack/send", Permission.WRITE),
     ("/api/desk/deals/import", Permission.WRITE),
     ("/api/desk/deals/manual", Permission.WRITE),
@@ -192,6 +200,38 @@ ROUTE_PERMISSIONS: tuple[tuple[str, Permission], ...] = (
     ("/api/desk/regas-auctions/{case_id}/optimiser-input", Permission.READ),
     ("/api/desk/regas-auctions/{case_id}/snapshots", Permission.READ),
     ("/api/desk/regas-auctions/{case_id}/close", Permission.WRITE),
+    # Beach delivery: reads of the caller's own books (portfolio.read in the handler). The
+    # daily records (nomination received, capacity booked and confirmed, the instruction to the
+    # scheduling agent, the allocation) need gas_day.record and benchmark values portfolio.write,
+    # held in the handler and audited; nothing is nominated, sent or booked (rule 8).
+    ("/api/desk/beach/templates", Permission.READ),
+    ("/api/desk/beach/contracts", Permission.READ),
+    ("/api/desk/beach/operations", Permission.READ),
+    ("/api/desk/beach/performance", Permission.READ),
+    ("/api/desk/beach/benchmarks", Permission.READ),
+    ("/api/desk/beach/benchmarks/import", Permission.WRITE),
+    ("/api/desk/beach/{contract_id}/capacity", Permission.READ),
+    ("/api/desk/beach/{contract_id}/cost", Permission.READ),
+    ("/api/desk/beach/{contract_id}/pass-back", Permission.READ),
+    ("/api/desk/beach/{contract_id}/balance", Permission.READ),
+    ("/api/desk/beach/{contract_id}/nominations", Permission.WRITE),
+    ("/api/desk/beach/{contract_id}/allocations", Permission.WRITE),
+    ("/api/desk/beach/{contract_id}/instructions", Permission.WRITE),
+    ("/api/desk/beach/{contract_id}/capacity/{booking_id}/confirm", Permission.WRITE),
+    # Benchmark methodologies: reads (portfolio.read in the handler); recording a version is
+    # a governed write (portfolio.write, four eyes, audited); a model draft from a pasted
+    # notice stores nothing, needs portfolio.write and the AI authority, and is audited.
+    ("/api/desk/benchmarks/methodologies", Permission.READ),
+    ("/api/desk/benchmarks/methodologies/{series}", Permission.READ),
+    ("/api/desk/benchmarks/methodologies/{series}/draft", Permission.GOVERNED),
+    # A contract's term bank: reads (portfolio.read in the handler, book scope); a term
+    # recorded, confirmed, rejected or removed is a governed write (portfolio.write, audited);
+    # reading the signed or scanned copy records proposals and may call the model (GOVERNED).
+    ("/api/contracts/{contract_id}/terms", Permission.READ),
+    ("/api/contracts/{contract_id}/terms/ledger", Permission.READ),
+    ("/api/contracts/{contract_id}/terms/{term_key}/revisions", Permission.READ),
+    ("/api/contracts/{contract_id}/terms/{term_key}", Permission.WRITE),
+    ("/api/contracts/{contract_id}/terms/documents", Permission.GOVERNED),
     # Market reports (application/reports): the catalogue is a declaration; reading a stored
     # report is a read of figures the reader is re-checked for (sources and books). Proposing
     # a plan may call the model, and generating one stores a record and may call the model,
@@ -489,6 +529,14 @@ METHOD_ROUTE_PERMISSIONS: tuple[tuple[str, str, Permission], ...] = (
     ("POST", "/api/desk/deals/manual", Permission.WRITE),
     ("POST", "/api/desk/deals/problems/{problem_id}/resolve", Permission.WRITE),
     ("POST", "/api/desk/deals/close", Permission.WRITE),
+    # ADR 44: storing the ETRM's bookings as read and taking a booking for a difference change
+    # Nexus's own copy only; nothing is written to the ETRM.
+    ("POST", "/api/desk/deals/etrm-bookings", Permission.WRITE),
+    ("POST", "/api/desk/deals/etrm-bookings/take", Permission.WRITE),
+    # Making the ETRM ticket records it on Nexus's own trades; the ETRM's controls book it.
+    ("POST", "/api/desk/deals/etrm-ticket", Permission.WRITE),
+    # Assigning a trade changes Nexus's own provisional copy only; the ETRM's booking wins.
+    ("POST", "/api/desk/deals/assign", Permission.WRITE),
     ("POST", "/api/desk/deals/pack/send", Permission.WRITE),
     ("PUT", "/api/desk/deals/pack-schedule", Permission.WRITE),
     # Regas auction cases: open, change, snapshot and close (portfolio.write in the handler,
@@ -497,16 +545,20 @@ METHOD_ROUTE_PERMISSIONS: tuple[tuple[str, str, Permission], ...] = (
     ("PUT", "/api/desk/regas-auctions/{case_id}", Permission.WRITE),
     ("POST", "/api/desk/regas-auctions/{case_id}/snapshots", Permission.WRITE),
     ("POST", "/api/desk/regas-auctions/{case_id}/close", Permission.WRITE),
+    # Beach delivery records and benchmark values (permission in the handler, audited).
+    ("POST", "/api/desk/beach/benchmarks", Permission.WRITE),
+    ("POST", "/api/desk/beach/benchmarks/import", Permission.WRITE),
+    ("POST", "/api/desk/beach/{contract_id}/capacity", Permission.WRITE),
+    ("POST", "/api/desk/beach/{contract_id}/capacity/{booking_id}/confirm", Permission.WRITE),
+    ("POST", "/api/desk/beach/{contract_id}/nominations", Permission.WRITE),
+    ("POST", "/api/desk/beach/{contract_id}/allocations", Permission.WRITE),
+    ("POST", "/api/desk/beach/{contract_id}/instructions", Permission.WRITE),
     ("POST", "/api/desk/deals/eod-check", Permission.READ),
     ("PUT", "/api/market/firm-marks", Permission.GOVERNED),
     ("POST", "/api/opportunities/evaluations", Permission.GOVERNED),
     ("PUT", "/api/opportunities/settings", Permission.REVIEW),
     # Book structure and assignment is middle-office configuration, not a market read.
     ("PUT", "/api/portfolio/books/{book_id}", Permission.OPERATOR),
-    # Approved limits are the risk function's (reviewer) maintenance, audited.
-    ("PUT", "/api/portfolio/credit-lines/{counterparty_id}", Permission.REVIEW),
-    ("GET", "/api/portfolio/credit-lines/{counterparty_id}", Permission.REVIEW),
-    ("PUT", "/api/portfolio/trader-mandates/{mandate_id}", Permission.REVIEW),
     # Terminal landing costs are LNG desk reference data (analyst, audited).
     ("PUT", "/api/portfolio/lng-terminal-terms/{terminal_id}", Permission.GOVERNED),
     # P-17 maker-checker: deciding a proposal needs at least the risk function's floor; the
@@ -517,6 +569,9 @@ METHOD_ROUTE_PERMISSIONS: tuple[tuple[str, str, Permission], ...] = (
     ("POST", "/api/portfolio/change-requests/{change_id}/withdraw", Permission.REVIEW),
     # Reading a contract PDF into a draft (nothing stored); the save stays the governed write.
     ("POST", "/api/contracts/intake", Permission.GOVERNED),
+    # The term bank's writes (portfolio.write in the handler, audited).
+    ("PUT", "/api/contracts/{contract_id}/terms/{term_key}", Permission.WRITE),
+    ("POST", "/api/contracts/{contract_id}/terms/documents", Permission.GOVERNED),
     # The tariff publication register is reference data everyone reads; the desk maintains it.
     ("GET", "/api/route-cost/tariff-publications", Permission.READ),
     ("GET", "/api/route-cost/tariff-entries", Permission.READ),
@@ -539,6 +594,11 @@ METHOD_ROUTE_PERMISSIONS: tuple[tuple[str, str, Permission], ...] = (
     ("POST", "/api/optimization/route", Permission.GOVERNED),
     ("POST", "/api/optimization/storage-dispatch", Permission.WRITE),
     ("POST", "/api/optimization/storage-extrinsic", Permission.WRITE),
+    # A storage-extrinsic valuation too large for the request thread, run as a functional run:
+    # the live route's floor (WRITE: a scheduler), and its handler holds scheduling.optimize as
+    # the live route's does. The read is the submitter's own run (owner-scoped in the handler).
+    ("POST", "/api/optimization/storage-extrinsic/runs", Permission.WRITE),
+    ("GET", "/api/optimization/storage-extrinsic/runs/{run_id}", Permission.WRITE),
     ("POST", "/api/research/allocation", Permission.GOVERNED),
     ("POST", "/api/research/backtest", Permission.GOVERNED),
     ("POST", "/api/research/capacity-billing", Permission.GOVERNED),

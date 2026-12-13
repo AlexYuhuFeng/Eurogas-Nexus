@@ -6,10 +6,13 @@ is sent again, and where the rows land. The contracts are defined in code
 (`src/eurogas_nexus/application/import_contracts.py`). This page describes them, and
 `GET /api/imports/contracts` lists them.
 
-Eurogas Nexus is a decision-support layer. Importing a deal records a trade the ETRM already
-booked. Importing a nomination status records what the scheduler or the TSO already
+Eurogas Nexus is a decision-support layer. Importing a deal or a booking records a trade the
+ETRM already booked. Importing a nomination status records what the scheduler or the TSO already
 confirmed. Importing an invoice records a reference the ERP already holds. Nothing is booked,
-nominated, posted or paid from here, and the ETRM and the ERP stay the books of record.
+nominated, posted or paid from here, and the ETRM and the ERP stay the books of record. One file
+goes the other way: the pre-filled ETRM ticket for a phone trade (`etrm.ticket.v1`, see
+[the export contract](#export-contract-etrmticketv1-a-pre-filled-etrm-ticket-for-phone-trades)
+below), which the ETRM's own controls book or not.
 
 ## How a file is checked and stored
 
@@ -68,6 +71,53 @@ importer (`ingestion/etrm_trades.py`).
 | `trade_time` | no | ISO 8601. Defaults to the start of delivery |
 | `status` | no | See above |
 | `counterparty` | no | The counterparty's short name |
+
+### `etrm.bookings.v1`: the ETRM's bookings of the desk's trades
+
+The ETRM is the sole record of the desk's trades (D44 in [DECISIONS.md](../DECISIONS.md)).
+Nexus keeps a provisional copy of each trade (from the venues' files and from a trade entered
+once by hand) so it can work during the day; this file is how the ETRM's bookings come back.
+It is the one input for them: the desk drops the export on **Close the business day** (step
+"ETRM bookings", `POST /api/desk/deals/etrm-bookings`, which reads the file with `skip_rows`:
+rows in books the person does not hold are refused per row, the others stored), or the operator
+stores it with the script. Every booking is stored in `etrm_bookings`, not only the file's name.
+The key is (system, `booking_id`). A re-sent booking replaces its earlier values (the time it was
+last read and the file are noted even when nothing changed). A booking whose `status` is
+`CANCELLED`, `CANCELED`, `DELETED` or `VOID` is kept and marked cancelled. Values are read with
+the deal-capture rules: exact decimals, the hub's own units, the product label from the dates.
+
+After each read, and after every trade captured, the trades of the days concerned are matched
+one to one with the bookings:
+
+1. a trade taken from a booking earlier stays with that booking;
+2. the booking's `external_reference` is the Nexus trade id (the deal key shown on Trades,
+   for example `ICE:9100001` or `BROKER:B-2611-01`), compared without regard to case;
+3. else the booking's `venue_reference` is the trade's venue trade id (and the `venue`, when the
+   booking names one).
+
+There is no pairing by terms. A matched trade is **booked**, with the ETRM's deal number and when
+it was booked; every other trade stays **provisional**. Only what does not match is an open
+difference: a matched pair whose status, book, side, hub, delivery period, volume (MWh) or price
+(per MWh) differs; a live trade the ETRM has not booked; a live booking with no trade here. A
+person takes the ETRM's booking for a difference, and the ETRM's values win. Nothing is written
+to the ETRM.
+
+| Column | Required | Content |
+|---|---|---|
+| `booking_id` | yes | The ETRM's deal number (at most 64 characters) |
+| `book_id` | yes | Book the trade is booked in. It must exist here and be one of the sender's books (`book_unknown`) |
+| `hub` | yes | Delivery hub (TTF, THE, NBP, PEG, PSV, ZTP...) (`hub_unknown`) |
+| `side` | yes | `BUY` or `SELL` (`B`, `S`) (`side_invalid`) |
+| `delivery_start`, `delivery_end` | yes | First and last gas day, `YYYY-MM-DD`, inclusive (`date_invalid`, `period_reversed`) |
+| `quantity`, `quantity_unit` | yes | Positive quantity in `MWh` (total), `MWh/d`, `MW` or `th/d` (`unit_unknown`, `volume_not_positive`) |
+| `price`, `price_unit` | yes | The price and its quote (`EUR/MWh`, `GBp/th`), in the hub's currency (`price_unit_invalid`) |
+| `trade_date` | no | `YYYY-MM-DD`. One of `trade_date` and `trade_time` is needed (`value_missing`) |
+| `trade_time` | no | When the trade was struck, ISO 8601 (UTC unless an offset is given) |
+| `external_reference` | no | The Nexus trade id the ETRM carries in its external reference field. The firm's ETRM owner decides which field carries it; until one does, the venue's reference matches |
+| `venue`, `venue_reference` | no | The venue (ICE, EEX, BROKER...) and its own trade id |
+| `trader`, `counterparty` | no | As the ETRM names them |
+| `status` | no | See above |
+| `booked_at` | no | When the ETRM booked it, ISO 8601. Default: when Nexus first read the booking |
 
 ### `etrm.physical_positions.v1`: the physical schedule per gas day
 
@@ -144,6 +194,43 @@ released at a TSO or terminal from here.
 | `booking_id`, `kind`, `facility`, `first_gas_day`, `last_gas_day`, `quantity`, `quantity_unit`, `acquired_via` | yes | `kind`: `entry`, `exit`, `lng_slot`, `regas`, `send_out`, `storage` (`kind_unknown`). `facility`: the ENTSOG point key, terminal id or storage id as the registers name it. `quantity_unit`: `MWh/d`, `kWh/h`, `kWh/d`, `MWh` or `slot` (only, and always, for `lng_slot`: `unit_unknown`). `acquired_via`: `auction`, `long_term`, `allocation`, `secondary`, `fcfs`, `bilateral` (`acquired_via_unknown`). The last day is inclusive (`period_reversed`); the quantity is positive (`quantity_not_positive`) |
 | `price`, `price_unit`, `currency` | no | The contracted price in a tariff unit (`EUR/(kWh/h)/y`, `p/kWh/d`, `EUR/MWh`, ...) or `<CCY>/slot` for slots; the currency defaults to the unit's |
 | `operator`, `facility_name`, `product`, `firmness`, `book_id`, `counterparty`, `status` | no | `firmness` `FIRM` (default) or `INTERRUPTIBLE` (`firmness_invalid`); a blank `book_id` holds the capacity at firm level |
+
+### `etrm.credit_lines.v1` and `etrm.trader_mandates.v1`: credit lines and mandates
+
+Risk keeps credit lines and trader mandates in the ETRM. These two imports are the only way
+either changes in Eurogas Nexus: nobody edits a line or a mandate in the product, the
+administrator included (owner decision of 4 Dec 2026). They land in
+`credit_lines` and `trader_mandates`, which credit exposure, mandate use and their breach
+alerts read. The key is `counterparty_id` or `mandate_id` alone, the same id on every import,
+so a line keeps its history whichever system sends it.
+
+Each row that changes something is a governed write: it is audited as
+`risk.credit_line.import` or `risk.mandate.import` with each changed field before and after,
+it is set by `import:<system>`, and it makes an opportunity evaluation due. If its audit row
+cannot be written, nothing in the file is stored. A column the file leaves out keeps what is
+stored, so an extract without `contract_ids` does not unlink a line's contracts. A blank cell
+clears the field, or sets its default (`collateral_amount` 0, `receivable_days` 50,
+`physical_allowed` and `financial_allowed` true). A row with `status` `CLOSED`, `ENDED` or
+`VOID` removes the line or the mandate, audited with every field it held. Lists are separated
+by `;`. The limits pages show when the last import changed one
+(`data.last_import_at_utc` on `GET /api/portfolio/credit-exposure` and
+`GET /api/portfolio/mandate-usage`).
+
+`etrm.credit_lines.v1`:
+
+| Column | Required | Content |
+|---|---|---|
+| `counterparty_id`, `name`, `limit_amount`, `currency` | yes | The counterparty's id (the ERP mapping's `counterparty_id` where there is one), its name, the approved line (zero or more, `number_invalid`) and its ISO 4217 currency |
+| `aliases`, `contract_ids` | no | Other spellings of the name the ETRM's trades carry (at most 20); the supply contracts facing the counterparty, as Eurogas Nexus names them (at most 500) |
+| `legal_entity`, `collateral_amount`, `guarantee_amount`, `guarantee_expiry`, `rating`, `receivable_days`, `valid_until`, `status` | no | `guarantee_amount` is kept exact, in the line's currency; `receivable_days` is a whole number from 0 to 120 |
+
+`etrm.trader_mandates.v1`:
+
+| Column | Required | Content |
+|---|---|---|
+| `mandate_id`, `trader`, `display_name` | yes | `trader` is the trader's sign-in name or the account label their trades carry |
+| `book_ids`, `hubs`, `instruments` | no | Books must exist here (`book_unknown`); hubs are checked as gas hubs; instruments are `physical`, `future`, `forward`, `swap`, `option` (`instrument_unknown`). Blank means every book, any hub, any instrument |
+| `max_net_mwh_per_month`, `max_tenor_months`, `physical_allowed`, `financial_allowed`, `min_hedge_ratio_pct`, `max_hedge_ratio_pct`, `valid_until`, `status` | no | The volume is more than zero; the tenor is a whole number of months from 0 to 120; the hedge band is a percentage from 0 to 200, floor not above ceiling (`hedge_band_inverted`) |
 
 ### `etrm.market_access.v1`: where the organisation may act (WB-12)
 
@@ -264,6 +351,65 @@ counterparty must already be known from the same system's counterparty file
 | `paid_amount` | no | Between 0 and the amount |
 | `period_start`, `period_end`, `legal_entity` | no | Delivery period invoiced, and company code |
 
+## Export contract `etrm.ticket.v1`: a pre-filled ETRM ticket for phone trades
+
+A phone trade is recorded once in Nexus (Book → Trades, *Record a phone trade*;
+`POST /api/desk/deals/manual` with `source` `phone`), with the fields the ETRM books a trade with
+and the call's reference. It is provisional. *Make ETRM ticket* (`POST
+/api/desk/deals/etrm-ticket`) writes it, with any other phone trades chosen, as one ticket in
+this layout for the ETRM's trade import (D44 in [DECISIONS.md](../DECISIONS.md)).
+The ETRM's own controls decide whether each row is booked. Nexus never edits, cancels or deletes
+a booking in the ETRM.
+
+- **Our trade id travels in `external_reference`.** Whoever runs the ETRM maps this column to
+  the field the ETRM keeps as the external (third-party) reference. The ETRM's bookings export
+  then carries it back in `etrm.bookings.v1` `external_reference`, and the booking replaces the
+  provisional trade one to one (rule 2 above). Until a booking pairs, the trade shows *Ticket
+  made* with the time; once it pairs, it is booked.
+- **Which trades.** Only a live phone trade the ETRM has not booked
+  (`409 ticket_trade_not_eligible` otherwise, with each trade's reason: `not_a_phone_trade`,
+  `cancelled` or `booked`). Each trade is ticketed once: a second ticket needs `again`
+  (`409 ticket_already_made` without it, naming when, by whom and the file of the first) and
+  its rows say `resent` `YES`, so the ETRM's owner can avoid booking a trade twice.
+- **What is recorded.** Each trade keeps its last ticket (id, when, by whom, the file's name)
+  and how many were made, and the audit trail has one row per trade with the file's name and
+  SHA-256 digest. The ticket's content is not stored: the trade and the audit say what it held.
+  A correction of the trade after its ticket keeps that record; if the ETRM booked the earlier
+  terms, the difference shows on Close the business day and the ETRM's booking wins.
+- **File now, connection later.** The ticket is written by a writer behind one small interface
+  (`TicketWriter` in `src/eurogas_nexus/application/etrm_ticket.py`). Today it is a file the
+  desk downloads and the ETRM imports. Where the firm provides the ETRM's own import interface,
+  a connection writer takes its place (`ticket_writer()` says where it plugs in); the contract,
+  the checks, the record on each trade and the audit stay the same.
+- **Format.** CSV, UTF-8 without a byte-order mark, one header row, comma-separated, CRLF line
+  ends, decimals with a point and no grouping, dates `YYYY-MM-DD`, times ISO 8601 in UTC. A
+  text cell that a spreadsheet would run as a formula starts with a single quote. The file is
+  named `etrm-ticket-<UTC time>-<first 8 of the ticket id>.csv`. `GET /api/desk/deals/formats`
+  lists the contract as `ticket_contract`.
+
+| Column | Always filled | Content |
+|---|---|---|
+| `ticket_id` | yes | The ticket the row was made in: one file, one id |
+| `external_reference` | yes | Our trade id, the deal key on Trades (for example `OTC:P-1A2B3C4D5E`), for the ETRM's external reference field |
+| `resent` | yes | `YES` when a ticket for this trade was made before and this one was made again on purpose; else `NO` |
+| `source` | yes | `PHONE` |
+| `book_id` | yes | Book (portfolio) the trade belongs in |
+| `trade_date` | yes | Trade date, `YYYY-MM-DD` |
+| `trade_time` | yes | When the trade was struck, ISO 8601 in UTC (`2026-11-26T09:41:00Z`); when the trader typed none, the time it was recorded |
+| `trader` | yes | The trader who did the trade (the person recording it when none is named) |
+| `counterparty` | yes | Counterparty short name as typed |
+| `side` | yes | `BUY` or `SELL`, from the desk's side |
+| `hub` | yes | Delivery hub (TTF, THE, NBP, PEG, PSV, ZTP...) |
+| `product` | yes | The delivery period as the desk names it (`Dec-26`, `Q1-27`, `Cal-27`, `WD`...) |
+| `delivery_start`, `delivery_end` | yes | First and last gas day, `YYYY-MM-DD`, inclusive |
+| `quantity`, `quantity_unit` | yes | Positive quantity as traded, in `MW`, `MWh/d`, `th/d` or `MWh` (total) |
+| `total_mwh` | yes | The quantity over the whole period in MWh: a check figure |
+| `price`, `price_unit`, `currency` | yes | The price as traded, its quote (`EUR/MWh`, `GBp/th`) and the ISO currency |
+| `instrument` | yes | `forward`, `spot`, `future`, `swap` or `option` |
+| `physical` | yes | `YES` for physical delivery, `NO` for financial |
+| `venue` | no | `OTC` for a bilateral trade, or the broker |
+| `call_reference` | no | The call's reference as the trader typed it (a recorder id, a line and time) |
+
 ## Mapping from common systems
 
 These contracts are vendor-neutral, and no vendor-specific connector is supplied (the one bank
@@ -276,6 +422,7 @@ configuration, so confirm every mapping with the system's administrator.
 | Contract | Typically supplied by | Fields such systems typically hold |
 |---|---|---|
 | `etrm.deals.v1` | Allegro, Endur (Openlink), RightAngle and other ETRMs (several of these are now ION products) | A deal or trade number, trade date and time, internal portfolio or book, counterparty, buy/sell, delivery location or pipeline point, start and end dates, volume with its unit and frequency, fixed price or price index with its currency and unit, and a deal status (validated, amended, cancelled). A position is often extracted per deal leg, and a firm with legs maps each leg to one row with its own `trade_id` |
+| `etrm.bookings.v1` | the ETRM's own trade or deal report, run at the close or during the day | The same deal fields as above, with the field the firm uses for an external or third-party reference (where the Nexus trade id is keyed) and the exchange or broker trade id. A firm with deal legs maps each leg to one row with its own `booking_id` |
 | `etrm.physical_positions.v1` | the ETRM's scheduling or logistics module, or a separate scheduling system | Daily scheduled quantities per location and path, storage injection and withdrawal by facility, and customer offtake. These are often held as nominations or schedules per gas day |
 | `etrm.nominations.v1` | the ETRM's scheduling module or the nominations agent's confirmations | Nomination and renomination quantities per gas day and point, with a status that moves from submitted to confirmed or matched, and confirmation times. TSO confirmations follow the Edig@s message flow, which the scheduler typically records |
 | `etrm.cargo_schedule.v1` | the ETRM's LNG or shipping module | A cargo or voyage id, vessel, load port, laycan or loading window, discharge terminal, ETA, and volume (m3) or energy |

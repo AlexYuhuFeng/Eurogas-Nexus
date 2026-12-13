@@ -256,13 +256,26 @@ def _is_contract_leg(leg) -> bool:
     return leg.kind == "physical" and not leg.from_cargo and leg.source not in TRADE_SOURCES
 
 
+def _cargo_named(contract) -> str | None:
+    """The vessel-feed cargo a cargo contract names, if any."""
+
+    terms = getattr(contract, "kind_terms", None)
+    return (terms.get("lng_cargo_id") or None) if isinstance(terms, dict) else None
+
+
 def contract_lines(
     inputs, days: Iterable[date], renominated: dict,
     outages: Iterable[dict[str, Any]] = (),
+    on_slots: Iterable[str] = (),
 ) -> list[tuple[date, GasDayLine]]:
     """Physical legs (contracts) delivering on each day, at the one quantity the desk expects
     to flow: the desk's own re-nomination where one is recorded (``renominated``, by contract
     and day), else the daily contract quantity.
+
+    A cargo contract whose cargo a held slot sends out (``on_slots``, the cargo ids of
+    :func:`cargoes_on_slots`) is no line here: its gas is the slot's line, by the gas days the
+    terminal sends it out, and the contract's quantity spread over its delivery window beside
+    it would count the cargo twice.
 
     A supply line whose source has an outage on the day is capped at what the asset can still
     deliver: the daily contract quantity less the share out over the share of the day it runs
@@ -272,6 +285,7 @@ def contract_lines(
     """
 
     outages = list(outages)
+    on_slots = set(on_slots)
     contracts = {row.contract_id: row for row in inputs.contracts}
     out = []
     for leg in inputs.legs:
@@ -282,6 +296,8 @@ def contract_lines(
         if not _is_contract_leg(leg):
             continue
         contract = contracts.get(leg.reference)
+        if on_slots and _cargo_named(contract) in on_slots:
+            continue
         for day in days:
             if not leg.first_gas_day <= day <= leg.last_gas_day:
                 continue
@@ -369,7 +385,7 @@ def trade_lines(inputs, days: list[date], today: date) -> list[tuple[date, GasDa
                 key = (day, leg.hub, leg.book_id or "", direction, venue)
                 entry = prompt.setdefault(key, {"mwh": 0.0, "count": 0, "simulated": False,
                                                 "names": set()})
-                entry["mwh"] += abs(leg.mwh_per_day)
+                entry["mwh"] += abs(leg.mwh_on(day))
                 entry["count"] += 1
                 entry["simulated"] = entry["simulated"] or simulated
                 name = (captured_bilateral.get(leg.reference)
@@ -388,7 +404,8 @@ def trade_lines(inputs, days: list[date], today: date) -> list[tuple[date, GasDa
                 direction=direction,
                 kind="purchase" if direction == IN else "sale",
                 label=label,
-                mwh=abs(leg.mwh_per_day),
+                # The trade's part of this gas day (by its hours for a MW trade).
+                mwh=abs(leg.mwh_on(day)),
                 basis="booked",
                 point=str(getattr(order, "contract_code", "") or "") or None,
                 simulated=simulated,
@@ -477,6 +494,43 @@ def slot_owners(session, slots) -> dict[str, str]:
     return out
 
 
+def _slots_with_a_line(session, visible) -> list[tuple]:
+    """The held slots a caller may see that can carry a send-out line, each with its window,
+    hub and the owner of its gas where that is not the desk: one read for the lines and for
+    the cargoes they carry, so the two cannot disagree."""
+
+    from eurogas_nexus.db.models.lng_positions import RegasSlotRecord
+    from eurogas_nexus.domain.ontology.identity import resolve_hub
+
+    terminals = _terminal_hubs(session)
+    rows = [slot for slot in
+            session.query(RegasSlotRecord).filter(RegasSlotRecord.book_id.is_not(None)).all()
+            if visible is None or slot.book_id in visible]
+    owners = slot_owners(session, rows)
+    out = []
+    for slot in rows:
+        start, end = _aware(slot.window_start_utc), _aware(slot.window_end_utc)
+        if start is None or end is None or not slot.send_out_gwh_d:
+            continue
+        hub = terminals.get(str(slot.terminal_name).lower()) or resolve_hub(slot.terminal_name).hub
+        if hub is None:
+            continue
+        out.append((slot, start, end, hub, owners.get(slot.slot_id)))
+    return out
+
+
+def cargoes_on_slots(session, visible) -> set[str]:
+    """The cargoes whose gas is a held slot's send-out line (:func:`lng_lines`).
+
+    A cargo contract that names one of them is not a contract line as well
+    (:func:`contract_lines`). A slot that sends out another owner's gas carries none of the
+    desk's cargoes.
+    """
+
+    return {str(slot.cargo_id) for slot, _start, _end, _hub, owner
+            in _slots_with_a_line(session, visible) if slot.cargo_id and owner is None}
+
+
 def lng_lines(session, days: list[date], visible,
               now: datetime | None = None) -> list[tuple[date, GasDayLine]]:
     """Send-out from the regas slots the firm holds.
@@ -487,33 +541,19 @@ def lng_lines(session, days: list[date], visible,
     ``slot``: an assumption, labelled so.
     """
 
-    from eurogas_nexus.db.models.lng_positions import RegasSlotRecord
     from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
-    from eurogas_nexus.domain.ontology.identity import resolve_hub
 
     now = now or datetime.now(UTC)
     first = gas_day_start_for_date(days[0])
     last = gas_day_start_for_date(days[-1] + timedelta(days=1))
-    terminals = _terminal_hubs(session)
     out = []
-    rows = [slot for slot in
-            session.query(RegasSlotRecord).filter(RegasSlotRecord.book_id.is_not(None)).all()
-            if visible is None or slot.book_id in visible]
-    owners = slot_owners(session, rows)
-    for slot in rows:
-        start, end = _aware(slot.window_start_utc), _aware(slot.window_end_utc)
-        if start is None or end is None or not slot.send_out_gwh_d:
-            continue
+    for slot, start, end, hub, owner in _slots_with_a_line(session, visible):
         in_window = not (end <= first or start >= last)
         planned = _cargo_send_out(session, slot, now) if slot.cargo_id else None
-        owner = owners.get(slot.slot_id)
         if planned is None and not in_window:
             continue
         if planned is not None and not in_window and not any(
                 day.isoformat() in planned for day in days):
-            continue
-        hub = terminals.get(str(slot.terminal_name).lower()) or resolve_hub(slot.terminal_name).hub
-        if hub is None:
             continue
         for day in days:
             day_start = gas_day_start_for_date(day)
@@ -1009,7 +1049,8 @@ def gas_day_view(session, caller, *, now: datetime, inputs=None,
         scope = Scope(None, None, (), scope.visible)
     dated = [
         *contract_lines(inputs, days, renominations_for(session, days),
-                        active_outages(session, caller, now, days)),
+                        active_outages(session, caller, now, days),
+                        cargoes_on_slots(session, scope.visible)),
         *trade_lines(inputs, days, today),
         *(lng_lines(session, days, scope.visible, now) if lng else ()),
         *schedule_lines(session, days, scope.visible),

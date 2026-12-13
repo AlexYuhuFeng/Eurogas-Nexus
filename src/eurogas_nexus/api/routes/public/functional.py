@@ -49,6 +49,8 @@ def payload(session, row):
         "status": job.status,
         "progress": job.progress,
         "error_code": job.error_code,
+        # Why a run failed, in words (``None`` until it has); see functional_runs.failure.
+        "error_message": job.error_message or None,
         "manifest": row.manifest,
         "stale_dependencies": service.stale_dependencies(session, row.run_id),
         "inputs": row.inputs,
@@ -56,24 +58,57 @@ def payload(session, row):
     }
 
 
-def envelope(data):
+def envelope(data, *, warnings=()):
     return {
         "data": data,
         "meta": {
             "research_only": True,
             "human_review_required": True,
             "source_references": ["functional-runs"],
-            "warnings": [],
+            "warnings": list(warnings),
         },
     }
 
 
+#: Kinds whose live calculation needs a permission beyond the functional-run route's floor: the
+#: run needs the same one, on submission and replay (``POST /api/optimization/storage-extrinsic``
+#: needs ``scheduling.optimize``).
+KIND_PERMISSIONS = {"STORAGE_EXTRINSIC": "scheduling.optimize"}
+
+
+def require_kind_permission(kind, request):
+    if kind not in KIND_PERMISSIONS:
+        return
+    from eurogas_nexus.api.routes.public.optimization import _require_scheduling_optimize
+
+    _require_scheduling_optimize(request)
+
+
+def run_warnings(row):
+    """Envelope warnings of a run's result, as the kind's live route states them."""
+
+    if row.kind == "STORAGE_EXTRINSIC":
+        from eurogas_nexus.optimization.storage_extrinsic_request import (
+            storage_extrinsic_warnings,
+        )
+
+        return storage_extrinsic_warnings(row.result)
+    return ()
+
+
 @router.post("/api/functional-runs", status_code=202)
 def submit_run(body: SubmitRun, request: Request, background: BackgroundTasks):
-    from eurogas_nexus.application import functional_runs as service
-
     if body.kind in {"FROZEN_WEATHER", "SHADOW_EVALUATION"}:
         raise HTTPException(422, detail={"code": "use_registered_model_operation"})
+    return submit_functional_run(body, request, background)
+
+
+def submit_functional_run(body: SubmitRun, request: Request, background: BackgroundTasks):
+    """Submit ``body`` as the generic route does (also the storage-extrinsic run route's path)."""
+
+    from eurogas_nexus.application import functional_runs as service
+
+    require_kind_permission(body.kind, request)
     request_hash = content_hash({"operation": "submit", "body": body.model_dump(mode="json")})
     with factory()() as session:
         owner_id(session, request)
@@ -85,7 +120,7 @@ def submit_run(body: SubmitRun, request: Request, background: BackgroundTasks):
             raise HTTPException(409, detail={"code": "idempotency_key_conflict"}) from exc
         if existing is not None:
             require_derived_access(request, existing.source_scopes, resource="functional_run")
-            return envelope(payload(session, existing))
+            return envelope(payload(session, existing), warnings=run_warnings(existing))
 
     scopes, evidence, warnings = (), [], []
     if body.kind == "NWE_BALANCE":
@@ -116,6 +151,7 @@ def submit_run(body: SubmitRun, request: Request, background: BackgroundTasks):
 def _submit(body, request, background, *, scopes=(), evidence=None, request_hash=None, warnings=()):
     from eurogas_nexus.application import functional_runs as service
 
+    require_kind_permission(body.kind, request)
     store = factory()
     try:
         with store() as session:
@@ -131,10 +167,11 @@ def _submit(body, request, background, *, scopes=(), evidence=None, request_hash
             )
             require_derived_access(request, row.source_scopes, resource="functional_run")
             result = payload(session, row)
+            warnings = run_warnings(row)
             session.commit()
         if created:
             background.add_task(service.execute, store, result["run_id"])
-        return envelope(result)
+        return envelope(result, warnings=warnings)
     except ValueError as exc:
         raise HTTPException(
             409
@@ -147,7 +184,8 @@ def _submit(body, request, background, *, scopes=(), evidence=None, request_hash
 @router.get("/api/functional-runs/{run_id}")
 def get_run(run_id: str, request: Request):
     with factory()() as session:
-        return envelope(payload(session, load_owned(session, run_id, request)))
+        row = load_owned(session, run_id, request)
+        return envelope(payload(session, row), warnings=run_warnings(row))
 
 
 class Replay(BaseModel):
@@ -196,7 +234,12 @@ def compare_runs(run_id: str, body: Compare, request: Request, background: Backg
             load_owned(session, body.other_run_id, request),
         )
         comparison = compare_analysis(left.manifest, right.manifest)
-        comparison["same_result"] = content_hash(left.result) == content_hash(right.result)
+        from eurogas_nexus.application.functional_runs import comparable_result
+
+        # A run's timing (storage extrinsic's solve_ms) is not part of its answer.
+        comparison["same_result"] = content_hash(
+            comparable_result(left.kind, left.result)
+        ) == content_hash(comparable_result(right.kind, right.result))
         if not body.attribute:
             return envelope(comparison)
         if left.kind != "JOINT_OPTIMIZATION" or right.kind != left.kind or not body.idempotency_key:

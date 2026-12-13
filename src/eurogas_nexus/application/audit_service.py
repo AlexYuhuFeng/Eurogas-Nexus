@@ -51,14 +51,14 @@ class GovernedWrite:
 #: this list fails when its audit row cannot be written.
 GOVERNED_WRITES: tuple[GovernedWrite, ...] = (
     GovernedWrite(
-        "limits and credit lines",
-        ("risk.credit_line.update",),
-        "api/routes/public/risk.py (PUT /api/portfolio/credit-lines/{counterparty_id})",
+        "credit lines, from the ETRM",
+        ("risk.credit_line.import",),
+        "application/import_contracts.py (etrm.credit_lines.v1)",
     ),
     GovernedWrite(
-        "trader mandates",
-        ("risk.mandate.update",),
-        "api/routes/public/risk.py (PUT /api/portfolio/trader-mandates/{mandate_id})",
+        "trader mandates, from the ETRM",
+        ("risk.mandate.import",),
+        "application/import_contracts.py (etrm.trader_mandates.v1)",
     ),
     GovernedWrite(
         "hedge bands",
@@ -134,6 +134,18 @@ GOVERNED_WRITES: tuple[GovernedWrite, ...] = (
         "freight routes",
         ("lng.freight_route",),
         "application/lng_cargo_economics.py (PUT /api/lng/freight-routes/{route_id})",
+    ),
+    GovernedWrite(
+        "benchmark methodologies (a version each; a contract's benchmark reads the one in force)",
+        ("desk.benchmark_methodology.update",),
+        "application/benchmark_methodology.py "
+        "(PUT /api/desk/benchmarks/methodologies/{series})",
+    ),
+    GovernedWrite(
+        "a contract's terms (a revision each; only confirmed terms drive a calculation)",
+        ("contract.terms.update", "contract.terms.document"),
+        "application/contract_terms.py (PUT /api/contracts/{contract_id}/terms/{term_key}, "
+        "POST /api/contracts/{contract_id}/terms/documents)",
     ),
     GovernedWrite(
         "disruption options chosen (a record; nothing is booked)",

@@ -1,4 +1,4 @@
-"""Wave 3 (Cycle 12): psycopg3/COPY, TimescaleDB, Gassco, EIA & enterprise transport."""
+"""Wave 3 (Cycle 12): psycopg3/COPY, TimescaleDB, EIA & enterprise transport."""
 
 from __future__ import annotations
 
@@ -32,7 +32,6 @@ from eurogas_nexus.ingestion.enterprise_transport import (
     sign_webhook_payload,
     verify_webhook_signature,
 )
-from eurogas_nexus.ingestion.gassco import parse_gassco_flows, parse_gassco_umms
 
 
 def test_psycopg3_url_preservation_and_env_opt_in(monkeypatch) -> None:
@@ -73,50 +72,6 @@ def test_timescale_quotes_compression_env_override(monkeypatch) -> None:
     monkeypatch.setenv("EUROGAS_NEXUS_TIMESCALE_COMPRESS_AFTER_QUOTES", "1 day")
     stmts = conversion_statements(quotes_plan, facts)
     assert any("INTERVAL '1 day'" in s for s in stmts)
-
-
-def test_gassco_flows_and_umm_parsers() -> None:
-    flows_json = json.dumps(
-        {
-            "data": [
-                {
-                    "terminal": "Dornum",
-                    "flowMsm3d": 42.5,
-                    "timestamp": "2026-12-08T08:00:00Z",
-                },
-                {
-                    "terminal": "Easington",
-                    "flowMsm3d": 55.0,
-                    "timestamp": "2026-12-08T08:00:00Z",
-                },
-            ]
-        }
-    )
-    flows = parse_gassco_flows(flows_json)
-    assert len(flows) == 2
-    assert flows[0].hub == "THE"
-    assert flows[1].hub == "NBP"
-    assert flows[0].flow_mwh_d == pytest.approx(42.5 * 11_150.0, rel=1e-6)
-
-    umm_json = json.dumps(
-        {
-            "messages": [
-                {
-                    "messageId": "GASSCO-UMM-2026-001",
-                    "assetName": "Troll",
-                    "eventStart": "2026-12-08T06:00:00Z",
-                    "eventStop": "2026-12-10T06:00:00Z",
-                    "unavailableCapacityMsm3d": 18.0,
-                    "eventType": "UNPLANNED",
-                    "status": "ACTIVE",
-                }
-            ]
-        }
-    )
-    umms = parse_gassco_umms(umm_json)
-    assert len(umms) == 1
-    assert umms[0].asset_name == "Troll"
-    assert umms[0].unavailable_mwh_d == pytest.approx(18.0 * 11_150.0)
 
 
 def test_eia_weekly_storage_and_lng_exports() -> None:

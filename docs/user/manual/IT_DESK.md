@@ -59,4 +59,9 @@ on its own interval. `python scripts/ops/watch_publications.py --status` shows t
 `EUROGAS_NEXUS_PUBLICATION_WATCH=off` stops the watch on an installation without outbound
 network.
 
+News needs no job either: the scheduler reads each registered feed on that feed's own interval
+(the server must be able to reach the publishers' sites over HTTPS).
+`python scripts/ops/poll_news_sources.py` shows what a poll would store, and
+`EUROGAS_NEXUS_NEWS_POLL=off` stops the scheduler's poll.
+
 Updates, versions and the support process: [SUPPORT_AND_UPDATES.md](../../guides/SUPPORT_AND_UPDATES.md).

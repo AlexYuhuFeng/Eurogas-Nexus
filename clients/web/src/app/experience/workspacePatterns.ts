@@ -235,7 +235,8 @@ export const taskPatterns: Readonly<Record<PrimaryWorkspaceId, Readonly<Record<s
   market: {
     // Opportunities (key 1): the landing board (web client design).
     board: "MONITOR",
-    overview: "MONITOR",
+    // Operations (key 2): Gas days, every physical flow on one rolling timeline.
+    operations: "MONITOR",
     curves: "MONITOR",
     network: "EXPLORE",
     capacity: "ANALYSE",

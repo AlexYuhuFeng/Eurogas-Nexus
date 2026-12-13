@@ -160,7 +160,7 @@ def test_the_plan_covers_the_short_hubs_and_costs_each_outage(engine) -> None:
     assert nothing_new.unpenalised_short_mwh == 0
     (uncovered,) = [item for item in nothing_new.imbalances if item.side == "short"]
     assert (uncovered.node, uncovered.first_day, uncovered.last_day) == ("TTF", TODAY, TODAY)
-    assert uncovered.mwh_per_day == pytest.approx(452.857, abs=0.01)
+    assert uncovered.mwh_per_day == pytest.approx(435.315, abs=0.01)
     assert uncovered.price_per_mwh == pytest.approx((38.095 + 38.175) / 2 + 1.8, abs=1e-6)
     # The gas no line takes is paid the price of the day less the approved discount.
     assert nothing_new.unplaced_mwh == 0 and nothing_new.imbalance_long_mwh > 60000
@@ -199,7 +199,7 @@ def test_the_plan_covers_the_short_hubs_and_costs_each_outage(engine) -> None:
     ) in lines
     # Doing nothing new leaves gas to cash-out on both sides: the comparison says how much.
     against = next(line for line in lines if line.startswith("Against doing nothing new: EUR +"))
-    assert against.endswith(", 61,112 MWh less left to cash-out.")
+    assert against.endswith(", 68,146 MWh less left to cash-out.")
     assert not any(line.startswith("Left to cash-out") for line in lines)
     assert any(
         line.startswith("Haldor field, Norwegian shelf costs the book EUR -") for line in lines
@@ -292,12 +292,12 @@ def test_a_changed_line_of_the_book_is_a_trigger_like_an_outage(engine) -> None:
         lines = told[1].body.splitlines()
         assert lines[1:7] == [
             "To do now, for 17 Nov to 18 Nov, new or changed since the last plan:",
-            # Left out, the 399 MWh is settled at cash-out: the premium over the hub's ask.
-            "- Buy 399 MWh at NBP, 17 Nov, at 39.426: EUR -15,719; left out, the plan is "
-            "EUR 680 worse",
+            # Left out, the 381 MWh is settled at cash-out: the premium over the hub's ask.
+            "- Buy 381 MWh at NBP, 17 Nov, at 39.426: EUR -15,027; left out, the plan is "
+            "EUR 650 worse",
             "As in the last plan: 9 more steps to do now.",
             "No longer in the plan:",
-            "- Sell 181 MWh at NBP, 17 Nov, at 39.318: EUR +7,129",
+            "- Sell 199 MWh at NBP, 17 Nov, at 39.318: EUR +7,818",
             "Later gas days: 8 more steps in the plan (hub trades and nominations), none to "
             "act on yet.",
         ]
@@ -307,7 +307,7 @@ def test_a_changed_line_of_the_book_is_a_trigger_like_an_outage(engine) -> None:
         ]
         assert {row["status"] for row in kept["steps"]} == {"new", "same"}
         assert [(row["kind"], row["where"], row["mwh"]) for row in kept["gone"]] == [
-            ("sell", "NBP", 181.31)
+            ("sell", "NBP", 198.852)
         ]
         # The first plan had none before it: nothing is marked and nothing is gone.
         first = runs[0].output_snapshot["now"]
@@ -1180,9 +1180,9 @@ def test_no_contract_is_valued_as_ended_without_recorded_terms(engine) -> None:
 
     assert composed.endable == () and whole_book.endings(composed, result) == []
     assert (
-        "No terms for ending it early are recorded for Brae North supply (St Fergus), Haldor "
-        "supply (Easington), Kestrel supply (TTF), Kestrel UK leg (TTF, sold at NBP), Skarv "
-        "West tender; ending a contract without them is not valued."
+        "No terms for ending it early are recorded for Esker beach, Brae North supply (St "
+        "Fergus), Haldor supply (Easington), Kestrel supply (TTF), Kestrel UK leg (TTF, sold at "
+        "NBP), Skarv West tender; ending a contract without them is not valued."
     ) in composed.left_out
     assert not any(text.startswith("Ending a contract is valued") for text in composed.assumptions)
     assert stored["endings"] == []

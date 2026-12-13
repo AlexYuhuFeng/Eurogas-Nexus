@@ -22,7 +22,7 @@ import { Button, Instant, StatusBadge } from "@/components/ui";
 import type { SourceSummary } from "@/app/workspaceDerivedData";
 import type { DeskTodayDTO } from "@/api/client";
 import type { EndpointFailureSurface, EndpointRetrySurface } from "@/app/model/endpointFailures";
-import { StaleFigureList } from "./TodayScreen";
+import { StaleFigureList } from "./FigureFreshness";
 import { useCloseOnNavigation } from "@/app/shell/navigationKey";
 import { dataProblemCount } from "@/app/model/dataProblems";
 import { useLiveStatus } from "@/app/hooks/useLive";

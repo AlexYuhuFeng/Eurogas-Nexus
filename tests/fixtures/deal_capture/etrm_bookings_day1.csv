@@ -1,0 +1,7 @@
+booking_id,trade_date,trade_time,book_id,hub,side,delivery_start,delivery_end,quantity,quantity_unit,price,price_unit,counterparty,trader,external_reference,venue,venue_reference,status,booked_at
+E-1,2026-11-26,2026-11-26T09:15:02Z,desk-a,TTF,BUY,2026-12-01,2026-12-31,5,MW,31.25,EUR/MWh,ICE Endex,trader.a,ICE:9100001,,,,2026-11-26T09:40:00Z
+E-2,2026-11-26,2026-11-26T10:01:44Z,desk-a,NBP,SELL,2027-01-01,2027-03-31,2000,th/d,95.10,GBp/th,ICE Futures Europe,trader.a,,ICE,9100002,,
+E-3,2026-11-26,2026-11-26T14:00:00Z,desk-a,THE,BUY,2026-12-01,2026-12-31,250,MWh/d,30.95,EUR/MWh,Northwind Gas Trading,trader.a,BROKER:B-2611-01,,,,
+E-7,2026-11-26,2026-11-26T15:00:00Z,desk-a,TTF,SELL,2026-12-01,2026-12-31,1,MW,31.00,EUR/MWh,Example Energy GmbH,trader.a,,,,CANCELLED,
+E-9,2026-11-26,2026-11-26T16:00:00Z,desk-a,ZTP,BUY,2026-12-01,2026-12-31,100,MWh/d,29.00,EUR/MWh,Example Energy GmbH,trader.a,,,,,
+E-20,2026-11-26,2026-11-26T11:00:00Z,desk-b,THE,SELL,2026-12-01,2026-12-31,50,MWh/d,31.10,EUR/MWh,Northwind Gas Trading,trader.b,,,,,

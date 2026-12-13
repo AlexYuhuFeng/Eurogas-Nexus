@@ -40,15 +40,15 @@ test("the primary row is three areas, then the two secondary pages, each with it
   assert.deepEqual(PRODUCT_MODES.filter((mode) => mode.secondary).map((mode) => mode.id), ["contracts", "analysis"]);
   assert.deepEqual(PRODUCT_MODES.map((mode) => mode.tasks.map((task) => task.id)), [
     ["board", "auctions", "netback", "prices", "network", "all"],
-    ["gasday", "today", "delivery", "nominations", "storage", "cargoes"],
-    ["position", "limits", "close", "review"],
+    ["gasday", "delivery", "nominations", "storage", "cargoes"],
+    ["position", "limits", "trades", "close", "review"],
     ["contracts"],
     ["fundamentals", "spreads", "reports"],
   ]);
   // Parked: not a tab, reached from the screens that link to it and from Ctrl K.
   assert.deepEqual(
     PRODUCT_MODES.flatMap((mode) => mode.tasks.filter((task) => task.parked).map((task) => `${mode.id}.${task.id}`)),
-    ["opportunities.auctions", "opportunities.netback", "opportunities.prices", "opportunities.network", "opportunities.all", "operations.today", "operations.delivery", "operations.nominations", "operations.storage", "operations.cargoes", "book.review"],
+    ["opportunities.auctions", "opportunities.netback", "opportunities.prices", "opportunities.network", "opportunities.all", "operations.delivery", "operations.nominations", "operations.storage", "operations.cargoes", "book.review"],
   );
 });
 
@@ -81,10 +81,8 @@ test("every page address keeps working and lands in its area (no page id redirec
 test("every old task address lands on its new task; nothing reachable became unreachable", () => {
   const expected: Record<string, string> = {
     "market.board": "opportunities/board",
-    // Operations is one screen (stage 2): the timeline is its task; the earlier Today screen
-    // is parked under it.
+    // Operations is one screen (stage 2): the timeline is its task, Gas days.
     "market.operations": "operations/gasday",
-    "market.overview": "operations/today",
     "market.curves": "opportunities/prices",
     "market.network": "opportunities/network",
     "market.cargoes": "operations/cargoes",
@@ -96,6 +94,8 @@ test("every old task address lands on its new task; nothing reachable became unr
     "contracts.overview": "book/position",
     "contracts.exposure": "book/limits",
     "contracts.delivery": "operations/delivery",
+    // The trades left Close for a task of their own (rule 9); Close keeps its address.
+    "contracts.trades": "book/trades",
     "contracts.deals": "book/close",
     "contracts.resources": "contracts/contracts",
     "scenario.opportunities": "opportunities/all",
@@ -122,6 +122,8 @@ test("a task removed by CP-00 redirects to the nearest surviving task, keeping t
     "scenario:optimize": "opportunities/all",
     "contracts:routes": "opportunities/all",
     "research:cargo": "opportunities/netback",
+    // Today ("My gas day") was replaced by Operations → Gas days (owner, 2026-12-04).
+    "market:overview": "operations/gasday",
     "research:datasets": "analysis/reports",
     "research:products": "analysis/reports",
     "research:features": "analysis/reports",
@@ -169,7 +171,7 @@ test("old area addresses and mode addresses redirect to a page address, keeping 
     "?mode=book&task=storage": "workspace=scenario&task=dispatch",
     "?mode=book&task=delivery": "workspace=contracts&task=delivery",
     "?mode=book&task=planning": "workspace=scenario&task=nomination",
-    "?mode=desk&task=today": "workspace=market&task=overview",
+    "?mode=desk&task=today": "workspace=market&task=operations",
     "?mode=desk&task=prices": "workspace=market&task=curves",
     "?mode=research&task=cargo": "workspace=market&task=netback",
     "?mode=research&task=assistant": "workspace=research&task=reports",
@@ -208,15 +210,15 @@ test("a mode or task the role cannot use is absent; a mode never grants anything
   // A reviewer sees the three areas and the two secondary pages, with every task they can read.
   assert.deepEqual(ids(user(["REVIEWER"], reviewer)), [
     "opportunities:board,auctions,netback,prices,network,all",
-    "operations:gasday,today,delivery,nominations,storage,cargoes",
-    "book:position,limits,close,review",
+    "operations:gasday,delivery,nominations,storage,cargoes",
+    "book:position,limits,trades,close,review",
     "contracts:contracts",
     "analysis:fundamentals,spreads,reports",
   ]);
   assert.equal(modeLanding("book", user(["REVIEWER"], reviewer))?.id, "position");
-  // An analyst has all 20 tasks (9 on tabs, 11 parked).
+  // An analyst has all 20 tasks (10 on tabs, 10 parked).
   assert.equal(visibleModes(user(["ANALYST"], analyst)).reduce((sum, mode) => sum + mode.tasks.length, 0), 20);
-  assert.equal(visibleModes(user(["ANALYST"], analyst)).flatMap((mode) => mode.tasks.filter((task) => task.parked)).length, 11);
+  assert.equal(visibleModes(user(["ANALYST"], analyst)).flatMap((mode) => mode.tasks.filter((task) => task.parked)).length, 10);
   // No identity, or an older server without a permission list: what it had before.
   assert.equal(visibleModes(null).length, 5);
   assert.equal(visibleModes(user(["TRADER"], undefined)).length, 5);
@@ -252,13 +254,13 @@ test("Reports is a task of the Research page, held in the URL (task=reports)", (
   assert.equal(modeLocationFor("research", undefined)?.task.id, "fundamentals");
 });
 
-test("a link from Today opens one opportunity on Opportunities · All (CP-14)", () => {
+test("a link from what needs me opens one opportunity on Opportunities · All (CP-14)", () => {
   // CP-19's "What needs me" targets ?mode=deals&task=opportunities&opportunity=<id>.
   const target = redirectSearch("?mode=deals&task=opportunities&opportunity=opp_1&gasDay=2026-11-18");
   assert.equal(target, "workspace=scenario&task=opportunities&opportunity=opp_1&gasDay=2026-11-18");
   assert.equal(redirectSearch(`?${target}`), null);
   assert.equal(lands(`?${target}`), "opportunities/all");
   // The opportunity belongs to the Deals page: leaving for another page drops it.
-  assert.doesNotMatch(workspaceTaskSearch(target!, "market", "overview"), /opportunity=/);
+  assert.doesNotMatch(workspaceTaskSearch(target!, "market", "operations"), /opportunity=/);
   assert.match(workspaceTaskSearch(target!, "scenario", "review"), /opportunity=opp_1/);
 });

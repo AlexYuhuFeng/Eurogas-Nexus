@@ -158,7 +158,8 @@ def http_listing_getter(
         "timeout": timeout,
         "follow_redirects": False,
         "trust_env": False,
-        **client_options(LISTING_URLS["storage"]),
+        # A supplied transport (tests) is used as given: a proxy option would route around it.
+        **(client_options(LISTING_URLS["storage"]) if transport is None else {}),
     }
     if transport is not None:
         client_kwargs["transport"] = transport

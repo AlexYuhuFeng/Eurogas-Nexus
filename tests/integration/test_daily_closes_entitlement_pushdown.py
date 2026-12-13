@@ -29,7 +29,7 @@ from eurogas_nexus.application.caller import Caller
 from eurogas_nexus.application.projections import daily_closes, market_reads
 from eurogas_nexus.db import session as db_session
 from eurogas_nexus.db.models import MarketObservationRecord
-from eurogas_nexus.security.identity import AuthenticatedPrincipal
+from eurogas_nexus.security.identity import ANONYMOUS_IDENTITY_SOURCE, AuthenticatedPrincipal
 
 _POSTGRES_URL = os.environ.get("EUROGAS_NEXUS_TEST_POSTGRES_URL") or os.environ.get(
     "RUNTIME_STORE_DATABASE_URL", ""
@@ -225,3 +225,52 @@ def test_sql_filtered_rows_equal_fetch_then_filter_entitled_rows(
     holds_eex = who.startswith("eex")
     assert ({"EEX", "EEX_Sim"} <= seen) is holds_eex
     assert ("TRAYPORT" in seen) is (who == "eex_and_trayport")
+
+
+def _deployment_token(*, anonymous: bool) -> AuthenticatedPrincipal:
+    extra = {"identity_source": ANONYMOUS_IDENTITY_SOURCE} if anonymous else {}
+    return AuthenticatedPrincipal(
+        principal_id="deployment",
+        name="deployment",
+        principal_type="USER",
+        role="ANALYST",
+        status="ACTIVE",
+        data_scopes=("*",),
+        roles=("ANALYST",),
+        auth_method="legacy_public_token",
+        **extra,
+    )
+
+
+def test_the_shared_close_read_checks_the_deployment_token_on_every_call(store, monkeypatch):
+    """A caller that presented nothing never gets consented rows read for an identified one.
+
+    On PostgreSQL ``daily_rows`` shares one read per key for 15 s; the key carries the token's
+    method and scopes, not whether the caller presented anything. So the row check, and the
+    licensed reads it notes, run on every call, a cache hit included.
+    """
+
+    from eurogas_nexus.governance import usage
+
+    daily_closes.clear_daily_rows_cache()
+    noted: list[str] = []
+    monkeypatch.setattr(usage, "note_licensed_read", noted.append)
+    identified = Caller(_deployment_token(anonymous=False))
+    anonymous = Caller(_deployment_token(anonymous=True))
+    try:
+        first = daily_closes.daily_rows(identified)
+        first_notes = sorted(noted)
+        noted.clear()
+        again = daily_closes.daily_rows(identified)
+        assert sorted(noted) == first_notes
+        assert first_notes, "the store holds licensed families the token reads"
+        assert sorted(map(_key, again)) == sorted(map(_key, first))
+        assert "ICE_PUBLIC" in {row["source_system"] for row in first}
+
+        after = daily_closes.daily_rows(anonymous)
+        daily_closes.clear_daily_rows_cache()
+        cold = daily_closes.daily_rows(anonymous)
+        assert "ICE_PUBLIC" not in {row["source_system"] for row in after}
+        assert sorted(map(_key, after)) == sorted(map(_key, cold))
+    finally:
+        daily_closes.clear_daily_rows_cache()

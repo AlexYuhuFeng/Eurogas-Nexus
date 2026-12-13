@@ -10,7 +10,8 @@ Proves the four P0 trading-house role boundaries across the real FastAPI stack:
 3. ``COMPLIANCE`` with explicit ``PERM:audit.read`` can read and verify the immutable audit
    trail (``GET /api/audit``, ``GET /api/audit/verify``) without ``ADMIN`` authority, while
    being refused audit mutation (``checkpoint``/``prune``), user administration, and Risk
-   credit-line mutations (Compliance-vs-Risk SoD).
+   limit mutations such as a deal's hedge band (Compliance-vs-Risk SoD). Credit lines and
+   mandates are set by nobody here: risk keeps them in the ETRM and they arrive by import.
 4. ``ADMIN`` retains zero commercial capabilities (``scheduling.optimize`` excluded).
 """
 
@@ -124,14 +125,7 @@ CONTRACT_BODY = {
     "annual_financing_rate_pct": 4.5,
 }
 
-CREDIT_LINE_BODY = {
-    "name": "Centrica plc",
-    "aliases": ["CENTRICA"],
-    "limit_amount": 1_000_000,
-    "currency": "GBP",
-    "collateral_amount": 0,
-    "contract_ids": ["nbp-supply"],
-}
+HEDGE_BAND_BODY = {"min_hedge_ratio_pct": 50, "max_hedge_ratio_pct": 90, "approval_ref": "CC-1"}
 
 
 def test_scheduler_runs_planning_assessments_without_portfolio_write(tmp_path, monkeypatch) -> None:
@@ -323,17 +317,15 @@ def test_compliance_reads_audit_with_explicit_grant_and_respects_risk_sod(
     assert client.get("/api/audit", headers=plain_reviewer).status_code == 403
     assert client.get("/api/audit/verify", headers=plain_reviewer).status_code == 403
 
-    # Compliance-vs-Risk SoD: Legal/Compliance cannot mutate credit lines; Risk Manager can.
-    comp_put = client.put(
-        "/api/portfolio/credit-lines/CNA", json=CREDIT_LINE_BODY, headers=compliance
-    )
+    # Compliance-vs-Risk SoD: Legal/Compliance cannot set a risk limit; Risk Manager can
+    # (proposed for a second person's approval, P-17).
+    band = "/api/portfolio/hedge-approvals/nbp-supply"
+    comp_put = client.put(band, json=HEDGE_BAND_BODY, headers=compliance)
     assert comp_put.status_code == 403
     assert comp_put.json()["detail"]["code"] == "risk_function_required"
 
-    risk_put = client.put(
-        "/api/portfolio/credit-lines/CNA", json=CREDIT_LINE_BODY, headers=plain_reviewer
-    )
-    assert risk_put.status_code == 202
+    risk_put = client.put(band, json=HEDGE_BAND_BODY, headers=plain_reviewer)
+    assert risk_put.status_code == 202, risk_put.text
 
 
 def test_admin_retains_zero_commercial_capabilities(tmp_path, monkeypatch) -> None:

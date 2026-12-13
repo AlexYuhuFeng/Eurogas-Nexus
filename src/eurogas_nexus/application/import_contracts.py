@@ -2,9 +2,11 @@
 
 A contract is a named, versioned file shape (``etrm.deals.v1``): its columns, which are
 required, what each holds, the key that makes a row the same row on re-import, and where the
-rows land. The six contracts:
+rows land. The contracts include:
 
 - ``etrm.deals.v1``: gas trades by trade id, cancellations too; into the books.
+- ``etrm.bookings.v1``: the ETRM's bookings, the record of the desk's trades (D44);
+  each booking into ``etrm_bookings``, matched one to one with the provisional trades.
 - ``etrm.physical_positions.v1``: the physical schedule per gas day and hub (storage,
   offtake, imports, exports); into ``gas_day_schedule_lines``.
 - ``etrm.nominations.v1``: nomination statuses the scheduler or the TSO confirmed; into
@@ -12,6 +14,9 @@ rows land. The six contracts:
 - ``etrm.cargo_schedule.v1``: the firm's LNG cargoes and their ETAs; into ``lng_cargoes``.
 - ``erp.counterparties.v1`` and ``erp.invoices.v1``: the ERP's counterparties and invoice
   references; into ``erp_references``.
+- ``etrm.credit_lines.v1`` and ``etrm.trader_mandates.v1``: the credit lines and trader
+  mandates risk keeps in the ETRM; into ``credit_lines`` and ``trader_mandates``. This import
+  is the only way either changes here: nobody edits one in the product.
 
 Every row is checked on its own, and a refused row is reported with its line, a reason code
 and a message (``RowRefusal``), so a file with one bad row tells the sender exactly what to fix.
@@ -178,6 +183,8 @@ class ImportReport:
     #: Whether the file is refused as a whole (nothing stored).
     file_refused: bool = False
     notes: list[str] = field(default_factory=list)
+    #: The trade dates the accepted rows cover (``etrm.bookings.v1``); not part of the answer.
+    days: list[date] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -232,6 +239,43 @@ _DEALS = ImportContract(
            "trade are recognised as one deal"),
     ),
     notes="A re-sent deal replaces its earlier version; a cancelled deal is removed.",
+)
+
+_BOOKINGS = ImportContract(
+    name="etrm.bookings",
+    version=1,
+    title="The ETRM's bookings of the desk's trades",
+    lands_in="etrm_bookings (Close the business day: each booking replaces its provisional "
+    "trade; only what does not match is an open difference)",
+    key="(system, booking_id)",
+    columns=(
+        _c("booking_id", True, "The ETRM's deal number; with the system, the row's key"),
+        _c("book_id", True, "Book (portfolio) the trade is booked in; must be one of yours"),
+        _c("hub", True, "Delivery hub (TTF, THE, NBP, PEG, PSV, ZTP...)"),
+        _c("side", True, "BUY or SELL (B or S)"),
+        _c("delivery_start", True, "First gas day, YYYY-MM-DD"),
+        _c("delivery_end", True, "Last gas day, YYYY-MM-DD (inclusive)"),
+        _c("quantity", True, "Positive quantity; the sign is the side"),
+        _c("quantity_unit", True, "MWh (total), MWh/d, MW or th/d"),
+        _c("price", True, "Deal price"),
+        _c("price_unit", True, "Price quote, e.g. EUR/MWh or GBp/th, in the hub's currency"),
+        _c("trade_date", False, "Trade date, YYYY-MM-DD (one of trade_date or trade_time is "
+           "needed)"),
+        _c("trade_time", False, "When the trade was struck, ISO 8601 (UTC unless an offset is "
+           "given)"),
+        _c("external_reference", False, "The Nexus trade id (for example ICE:9100001) the "
+           "ETRM carries in its external reference field: matches the booking to its trade"),
+        _c("venue", False, "The venue the trade was done on (ICE, EEX, BROKER...)"),
+        _c("venue_reference", False, "The venue's own trade id: matches the booking to its "
+           "trade when no Nexus id is carried"),
+        _c("trader", False, "The trader as the ETRM names them"),
+        _c("counterparty", False, "Counterparty short name as the ETRM carries it"),
+        _c("status", False, "CANCELLED, CANCELED, DELETED or VOID marks the booking cancelled "
+           "(the row is kept)"),
+        _c("booked_at", False, "When the ETRM booked it, ISO 8601 (default: when first read)"),
+    ),
+    notes="A re-sent booking replaces its earlier values; a cancelled booking is kept as "
+    "cancelled. Nothing is written to the ETRM.",
 )
 
 _POSITIONS = ImportContract(
@@ -453,6 +497,69 @@ _BANK_RATES = ImportContract(
     "connector (src-bank-socgen) writes its rows through this same contract.",
 )
 
+_CREDIT_LINES = ImportContract(
+    name="etrm.credit_lines",
+    version=1,
+    title="Approved credit lines per counterparty, as risk keeps them in the ETRM",
+    lands_in="credit_lines (credit exposure and its breaches read them)",
+    key="counterparty_id",
+    columns=(
+        _c("counterparty_id", True, "The counterparty's id, the same on every import (the ERP "
+           "mapping's counterparty_id where there is one)"),
+        _c("name", True, "Counterparty name"),
+        _c("limit_amount", True, "Approved line, zero or more"),
+        _c("currency", True, "ISO 4217"),
+        _c("aliases", False, "Other spellings of the name the ETRM's trades carry, separated "
+           "by ;"),
+        _c("legal_entity", False, "Legal entity that faces the counterparty"),
+        _c("collateral_amount", False, "Letters of credit, guarantees and cash held against the "
+           "exposure (default 0)"),
+        _c("guarantee_amount", False, "The guarantee held, in the line's currency, exact"),
+        _c("guarantee_expiry", False, "Day the guarantee expires, YYYY-MM-DD"),
+        _c("rating", False, "Internal or agency rating"),
+        _c("contract_ids", False, "Supply contracts facing the counterparty, as this product "
+           "names them, separated by ;"),
+        _c("receivable_days", False, "Days of deliveries at risk before payment (default 50)"),
+        _c("valid_until", False, "Last day the line is approved for, YYYY-MM-DD"),
+        _c("status", False, "CLOSED, ENDED or VOID removes the line"),
+    ),
+    notes="Risk keeps credit lines in the ETRM; this import is the only way they change here, "
+    "and nobody edits one in this product. A column the file leaves out keeps what is stored; "
+    "a blank cell clears the field (or sets its default). Every changed line is audited with "
+    "each field's value before and after.",
+)
+
+_TRADER_MANDATES = ImportContract(
+    name="etrm.trader_mandates",
+    version=1,
+    title="Trader mandates, as risk keeps them in the ETRM",
+    lands_in="trader_mandates (mandate use and its breaches read them)",
+    key="mandate_id",
+    columns=(
+        _c("mandate_id", True, "The mandate's id, the same on every import"),
+        _c("trader", True, "The trader's sign-in name or the account label their trades carry"),
+        _c("display_name", True, "Name shown for the mandate"),
+        _c("book_ids", False, "Books the mandate covers, separated by ; (blank: every book); "
+           "each must exist here"),
+        _c("hubs", False, "Hubs the trader may trade, separated by ; (blank: any)"),
+        _c("max_net_mwh_per_month", False, "Largest net position per hub and month, MWh"),
+        _c("max_tenor_months", False, "Furthest delivery month, in months from now"),
+        _c("physical_allowed", False, "true or false (default true)"),
+        _c("financial_allowed", False, "true or false (default true)"),
+        _c("min_hedge_ratio_pct", False, "Hedge band floor: financial cover as a percentage of "
+           "the physical position, 0 to 200"),
+        _c("max_hedge_ratio_pct", False, "Hedge band ceiling, 0 to 200"),
+        _c("instruments", False, "physical, future, forward, swap, option, separated by ; "
+           "(blank: any)"),
+        _c("valid_until", False, "Last day the mandate holds, YYYY-MM-DD"),
+        _c("status", False, "CLOSED, ENDED or VOID removes the mandate"),
+    ),
+    notes="Risk keeps mandates in the ETRM; this import is the only way they change here, and "
+    "nobody edits one in this product. A column the file leaves out keeps what is stored; a "
+    "blank cell clears the field (or sets its default). Every changed mandate is audited with "
+    "each field's value before and after.",
+)
+
 _MARKET_ACCESS = ImportContract(
     name="etrm.market_access",
     version=1,
@@ -484,8 +591,9 @@ _MARKET_ACCESS = ImportContract(
 CONTRACTS: dict[str, ImportContract] = {
     contract.contract_id: contract
     for contract in (
-        _DEALS, _POSITIONS, _NOMINATIONS, _CARGOES, _COUNTERPARTIES, _INVOICES,
-        _CAPACITY_BOOKINGS, _BANK_FX, _BANK_RATES, _MARKET_ACCESS,
+        _DEALS, _BOOKINGS, _POSITIONS, _NOMINATIONS, _CARGOES, _COUNTERPARTIES, _INVOICES,
+        _CAPACITY_BOOKINGS, _BANK_FX, _BANK_RATES, _CREDIT_LINES, _TRADER_MANDATES,
+        _MARKET_ACCESS,
     )
 }
 
@@ -647,6 +755,7 @@ class _Context:
     erp_loaded: bool = False
     reference_column: str | None = None
     reference_read: bool = False
+    file_name: str = ""
 
 
 def _known_books(context: _Context) -> set[str] | None:
@@ -1155,6 +1264,232 @@ def _parse_bank_rate(context: _Context, header, raw, cells) -> _Row:
     return _Row(0, key, values)
 
 
+_BOOKING_CANCELLED = ("cancelled", "canceled", "deleted", "void")
+
+
+def _parse_booking(context: _Context, header, raw, cells) -> _Row:
+    """One ETRM booking, read with the deal-capture rules (exact decimals, the hub's units)."""
+
+    from eurogas_nexus.application.deal_capture import MANUAL_FORMAT
+    from eurogas_nexus.domain.deals.parse import (
+        RowError as DealRowError,
+    )
+    from eurogas_nexus.domain.deals.parse import (
+        canonical_deal,
+        hand_entry_row,
+    )
+
+    booking_id = cells.get("booking_id", "")
+    if not booking_id:
+        raise RowError("value_required", "booking_id is required")
+    if len(booking_id) > 64:
+        raise RowError("value_too_long", "booking_id is longer than 64 characters")
+    book_id = cells.get("book_id", "")
+    if not book_id:
+        raise RowError("value_required", "book_id is required")
+    _check_book(context, book_id)
+    cancelled = cells.get("status", "").strip().lower() in _BOOKING_CANCELLED
+    values = {
+        "venue": "ETRM", "venue_trade_id": booking_id,
+        "trade_date": cells.get("trade_date", ""), "trade_time": cells.get("trade_time", ""),
+        "trader": cells.get("trader", "") or "ETRM",
+        "counterparty": cells.get("counterparty", ""), "hub": cells.get("hub", ""),
+        "delivery_start": cells.get("delivery_start", ""),
+        "delivery_end": cells.get("delivery_end", ""), "side": cells.get("side", ""),
+        "volume": cells.get("quantity", ""), "volume_unit": cells.get("quantity_unit", ""),
+        "price": cells.get("price", ""), "price_unit": cells.get("price_unit", ""),
+        "book": book_id,
+    }  # fmt: skip
+    try:
+        deal = canonical_deal(hand_entry_row(MANUAL_FORMAT, {k: v for k, v in values.items()
+                                                              if v}),
+                              file_name=None, book_id=book_id, origin="etrm")
+    except DealRowError as exc:
+        raise RowError(exc.code, str(exc)) from None
+    booked_at = _instant(cells["booked_at"], "booked_at") if cells.get("booked_at") else None
+    record = {
+        "system": context.system_key, "booking_id": booking_id, "book_id": book_id,
+        "status": "cancelled" if cancelled else "booked", "trade_date": deal.trade_date,
+        "trade_time_utc": deal.trade_time_utc, "trader": cells.get("trader", "")[:128],
+        "counterparty": deal.counterparty, "venue": cells.get("venue", "").upper()[:32],
+        "venue_reference": cells.get("venue_reference", "")[:128] or None,
+        "external_reference": cells.get("external_reference", "")[:200] or None,
+        "hub": deal.hub, "product": deal.product, "delivery_start": deal.delivery_start,
+        "delivery_end": deal.delivery_end, "side": deal.side, "volume": deal.volume,
+        "volume_unit": deal.volume_unit, "total_mwh": deal.total_mwh, "price": deal.price,
+        "price_unit": deal.price_unit, "price_currency": deal.price_currency,
+        "booked_at_utc": booked_at,
+    }  # fmt: skip
+    record["content_digest"] = _digest(record)
+    return _Row(0, f"{context.system_key}:{booking_id}"[:96], record)
+
+
+_RISK_ENDED = ("closed", "ended", "void")
+_MANDATE_INSTRUMENTS = ("physical", "future", "forward", "swap", "option")
+_TRUE = ("true", "1", "yes", "y", "x")
+_FALSE = ("false", "0", "no", "n")
+
+
+def _list(text: str) -> list[str]:
+    return [item.strip() for item in re.split(r"[;|]", text) if item.strip()]
+
+
+def _flag(text: str, name: str) -> bool:
+    folded = text.strip().lower()
+    if folded in _TRUE:
+        return True
+    if folded in _FALSE:
+        return False
+    raise RowError("flag_invalid", f"{name} {text!r} is not true or false")
+
+
+def _optional(cells: dict[str, str], name: str, read: Callable[[str], Any],
+              blank: Any = None) -> tuple[bool, Any]:
+    """Whether the file carries the column, and its value: a blank cell gives ``blank``."""
+
+    if name not in cells:
+        return False, None
+    text = cells[name]
+    return True, (read(text) if text else blank)
+
+
+def _percent(text: str, name: str) -> float:
+    value = _number(text, name)
+    if not 0.0 <= value <= 200.0:
+        raise RowError("number_invalid", f"{name} must be between 0 and 200")
+    return value
+
+
+def _parse_credit_line(context: _Context, header, raw, cells) -> _Row:
+    from decimal import Decimal, InvalidOperation
+
+    key = cells["counterparty_id"]
+    if not key or len(key) > 64:
+        raise RowError("value_required", "counterparty_id is required (at most 64 characters)")
+    if (cells.get("status") or "").strip().lower() in _RISK_ENDED:
+        return _Row(0, key, {}, action="remove")
+    if not cells["name"]:
+        raise RowError("value_required", "name is required")
+    limit = _number(cells["limit_amount"], "limit_amount")
+    if limit < 0:
+        raise RowError("number_invalid", "limit_amount must be zero or more")
+    values: dict[str, Any] = {
+        "name": cells["name"][:160],
+        "limit_amount": limit,
+        "currency": _currency(cells["currency"].upper()),
+    }
+
+    def amount(text: str, name: str) -> float:
+        number = _number(text, name)
+        if number < 0:
+            raise RowError("number_invalid", f"{name} must be zero or more")
+        return number
+
+    def exact(text: str) -> Decimal:
+        try:
+            number = Decimal(text.replace(",", "").strip())
+        except InvalidOperation:
+            raise RowError("number_invalid", f"guarantee_amount {text!r} is not a number") from None
+        if not number.is_finite() or number < 0:
+            raise RowError("number_invalid", "guarantee_amount must be zero or more")
+        return number
+
+    def days(text: str) -> int:
+        number = _number(text, "receivable_days")
+        if number < 0 or number > 120 or number != int(number):
+            raise RowError("number_invalid", "receivable_days must be a whole number, 0 to 120")
+        return int(number)
+
+    def listed(text: str, name: str, most: int) -> list[str]:
+        items = _list(text)
+        if len(items) > most:
+            raise RowError("too_many", f"{name} holds more than {most} entries")
+        return items
+
+    optional = {
+        "aliases": (lambda text: listed(text, "aliases", 20), None),
+        "legal_entity": (lambda text: text[:64], None),
+        "collateral_amount": (lambda text: amount(text, "collateral_amount"), 0.0),
+        "guarantee_amount": (exact, None),
+        "guarantee_expiry": (lambda text: _date(text, "guarantee_expiry"), None),
+        "rating": (lambda text: text[:16], None),
+        "contract_ids": (lambda text: listed(text, "contract_ids", 500), None),
+        "receivable_days": (days, 50),
+        "valid_until": (lambda text: _date(text, "valid_until"), None),
+    }
+    for name, (read, blank) in optional.items():
+        present, value = _optional(cells, name, read, blank)
+        if present:
+            values[name] = value
+    return _Row(0, key, values)
+
+
+def _parse_trader_mandate(context: _Context, header, raw, cells) -> _Row:
+    key = cells["mandate_id"]
+    if not key or len(key) > 64:
+        raise RowError("value_required", "mandate_id is required (at most 64 characters)")
+    if (cells.get("status") or "").strip().lower() in _RISK_ENDED:
+        return _Row(0, key, {}, action="remove")
+    if not cells["trader"] or len(cells["trader"]) > 128:
+        raise RowError("value_required", "trader is required (at most 128 characters)")
+    if not cells["display_name"]:
+        raise RowError("value_required", "display_name is required")
+    values: dict[str, Any] = {
+        "trader": cells["trader"],
+        "display_name": cells["display_name"][:160],
+    }
+
+    def books(text: str) -> list[str]:
+        ids = _list(text)
+        for book_id in ids:
+            _check_book(context, book_id)
+        return ids
+
+    def hubs(text: str) -> list[str]:
+        return [_hub(item) for item in _list(text)]
+
+    def instruments(text: str) -> list[str]:
+        items = [item.lower() for item in _list(text)]
+        unknown = [item for item in items if item not in _MANDATE_INSTRUMENTS]
+        if unknown:
+            raise RowError("instrument_unknown", f"instruments {', '.join(unknown)} not one of "
+                           f"{', '.join(_MANDATE_INSTRUMENTS)}")
+        return items
+
+    def volume(text: str) -> float:
+        number = _number(text, "max_net_mwh_per_month")
+        if number <= 0:
+            raise RowError("number_invalid", "max_net_mwh_per_month must be more than zero")
+        return number
+
+    def tenor(text: str) -> int:
+        number = _number(text, "max_tenor_months")
+        if number < 0 or number > 120 or number != int(number):
+            raise RowError("number_invalid", "max_tenor_months must be a whole number, 0 to 120")
+        return int(number)
+
+    optional = {
+        "book_ids": (books, None),
+        "hubs": (hubs, None),
+        "max_net_mwh_per_month": (volume, None),
+        "max_tenor_months": (tenor, None),
+        "physical_allowed": (lambda text: _flag(text, "physical_allowed"), True),
+        "financial_allowed": (lambda text: _flag(text, "financial_allowed"), True),
+        "min_hedge_ratio_pct": (lambda text: _percent(text, "min_hedge_ratio_pct"), None),
+        "max_hedge_ratio_pct": (lambda text: _percent(text, "max_hedge_ratio_pct"), None),
+        "instruments": (instruments, None),
+        "valid_until": (lambda text: _date(text, "valid_until"), None),
+    }
+    for name, (read, blank) in optional.items():
+        present, value = _optional(cells, name, read, blank)
+        if present:
+            values[name] = value
+    low, high = values.get("min_hedge_ratio_pct"), values.get("max_hedge_ratio_pct")
+    if low is not None and high is not None and low > high:
+        raise RowError("hedge_band_inverted", "min_hedge_ratio_pct is above max_hedge_ratio_pct")
+    return _Row(0, key, values)
+
+
 _ACCESS_ID = re.compile(r"^[A-Z0-9][A-Z0-9_.-]{2,63}$")
 _ACCESS_HUB = re.compile(r"^[A-Z0-9]{2,12}$")
 _ACCESS_MAX = {"party": 128, "party_name": 160, "reference": 128}
@@ -1201,6 +1536,7 @@ def _parse_market_access(context: _Context, header, raw, cells) -> _Row:
 
 _PARSERS: dict[str, Callable[..., _Row]] = {
     "etrm.deals": _parse_deal,
+    "etrm.bookings": _parse_booking,
     "etrm.physical_positions": _parse_position,
     "etrm.nominations": _parse_nomination,
     "etrm.cargo_schedule": _parse_cargo,
@@ -1209,6 +1545,8 @@ _PARSERS: dict[str, Callable[..., _Row]] = {
     "etrm.capacity_bookings": _parse_capacity_booking,
     "bank.fx_rates": _parse_bank_fx,
     "bank.interest_rates": _parse_bank_rate,
+    "etrm.credit_lines": _parse_credit_line,
+    "etrm.trader_mandates": _parse_trader_mandate,
     "etrm.market_access": _parse_market_access,
 }
 
@@ -1313,6 +1651,47 @@ def _store_deals(context: _Context, rows: list[_Row], report: ImportReport, writ
             report.updated += 1
             if write:
                 session.merge(Model(**row.values))
+
+
+def _store_bookings(context: _Context, rows: list[_Row], report: ImportReport, write: bool):
+    """Upsert each booking by key; the same content again is unchanged (only the time and file
+    it was last read from are noted). A cancelled booking keeps its row, marked cancelled. With
+    ``write`` the trades of the days concerned are matched again (booked or provisional)."""
+
+    from eurogas_nexus.db.models import EtrmBookingRecord as Model
+
+    session = context.session
+    file_name = (context.file_name or "upload.csv")[:256]
+    for row in rows:
+        report.days.append(row.values["trade_date"])
+        held = session.get(Model, row.key)
+        cancelled = row.values["status"] == "cancelled"
+        if held is None:
+            report.created += 1
+            if write:
+                session.add(Model(booking_key=row.key, **row.values, file_name=file_name,
+                                  first_read_at_utc=context.now, changed_at_utc=context.now,
+                                  last_read_at_utc=context.now))
+            continue
+        if held.content_digest == row.values["content_digest"]:
+            report.unchanged += 1
+        elif cancelled and held.status != "cancelled":
+            report.removed += 1
+        else:
+            report.updated += 1
+        if write:
+            if held.content_digest != row.values["content_digest"]:
+                report.days.append(held.trade_date)
+                for name, value in row.values.items():
+                    setattr(held, name, value)
+                held.changed_at_utc = context.now
+            held.file_name = file_name
+            held.last_read_at_utc = context.now
+    if write and report.days:
+        from eurogas_nexus.application.etrm_bookings import refresh_booking_states
+
+        session.flush()
+        refresh_booking_states(session, set(report.days), now=context.now)
 
 
 def _store_by_key(model_name: str, ignore: tuple[str, ...]):
@@ -1485,8 +1864,73 @@ def _store_bank_rates(context: _Context, rows: list[_Row], report: ImportReport,
                         setattr(held, name, value)
 
 
+#: Defaults a new credit line or mandate takes for a column the file leaves out.
+_RISK_DEFAULTS: dict[str, dict[str, Any]] = {
+    "CreditLineRecord": {"collateral_amount": 0.0, "receivable_days": 50},
+    "TraderMandateRecord": {"physical_allowed": True, "financial_allowed": True},
+}
+
+
+def _store_risk_rows(model_name: str, action: str, resource: str):
+    """Credit lines and mandates: risk keeps them in the ETRM, and this import is how they
+    change here. Each changed row is a governed write, audited with every field's value
+    before and after, and makes an opportunity evaluation due (as an edit used to)."""
+
+    def store(context: _Context, rows: list[_Row], report: ImportReport, write: bool):
+        from eurogas_nexus.application.audit_service import record_governed_audit
+        from eurogas_nexus.application.opportunities.schedule import note_input_changed
+        from eurogas_nexus.application.reference_rows import json_safe, plan_row, write_row
+        from eurogas_nexus.db import models
+
+        model = getattr(models, model_name)
+        session = context.session
+        actor = f"import:{context.system}"[:128]
+        changed = False
+        for row in rows:
+            held = session.get(model, row.key)
+            if row.action == "remove":
+                if held is None:
+                    report.unchanged += 1
+                    continue
+                report.removed += 1
+                if write:
+                    before = {
+                        column.key: json_safe(getattr(held, column.key))
+                        for column in model.__table__.columns
+                    }
+                    session.delete(held)
+                    record_governed_audit(
+                        session, event_type="risk.limits", principal=actor, action=action,
+                        resource=f"{resource}:{row.key}", outcome="removed", severity="info",
+                        detail=f"removed by the ETRM import ({report.file_sha256[:12]})",
+                        before_summary=before, after_summary=None, now_utc=context.now,
+                    )
+                    changed = True
+                continue
+            defaults = {**_RISK_DEFAULTS.get(model_name, {}), **row.values}
+            planned = plan_row(session, model, row.key, row.values, defaults)
+            if not planned.created and not planned.changes:
+                report.unchanged += 1
+                continue
+            if planned.created:
+                report.created += 1
+            else:
+                report.updated += 1
+            if write:
+                write_row(
+                    session, record_type=model, key=row.key, values=row.values,
+                    defaults=defaults, action=action, resource=f"{resource}:{row.key}",
+                    actor=actor, event_type="risk.limits", now_utc=context.now,
+                )
+        if changed:
+            note_input_changed(session, "limits", reason=action)
+
+    return store
+
+
 _STORES: dict[str, Callable[..., None]] = {
     "etrm.deals": _store_deals,
+    "etrm.bookings": _store_bookings,
     "etrm.physical_positions": _store_by_key(
         "GasDayScheduleLineRecord", ("source_reference", "updated_at_utc")
     ),
@@ -1497,6 +1941,10 @@ _STORES: dict[str, Callable[..., None]] = {
     "etrm.capacity_bookings": _store_capacity_bookings,
     "bank.fx_rates": _store_by_key("FxObservationRecord", ("source_reference",)),
     "bank.interest_rates": _store_bank_rates,
+    "etrm.credit_lines": _store_risk_rows("CreditLineRecord", "risk.credit_line.import",
+                                          "credit_line"),
+    "etrm.trader_mandates": _store_risk_rows("TraderMandateRecord", "risk.mandate.import",
+                                             "trader_mandate"),
     "etrm.market_access": _store_references,
 }
 
@@ -1541,6 +1989,7 @@ def run_import(
         source_reference=f"import:{contract.contract_id}:{system_key.lower()}:{file_name}"[:256],
         now=moment,
         session=session,
+        file_name=str(file_name),
     )
     rows = _parse(context, text, report)
     if report.rows == 0:

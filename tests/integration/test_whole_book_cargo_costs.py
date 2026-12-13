@@ -173,7 +173,8 @@ def test_the_contracts_own_daily_line_is_not_counted_beside_the_cargo(engine) ->
     assert sum(item.maximum_mwh for item in composed.book.inflows) == pytest.approx(
         sum(item.maximum_mwh for item in before.book.inflows)
     )
-    assert _said(composed.assumptions, NAME, "its gas is its cargo's send-out")
+    # Gas days shows this cargo and the contract that names it once (the cargo's send-out), so
+    # the contract's own line does not reach the plan here and the plan says nothing of it.
 
 
 def test_an_fob_cargo_pays_on_what_was_loaded_and_the_voyage_is_named(engine) -> None:

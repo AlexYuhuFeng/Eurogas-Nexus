@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { applyPnlColorConvention, isPnlColorConvention, PNL_COLOR_CONVENTIONS, pnlClass } from "../src/app/model/pnlColor.ts";
+import {
+  applyPnlColorConvention,
+  isPnlColorConvention,
+  PNL_COLOR_CONVENTIONS,
+  pnlClass,
+  readPnlColorConvention,
+} from "../src/app/model/pnlColor.ts";
 
 test("sign decides the class; zero and unknown stay neutral", () => {
   assert.equal(pnlClass(12.5), "pnl-profit");
@@ -26,4 +32,13 @@ test("the colour-vision friendly scheme is a convention of its own", () => {
   assert.deepEqual(PNL_COLOR_CONVENTIONS, ["green_up", "red_up", "blue_orange"]);
   assert.equal(isPnlColorConvention("blue_orange"), true);
   assert.equal(isPnlColorConvention("purple"), false);
+});
+
+test("the convention reads back from the root, green-up when unset or unknown", () => {
+  const root = { dataset: {} as DOMStringMap };
+  assert.equal(readPnlColorConvention(root), "green_up");
+  applyPnlColorConvention("blue_orange", root);
+  assert.equal(readPnlColorConvention(root), "blue_orange");
+  root.dataset.pnl = "purple";
+  assert.equal(readPnlColorConvention(root), "green_up");
 });

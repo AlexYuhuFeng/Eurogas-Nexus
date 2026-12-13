@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator, Sequence
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -40,7 +41,7 @@ from eurogas_nexus_sdk._transport import (
 )
 from eurogas_nexus_sdk.health_client import HealthPayload
 from eurogas_nexus_sdk.lng import LngMilpResultDTO
-from eurogas_nexus_sdk.optimization import StorageExtrinsicResultDTO
+from eurogas_nexus_sdk.optimization import StorageExtrinsicResultDTO, StorageExtrinsicRunDTO
 
 
 def _clean_params(params: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -140,6 +141,37 @@ class _PortfolioNamespace(_SyncNamespace):
         return SdkResult(data=dict(data), meta=meta)
 
 
+def _storage_extrinsic_payload(
+    facility: dict[str, Any],
+    periods: list[dict[str, Any]],
+    curve_params: dict[str, Any] | None,
+    lsmc_paths: int,
+    rolling_intrinsic_paths: int,
+    inventory_grid_points: int,
+    seed: int,
+    currency: str | None = None,
+) -> dict[str, Any]:
+    """The storage extrinsic request, the same for the live call and the background run.
+
+    ``currency`` (ISO 4217, the prices' currency) is sent only when given.
+    """
+
+    payload: dict[str, Any] = {
+        "facility": facility,
+        "periods": periods,
+        "lsmc_paths": lsmc_paths,
+        "rolling_intrinsic_paths": rolling_intrinsic_paths,
+        "inventory_grid_points": inventory_grid_points,
+        "seed": seed,
+        "decision_context": "SANDBOX_SCENARIO",
+    }
+    if curve_params is not None:
+        payload["curve_params"] = curve_params
+    if currency is not None:
+        payload["currency"] = currency
+    return payload
+
+
 class _OptimizationNamespace(_SyncNamespace):
     def storage_dispatch(
         self,
@@ -148,6 +180,7 @@ class _OptimizationNamespace(_SyncNamespace):
         periods: list[dict[str, Any]],
         inventory_step_mwh: float | None = None,
         timeout: float = 30.0,
+        currency: str | None = None,
     ) -> SdkResult[dict[str, Any]]:
         payload: dict[str, Any] = {
             "facility": facility,
@@ -156,6 +189,8 @@ class _OptimizationNamespace(_SyncNamespace):
         }
         if inventory_step_mwh is not None:
             payload["inventory_step_mwh"] = inventory_step_mwh
+        if currency is not None:
+            payload["currency"] = currency
         data, meta = self._client.post_envelope(
             "optimization/storage-dispatch", payload, timeout=timeout
         )
@@ -172,22 +207,48 @@ class _OptimizationNamespace(_SyncNamespace):
         inventory_grid_points: int = 15,
         seed: int = 42,
         timeout: float = 30.0,
+        currency: str | None = None,
     ) -> SdkResult[StorageExtrinsicResultDTO]:
-        payload: dict[str, Any] = {
-            "facility": facility,
-            "periods": periods,
-            "lsmc_paths": lsmc_paths,
-            "rolling_intrinsic_paths": rolling_intrinsic_paths,
-            "inventory_grid_points": inventory_grid_points,
-            "seed": seed,
-            "decision_context": "SANDBOX_SCENARIO",
-        }
-        if curve_params is not None:
-            payload["curve_params"] = curve_params
+        payload = _storage_extrinsic_payload(
+            facility, periods, curve_params, lsmc_paths, rolling_intrinsic_paths,
+            inventory_grid_points, seed, currency,
+        )
         data, meta = self._client.post_envelope(
             "optimization/storage-extrinsic", payload, timeout=timeout
         )
         return SdkResult(data=StorageExtrinsicResultDTO.model_validate(data), meta=meta)
+
+    def submit_storage_extrinsic_run(
+        self,
+        *,
+        facility: dict[str, Any],
+        periods: list[dict[str, Any]],
+        idempotency_key: str,
+        curve_params: dict[str, Any] | None = None,
+        lsmc_paths: int = 512,
+        rolling_intrinsic_paths: int = 64,
+        inventory_grid_points: int = 15,
+        seed: int = 42,
+        deadline_seconds: int = 60,
+        timeout: float = 30.0,
+        currency: str | None = None,
+    ) -> SdkResult[StorageExtrinsicRunDTO]:
+        payload = _storage_extrinsic_payload(
+            facility, periods, curve_params, lsmc_paths, rolling_intrinsic_paths,
+            inventory_grid_points, seed, currency,
+        )
+        payload["idempotency_key"] = idempotency_key
+        payload["deadline_seconds"] = deadline_seconds
+        data, meta = self._client.post_envelope(
+            "optimization/storage-extrinsic/runs", payload, timeout=timeout
+        )
+        return SdkResult(data=StorageExtrinsicRunDTO.model_validate(data), meta=meta)
+
+    def get_storage_extrinsic_run(self, run_id: str) -> SdkResult[StorageExtrinsicRunDTO]:
+        data, meta = self._client.get_envelope(
+            f"optimization/storage-extrinsic/runs/{quote(run_id, safe='')}"
+        )
+        return SdkResult(data=StorageExtrinsicRunDTO.model_validate(data), meta=meta)
 
 
 class _LngNamespace(_SyncNamespace):
@@ -689,22 +750,48 @@ class _AsyncOptimizationNamespace(_AsyncNamespace):
         inventory_grid_points: int = 15,
         seed: int = 42,
         timeout: float = 30.0,
+        currency: str | None = None,
     ) -> SdkResult[StorageExtrinsicResultDTO]:
-        payload: dict[str, Any] = {
-            "facility": facility,
-            "periods": periods,
-            "lsmc_paths": lsmc_paths,
-            "rolling_intrinsic_paths": rolling_intrinsic_paths,
-            "inventory_grid_points": inventory_grid_points,
-            "seed": seed,
-            "decision_context": "SANDBOX_SCENARIO",
-        }
-        if curve_params is not None:
-            payload["curve_params"] = curve_params
+        payload = _storage_extrinsic_payload(
+            facility, periods, curve_params, lsmc_paths, rolling_intrinsic_paths,
+            inventory_grid_points, seed, currency,
+        )
         data, meta = await self._client.post_envelope(
             "optimization/storage-extrinsic", payload, timeout=timeout
         )
         return SdkResult(data=StorageExtrinsicResultDTO.model_validate(data), meta=meta)
+
+    async def submit_storage_extrinsic_run(
+        self,
+        *,
+        facility: dict[str, Any],
+        periods: list[dict[str, Any]],
+        idempotency_key: str,
+        curve_params: dict[str, Any] | None = None,
+        lsmc_paths: int = 512,
+        rolling_intrinsic_paths: int = 64,
+        inventory_grid_points: int = 15,
+        seed: int = 42,
+        deadline_seconds: int = 60,
+        timeout: float = 30.0,
+        currency: str | None = None,
+    ) -> SdkResult[StorageExtrinsicRunDTO]:
+        payload = _storage_extrinsic_payload(
+            facility, periods, curve_params, lsmc_paths, rolling_intrinsic_paths,
+            inventory_grid_points, seed, currency,
+        )
+        payload["idempotency_key"] = idempotency_key
+        payload["deadline_seconds"] = deadline_seconds
+        data, meta = await self._client.post_envelope(
+            "optimization/storage-extrinsic/runs", payload, timeout=timeout
+        )
+        return SdkResult(data=StorageExtrinsicRunDTO.model_validate(data), meta=meta)
+
+    async def get_storage_extrinsic_run(self, run_id: str) -> SdkResult[StorageExtrinsicRunDTO]:
+        data, meta = await self._client.get_envelope(
+            f"optimization/storage-extrinsic/runs/{quote(run_id, safe='')}"
+        )
+        return SdkResult(data=StorageExtrinsicRunDTO.model_validate(data), meta=meta)
 
 
 class _AsyncLngNamespace(_AsyncNamespace):

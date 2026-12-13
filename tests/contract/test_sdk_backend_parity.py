@@ -8,32 +8,45 @@ fails loudly instead of drifting silently.
 from __future__ import annotations
 
 
-def test_sdk_optimization_route_dto_matches_backend_result() -> None:
+def _served(result_type) -> set[str]:
+    """The keys an optimisation route serves: the engine result's fields and its currency label.
+
+    The engines are currency-agnostic; the route adds ``currency`` and ``currency_note``
+    (``optimization/run_currency.py``) to the engine's result, so the SDK may read both.
+    """
+
     from dataclasses import fields
+
+    from eurogas_nexus.optimization.run_currency import CurrencyLabel
+
+    return {item.name for item in fields(result_type)} | {
+        item.name for item in fields(CurrencyLabel)
+    }
+
+
+def test_sdk_optimization_route_dto_matches_backend_result() -> None:
 
     from eurogas_nexus_sdk.optimization import RouteResultDTO
 
     from eurogas_nexus.optimization.models import RouteResult
 
-    backend_keys = {item.name for item in fields(RouteResult)}
+    backend_keys = _served(RouteResult)
     sdk_fields = set(RouteResultDTO.model_fields)
     assert sdk_fields <= backend_keys, f"SDK drift: {sdk_fields - backend_keys}"
 
 
 def test_sdk_optimization_pool_dto_matches_backend_result() -> None:
-    from dataclasses import fields
 
     from eurogas_nexus_sdk.optimization import ResourcePoolResultDTO
 
     from eurogas_nexus.optimization.models import OptimizationResult
 
-    backend_keys = {item.name for item in fields(OptimizationResult)}
+    backend_keys = _served(OptimizationResult)
     sdk_fields = set(ResourcePoolResultDTO.model_fields)
     assert sdk_fields <= backend_keys, f"SDK drift: {sdk_fields - backend_keys}"
 
 
 def test_sdk_portfolio_network_dto_matches_backend_result() -> None:
-    from dataclasses import fields
 
     from eurogas_nexus_sdk.optimization import PortfolioNetworkResultDTO
 
@@ -41,7 +54,7 @@ def test_sdk_portfolio_network_dto_matches_backend_result() -> None:
         PortfolioNetworkOptimizationResult,
     )
 
-    backend_keys = {item.name for item in fields(PortfolioNetworkOptimizationResult)}
+    backend_keys = _served(PortfolioNetworkOptimizationResult)
     sdk_fields = set(PortfolioNetworkResultDTO.model_fields)
     assert sdk_fields <= backend_keys, f"SDK drift: {sdk_fields - backend_keys}"
     assert backend_keys <= sdk_fields, f"SDK missing fields: {backend_keys - sdk_fields}"
@@ -58,20 +71,19 @@ def test_sdk_storage_nomination_dtos_match_backend_results() -> None:
     from eurogas_nexus.optimization.nomination import NominationScheduleResult
     from eurogas_nexus.optimization.storage import StorageDispatchResult
 
-    storage_keys = {item.name for item in fields(StorageDispatchResult)}
+    storage_keys = _served(StorageDispatchResult)
     nomination_keys = {item.name for item in fields(NominationScheduleResult)}
     assert set(StorageDispatchResultDTO.model_fields) <= storage_keys
     assert set(NominationWindowResultDTO.model_fields) <= nomination_keys
 
 
 def test_sdk_optimization_capacity_dto_matches_backend_result() -> None:
-    from dataclasses import fields
 
     from eurogas_nexus_sdk.optimization import CapacityResultDTO
 
     from eurogas_nexus.optimization.models import CapacityBookingResult
 
-    backend_keys = {item.name for item in fields(CapacityBookingResult)}
+    backend_keys = _served(CapacityBookingResult)
     sdk_fields = set(CapacityResultDTO.model_fields)
     assert sdk_fields <= backend_keys, f"SDK drift: {sdk_fields - backend_keys}"
 
@@ -133,13 +145,12 @@ def test_sdk_credential_provider_dto_matches_provider_status_payload() -> None:
 
 
 def test_sdk_storage_extrinsic_dto_matches_backend_result() -> None:
-    from dataclasses import fields
 
     from eurogas_nexus_sdk.optimization import StorageExtrinsicResultDTO
 
     from eurogas_nexus.optimization.storage_extrinsic import StorageExtrinsicResult
 
-    backend_keys = {item.name for item in fields(StorageExtrinsicResult)}
+    backend_keys = _served(StorageExtrinsicResult)
     sdk_fields = set(StorageExtrinsicResultDTO.model_fields)
     assert sdk_fields <= backend_keys, f"SDK drift: {sdk_fields - backend_keys}"
 

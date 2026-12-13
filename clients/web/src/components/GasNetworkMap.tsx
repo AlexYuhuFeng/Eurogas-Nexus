@@ -18,8 +18,10 @@ import {
   SITUATION_COLOURS,
   type ZoomTier,
   detailLabel,
+  situationPalette,
   zoomTier,
 } from "@/app/mapSituation";
+import { usePnlColorConvention } from "@/app/model/usePnlColorConvention";
 import {
   buildVisibleMapNetworkLines,
   buildVisibleNetworkNodes,
@@ -543,6 +545,8 @@ export function GasNetworkMap({
   const selectForRef = useRef(selectFor);
   selectForRef.current = selectFor;
   const effectiveTheme = resolveEffectiveTheme(themeMode);
+  // The canvas cannot read data-pnl through CSS: outages and opportunities follow it from here.
+  const pnlConvention = usePnlColorConvention();
   // The deployment profile names the installation's default basemap; it can arrive after the
   // map first mounts, so the provider follows it. A vector basemap that cannot be reached (an
   // office proxy, an air-gapped network) falls back to the bundled outline and says so.
@@ -835,6 +839,7 @@ export function GasNetworkMap({
     intensity,
     flowDay,
     effectiveTheme,
+    pnlConvention,
     nodes,
     edges,
     situation,
@@ -907,6 +912,7 @@ export function GasNetworkMap({
     view,
     activeLayers,
     effectiveTheme,
+    pnlConvention,
     bookReachable,
     bookOpportunities,
     bookFlows,
@@ -925,6 +931,7 @@ export function GasNetworkMap({
     bookProposals,
     drawInKey,
     effectiveTheme,
+    pnlConvention,
     toMapCoordinates,
     onSelectDisruption,
     selectOpportunityRef,
@@ -941,6 +948,7 @@ export function GasNetworkMap({
     view,
     activeLayers,
     effectiveTheme,
+    pnlConvention,
     situation,
     situationRef,
     facilities,
@@ -1104,7 +1112,7 @@ export function GasNetworkMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    const palette = SITUATION_COLOURS[effectiveTheme];
+    const palette = situationPalette(effectiveTheme, pnlConvention);
     const { strong, muted } = labelColours(effectiveTheme);
     const labels = mapLabels({
       nodes: filteredNodes,
@@ -1164,7 +1172,7 @@ export function GasNetworkMap({
     // The overlays' blockers stay topmost, so names keep clear of the HTML over the map.
     if (map.getLayer("overlay-blockers")) map.moveLayer("overlay-blockers");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeLayers, effectiveTheme, extraLabels, facilities, filteredNodes, labelZoom, mapReady, marketRows, outageIds, situation, t]);
+  }, [activeLayers, effectiveTheme, extraLabels, facilities, filteredNodes, labelZoom, mapReady, marketRows, outageIds, pnlConvention, situation, t]);
 
   // Overview tier: no per-country cards over the map (they collided with labels and each
   // other); the outage list groups by zone, and a click on the map selects what is there.

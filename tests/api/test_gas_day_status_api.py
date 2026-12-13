@@ -94,7 +94,7 @@ def test_a_scheduler_records_status_and_nothing_else(tmp_path, monkeypatch):
     assert reviewer.json()["detail"]["permission"] == "gas_day.record"
     # Nothing beyond the status: no book edits, no strategies, no review decisions.
     for path, body in (
-        ("/api/portfolio/trader-mandates/M1", {"trader": "x", "display_name": "x"}),
+        ("/api/portfolio/hedge-approvals/C1", {"min_hedge_ratio_pct": 50}),
         ("/api/opportunities/settings", {"persistence": 2}),
     ):
         assert client.put(path, headers=who["scheduler"], json=body).status_code == 403, path

@@ -163,11 +163,10 @@ def net_positions(legs, today: date) -> dict[str, dict[str, float]]:
     for leg in legs:
         hub = leg.hub.upper()
         entry = out.setdefault(hub, {"today": 0.0, "front_month": 0.0})
-        if leg.first_gas_day <= today <= leg.last_gas_day:
-            entry["today"] += leg.mwh_per_day
-        first, last = max(leg.first_gas_day, front), min(leg.last_gas_day, front_last)
-        if first <= last:
-            entry["front_month"] += leg.mwh_per_day * ((last - first).days + 1) / days
+        # Today's gas day and the front month by the leg's own split (by hours for a MW
+        # trade: a clock-change day delivers 23 or 25 hours; ``PositionLeg.mwh_between``).
+        entry["today"] += leg.mwh_on(today)
+        entry["front_month"] += leg.mwh_between(front, front_last) / days
     return {
         hub: values
         for hub, values in out.items()

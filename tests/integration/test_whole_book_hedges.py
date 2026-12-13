@@ -43,6 +43,8 @@ DAYS = tuple(TODAY + timedelta(days=offset) for offset in range(14))
 #: The firm's own cargo on the simulated desk, discharging at Rotterdam.
 NORTHWIND = "demo-ops-cargo-20261117"
 TENDER = "contract:demo-tender-skarv"
+#: The beach contract of the seeded desk: bought at the NBP index too.
+BEACH = "contract:demo-beach-esker"
 
 
 def _seed_module():
@@ -301,14 +303,18 @@ def test_gas_bought_at_an_index_not_published_is_not_open_at_that_hub(engine) ->
     floats = {item["day"] for item in composed.indexed}
     assert {
         (item["side"], item["flow"], item["hub"], item["weight"]) for item in composed.indexed
-    } == {("in", TENDER, "NBP", 1.0)}
+    } == {("in", TENDER, "NBP", 1.0), ("in", BEACH, "NBP", 1.0)}
     # Every gas day after today: today's index is published.
     assert floats == {day.isoformat() for day in DAYS[1:]}
     taken = sum(
-        mwh for day in best.days if day.day > TODAY for flow, mwh in day.takes if flow == TENDER
+        mwh
+        for day in best.days
+        if day.day > TODAY
+        for flow, mwh in day.takes
+        if flow in (TENDER, BEACH)
     )
     assert taken > 0
-    # The tender's gas is sold at NBP and paid at NBP's index: the two cancel.
+    # The tender's gas and the beach gas are sold at NBP and paid at NBP's index: the two cancel.
     assert found["indexed_mwh"] == pytest.approx(-taken, abs=0.01)
     assert found["traded_mwh"] == pytest.approx(_still_traded(best, "NBP"), abs=0.01)
     assert found["exposure_mwh"] == pytest.approx(_still_traded(best, "NBP") - taken, abs=0.01)

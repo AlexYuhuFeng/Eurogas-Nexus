@@ -8,7 +8,6 @@ maintenance of the approved limits (REVIEWER, audited; nobody sets their own man
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -164,17 +163,26 @@ def _limits_report(request: Request, format: str, compute, *, report: str, title
         note = method_note("mandate_usage", inputs_as_of={"positions": today.isoformat()})
     rows = [{**row, "method": note} for row in result.rows]
     try:
-        rows = _with_limit_provenance(report, rows)
+        rows, last_import = _with_limit_provenance(report, rows)
     except _sqlalchemy_error_type() as exc:
         raise _db_unavailable(exc) from exc
     data = {"rows": rows, "as_of": today.isoformat(),
+            # Risk keeps lines and mandates in the ETRM; this is when the last import changed
+            # one here (None: none has come by import yet).
+            "last_import_at_utc": last_import,
             # Captured deals of a day not closed against the ETRM are in these figures.
             "estimate_label": getattr(result, "estimate_label", None)}
     return _env(data, request, "runtime-postgresql", warnings)
 
 
-def _with_limit_provenance(report: str, rows: list[dict]) -> list[dict]:
-    """Each line or mandate with who set it and who approved it (P-17)."""
+def _with_limit_provenance(report: str, rows: list[dict]) -> tuple[list[dict], str | None]:
+    """Each line or mandate with who set it, and when the last ETRM import changed one.
+
+    A line or mandate set by the ETRM import carries ``from_etrm: true`` in its provenance;
+    one set by hand before the import existed says so (``from_etrm: false``).
+    """
+
+    from sqlalchemy import func
 
     from eurogas_nexus.application.maker_checker import provenance_for
     from eurogas_nexus.db.models import CreditLineRecord, TraderMandateRecord
@@ -186,10 +194,17 @@ def _with_limit_provenance(report: str, rows: list[dict]) -> list[dict]:
         else (TraderMandateRecord, "mandate_id")
     )
     keys = {row.get(field) for row in rows if row.get(field)}
-    if not keys:
-        return rows
     column = getattr(record_type, field)
     with get_session_factory()() as session:
+        latest = (
+            session.query(func.max(record_type.updated_at_utc))
+            .filter(record_type.updated_by.like("import:%"))
+            .scalar()
+        )
+        if latest is not None and latest.tzinfo is None:
+            latest = latest.replace(tzinfo=UTC)
+        if not keys:
+            return rows, latest.isoformat() if latest else None
         records = session.query(record_type).filter(column.in_(keys)).all()
         provenance = provenance_for(
             session,
@@ -198,52 +213,12 @@ def _with_limit_provenance(report: str, rows: list[dict]) -> list[dict]:
                 for r in records
             ],
         )
-    return [{**row, "provenance": provenance.get(row.get(field))} for row in rows]
-
-
-class CreditLineRequest(BaseModel):
-    """An approved credit line: limit, collateral, and what faces the counterparty."""
-
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    name: str = Field(min_length=1, max_length=160)
-    aliases: list[str] = Field(default_factory=list, max_length=20)
-    legal_entity: str | None = Field(default=None, max_length=64)
-    limit_amount: float = Field(ge=0)
-    currency: str = Field(default="EUR", pattern="^[A-Z]{3}$")
-    collateral_amount: float = Field(default=0.0, ge=0)
-    #: A guarantee held for the counterparty (exact, in the line's currency) and its expiry,
-    #: shown beside the exposure in the risk pack; the exposure still nets ``collateral``.
-    guarantee_amount: Decimal | None = Field(default=None, ge=0, max_digits=28, decimal_places=10)
-    guarantee_expiry: date | None = None
-    rating: str | None = Field(default=None, max_length=16)
-    contract_ids: list[str] = Field(default_factory=list, max_length=500)
-    receivable_days: int = Field(default=50, ge=0, le=120)
-    valid_until: date | None = None
-    #: Unlinking every contract from a line that has some clears its exposure, so it is said
-    #: out loud rather than inferred from an empty list a form forgot to fill (QA-R-01).
-    unlink_contracts: bool = False
-    #: Why the change is made; shown to the person who approves it (P-17).
-    change_reason: str | None = Field(default=None, max_length=500)
-
-
-class MandateRequest(BaseModel):
-    """A trader's mandate: books, hubs, size, tenor, hedge band and instruments."""
-
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    trader: str = Field(min_length=1, max_length=128)
-    display_name: str = Field(min_length=1, max_length=160)
-    book_ids: list[str] = Field(default_factory=list, max_length=50)
-    hubs: list[str] = Field(default_factory=list, max_length=30)
-    max_net_mwh_per_month: float | None = Field(default=None, gt=0)
-    max_tenor_months: int | None = Field(default=None, ge=0, le=120)
-    physical_allowed: bool = True
-    financial_allowed: bool = True
-    valid_until: date | None = None
-    min_hedge_ratio_pct: float | None = Field(default=None, ge=0, le=200)
-    max_hedge_ratio_pct: float | None = Field(default=None, ge=0, le=200)
-    instruments: list[str] = Field(default_factory=list, max_length=6)
-    #: Why the change is made; shown to the person who approves it (P-17).
-    change_reason: str | None = Field(default=None, max_length=500)
+    for item in provenance.values():
+        item["from_etrm"] = str(item.get("set_by") or "").startswith("import:")
+    return (
+        [{**row, "provenance": provenance.get(row.get(field))} for row in rows],
+        latest.isoformat() if latest else None,
+    )
 
 
 def _require_risk_function(request: Request, what: str = "Credit lines and mandates") -> None:
@@ -356,161 +331,9 @@ def _provenance(rows: list[tuple[str, str | None, object, str | None]]) -> dict[
         return provenance_for(session, rows)
 
 
-@router.get("/api/portfolio/credit-lines/{counterparty_id}")
-def get_credit_line(counterparty_id: str, request: Request) -> dict:
-    """One stored credit line, every field, for the risk function's edit form (QA-R-01).
-
-    The exposure row carries what the desk reads (limit, collateral, utilisation); the form
-    needs the rest (aliases, linked contracts, legal entity, receivable days) so that saving
-    one changed field does not send the others empty.
-    """
-
-    require_permission(request, _Perm.RISK_LIMITS_READ)
-
-    from eurogas_nexus.db.models import CreditLineRecord
-    from eurogas_nexus.db.session import get_session_factory
-
-    _require_risk_function(request)
-    if not _db_is_configured():
-        raise HTTPException(status_code=503, detail={"code": "runtime_db_not_configured"})
-    try:
-        with get_session_factory()() as session:
-            row = session.get(CreditLineRecord, counterparty_id)
-            if row is None:
-                raise HTTPException(status_code=404, detail={"code": "credit_line_not_found"})
-            line = {
-                "counterparty_id": row.counterparty_id,
-                "name": row.name,
-                "aliases": list(row.aliases or []),
-                "legal_entity": row.legal_entity,
-                "limit_amount": float(row.limit_amount),
-                "currency": row.currency,
-                "collateral_amount": float(row.collateral_amount or 0.0),
-                "guarantee_amount": None if row.guarantee_amount is None
-                else format(row.guarantee_amount.normalize(), "f"),
-                "guarantee_expiry": row.guarantee_expiry.isoformat()
-                if row.guarantee_expiry else None,
-                "rating": row.rating,
-                "contract_ids": list(row.contract_ids or []),
-                "receivable_days": int(row.receivable_days or 0),
-                "valid_until": row.valid_until.isoformat() if row.valid_until else None,
-                "updated_by": row.updated_by,
-                "updated_at_utc": row.updated_at_utc.isoformat() if row.updated_at_utc else None,
-            }
-            source = (row.counterparty_id, row.updated_by, row.updated_at_utc, row.change_id)
-        line["provenance"] = _provenance([source])[counterparty_id]
-    except _sqlalchemy_error_type() as exc:
-        raise _db_unavailable(exc) from exc
-    return _env(line, request, "runtime-postgresql", [])
-
-
-@router.put("/api/portfolio/credit-lines/{counterparty_id}")
-def put_credit_line(
-    counterparty_id: str, body: CreditLineRequest, request: Request, response: Response
-) -> dict:
-    """Record or change a counterparty's approved credit line (risk, audited).
-
-    With four eyes in force (P-17, the default) the change is proposed and answers 202; it
-    takes effect when a different person in the risk function approves it.
-    """
-
-    from eurogas_nexus.db.models import CreditLineRecord
-
-    if not counterparty_id or len(counterparty_id) > 64:
-        raise HTTPException(status_code=422, detail={"code": "counterparty_id_invalid"})
-    values = body.model_dump(exclude_unset=True)
-    reason = values.pop("change_reason", None) or ""
-    unlink = bool(values.pop("unlink_contracts", False))
-    if "contract_ids" in values and not values["contract_ids"] and not unlink:
-        _require_risk_function(request)
-        if _db_is_configured():
-            from eurogas_nexus.db.session import get_session_factory
-
-            try:
-                with get_session_factory()() as session:
-                    stored = session.get(CreditLineRecord, counterparty_id)
-                    linked = list(stored.contract_ids or []) if stored is not None else []
-            except _sqlalchemy_error_type() as exc:
-                raise _db_unavailable(exc) from exc
-            if linked:
-                raise HTTPException(
-                    status_code=409,
-                    detail={
-                        "code": "unlink_not_confirmed",
-                        "message": "This would unlink every contract from the line and clear "
-                        "its exposure. Send unlink_contracts: true to do that.",
-                        "linked": len(linked),
-                    },
-                )
-    defaults = body.model_dump()
-    defaults.pop("unlink_contracts", None)
-    defaults.pop("change_reason", None)
-    # Fields left out keep their stored value: leaving ``contract_ids`` out must not unlink the
-    # contracts and clear a breach (persona review P-01). Unlinking every contract from a line
-    # that has some needs ``unlink_contracts: true`` (QA-R-01).
-    result = _write(
-        request,
-        response,
-        record_type=CreditLineRecord,
-        key=counterparty_id,
-        values=values,
-        defaults=defaults,
-        action="risk.credit_line.update",
-        resource=f"credit_line:{counterparty_id}",
-        reason=reason,
-        subject=values.get("name") or counterparty_id,
-    )
-    return _env(result, request, "runtime-postgresql", [])
-
-
-@router.put("/api/portfolio/trader-mandates/{mandate_id}")
-def put_trader_mandate(
-    mandate_id: str, body: MandateRequest, request: Request, response: Response
-) -> dict:
-    """Record or change a trader's mandate (risk, audited; never one's own).
-
-    With four eyes in force (P-17) the change is proposed and answers 202.
-    """
-
-    from eurogas_nexus.db.models import TraderMandateRecord
-
-    if not mandate_id or len(mandate_id) > 64:
-        raise HTTPException(status_code=422, detail={"code": "mandate_id_invalid"})
-    from eurogas_nexus.security.segregation import names_of
-
-    if body.trader.strip().casefold() in names_of(getattr(request.state, "identity", None)):
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "code": "own_mandate",
-                "message": "A trader's mandate is set by someone else (four eyes).",
-            },
-        )
-    values = body.model_dump()
-    reason = values.pop("change_reason", None) or ""
-    values["hubs"] = [hub.upper() for hub in values["hubs"]]
-    allowed = {"physical", "future", "forward", "swap", "option"}
-    values["instruments"] = [item.casefold() for item in values["instruments"]]
-    unknown = [item for item in values["instruments"] if item not in allowed]
-    if unknown:
-        raise HTTPException(
-            status_code=422, detail={"code": "unknown_instrument", "values": unknown}
-        )
-    low, high = values["min_hedge_ratio_pct"], values["max_hedge_ratio_pct"]
-    if low is not None and high is not None and low > high:
-        raise HTTPException(status_code=422, detail={"code": "hedge_band_inverted"})
-    result = _write(
-        request,
-        response,
-        record_type=TraderMandateRecord,
-        key=mandate_id,
-        values=values,
-        action="risk.mandate.update",
-        resource=f"trader_mandate:{mandate_id}",
-        reason=reason,
-        subject=values["display_name"],
-    )
-    return _env(result, request, "runtime-postgresql", [])
+# Credit lines and trader mandates are not edited here: risk keeps them in the ETRM and they
+# arrive by the etrm.credit_lines.v1 and etrm.trader_mandates.v1 imports
+# (owner decision, 4 Dec 2026).
 
 
 # -------------------------------------------------------------------- deal hedge approvals
@@ -568,7 +391,8 @@ def get_hedge_approvals(request: Request) -> dict:
 
     def volume(leg) -> VolumeLeg:
         return VolumeLeg(leg.reference, leg.first_gas_day, leg.last_gas_day, leg.mwh_per_day,
-                         floating=getattr(leg, "index_hub", None) is not None)
+                         floating=getattr(leg, "index_hub", None) is not None,
+                         delivery=getattr(leg, "delivery", None))
 
     rows = []
     for record in records:

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<?xml-stylesheet type="text/xsl" href="/rss/rss.xsl"?>
+<!--
+  NEWS-1 test fixture: constructed in the published RSS 2.0 format of EIA's "What's New" feed
+  https://www.eia.gov/about/new/WNtest3.php as it was read in a browser on 2026-12-10
+  (ISO-8859-1, a stylesheet instruction, no guid, one link for every release of a report, the
+  day repeated at the start of an HTML description). NOT recorded: titles, texts and times are
+  invented for the test; reuse terms of the real feed: see
+  docs/integration/NEWS_SOURCE_REGISTRY.md.
+-->
+<rss version="2.0">
+  <channel>
+    <title>EIA: What's New (fixture)</title>
+    <link>https://www.eia.gov/about/new/</link>
+    <description>New releases</description>
+    <language>en-us</language>
+    <item>
+      <title>Weekly Natural Gas Storage Report</title>
+      <link>http://www.eia.gov/naturalgas/storage/</link>
+      <pubDate>Thu, 10 Dec 2026 00:00:00 EST</pubDate>
+      <description>&lt;p&gt;(Thu, 10 Dec 2026) Working gas in storage fell by 72 Bcf in the week.&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>Weekly Natural Gas Storage Report</title>
+      <link>http://www.eia.gov/naturalgas/storage/</link>
+      <pubDate>Thu, 03 Dec 2026 00:00:00 EST</pubDate>
+      <description>&lt;p&gt;(Thu, 03 Dec 2026) Working gas in storage fell by 55 Bcf in the week.&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>Short-Term Energy Outlook</title>
+      <link>http://www.eia.gov/outlooks/steo/</link>
+      <pubDate>Tue, 08 Dec 2026 00:00:00 EST</pubDate>
+      <description>&lt;p&gt;(Tue, 08 Dec 2026) We expect U.S. LNG exports to Europe to rise through the winter.&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>Weekly Coal Production</title>
+      <link>http://www.eia.gov/coal/production/weekly/</link>
+      <pubDate>Thu, 10 Dec 2026 00:00:00 EST</pubDate>
+      <description>&lt;p&gt;(Thu, 10 Dec 2026) Estimated coal production by state.&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>Natural Gas Weekly Update</title>
+      <link>http://www.eia.gov/naturalgas/weekly/</link>
+      <description>&lt;p&gt;An entry with no date cannot be told from the next release.&lt;/p&gt;</description>
+    </item>
+  </channel>
+</rss>

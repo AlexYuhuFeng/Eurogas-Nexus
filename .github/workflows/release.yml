@@ -1067,8 +1067,6 @@ jobs:
             echo "Tag $TAG does not exist yet; creating it with the release."
           fi
           gh release create "$TAG" \
-            release-assets/*.exe \
-            release-assets/*.deb \
             release-assets/*.zip \
             release-assets/*.tar.gz \
             release-assets/release-manifest.json \
@@ -1149,8 +1147,6 @@ jobs:
             exit 1
           fi
           gh release create "$TAG" \
-            release-assets/*.exe \
-            release-assets/*.deb \
             release-assets/*.zip \
             release-assets/*.tar.gz \
             release-assets/release-manifest.json \

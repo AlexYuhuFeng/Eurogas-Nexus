@@ -133,10 +133,15 @@ test("every refusal the change endpoints answer has its own sentence in both lan
 });
 
 test("the screens that make a governed change show the proposed state and the figure's provenance", () => {
+  // Credit lines and mandates are not edited here: risk keeps them in the ETRM and they come
+  // by import (owner decision, 4 Dec 2026). The page reads them, with who set each and when
+  // the last import came.
   const limits = read("components/RiskLimitsPanel.tsx");
-  assert.match(limits, /changes\.proposed/);
-  assert.match(limits, /change_reason/);
+  assert.doesNotMatch(limits, /saveCreditLine|saveTraderMandate|change_reason|changes\.proposed/);
   assert.match(limits, /<FigureProvenance/);
+  assert.match(limits, /limits\.from_etrm/);
+  assert.match(limits, /last_import_at_utc/);
+  assert.match(read("components/FigureProvenance.tsx"), /changes\.provenance\.etrm/);
   const hedge = read("components/DealHedgeApprovalsPanel.tsx");
   assert.match(hedge, /changes\.awaiting/);
   assert.match(hedge, /<FigureProvenance/);

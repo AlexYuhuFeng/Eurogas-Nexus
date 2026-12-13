@@ -31,7 +31,9 @@ test("every commercial task has a purpose line in both languages, at most 110 ch
       assert.ok(line.length <= 110, `${name}: purpose.${task} is ${line.length} characters`);
     }
   }
-  assert.equal(en["purpose.desk.today"], "What changed since yesterday and what it means for your book.");
+  // Gas days replaced Today: no purpose line for the retired page is left behind.
+  assert.ok(tasks.includes("operations.gasday") && !tasks.includes("operations.today"), tasks.join(","));
+  assert.equal(en["purpose.desk.today"], undefined);
 });
 
 test("the purpose line is drawn by the one header every task uses", () => {
@@ -92,12 +94,13 @@ test("first-use hints: at most three a page, once per person, replayable, off fo
       assert.ok(en[hint.textKey].length <= 110, hint.textKey);
     }
   }
-  const today = FIRST_USE_HINTS["desk.today"];
-  assert.deepEqual(hintsToShow(today, parseSeen("")).map((hint) => hint.id), today.map((hint) => hint.id));
-  assert.deepEqual(hintsToShow(today, parseSeen("desk.today.name")).map((hint) => hint.id), ["desk.today.feeds", "desk.today.brief"]);
-  assert.deepEqual(hintsToShow(today, parseSeen(""), { off: true }), []);
-  const seen = parseSeen("desk.today.name,deals.contracts.import");
-  assert.equal(serialiseSeen(replayPage(seen, "desk.today")), "deals.contracts.import");
+  const contracts = FIRST_USE_HINTS["deals.contracts"];
+  assert.deepEqual(hintsToShow(contracts, parseSeen("")).map((hint) => hint.id), contracts.map((hint) => hint.id));
+  assert.deepEqual(hintsToShow(contracts, parseSeen("deals.contracts.find")).map((hint) => hint.id), ["deals.contracts.new", "deals.contracts.import"]);
+  assert.deepEqual(hintsToShow(contracts, parseSeen(""), { off: true }), []);
+  const seen = parseSeen("deals.contracts.find,desk.today.name");
+  // A retired page's seen hint (Today) is kept until its own page is replayed or forgotten.
+  assert.equal(serialiseSeen(replayPage(seen, "deals.contracts")), "desk.today.name");
   assert.equal(serialiseSeen(["b", "a", "b"]), "a,b");
 });
 

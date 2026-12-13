@@ -26,8 +26,10 @@ const CHOICES: Record<ChoiceKey, { value: string; labelKey?: string; label?: str
     { value: "light", labelKey: "theme.light" },
     { value: "dark", labelKey: "theme.dark" },
   ],
+  // Not offered in the panel (the market always opens on Board); the server's vocabulary still
+  // carries the retired `overview`, which the client reads as Board (viewPreference.ts).
   market_view: [
-    { value: "overview", labelKey: "nav.mode.desk.today" },
+    { value: "board", labelKey: "nav.area.opportunities" },
     { value: "curves", labelKey: "market.view.numeric" },
     { value: "network", labelKey: "market.view.map" },
   ],
@@ -113,7 +115,8 @@ export function resetKeys(group: PreferenceGroup): PreferenceKey[] {
 const BUILT_IN: Record<ChoiceKey, string> = {
   language: "en",
   theme: "system",
-  market_view: "overview",
+  // The server's built-in default is still the retired "overview", read as Board.
+  market_view: "board",
   market_board_layout: "board",
   pnl_colors: "green_up",
   density: "compact",

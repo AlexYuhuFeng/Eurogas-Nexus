@@ -192,15 +192,19 @@ export function DecisionWorkspace({ controller }: { controller: AppController })
         )}
         {task !== "opportunities" && (
           <>
-        {/* The desk's clock sits above the tabs' panels: it is the workspace's, and burying it in
-            one task would hide the deadline from a trader standing in another. It navigates - it
-            computes nothing and records nothing - so it takes no primary action slot. */}
-        <DayBoardPanel
-          t={t}
-          model={dayBoard}
-          onOpenTask={openTask}
-          onOpenAlerts={() => navigation.openWorkspace("market")}
-        />
+        {/* The desk's clock sits above the nomination and dispatch panels, where its deadlines are
+            the work. The decision cases leave it out (owner principle: no duplicate information): a
+            reviewer reading a frozen case has no cut-off to meet, and the board there only repeated
+            the gas day. It navigates - it computes nothing and records nothing - so it takes no
+            primary action slot. */}
+        {task !== "review" && (
+          <DayBoardPanel
+            t={t}
+            model={dayBoard}
+            onOpenTask={openTask}
+            onOpenAlerts={() => navigation.openWorkspace("market")}
+          />
+        )}
         {task === "review" ? (
           <ReviewContextStrip
             projection={api.reviewContext}

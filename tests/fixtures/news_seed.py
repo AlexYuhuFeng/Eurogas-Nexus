@@ -119,3 +119,30 @@ class FakeFetcher:
 
 def govuk_feed() -> bytes:
     return (FIXTURES / "govuk_desnz.atom").read_bytes()
+
+
+#: Each polled feed's address and its constructed fixture (``tests/fixtures/news``).
+FEED_FIXTURES = {
+    GOVUK_FEED: "govuk_desnz.atom",
+    "https://www.consilium.europa.eu/en/rss/pressreleases.ashx": "eu_council_press.rss",
+    "https://www.eia.gov/about/new/WNtest3.php": "eia_whats_new.rss",
+    "https://www.acer.europa.eu/rss.xml": "acer_news.rss",
+}
+
+
+class FeedsFetcher:
+    """Serves each registered feed its own fixture and no ``robots.txt``; records requests.
+
+    An address with no fixture answers 404, so a test sees a source it did not expect.
+    """
+
+    def __init__(self, bodies: dict[str, bytes] | None = None) -> None:
+        self.bodies = bodies if bodies is not None else {
+            url: (FIXTURES / name).read_bytes() for url, name in FEED_FIXTURES.items()}
+        self.calls: list[str] = []
+
+    def __call__(self, url: str, headers: dict[str, str]) -> FetchResult:
+        self.calls.append(url)
+        if url in self.bodies:
+            return FetchResult(200, self.bodies[url], {})
+        return FetchResult(404, b"", {})
