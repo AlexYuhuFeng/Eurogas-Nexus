@@ -172,7 +172,22 @@ const TOPIC_TARGET: Record<string, AnswerTarget> = {
   supply: { kind: "task", mode: "operations", task: "gasday" },
   alerts: { kind: "task", mode: "operations", task: "gasday" },
   book: { kind: "task", mode: "book", task: "position" },
+  cargo: { kind: "task", mode: "operations", task: "cargoes" },
+  today: { kind: "task", mode: "operations", task: "gasday" },
 };
+
+/** The check and its offending token from the server's `ASK_MODEL_TEXT_REFUSED:<check>:<token>` warning. */
+export function refusalOf(warnings: readonly string[]): { check: string; detail: string } | null {
+  const warning = warnings.find((item) => item.startsWith("ASK_MODEL_TEXT_REFUSED:"));
+  if (!warning) return null;
+  const [, check = "", ...rest] = warning.split(":");
+  return { check, detail: rest.join(":") };
+}
+
+const REFUSAL_CHECKS = new Set([
+  "empty", "language", "length", "sentences", "number", "advice", "simulated_as_market", "hub", "unit",
+  "number_unit", "direction", "superlative", "source", "name",
+]);
 
 function shortAsOf(value: string | null): string {
   if (!value) return "";
@@ -246,6 +261,10 @@ export function AskPanel({ state, onCancel, onRetry, onOpen, onOpenReport }: Ask
     const rows = [...(panelRef.current?.querySelectorAll<HTMLElement>("[data-ask-source]") ?? [])];
     rows.find((row) => row.dataset.askSource === citedFrom)?.scrollIntoView?.({ block: "nearest" });
   }, [citedFrom, factsOpen]);
+  const refusal = result?.ai === "refused" ? refusalOf(result.warnings ?? []) : null;
+  const refusalReason = refusal
+    ? t(`answer.ask.refused.${REFUSAL_CHECKS.has(refusal.check) ? refusal.check : "other"}`, { detail: refusal.detail })
+    : null;
   const aiState = result && !result.answer ? (result.ai === "used" ? "failed" : result.ai) : null;
   return (
     <section ref={panelRef} className="answer-ask-panel" aria-labelledby="answer-ask-title" aria-busy={state.status === "running"}>
@@ -287,7 +306,12 @@ export function AskPanel({ state, onCancel, onRetry, onOpen, onOpenReport }: Ask
             />
           ) : (
             <p className="answer-ask-note" data-ai-state={aiState ?? undefined} role={aiState === "off" ? undefined : "status"}>
-              {aiState && <span className="answer-ask-state">{t(`answer.ask.state.${aiState}`)}</span>}
+              {aiState && (
+                <span className="answer-ask-state">
+                  {aiState === "refused" && refusalReason ? t("answer.ask.state.withheld", { reason: refusalReason }) : t(`answer.ask.state.${aiState}`)}
+                </span>
+              )}
+              {result.headline && <strong className="answer-ask-headline" data-answer-headline="true">{result.headline} </strong>}
               {result.ai === "off" ? t("answer.ask.ai_off") : result.ai === "refused" ? t("answer.ask.ai_refused") : result.lines.length ? t("answer.ask.ai_failed") : t("answer.ask.no_facts")}
             </p>
           )}

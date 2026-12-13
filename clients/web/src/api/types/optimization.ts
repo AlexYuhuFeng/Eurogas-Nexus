@@ -74,6 +74,9 @@ export interface AskAnswerDTO {
   simulated: boolean;
   as_of: string;
   warnings: string[];
+  /** A cargo or "what do I do today" question: the rule-based answer built on the server from
+   * the fact lines; shown when the AI text is off, refused or missing. */
+  headline?: string | null;
 }
 
 export interface StorageTrajectoryDTO {

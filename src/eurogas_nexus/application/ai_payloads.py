@@ -159,6 +159,8 @@ def ask_payload(question: str, lines: list[Any], *, simulated: bool) -> dict[str
 
     from eurogas_nexus.application.ai_style import source_aliases
 
+    # A line the desk shows but does not send (a stored suggestion or plan step) stays here.
+    lines = [line for line in lines if getattr(line, "for_model", True)]
     sources = sorted({line.source for line in lines})
     alias = {source: key for key, source in source_aliases(sources).items()}
     facts: dict[str, list[str]] = {}
@@ -189,9 +191,13 @@ def ask_messages(
             "role": "system",
             "content": (
                 f"{ANSWER_RULES} Answer the trader's question from the supplied facts only, "
-                "in two to five short sentences, with each figure's date as the fact gives "
-                "it. Plain text, no source tags, and do not refer to 'the facts' or 'the "
-                f"data'.{simulated_instruction} {language_instruction}"
+                "in at most five short sentences, with each figure's date as the fact gives "
+                "it. Say what happens or is due, never what to do: do not use the verbs buy, "
+                "sell, hedge, nominate, trade or recommend. If the facts do not cover part of "
+                "the question, say so in one short sentence and do not name any vessel, "
+                "terminal, hub or step they do not list. Plain text, no source tags, and do not "
+                f"refer to 'the facts' or 'the data'.{simulated_instruction} "
+                f"{language_instruction}"
             ),
         },
         {

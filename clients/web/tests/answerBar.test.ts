@@ -392,6 +392,22 @@ test("the answer row: an option with the value in tabular figures and the simula
     onCancel: () => {}, onRetry: () => {}, onOpen: () => {}, onOpenReport: () => {},
   }));
   assert.match(model, /answer\.ask\.ai_summary · why\.basis_model/);
+  // A refused text says which check withheld it and still gives the rule-based answer.
+  const refused = renderToStaticMarkup(React.createElement(AskPanel, {
+    state: { status: "done", question: "when's the next cargo?", result: {
+      ...result, topics: ["cargo"], ai: "refused", headline: "Next cargo: Demo Alpha at Demo Gate.",
+      warnings: ["ASK_MODEL_TEXT_REFUSED:advice:buy"],
+    } },
+    onCancel: () => {}, onRetry: () => {}, onOpen: () => {}, onOpenReport: () => {},
+  }));
+  assert.match(refused, /data-ai-state="refused"/);
+  assert.match(refused, /answer\.ask\.state\.withheld/);
+  assert.match(refused, /data-answer-headline="true">Next cargo: Demo Alpha at Demo Gate\./);
+  assert.match(refused, /answer\.ask\.open\.cargo/);
+  const { refusalOf } = await harness.load<typeof import("../src/components/AnswerBar.tsx")>("/src/components/AnswerBar.tsx");
+  assert.deepEqual(refusalOf(["X", "ASK_MODEL_TEXT_REFUSED:unit:EUR/MWh"]), { check: "unit", detail: "EUR/MWh" });
+  assert.deepEqual(refusalOf(["ASK_MODEL_TEXT_REFUSED:length:120 words"]), { check: "length", detail: "120 words" });
+  assert.equal(refusalOf([]), null);
   const running = renderToStaticMarkup(React.createElement(AskPanel, {
     state: { status: "running", question: "q", stage: "reading" }, onCancel: () => {}, onRetry: () => {}, onOpen: () => {}, onOpenReport: () => {},
   }));
