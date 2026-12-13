@@ -21,20 +21,22 @@ def record_licensed_use(
     families: Iterable[str],
     surface: str,
     now_utc: datetime,
+    increment: int = 1,
 ) -> int:
-    """Count one read of each family by this principal through this surface today.
+    """Count ``increment`` reads of each family by this principal through this surface today.
 
     An upsert on (day, principal, family, surface), so concurrent requests add up instead
     of racing. Returns the number of families counted. The caller commits.
     """
 
+    delta = max(1, int(increment))
     rows = [
         {
             "usage_day": now_utc.date(),
             "principal_id": principal_id[:64],
             "source_family": family[:32],
             "surface": surface[:160],
-            "reads": 1,
+            "reads": delta,
             "first_at_utc": now_utc,
             "last_at_utc": now_utc,
         }
@@ -54,7 +56,7 @@ def record_licensed_use(
     statement = statement.on_conflict_do_update(
         index_elements=["usage_day", "principal_id", "source_family", "surface"],
         set_={
-            "reads": LicensedDataUseRecord.reads + 1,
+            "reads": LicensedDataUseRecord.reads + statement.excluded.reads,
             "last_at_utc": statement.excluded.last_at_utc,
         },
     )
@@ -70,7 +72,7 @@ def _record_portably(session: Session, rows: list[dict[str, Any]]) -> int:
         if row is None:
             session.add(LicensedDataUseRecord(**values))
         else:
-            row.reads += 1
+            row.reads += int(values["reads"])
             row.last_at_utc = values["last_at_utc"]
     return len(rows)
 

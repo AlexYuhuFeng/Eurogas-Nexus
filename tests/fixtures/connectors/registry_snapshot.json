@@ -1316,8 +1316,8 @@
    "workflow_ready": false
   },
   {
-   "category": "price",
-   "category_label": "Prices",
+   "category": "infrastructure",
+   "category_label": "Infrastructure",
    "certification_allows_live": false,
    "certification_stage": "unverified",
    "connectivity_status": "registered",
@@ -1332,9 +1332,10 @@
    "datasets": [
     "lng-flows",
     "cargo-tracking",
-    "market-data"
+    "lng-outages",
+    "floating-storage"
    ],
-   "description": "Kpler licensed LNG and market intelligence feeds.",
+   "description": "Kpler licensed physical LNG cargo, outage, and flow intelligence feeds.",
    "diagnostics": [],
    "effective_last_success_at_utc": null,
    "effective_record_count": 0,
@@ -3729,9 +3730,10 @@
    "datasets": [
     "lng-flows",
     "cargo-tracking",
-    "market-data"
+    "lng-outages",
+    "floating-storage"
    ],
-   "description": "Kpler licensed LNG and market intelligence feeds.",
+   "description": "Kpler licensed physical LNG cargo, outage, and flow intelligence feeds.",
    "enabled_default": false,
    "entitlement_scope": "licensed",
    "freshness_policy": {

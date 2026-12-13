@@ -29,8 +29,8 @@ data-pipeline state. See [the situational strip](../SITUATION_STRIP.md); its thr
 Settings → Personal preferences → Situational strip.
 
 Your work is mostly under **Deals** (Opportunities, Contracts, Review) and **Book**
-(Position, Limits & P&L, Delivery for the daily balance and sell-down, Planning for
-nominations and the storage plan). **Research** holds Fundamentals, Spreads, Cargo & netback
+(Position, Limits & P&L, Trades for the day's trades, Close the business day, Delivery for the
+daily balance and sell-down, Planning for nominations and the storage plan). **Research** holds Fundamentals, Spreads, Cargo & netback
 and Reports. Help & Settings and Administration are in the account menu. A page that is
 empty on a new installation offers **See an example**, and the first time you open a page
 up to three tips point at its main controls (Help & Settings replays them).
@@ -131,6 +131,18 @@ trade: largest net per hub-month against your limit, furthest delivery against y
 tenor, your hedge ratio against the policy band, and any breach in words.
 
 ![Credit and mandates](img/tr-16b-mandates.png)
+
+### The day's trades (Book → Trades)
+
+Every trade appears on Book → **Trades** the moment it is done, provisional until the ETRM books
+it, so the position, limits and the board count it at once. Screen trades come from the export
+files (the header says no trade feed is connected yet); record a phone trade once with *Record a
+phone trade*, including the decision behind it, and make its ETRM ticket from its row. Give a
+trade its trader and book with *Assign* until the ETRM books it, link it to the opportunity or
+hedge band behind it, and settle *Same trade twice* when a trade looks the same as another. The
+ETRM column reads *Provisional*, *Ticket in file*, *Booked* (with the ETRM's deal number) or
+*Differs*; differences are settled on Book → **Close the business day**. Trades shows no prices
+or totals: read those on Position and Limits & P&L. See [Deal capture](../DEAL_CAPTURE.md).
 
 ## 5. Balance each gas day
 

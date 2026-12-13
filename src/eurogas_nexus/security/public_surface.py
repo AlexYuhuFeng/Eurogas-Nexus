@@ -34,6 +34,10 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/functional-runs/{run_id}/replay",
         "/api/portfolio/daily-balance",
         "/api/portfolio/desk-replay",
+        "/api/portfolio/pnl-explain",
+        "/api/portfolio/margin-stress",
+        "/api/fundamentals/itp-reconcile",
+        "/api/series/query",
         "/api/portfolio/hedge-approvals",
         "/api/portfolio/hedge-approvals/{contract_id}",
         # P-17 maker-checker: proposals to limits and reference data and their decision.
@@ -83,6 +87,13 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/desk/deals/problems/{problem_id}/resolve",
         "/api/desk/deals/eod-check",
         "/api/desk/deals/close",
+        # ADR 44: the ETRM's bookings read and stored, the open differences, taking a booking.
+        "/api/desk/deals/etrm-bookings",
+        "/api/desk/deals/etrm-bookings/take",
+        # ADR 44 slice 2: the pre-filled ETRM ticket for provisional phone trades (audited).
+        "/api/desk/deals/etrm-ticket",
+        # ADR 44 slice 3: a trade's trader, book and decision assigned (audited).
+        "/api/desk/deals/assign",
         # Step 3: a captured deal counted as physical or financial by hand (audited).
         "/api/desk/deals/position-kind",
         # The regas auction desk (Desk > Cargoes > Regas auctions): cases, answer, snapshots,
@@ -97,6 +108,29 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         # optimiser's input; both read-only.
         "/api/desk/regas-auctions/{case_id}/owner-statement",
         "/api/desk/regas-auctions/{case_id}/optimiser-input",
+        # Beach delivery (domain/beach, application/beach_delivery.py): templates, contracts,
+        # the Operations read, performance and benchmark values; per contract the capacity, cost,
+        # pass-back and balance reads and the daily records (each audited; nothing is sent).
+        "/api/desk/beach/templates",
+        "/api/desk/beach/contracts",
+        "/api/desk/beach/operations",
+        "/api/desk/beach/performance",
+        "/api/desk/beach/benchmarks",
+        "/api/desk/beach/benchmarks/import",
+        "/api/desk/beach/{contract_id}/capacity",
+        "/api/desk/beach/{contract_id}/capacity/{booking_id}/confirm",
+        "/api/desk/beach/{contract_id}/cost",
+        "/api/desk/beach/{contract_id}/pass-back",
+        "/api/desk/beach/{contract_id}/balance",
+        "/api/desk/beach/{contract_id}/nominations",
+        "/api/desk/beach/{contract_id}/allocations",
+        "/api/desk/beach/{contract_id}/instructions",
+        # Benchmark methodologies (domain/benchmarks, application/benchmark_methodology.py):
+        # the catalogue, one series with its versions, recording a version (four eyes) and a
+        # model draft.
+        "/api/desk/benchmarks/methodologies",
+        "/api/desk/benchmarks/methodologies/{series}",
+        "/api/desk/benchmarks/methodologies/{series}/draft",
         "/api/reports/catalogue",
         "/api/reports/plan",
         "/api/reports/market",
@@ -180,6 +214,7 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/market/observations",
         "/api/market/opportunities",
         "/api/market/quotes",
+        "/api/market/quotes/bars",
         # DATA-1: the monthly price strip, live or as known at an instant.
         "/api/market/prices",
         # DATA-1: what changed since a cursor (digests of market events, never values).
@@ -231,6 +266,13 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/contracts/delivery-performance",
         "/api/contracts/{contract_id}/price",
         "/api/contracts/intake",
+        # A contract's term bank (application/contract_terms.py): the terms and the
+        # methodology, the ledger, one term's revisions, recording a term and reading a document.
+        "/api/contracts/{contract_id}/terms",
+        "/api/contracts/{contract_id}/terms/ledger",
+        "/api/contracts/{contract_id}/terms/{term_key}/revisions",
+        "/api/contracts/{contract_id}/terms/{term_key}",
+        "/api/contracts/{contract_id}/terms/documents",
         "/api/route-cost/upstream-contracts/{contract_id}/retire",
         "/api/route-cost/upstream-contracts/{contract_id}/reinstate",
         "/api/portfolio/sell-down-plan",
@@ -379,10 +421,12 @@ DEFERRED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/research/datasets",
         "/api/research/datasets/validate",
         "/api/research/datasets/{dataset_snapshot_id}",
+        "/api/research/datasets/{dataset_snapshot_id}/download",
         "/api/research/datasets/{dataset_snapshot_id}/export",
         "/api/research/datasets/{dataset_snapshot_id}/quality",
         "/api/research/features",
         "/api/research/features/{feature_id}",
+        "/api/research/forecasts/external",
         "/api/research/targets",
         "/api/research/targets/{target_id}",
     }

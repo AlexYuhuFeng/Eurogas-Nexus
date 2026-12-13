@@ -111,10 +111,9 @@ export function currentHostScope(): HostScope {
 }
 
 /**
- * What a desktop host must ship before it may claim a capability (UX R6). A capability backed
- * by a Tauri plugin or feature is claimed only when `clients/desktop/src-tauri/Cargo.toml`
- * carries it (and, for windows, when the capability file grants creating them);
- * `tests/hostCapabilityPlugins.test.ts` holds each `true` below to this list.
+ * What a desktop host must ship before it may claim a capability (UX R6): the Tauri plugin or
+ * feature behind each. The Tauri desktop shell was retired on 2026-12-09, so no host ships these
+ * and the browser claims none of them.
  */
 export const DESKTOP_CAPABILITY_REQUIREMENTS = {
   notifications: { crate: "tauri-plugin-notification" },

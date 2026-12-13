@@ -52,7 +52,7 @@ class ApiReadCompressionMiddleware:
     def __init__(self, app: ASGIApp, minimum_size: int = 2048) -> None:
         self.app = app
         self.minimum_size = minimum_size
-        self.gzip = GZipMiddleware(app, minimum_size=minimum_size, compresslevel=5)
+        self.gzip = GZipMiddleware(app, minimum_size=minimum_size, compresslevel=1)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope.get("path", "") if scope["type"] == "http" else ""

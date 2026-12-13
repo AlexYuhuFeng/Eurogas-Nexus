@@ -13,6 +13,7 @@ backup_runtime = importlib.util.module_from_spec(_backup_module)
 _backup_module.loader.exec_module(backup_runtime)
 
 pg_dump_args = backup_runtime.pg_dump_args
+pg_dump_env = backup_runtime.pg_dump_env
 build_backup_command = backup_runtime.build_backup_command
 
 
@@ -43,3 +44,12 @@ def test_build_backup_command_creates_timestamped_path(tmp_path) -> None:
     assert output_path.name.startswith("nexus-runtime-")
     assert output_path.name.endswith(".dump")
     assert "--format=custom" in command
+
+
+def test_pg_dump_env_sets_pgpassword_and_preserves_path() -> None:
+    dsn = "postgresql+pg8000://nexus:s%40cr%25et@db.internal:5433/nexus_test"  # secret-scan: allow
+    env = pg_dump_env(dsn, environ={"PATH": "/usr/bin"})
+    assert env["PATH"] == "/usr/bin"
+    assert env["PGPASSWORD"] == "s@cr%et"
+    args = pg_dump_args(dsn, Path("out.dump"))
+    assert all("s@cr%et" not in arg and "s%40cr%25et" not in arg for arg in args)

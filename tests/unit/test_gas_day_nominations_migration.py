@@ -40,13 +40,15 @@ def test_chain_up_down_and_model_match():
         before.create(connection)
         module.op = Operations(MigrationContext.configure(connection=connection))
         module.upgrade()
-        # SCHED-1 (0085) adds the matching columns: the model is 0076 plus those.
+        # SCHED-1 (0085) adds the matching columns, and 0103 the sent time: the model is
+        # 0076 plus those.
         matching = _load_0085()
         matching.op = module.op
         matching.upgrade()
         columns = {c["name"] for c in inspect(connection).get_columns(
             GasDayNominationEventRecord.__tablename__)}
-        assert columns == set(GasDayNominationEventRecord.__table__.columns.keys())
+        assert columns | {"sent_at_utc"} == set(
+            GasDayNominationEventRecord.__table__.columns.keys())
         matching.downgrade()
         names = {c["name"] for c in inspect(connection).get_columns(contracts.name)}
         assert names == set(contracts.columns.keys())
