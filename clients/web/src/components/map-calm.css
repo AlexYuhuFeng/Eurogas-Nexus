@@ -90,11 +90,11 @@
   .map-layer-swatch.layer-lng { background: var(--ds-map-lng); }
   .map-layer-swatch.layer-ips { background: var(--ds-map-interconnector); }
   .map-layer-swatch.layer-hubs { background: var(--ds-map-hub); }
-  .map-layer-swatch.layer-outages { background: var(--ds-status-breach); }
+  .map-layer-swatch.layer-outages { background: var(--ds-map-outage-active); }
   .map-layer-swatch.layer-flows { height: var(--ds-space-05); border-radius: var(--ds-radius-pill); background: var(--ds-series-2); }
   .map-layer-swatch.layer-positions { background: var(--ds-accent); }
   .map-layer-swatch.layer-cargoes { background: var(--ds-accent); }
-  .map-layer-swatch.layer-outages_all { background: var(--ds-negative); }
+  .map-layer-swatch.layer-outages_all { background: var(--ds-map-outage-active); }
   .map-layer-swatch.layer-vessels { background: var(--ds-text-2); }
   .map-layer-swatch.layer-infrastructure { background: var(--ds-text-3); }
 

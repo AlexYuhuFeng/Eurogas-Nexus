@@ -2477,8 +2477,8 @@
     background: var(--ds-text-3);
   }
 
-  .situation-dot.outage-active { background: var(--ds-negative); }
-  .situation-dot.outage-scheduled { background: var(--ds-status-watch); }
+  .situation-dot.outage-active { background: var(--ds-map-outage-active); }
+  .situation-dot.outage-scheduled { background: var(--ds-map-outage-scheduled); }
   .situation-dot.own { background: var(--ds-accent); }
   .situation-dot.own.ring {
     background: transparent;
@@ -2544,8 +2544,8 @@
     color: var(--ds-text-1);
   }
 
-  .map-layer-chip.layer-outages::before { background: var(--ds-negative); }
-  .map-layer-chip.layer-flows::before { background: var(--ds-positive); }
+  .map-layer-chip.layer-outages::before { background: var(--ds-map-outage-active); }
+  .map-layer-chip.layer-flows::before { background: var(--ds-series-2); }
   .map-layer-chip.layer-positions::before { background: var(--ds-accent); }
   /* Market LNG vessels: the neutral market colour, as their markers on the map. */
   .map-layer-chip.layer-vessels::before,

@@ -1,8 +1,9 @@
 import { useEffect, useRef, type RefObject } from "react";
+import type { PnlColorConvention } from "@/app/model/pnlColor";
 import { Marker, type GeoJSONSource, type Map as MapLibreMap } from "maplibre-gl";
 import { splitAtFraction, type DisruptionMark, type ProposalLine } from "@/app/mapBookRelevance";
 import { drawInDuration, easeOut } from "@/app/mapMotion";
-import { SITUATION_COLOURS } from "@/app/mapSituation";
+import { situationPalette } from "@/app/mapSituation";
 import { upsertSource } from "./mapGeoJsonSource";
 import { labelColours } from "@/app/mapPalette";
 
@@ -14,6 +15,8 @@ interface BookOpportunityLayersOptions {
   bookProposals: ProposalLine[];
   drawInKey: string | number | null;
   effectiveTheme: "light" | "dark";
+  /** The P&L colour convention: outages and opportunities follow it. */
+  pnlConvention: PnlColorConvention;
   toMapCoordinates: (lon: number, lat: number) => [number, number];
   onSelectDisruption?: (id: string) => void;
   selectOpportunityRef: RefObject<((id: string) => void) | undefined>;
@@ -29,6 +32,7 @@ export function useBookOpportunityLayers({
   bookProposals,
   drawInKey,
   effectiveTheme,
+  pnlConvention,
   toMapCoordinates,
   onSelectDisruption,
   selectOpportunityRef,
@@ -66,7 +70,7 @@ export function useBookOpportunityLayers({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    const colour = SITUATION_COLOURS[effectiveTheme].opportunity;
+    const colour = situationPalette(effectiveTheme, pnlConvention).opportunity;
     const muted = labelColours(effectiveTheme).quiet;
     const shown = view === "book" ? bookProposals : [];
     const lineData = (share: number) => ({
@@ -135,5 +139,5 @@ export function useBookOpportunityLayers({
       cancelAnimationFrame(frame);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bookProposals, drawInKey, effectiveTheme, mapReady, view]);
+  }, [bookProposals, drawInKey, effectiveTheme, mapReady, pnlConvention, view]);
 }
