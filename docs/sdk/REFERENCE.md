@@ -8,7 +8,7 @@ Generated from the source of `eurogas_nexus_sdk`. Each function takes the server
 
 Field-level descriptions are in each model's docstring: `help(eurogas_nexus_sdk.market.MarketQuote)`.
 
-Surface: 33 modules, 124 public functions, 134 public models. 5 functions have no docstring and 4 have no type annotations.
+Surface: 33 modules, 126 public functions, 135 public models. 5 functions have no docstring and 4 have no type annotations.
 
 | Module | Functions | Models | Purpose |
 |---|---|---|---|
@@ -30,7 +30,7 @@ Surface: 33 modules, 124 public functions, 134 public models. 5 functions have n
 | [`market`](#market) | 19 | 9 | SDK client for /api/market. |
 | [`monitoring`](#monitoring) | 4 | 3 | SDK client for persisted monitoring alerts and DeepSeek interaction. |
 | [`native_physical`](#native_physical) | 4 | 3 | Typed native-unit physical observation reads for RFC 0005. |
-| [`optimization`](#optimization) | 9 | 18 | SDK client for the phase-two optimization and evidence APIs. |
+| [`optimization`](#optimization) | 11 | 19 | SDK client for the phase-two optimization and evidence APIs. |
 | [`physical`](#physical) | 6 | 3 | SDK client for /api/physical. |
 | [`portfolio`](#portfolio) | 4 | 3 | SDK client for read-only /api/portfolio endpoints. |
 | [`reference_network`](#reference_network) | 5 | 4 | SDK client for /api/reference-network. |
@@ -509,6 +509,8 @@ SDK client for the phase-two optimization and evidence APIs.
 | `optimize_portfolio_network` | `POST /api/optimization/portfolio-network` | `SdkResult[PortfolioNetworkResultDTO]` | Optimize all DB-owned contracts and routes over a shared network. |
 | `fetch_optimization_run` | `GET /api/optimization/runs/{run_id}` | `SdkResult[OptimizationRunDTO]` | Return one persisted optimization run for evidence reconstruction. |
 | `optimize_storage_extrinsic` | `POST /api/optimization/storage-extrinsic` | `SdkResult[StorageExtrinsicResultDTO]` | Compute Intrinsic, Rolling Intrinsic (HiGHS LP), and LSMC storage extrinsic value. |
+| `submit_storage_extrinsic_run` | `POST /api/optimization/storage-extrinsic/runs` | `SdkResult[StorageExtrinsicRunDTO]` | Queue a storage extrinsic valuation too large for :func:`optimize_storage_extrinsic`. |
+| `fetch_storage_extrinsic_run` | `GET /api/optimization/storage-extrinsic/runs/{run_id}` | `SdkResult[StorageExtrinsicRunDTO]` | Return a storage extrinsic run's status, and its result once it has succeeded. |
 
 Signatures:
 
@@ -522,6 +524,8 @@ optimize_nomination_window(base_url: str, *, initial_quantity_mwh: float, instru
 optimize_portfolio_network(base_url: str, *, portfolio_id: str, gas_day: datetime.date | str, capacity_product: str = ANNUAL, firmness: str = FIRM, max_market_price_age_hours: float = 72.0) -> SdkResult[PortfolioNetworkResultDTO]
 fetch_optimization_run(base_url: str, run_id: str) -> SdkResult[OptimizationRunDTO]
 optimize_storage_extrinsic(base_url: str, *, facility: dict | pydantic.main.BaseModel, periods: collections.abc.Sequence[dict | pydantic.main.BaseModel], curve_params: dict | pydantic.main.BaseModel | None = None, lsmc_paths: int = 512, rolling_intrinsic_paths: int = 64, inventory_grid_points: int = 15, seed: int = 42, timeout: float = 30.0) -> SdkResult[StorageExtrinsicResultDTO]
+submit_storage_extrinsic_run(base_url: str, *, facility: dict | pydantic.main.BaseModel, periods: collections.abc.Sequence[dict | pydantic.main.BaseModel], idempotency_key: str, curve_params: dict | pydantic.main.BaseModel | None = None, lsmc_paths: int = 512, rolling_intrinsic_paths: int = 64, inventory_grid_points: int = 15, seed: int = 42, deadline_seconds: int = 60, timeout: float = 30.0) -> SdkResult[StorageExtrinsicRunDTO]
+fetch_storage_extrinsic_run(base_url: str, run_id: str) -> SdkResult[StorageExtrinsicRunDTO]
 ```
 
 Models:
@@ -544,6 +548,7 @@ Models:
 - `OptimizationRunDTO` (11 fields). Evidence record of one persisted optimization run.
 - `StorageExtrinsicDeltaDTO` (2 fields). Per-period initial delta hedge recommendation from extrinsic storage valuation.
 - `StorageExtrinsicResultDTO` (30 fields). Intrinsic, Rolling Intrinsic (HiGHS LP), and LSMC extrinsic storage valuation.
+- `StorageExtrinsicRunDTO` (10 fields). A storage extrinsic valuation run in the background (a functional run).
 
 ## physical
 

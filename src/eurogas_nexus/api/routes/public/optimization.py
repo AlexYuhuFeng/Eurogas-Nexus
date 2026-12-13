@@ -15,8 +15,8 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
 
 from eurogas_nexus.api.manual_inputs import states_manual_inputs
 from eurogas_nexus.domain.market.gas_day import (
@@ -45,6 +45,21 @@ from eurogas_nexus.optimization import (
     PhaseTwoOptimizer,
     SaleOption,
     SupplyResource,
+)
+
+# Moved to the optimization package so the run system can import them without the API layer;
+# re-exported here under their old names.
+from eurogas_nexus.optimization.storage_extrinsic_request import (
+    StorageExtrinsicRequest,
+    StorageExtrinsicRunInputs,
+    StorageFacilityRequest,
+    StoragePeriodRequest,
+)
+from eurogas_nexus.optimization.storage_extrinsic_request import (
+    StorageRatchetSegmentRequest as StorageRatchetSegmentRequest,
+)
+from eurogas_nexus.optimization.storage_extrinsic_request import (
+    TwoFactorCurveParamsRequest as TwoFactorCurveParamsRequest,
 )
 
 router = APIRouter(prefix="/api/optimization", tags=["optimization"])
@@ -253,42 +268,6 @@ class ContractOptimizationRequest(BaseModel):
     market_price_gbp_mwh: float
     demand_limit_mwh: float = Field(ge=0)
     decision_context: DecisionContext = "SANDBOX_SCENARIO"
-
-
-class StoragePeriodRequest(BaseModel):
-    """One storage dispatch period with a market price.
-
-    Attributes:
-        period_id: Stable period id.
-        market_price_gbp_mwh: Market price for the period, GBP/MWh.
-    """
-
-    period_id: str = Field(min_length=1, max_length=128)
-    market_price_gbp_mwh: float
-
-
-class StorageRatchetSegmentRequest(BaseModel):
-    """One breakpoint on an inventory-dependent injection/withdrawal ratchet curve."""
-
-    inventory_mwh: float = Field(ge=0)
-    max_injection_mwh: float = Field(ge=0)
-    max_withdrawal_mwh: float = Field(ge=0)
-
-
-class StorageFacilityRequest(BaseModel):
-    """Storage facility parameters for multi-period dispatch assessment."""
-
-    initial_inventory_mwh: float = Field(ge=0)
-    minimum_inventory_mwh: float = Field(ge=0)
-    maximum_inventory_mwh: float = Field(ge=0)
-    maximum_injection_mwh: float = Field(ge=0)
-    maximum_withdrawal_mwh: float = Field(ge=0)
-    injection_efficiency: float = Field(default=1.0, gt=0, le=1)
-    withdrawal_efficiency: float = Field(default=1.0, gt=0, le=1)
-    injection_cost_gbp_mwh: float = Field(default=0, ge=0)
-    withdrawal_cost_gbp_mwh: float = Field(default=0, ge=0)
-    terminal_inventory_mwh: float | None = Field(default=None, ge=0)
-    ratchet_segments: list[StorageRatchetSegmentRequest] = Field(default_factory=list)
 
 
 class StorageDispatchOptimizationRequest(BaseModel):
@@ -566,52 +545,6 @@ def optimize_storage_dispatch(
     )
 
 
-class TwoFactorCurveParamsRequest(BaseModel):
-    """Two-factor seasonal forward curve volatility parameters."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    short_vol: float = Field(default=0.55, ge=0.0, le=3.0)
-    long_vol: float = Field(default=0.22, ge=0.0, le=2.0)
-    mean_reversion: float = Field(default=3.5, ge=0.0, le=50.0)
-    correlation: float = Field(default=0.45, ge=-1.0, le=1.0)
-    dt_years: float = Field(default=1.0 / 12.0, gt=0.0, le=1.0)
-    discount_rate: float = Field(default=0.0, ge=-0.1, le=0.5)
-
-
-class StorageExtrinsicRequest(BaseModel):
-    """Advisory storage extrinsic valuation request (Rolling Intrinsic + LSMC)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    facility: StorageFacilityRequest
-    periods: list[StoragePeriodRequest] = Field(min_length=2, max_length=60)
-    curve_params: TwoFactorCurveParamsRequest = Field(
-        default_factory=TwoFactorCurveParamsRequest
-    )
-    lsmc_paths: int = Field(default=512, ge=16, le=4096)
-    rolling_intrinsic_paths: int = Field(default=64, ge=2, le=256)
-    inventory_grid_points: int = Field(default=15, ge=5, le=51)
-    seed: int = Field(default=42, ge=0, le=2_147_483_647)
-    decision_context: DecisionContext = "SANDBOX_SCENARIO"
-
-    @model_validator(mode="after")
-    def _bound_rolling_intrinsic_work(self) -> StorageExtrinsicRequest:
-        from eurogas_nexus.optimization.storage_extrinsic import (
-            MAX_ROLLING_INTRINSIC_SOLVES,
-            rolling_intrinsic_solves,
-        )
-
-        solves = rolling_intrinsic_solves(len(self.periods), self.rolling_intrinsic_paths)
-        if solves > MAX_ROLLING_INTRINSIC_SOLVES:
-            raise ValueError(
-                f"rolling_intrinsic_paths x (periods - 1) is {solves} dispatch solves; at most "
-                f"{MAX_ROLLING_INTRINSIC_SOLVES} are run in one request. Use fewer paths or "
-                "fewer periods"
-            )
-        return self
-
-
 @router.post("/storage-extrinsic")
 @states_manual_inputs(include=("facility", "periods", "curve_params"))
 def optimize_storage_extrinsic(body: StorageExtrinsicRequest, request: Request) -> dict:
@@ -622,31 +555,14 @@ def optimize_storage_extrinsic(body: StorageExtrinsicRequest, request: Request) 
 
     _require_scheduling_optimize(request)
     _reject_runtime_decision(body.decision_context, "storage-extrinsic")
-    from eurogas_nexus.optimization.storage import (
-        StorageFacility,
-        StoragePeriod,
-        StorageRatchetSegment,
-    )
-    from eurogas_nexus.optimization.storage_extrinsic import (
-        StorageSolveNotOptimal,
-        TwoFactorCurveParams,
-        value_storage_extrinsic,
+    from eurogas_nexus.optimization.storage_extrinsic import StorageSolveNotOptimal
+    from eurogas_nexus.optimization.storage_extrinsic_request import (
+        storage_extrinsic_warnings,
+        value_storage_extrinsic_request,
     )
 
-    facility_payload = body.facility.model_dump()
-    facility_payload["ratchet_segments"] = tuple(
-        StorageRatchetSegment(**seg) for seg in facility_payload.get("ratchet_segments") or ()
-    )
     try:
-        result = value_storage_extrinsic(
-            StorageFacility(**facility_payload),
-            [StoragePeriod(**period.model_dump()) for period in body.periods],
-            curve_params=TwoFactorCurveParams(**body.curve_params.model_dump()),
-            lsmc_paths=body.lsmc_paths,
-            rolling_intrinsic_paths=body.rolling_intrinsic_paths,
-            inventory_grid_points=body.inventory_grid_points,
-            seed=body.seed,
-        )
+        result = value_storage_extrinsic_request(body)
     except StorageSolveNotOptimal as exc:
         # A dispatch the solver did not finish or could not meet: named, never a 500.
         raise HTTPException(
@@ -660,12 +576,74 @@ def optimize_storage_extrinsic(body: StorageExtrinsicRequest, request: Request) 
         ) from exc
     except ValueError as exc:
         raise _invalid_input(exc) from exc
-    warnings: list[str] = []
-    if not result.lsmc_converged:
-        # The LSMC cross-check did not settle within its tolerance: its leg is not a value to
-        # read (the headline is rolling intrinsic either way), and the response says so.
-        warnings.append("LSMC_NOT_CONVERGED")
-    return _envelope(result.as_dict(), warnings=tuple(warnings))
+    data = result.as_dict()
+    return _envelope(data, warnings=storage_extrinsic_warnings(data))
+
+
+class StorageExtrinsicRunSubmission(StorageExtrinsicRunInputs):
+    """A storage extrinsic valuation to run in the background (a functional run).
+
+    The live request's fields, names and limits, with the background work budget
+    (``optimization.storage_extrinsic.MAX_BACKGROUND_ROLLING_INTRINSIC_SOLVES``), plus the
+    functional run's idempotency key and deadline.
+    """
+
+    idempotency_key: str = Field(min_length=1, max_length=80)
+    deadline_seconds: int = Field(default=60, ge=1, le=120)
+
+
+def _storage_extrinsic_run_envelope(session, row) -> dict:
+    from eurogas_nexus.api.routes.public import functional
+    from eurogas_nexus.optimization.storage_extrinsic_request import storage_extrinsic_warnings
+
+    data = functional.payload(session, row)
+    return functional.envelope(data, warnings=storage_extrinsic_warnings(data["result"]))
+
+
+@router.post("/storage-extrinsic/runs", status_code=202)
+@states_manual_inputs(include=("facility", "periods", "curve_params"))
+def queue_storage_extrinsic_run(
+    body: StorageExtrinsicRunSubmission, request: Request, background: BackgroundTasks
+) -> dict:
+    """Queue a storage extrinsic valuation larger than the live route takes.
+
+    The same request and engine as ``POST /api/optimization/storage-extrinsic``, run by the
+    functional run system (kind ``STORAGE_EXTRINSIC``): idempotent on ``idempotency_key``,
+    stopped at ``deadline_seconds``, read back with
+    ``GET /api/optimization/storage-extrinsic/runs/{run_id}``. Advisory valuation only: never
+    executes a hedge, booking or storage nomination.
+    """
+
+    _require_scheduling_optimize(request)
+    from eurogas_nexus.api.routes.public import functional
+    from eurogas_nexus.application.functional_contracts import SubmitRun
+
+    submitted = SubmitRun(
+        kind="STORAGE_EXTRINSIC",
+        inputs=body.model_dump(mode="json", exclude={"idempotency_key", "deadline_seconds"}),
+        idempotency_key=body.idempotency_key,
+        deadline_seconds=body.deadline_seconds,
+    )
+    return functional.submit_functional_run(submitted, request, background)
+
+
+@router.get("/storage-extrinsic/runs/{run_id}")
+def get_storage_extrinsic_run(run_id: str, request: Request) -> dict:
+    """Read a storage extrinsic run: its status, and its result once it has succeeded.
+
+    ``data.result`` is the live route's ``data`` for the same input; ``meta.warnings`` carries
+    ``LSMC_NOT_CONVERGED`` as the live route does. A failed run says why in
+    ``data.error_code`` and ``data.error_message``.
+    """
+
+    _require_scheduling_optimize(request)
+    from eurogas_nexus.api.routes.public import functional
+
+    with functional.factory()() as session:
+        row = functional.load_owned(session, run_id, request)
+        if row.kind != "STORAGE_EXTRINSIC":
+            raise HTTPException(404, detail={"code": "functional_run_not_found"})
+        return _storage_extrinsic_run_envelope(session, row)
 
 
 @router.post("/nomination-window")

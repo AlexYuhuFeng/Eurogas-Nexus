@@ -54,6 +54,9 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
 - ECMWF weather feeds regional gas demand (D17); settings have organisation and personal tiers (D23).
 - HiGHS for LP/MILP (D42); DuckDB and the Rust kernel are optional extras with a NumPy fallback
   (D43, 2026-12-02).
+- A computation too large for a request runs as a functional run (queue, idempotency key,
+  deadline, worker recovery), never a new job service; storage extrinsic runs there above the
+  live route's 4,096 solves, up to 15,104 (2026-12-04).
 - One UK-hosted installation for the UK, Canada and Singapore offices and a separate one in
   mainland China, sharing no database (D22); region labels are not a residency claim.
 - The ontology is the typed reference-data backbone, not a runtime graph (D25); several

@@ -649,6 +649,90 @@ def optimize_storage_extrinsic(
     return SdkResult(data=StorageExtrinsicResultDTO.model_validate(data), meta=meta)
 
 
+
+class StorageExtrinsicRunDTO(BaseModel):
+    """A storage extrinsic valuation run in the background (a functional run).
+
+    ``status`` is ``QUEUED``, ``RUNNING``, ``SUCCEEDED``, ``FAILED`` or ``CANCELLED``;
+    ``result`` is the live route's result for the same input once the run has succeeded, and
+    ``None`` before. A failed run says why in ``error_code`` and ``error_message``.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    run_id: str
+    job_id: str
+    kind: str = "STORAGE_EXTRINSIC"
+    status: str
+    progress: float = 0.0
+    error_code: str | None = None
+    error_message: str | None = None
+    manifest: dict = Field(default_factory=dict)
+    inputs: dict = Field(default_factory=dict)
+    result: StorageExtrinsicResultDTO | None = None
+
+
+def submit_storage_extrinsic_run(
+    base_url: str,
+    *,
+    facility: dict | BaseModel,
+    periods: Sequence[dict | BaseModel],
+    idempotency_key: str,
+    curve_params: dict | BaseModel | None = None,
+    lsmc_paths: int = 512,
+    rolling_intrinsic_paths: int = 64,
+    inventory_grid_points: int = 15,
+    seed: int = 42,
+    deadline_seconds: int = 60,
+    timeout: float = 30.0,
+) -> SdkResult[StorageExtrinsicRunDTO]:
+    """Queue a storage extrinsic valuation too large for :func:`optimize_storage_extrinsic`.
+
+    Same inputs as the live call, with a larger work budget; the server answers at once with
+    the queued run. Read it with :func:`fetch_storage_extrinsic_run`. Submitting again with
+    the same ``idempotency_key`` and input returns the same run.
+    """
+
+    payload: dict = {
+        "facility": _as_dict(facility),
+        "periods": [_as_dict(p) for p in periods],
+        "lsmc_paths": lsmc_paths,
+        "rolling_intrinsic_paths": rolling_intrinsic_paths,
+        "inventory_grid_points": inventory_grid_points,
+        "seed": seed,
+        "decision_context": "SANDBOX_SCENARIO",
+        "idempotency_key": idempotency_key,
+        "deadline_seconds": deadline_seconds,
+    }
+    if curve_params is not None:
+        payload["curve_params"] = _as_dict(curve_params)
+    data, meta = _post_envelope(
+        _url(base_url, "optimization/storage-extrinsic/runs"),
+        payload,
+        timeout=timeout,
+    )
+    return SdkResult(data=StorageExtrinsicRunDTO.model_validate(data), meta=meta)
+
+
+def fetch_storage_extrinsic_run(
+    base_url: str,
+    run_id: str,
+) -> SdkResult[StorageExtrinsicRunDTO]:
+    """Return a storage extrinsic run's status, and its result once it has succeeded."""
+
+    from urllib.parse import quote
+
+    response = _http.get(
+        _url(base_url, f"optimization/storage-extrinsic/runs/{quote(run_id, safe='')}"),
+        timeout=10,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    return SdkResult(
+        data=StorageExtrinsicRunDTO.model_validate(payload["data"]),
+        meta=ResponseMeta.model_validate(payload["meta"]),
+    )
+
 def _as_dict(value: object) -> dict:
     """Serialize a raw dict or pydantic model to a JSON object."""
 

@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -101,6 +101,15 @@ STORAGE_EXTRINSIC_METHOD = "highs_rolling_intrinsic_headline_lsmc_check_v2"
 #: at 30-60 periods). The API bounds that product so a request stays a few seconds: the default
 #: of 64 paths over 60 periods (3,776 solves) is about 3 s; 256 paths over 60 periods was 11 s.
 MAX_ROLLING_INTRINSIC_SOLVES = 4096
+#: The budget of one background valuation (a functional run of kind ``STORAGE_EXTRINSIC``):
+#: 256 paths over 60 periods, the old route maximum, 15,104 solves. Measured on one thread
+#: (4-core machine, 2026-12-04) at the request maxima (60 periods, 256 rolling-intrinsic paths,
+#: 4,096 LSMC paths, 51 levels): 11.4 s for a plain facility, 16.1 s for one whose rates do not
+#: divide the working range and 21.7 s with a three-point ratchet (its solves take about 1.2 ms
+#: rather than 0.7 ms, and its LSMC grid is refined). That stays inside a run's default 60 s
+#: deadline with room for a busy machine. Every request the field limits accept is inside it;
+#: the budget is checked on its own so that widening a field limit cannot widen the work.
+MAX_BACKGROUND_ROLLING_INTRINSIC_SOLVES = 15_104
 
 
 def rolling_intrinsic_solves(periods: int, rolling_intrinsic_paths: int) -> int:
@@ -581,13 +590,15 @@ def _run_lsmc(
     grid: np.ndarray,
     regression_next_fwd: np.ndarray | None = None,
     valuation_next_fwd: np.ndarray | None = None,
+    checkpoint: Callable[[], None] | None = None,
 ) -> tuple[float, np.ndarray]:
     """Least-Squares Monte Carlo (Boogert & de Jong 2008), valued out of sample.
 
     When ``regression_next_fwd`` / ``valuation_next_fwd`` (next-period forward prices
     ``curves[:, t, t+1]``) are provided, uses a 2-factor state regression basis
     ``(1, S_t, S_t^2, S_t^3, F_{t,t+1}, S_t * F_{t,t+1})`` to capture prompt-vs-forward
-    spread optionality in two-factor gas storage valuation.
+    spread optionality in two-factor gas storage valuation. ``checkpoint`` is called before
+    each period of the backward pass.
     """
 
     n_reg, n_steps = regression_paths.shape
@@ -628,7 +639,9 @@ def _run_lsmc(
     reg_rows = np.arange(n_reg)
     coefficients: list[np.ndarray] = [np.empty(0)] * n_steps
     val_next = _terminal_values(facility, grid, n_reg, max_price)
+    tick = checkpoint or _no_checkpoint
     for t in range(n_steps - 1, -1, -1):
+        tick()
         spot = regression_paths[:, t]
         use_2f = (
             regression_next_fwd is not None
@@ -875,12 +888,17 @@ def _run_rolling_intrinsic(
     dt_years: float,
     discount_rate: float,
     rebalance_bid_ask_per_mwh: float = 0.0,
+    checkpoint: Callable[[], None] | None = None,
 ) -> tuple[float, np.ndarray]:
-    """Rolling Intrinsic valuation: re-optimize remaining horizon with warm-started HiGHS LP."""
+    """Rolling Intrinsic valuation: re-optimize remaining horizon with warm-started HiGHS LP.
+
+    ``checkpoint`` is called before each path (see :func:`value_storage_extrinsic`).
+    """
 
     from eurogas_nexus.optimization.storage import cycling_price_threshold
 
     n_paths, n_steps, _ = curves.shape
+    tick = checkpoint or _no_checkpoint
     period_ids = [p.period_id for p in periods]
     dfs = np.array([math.exp(-discount_rate * t * dt_years) for t in range(n_steps)])
 
@@ -913,6 +931,7 @@ def _run_rolling_intrinsic(
 
     path_values = np.empty(n_paths, dtype=np.float64)
     for p_idx in range(n_paths):
+        tick()
         hedge = base_hedge.copy()
         pv = base_pv0 - step0_cost
         inv = step0.ending_inventory_mwh
@@ -978,6 +997,10 @@ def _run_rolling_intrinsic(
     return float(np.mean(path_values)), path_values
 
 
+def _no_checkpoint() -> None:
+    """The checkpoint of a valuation nobody needs to stop (the live route)."""
+
+
 def _percentiles(values: np.ndarray) -> tuple[float, float, float]:
     p10, p50, p90 = np.percentile(values, [10.0, 50.0, 90.0])
     return float(p10), float(p50), float(p90)
@@ -1014,6 +1037,7 @@ def value_storage_extrinsic(
     inventory_grid_points: int = 15,
     seed: int = 42,
     rebalance_bid_ask_per_mwh: float = 0.0,
+    checkpoint: Callable[[], None] | None = None,
 ) -> StorageExtrinsicResult:
     """Value a storage contract three ways and state which one is the headline.
 
@@ -1028,6 +1052,12 @@ def value_storage_extrinsic(
     The headline is never the larger of the legs: taking the maximum of noisy Monte Carlo
     estimates biases the value up and hides a leg that has gone wrong (review 2026-12-03,
     finding 2). Each leg carries its own percentiles and standard error.
+
+    ``checkpoint``, when given, is called between units of work (before each rolling-intrinsic
+    path and each LSMC period). It returns nothing and changes nothing in the valuation; it may
+    raise to stop it. The background run (``application/functional_runs.py``) passes one that
+    raises at the run's deadline or when the run is cancelled, so a long valuation stops there
+    instead of running to the end. The live route passes none.
     """
 
     t0 = time.perf_counter()
@@ -1066,6 +1096,7 @@ def value_storage_extrinsic(
         dt_years=params.dt_years,
         discount_rate=params.discount_rate,
         rebalance_bid_ask_per_mwh=rebalance_bid_ask_per_mwh,
+        checkpoint=checkpoint,
     )
 
     reg_curves = simulate_two_factor_forward_curves(
@@ -1078,7 +1109,11 @@ def value_storage_extrinsic(
     valuation_paths = _spot_paths(val_curves)
     reg_next_fwd = _next_forward_paths(reg_curves)
     val_next_fwd = _next_forward_paths(val_curves)
-    lsmc_kwargs = {"dt_years": params.dt_years, "discount_rate": params.discount_rate}
+    lsmc_kwargs = {
+        "dt_years": params.dt_years,
+        "discount_rate": params.discount_rate,
+        "checkpoint": checkpoint,
+    }
     # Convergence check: with no volatility every path is today's curve, so LSMC must
     # reproduce intrinsic. A grid that cannot hold the dispatch shows up here. An unaligned
     # grid is refined (up to LSMC_ALIGNED_LEVEL_CAP levels) and the first grid that converges,

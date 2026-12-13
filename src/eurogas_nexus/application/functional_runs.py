@@ -29,6 +29,9 @@ ENGINES = {
     "JOINT_OPTIMIZATION": "bounded-circulation/1",
     "READINESS": "interval-readiness/1",
     "WEATHER_VALIDATION": "nwe-weather-walk-forward/1",
+    # The engine's method id (optimization.storage_extrinsic.STORAGE_EXTRINSIC_METHOD): a run made
+    # by an earlier method is refused at execution and replay (FUNCTIONAL_ENGINE_CHANGED).
+    "STORAGE_EXTRINSIC": "storage-extrinsic/highs_rolling_intrinsic_headline_lsmc_check_v2",
 }
 JOB_KINDS = {
     "SCENARIO_COMPARISON": "REPORT",
@@ -39,7 +42,14 @@ JOB_KINDS = {
     "JOINT_OPTIMIZATION": "OPTIMISATION",
     "READINESS": "DATASET_BUILD",
     "WEATHER_VALIDATION": "BACKTEST",
+    "STORAGE_EXTRINSIC": "OPTIMISATION",
 }
+#: Result fields that measure the run rather than state its answer (wall-clock time): left out
+#: when two runs' results are compared, so a replay of the same input and seed is the same
+#: result. The stored result keeps them.
+TIMING_FIELDS = {"STORAGE_EXTRINSIC": frozenset({"solve_ms"})}
+#: Longest failure reason kept on the job.
+_MAX_REASON = 500
 
 
 def validate_inputs(kind, inputs):
@@ -50,6 +60,7 @@ def validate_inputs(kind, inputs):
     from eurogas_nexus.application.weather_region_profile import WeatherRegionProfile
     from eurogas_nexus.domain.analysis_contracts import ReadinessRequest
     from eurogas_nexus.optimization.joint import JointRequest
+    from eurogas_nexus.optimization.storage_extrinsic_request import StorageExtrinsicRunInputs
 
     models = {
         "SCENARIO_COMPARISON": JointComparison,
@@ -60,6 +71,7 @@ def validate_inputs(kind, inputs):
         "JOINT_OPTIMIZATION": JointRequest,
         "READINESS": ReadinessRequest,
         "WEATHER_VALIDATION": ValidationRequest,
+        "STORAGE_EXTRINSIC": StorageExtrinsicRunInputs,
     }
     if kind not in models:
         raise ValueError("unknown_functional_kind")
@@ -225,21 +237,50 @@ def execute(factory, run_id):
             finish_job(session, job_id, output_refs=(f"functional-run:{run_id}",))
             session.commit()
     except Exception as exc:
+        error_code, reason = failure(exc, limit)
         with factory() as session:
             job = session.get(JobRecord, job_id, with_for_update=True, populate_existing=True)
             if job is not None and job.status == "RUNNING":
                 fail_job(
                     session,
                     job_id,
-                    error_code=(
-                        "FUNCTIONAL_TIMEOUT"
-                        if isinstance(exc, TimeoutError)
-                        else "FUNCTIONAL_COMPUTE_FAILED"
-                    ),
-                    error_message=exc.__class__.__name__,
+                    error_code=error_code,
+                    error_message=reason,
                     retryable=isinstance(exc, TimeoutError),
                 )
                 session.commit()
+
+
+def failure(exc, deadline_seconds):
+    """The error code and the reason a failed run states.
+
+    A timeout names the deadline; an unsolved storage dispatch keeps the engine's sentence (which
+    solve, which status); any other ``ValueError`` is an input the engine refused, and its message
+    says which. Anything else is unexpected and is named by its class only, so no internal detail
+    (a path, a query) reaches the caller.
+    """
+
+    from eurogas_nexus.optimization.storage_extrinsic import StorageSolveNotOptimal
+
+    if isinstance(exc, TimeoutError):
+        return (
+            "FUNCTIONAL_TIMEOUT",
+            f"the run did not finish within its deadline of {deadline_seconds} s",
+        )
+    if isinstance(exc, StorageSolveNotOptimal):
+        return "FUNCTIONAL_NOT_SOLVED", str(exc)[:_MAX_REASON]
+    if isinstance(exc, ValueError) and str(exc).strip():
+        return "FUNCTIONAL_COMPUTE_FAILED", str(exc)[:_MAX_REASON]
+    return "FUNCTIONAL_COMPUTE_FAILED", exc.__class__.__name__
+
+
+def comparable_result(kind, result):
+    """``result`` without the fields that measure the run (:data:`TIMING_FIELDS`)."""
+
+    timing = TIMING_FIELDS.get(kind)
+    if not timing or not isinstance(result, dict):
+        return result
+    return {key: value for key, value in result.items() if key not in timing}
 
 
 def compute(kind, inputs, checkpoint=lambda: None):
@@ -268,6 +309,12 @@ def compute(kind, inputs, checkpoint=lambda: None):
         from eurogas_nexus.optimization.joint import optimize_joint
 
         return optimize_joint(payload, checkpoint)
+    if kind == "STORAGE_EXTRINSIC":
+        from eurogas_nexus.optimization.storage_extrinsic_request import (
+            value_storage_extrinsic_request,
+        )
+
+        return value_storage_extrinsic_request(payload, checkpoint).as_dict()
     if kind == "READINESS":
         from eurogas_nexus.domain.analysis_contracts import evaluate_readiness
 

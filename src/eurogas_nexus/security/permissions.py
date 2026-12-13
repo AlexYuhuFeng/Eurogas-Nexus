@@ -581,6 +581,11 @@ METHOD_ROUTE_PERMISSIONS: tuple[tuple[str, str, Permission], ...] = (
     ("POST", "/api/optimization/route", Permission.GOVERNED),
     ("POST", "/api/optimization/storage-dispatch", Permission.WRITE),
     ("POST", "/api/optimization/storage-extrinsic", Permission.WRITE),
+    # A storage-extrinsic valuation too large for the request thread, run as a functional run:
+    # the live route's floor (WRITE: a scheduler), and its handler holds scheduling.optimize as
+    # the live route's does. The read is the submitter's own run (owner-scoped in the handler).
+    ("POST", "/api/optimization/storage-extrinsic/runs", Permission.WRITE),
+    ("GET", "/api/optimization/storage-extrinsic/runs/{run_id}", Permission.WRITE),
     ("POST", "/api/research/allocation", Permission.GOVERNED),
     ("POST", "/api/research/backtest", Permission.GOVERNED),
     ("POST", "/api/research/capacity-billing", Permission.GOVERNED),

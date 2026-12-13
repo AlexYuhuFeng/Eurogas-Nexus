@@ -247,6 +247,9 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/optimization/resource-pool",
         "/api/optimization/storage-dispatch",
         "/api/optimization/storage-extrinsic",
+        # The same valuation as a background functional run (larger work budget).
+        "/api/optimization/storage-extrinsic/runs",
+        "/api/optimization/storage-extrinsic/runs/{run_id}",
         "/api/optimization/route",
         "/api/optimization/runs/{run_id}",
         "/api/physical/capacity",

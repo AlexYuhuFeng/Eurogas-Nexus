@@ -80,6 +80,13 @@ MACHINE_SURFACE: dict[str, str] = {
     "/api/functional-models/{model_id}": "research model inspection and review (SDK/CLI)",
     "/api/functional-models/{model_id}/predict": "frozen-model prediction (SDK/CLI)",
     "/api/functional-models/{model_id}/evaluate": "shadow model evaluation (SDK/CLI)",
+    "/api/optimization/storage-extrinsic/runs": (
+        "storage extrinsic valuation above the live route's work bound, queued as a functional "
+        "run (SDK submit_storage_extrinsic_run); the live route has no web panel yet either"
+    ),
+    "/api/optimization/storage-extrinsic/runs/{run_id}": (
+        "status and result of that run (SDK fetch_storage_extrinsic_run, get_storage_extrinsic_run)"
+    ),
     "/api/market/prices": (
         "DATA-1 price strip, live or as known at an instant: the SDK (fetch_price_strip_result) "
         "and spreadsheets refreshing it with Power Query; the screens read prices through the "
