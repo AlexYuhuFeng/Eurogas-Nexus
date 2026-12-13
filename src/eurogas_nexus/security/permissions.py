@@ -179,6 +179,24 @@ ROUTE_PERMISSIONS: tuple[tuple[str, Permission], ...] = (
     ("/api/desk/regas-auctions/{case_id}/optimiser-input", Permission.READ),
     ("/api/desk/regas-auctions/{case_id}/snapshots", Permission.READ),
     ("/api/desk/regas-auctions/{case_id}/close", Permission.WRITE),
+    # Beach delivery: reads of the caller's own books (portfolio.read in the handler). The
+    # daily records (nomination received, capacity booked and confirmed, the instruction to the
+    # scheduling agent, the allocation) need gas_day.record and benchmark values portfolio.write,
+    # held in the handler and audited; nothing is nominated, sent or booked (rule 8).
+    ("/api/desk/beach/templates", Permission.READ),
+    ("/api/desk/beach/contracts", Permission.READ),
+    ("/api/desk/beach/operations", Permission.READ),
+    ("/api/desk/beach/performance", Permission.READ),
+    ("/api/desk/beach/benchmarks", Permission.READ),
+    ("/api/desk/beach/benchmarks/import", Permission.WRITE),
+    ("/api/desk/beach/{contract_id}/capacity", Permission.READ),
+    ("/api/desk/beach/{contract_id}/cost", Permission.READ),
+    ("/api/desk/beach/{contract_id}/pass-back", Permission.READ),
+    ("/api/desk/beach/{contract_id}/balance", Permission.READ),
+    ("/api/desk/beach/{contract_id}/nominations", Permission.WRITE),
+    ("/api/desk/beach/{contract_id}/allocations", Permission.WRITE),
+    ("/api/desk/beach/{contract_id}/instructions", Permission.WRITE),
+    ("/api/desk/beach/{contract_id}/capacity/{booking_id}/confirm", Permission.WRITE),
     # Market reports (application/reports): the catalogue is a declaration; reading a stored
     # report is a read of figures the reader is re-checked for (sources and books). Proposing
     # a plan may call the model, and generating one stores a record and may call the model,
@@ -484,6 +502,14 @@ METHOD_ROUTE_PERMISSIONS: tuple[tuple[str, str, Permission], ...] = (
     ("PUT", "/api/desk/regas-auctions/{case_id}", Permission.WRITE),
     ("POST", "/api/desk/regas-auctions/{case_id}/snapshots", Permission.WRITE),
     ("POST", "/api/desk/regas-auctions/{case_id}/close", Permission.WRITE),
+    # Beach delivery records and benchmark values (permission in the handler, audited).
+    ("POST", "/api/desk/beach/benchmarks", Permission.WRITE),
+    ("POST", "/api/desk/beach/benchmarks/import", Permission.WRITE),
+    ("POST", "/api/desk/beach/{contract_id}/capacity", Permission.WRITE),
+    ("POST", "/api/desk/beach/{contract_id}/capacity/{booking_id}/confirm", Permission.WRITE),
+    ("POST", "/api/desk/beach/{contract_id}/nominations", Permission.WRITE),
+    ("POST", "/api/desk/beach/{contract_id}/allocations", Permission.WRITE),
+    ("POST", "/api/desk/beach/{contract_id}/instructions", Permission.WRITE),
     ("POST", "/api/desk/deals/eod-check", Permission.READ),
     ("PUT", "/api/market/firm-marks", Permission.GOVERNED),
     ("POST", "/api/opportunities/evaluations", Permission.GOVERNED),

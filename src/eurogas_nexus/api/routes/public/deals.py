@@ -212,6 +212,14 @@ def get_deal_pnl(request: Request, day: date | None = Query(default=None)) -> di
         public = {key: pnl[key] for key in ("business_date", "by_trader_hub", "totals",
                                             "not_valued", "simulated_marks", "method")}
         public["status"] = day_status(session, when)
+        # Beach gas bought at a benchmark plus a premium, month to date, at the same marks:
+        # against the benchmark alone and against benchmark + premium, always together.
+        from eurogas_nexus.application.beach_delivery import pnl_block
+
+        beach = pnl_block(session, caller_of(request), day=when, marks=pnl["marks"],
+                          simulated=bool(pnl["simulated_marks"]), now=datetime.now(UTC))
+        if beach is not None:
+            public["beach"] = beach
         return public, pnl["warnings"]
 
     data, warnings = _run(work)

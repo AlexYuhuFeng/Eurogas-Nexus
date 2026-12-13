@@ -76,8 +76,9 @@ def test_reseeding_replaces_the_demo_rows(session):
     session.commit()
     assert session.query(CreditLineRecord).count() == 3
     # Three supply contracts, the cross-border position (TTF sold at NBP through BBL) and one
-    # contract of each typed kind (an LNG master, a cargo under it, an upstream tender).
-    assert session.query(UpstreamResourceContractRecord).count() == 7
+    # contract of each typed kind (an LNG master, a cargo under it, an upstream tender, a beach
+    # supply contract).
+    assert session.query(UpstreamResourceContractRecord).count() == 8
 
 
 def test_the_clear_deletes_in_bounded_batches_and_only_the_simulated_rows(session):
@@ -674,7 +675,8 @@ def test_an_older_volume_gets_the_newer_fixtures_and_keeps_tester_changes(sessio
         # 2026-11-26). This expectation predated the short-term rows and missed the merge.
         "fixture_tariffs": len(seed.SIMULATED_TARIFFS) * len(SIMULATED_PRODUCT_MULTIPLIERS),
         "fixture_review_case": 1,
-        "fixture_typed_contracts": 3,
+        # The LNG master, its cargo, the tender and the beach contract.
+        "fixture_typed_contracts": 4,
         "contract_counterparties": 1,
     }
     # A demo contract still holding the seed's plain notes gets its counterparty named once.
@@ -683,6 +685,7 @@ def test_an_older_volume_gets_the_newer_fixtures_and_keeps_tester_changes(sessio
     kinds = {row.contract_id: row.contract_kind for row in session.query(Contract).all()}
     assert kinds["demo-mspa-atlantic-cn07"] == "LNG_CARGO"
     assert session.get(Contract, "demo-tender-skarv").kind_terms["schema"] == "upstream-tender/v2"
+    assert kinds[seed.DEMO_BEACH_CONTRACT] == "BEACH_SUPPLY"
     assert session.get(CreditLineRecord, "RHM").limit_amount == 5_000_000
     assert seed.ensure_demo_fixtures(session, seeded_at) == {}
 

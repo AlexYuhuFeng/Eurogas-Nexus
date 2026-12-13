@@ -52,8 +52,9 @@ def test_plan_changes_nothing_and_exits_zero(empty_sqlite, capsys) -> None:
     assert upgrade_database.main(["plan"]) == 0
     # Every revision of the chain is pending on an empty store (0095 is the security hardening,
     # 0096 the retention by data class, 0097 the deal capture, 0098 the deal position source,
-    # 0099 removes the strategy laboratory, 0100 the watched publications).
-    assert "pending revisions : 104" in capsys.readouterr().out
+    # 0099 removes the strategy laboratory, 0100 the watched publications, 0103 and 0104 the
+    # performance indexes, 0105 beach delivery).
+    assert "pending revisions : 105" in capsys.readouterr().out
 
 
 def test_upgrade_needs_confirmation_in_a_script(empty_sqlite, monkeypatch, capsys) -> None:
