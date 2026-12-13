@@ -35,7 +35,7 @@ interconnectors.
 
 | Need | Where |
 |---|---|
-| Day-ahead power prices, actual load, wind, solar and gas-fired generation by bidding zone | ENTSO-E Transparency ingestion, `power_observations` (see [POWER_DATA.md](../operations/POWER_DATA.md)) |
+| Day-ahead power prices, actual load, wind, solar and gas-fired generation by bidding zone | ENTSO-E Transparency ingestion, `power_observations` (see [POWER_DATA.md](POWER_DATA.md)) |
 | Residual load, clean spark and dark spreads, fuel-switch price, implied gas burn, MWh→mcm | `domain/power/gas_for_power.py` |
 | Power series in point-in-time training datasets (`power.<metric>.<zone>`) | dataset builder; availability from the publication deadlines of Regulation (EU) 543/2013 |
 | Seeded features: `GB_RESIDUAL_LOAD`, `GB_GAS_GENERATION_LAG24H` | research catalogue |
