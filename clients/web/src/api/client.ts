@@ -188,6 +188,7 @@ import type {
   PreferenceKey,
   PreferencesDTO,
   WorkspacePreferencePatch,
+  ScreenLayoutsPatch,
   PriceConversionDTO,
   PublicationCalendarItemDTO,
   PublisherConsentDTO,
@@ -2218,7 +2219,7 @@ export const api = {
     ),
   myPreferences: (options?: ApiRequestOptions) => get<PreferencesDTO>("/me/preferences", undefined, options),
   /** Merge personal choices; `null` clears one back to the organisation default. */
-  saveMyPreferences: (patch: Partial<Record<PreferenceKey, string | null>> | WorkspacePreferencePatch) =>
+  saveMyPreferences: (patch: Partial<Record<PreferenceKey, string | null>> | WorkspacePreferencePatch | ScreenLayoutsPatch) =>
     put<PreferencesDTO>("/me/preferences", patch),
   organisationSettings: () => get<OrganisationSettingsDTO>("/settings/organisation"),
   saveOrganisationSettings: (settings: OrganisationSettingsDTO) =>

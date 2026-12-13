@@ -67,6 +67,8 @@ import { isPanelWindow } from "@/app/host/panelWindow";
 import { FullWindowPresence, PanelUrgentLine } from "@/components/WindowPresence";
 import { ReadingSizeSync } from "@/components/ReadingSizeControls";
 import { useReadingSizeStore } from "@/stores/readingSize";
+import { useArrangeRequestStore } from "@/stores/arrangeRequest";
+import { OPPORTUNITIES_SCREEN_ID } from "@/app/workspace/opportunitiesWorkspace";
 import { parseWindowChannel } from "@/app/host/multiWindow";
 import { DeskLine } from "@/components/DeskLine";
 import { useDeskSelection } from "@/stores/deskSelection";
@@ -456,6 +458,11 @@ function AuthenticatedShell({ controller }: AuthenticatedShellProps) {
       else if (utility === "pop-out") void popOutWorkspace(navigation.activeWorkspace).then(sayWindowNotice);
       else if (utility === "multi-monitor-layout") void openMultiMonitorLayout().then(sayWindowNotice);
       else if (utility === "unlink-window") sayWindowNotice(linkWindowToChannel("none"));
+      else if (utility === "arrange-panels") {
+        // The Opportunities screen owns the panels: open it, and it turns arrange mode on.
+        if (navigation.activeMode !== "opportunities") navigation.openMode("opportunities");
+        useArrangeRequestStore.getState().request(OPPORTUNITIES_SCREEN_ID);
+      }
       else if (utility === "reading-large" || utility === "reading-standard") {
         const size = utility === "reading-large" ? "large" : "standard";
         useReadingSizeStore.getState().setSize(size);

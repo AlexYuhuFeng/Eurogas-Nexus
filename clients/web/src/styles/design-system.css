@@ -43,6 +43,8 @@
 /* Deals → Opportunities (CP-14): lanes, folded groups, the detail beside the list. */
 @import url("../components/opportunities/opportunities.css");
 @import url("../components/opportunities/opportunities-screen.css");
+/* The customisable workspace: the arranged panel grid and its arrange controls. */
+@import url("../components/workspace/panel-grid.css");
 /* Operations (stage 2): one rolling timeline of every physical flow. */
 @import url("../components/operations/operations.css");
 @import url("../components/operations/whole-book.css");

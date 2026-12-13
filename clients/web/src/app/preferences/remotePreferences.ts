@@ -14,6 +14,7 @@ import { TIME_ZONE_STORAGE_KEY, useTimePreferenceStore } from "@/stores/timePref
 import { isTimeZonePreference } from "@/app/time/timeFormat";
 import { useDisplayPreferenceStore } from "@/stores/displayPreference";
 import { useHintsSeenStore } from "@/stores/hintsSeen";
+import { useScreenLayoutStore } from "@/stores/screenLayouts";
 import { applyStripPreferences, setLocalHidden } from "./stripPreferences";
 
 /**
@@ -133,6 +134,9 @@ export async function loadRemotePreferences(
     const response = await api.myPreferences();
     const { effective, seed } = resolveSignInPreferences(response.data, locallyChosen(principalId));
     await applyEffectivePreferences(effective, principalId);
+    // The panel arrangements follow the person: the server's copy wins, a change this device
+    // never managed to send is sent again (a failed read never reaches here).
+    useScreenLayoutStore.getState().hydrate(principalId, response.data.personal?.screen_layouts ?? {});
     if (canWrite && Object.keys(seed).length > 0) void api.saveMyPreferences(seed).catch(() => undefined);
     return response.data;
   } catch {

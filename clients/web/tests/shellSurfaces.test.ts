@@ -99,6 +99,7 @@ test("palette commands are derived from the registries", () => {
       "unlink-window",
       "reading-large",
       "reading-standard",
+      "arrange-panels",
       "report-problem",
       "sign-out",
     ],
