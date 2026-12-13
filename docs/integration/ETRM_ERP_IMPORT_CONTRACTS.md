@@ -6,8 +6,8 @@ is sent again, and where the rows land. The contracts are defined in code
 (`src/eurogas_nexus/application/import_contracts.py`). This page describes them, and
 `GET /api/imports/contracts` lists them.
 
-Eurogas Nexus is a decision-support layer. Importing a deal records a trade the ETRM already
-booked. Importing a nomination status records what the scheduler or the TSO already
+Eurogas Nexus is a decision-support layer. Importing a deal or a booking records a trade the
+ETRM already booked. Importing a nomination status records what the scheduler or the TSO already
 confirmed. Importing an invoice records a reference the ERP already holds. Nothing is booked,
 nominated, posted or paid from here, and the ETRM and the ERP stay the books of record.
 
@@ -68,6 +68,53 @@ importer (`ingestion/etrm_trades.py`).
 | `trade_time` | no | ISO 8601. Defaults to the start of delivery |
 | `status` | no | See above |
 | `counterparty` | no | The counterparty's short name |
+
+### `etrm.bookings.v1`: the ETRM's bookings of the desk's trades
+
+The ETRM is the sole record of the desk's trades (D44 in [DECISIONS.md](../DECISIONS.md)).
+Nexus keeps a provisional copy of each trade (from the venues' files and from a trade entered
+once by hand) so it can work during the day; this file is how the ETRM's bookings come back.
+It is the one input for them: the desk drops the export on **Close the business day** (step
+"ETRM bookings", `POST /api/desk/deals/etrm-bookings`, which reads the file with `skip_rows`:
+rows in books the person does not hold are refused per row, the others stored), or the operator
+stores it with the script. Every booking is stored in `etrm_bookings`, not only the file's name.
+The key is (system, `booking_id`). A re-sent booking replaces its earlier values (the time it was
+last read and the file are noted even when nothing changed). A booking whose `status` is
+`CANCELLED`, `CANCELED`, `DELETED` or `VOID` is kept and marked cancelled. Values are read with
+the deal-capture rules: exact decimals, the hub's own units, the product label from the dates.
+
+After each read, and after every trade captured, the trades of the days concerned are matched
+one to one with the bookings:
+
+1. a trade taken from a booking earlier stays with that booking;
+2. the booking's `external_reference` is the Nexus trade id (the deal key shown on the blotter,
+   for example `ICE:9100001` or `BROKER:B-2611-01`), compared without regard to case;
+3. else the booking's `venue_reference` is the trade's venue trade id (and the `venue`, when the
+   booking names one).
+
+There is no pairing by terms. A matched trade is **booked**, with the ETRM's deal number and when
+it was booked; every other trade stays **provisional**. Only what does not match is an open
+difference: a matched pair whose status, book, side, hub, delivery period, volume (MWh) or price
+(per MWh) differs; a live trade the ETRM has not booked; a live booking with no trade here. A
+person takes the ETRM's booking for a difference, and the ETRM's values win. Nothing is written
+to the ETRM.
+
+| Column | Required | Content |
+|---|---|---|
+| `booking_id` | yes | The ETRM's deal number (at most 64 characters) |
+| `book_id` | yes | Book the trade is booked in. It must exist here and be one of the sender's books (`book_unknown`) |
+| `hub` | yes | Delivery hub (TTF, THE, NBP, PEG, PSV, ZTP...) (`hub_unknown`) |
+| `side` | yes | `BUY` or `SELL` (`B`, `S`) (`side_invalid`) |
+| `delivery_start`, `delivery_end` | yes | First and last gas day, `YYYY-MM-DD`, inclusive (`date_invalid`, `period_reversed`) |
+| `quantity`, `quantity_unit` | yes | Positive quantity in `MWh` (total), `MWh/d`, `MW` or `th/d` (`unit_unknown`, `volume_not_positive`) |
+| `price`, `price_unit` | yes | The price and its quote (`EUR/MWh`, `GBp/th`), in the hub's currency (`price_unit_invalid`) |
+| `trade_date` | no | `YYYY-MM-DD`. One of `trade_date` and `trade_time` is needed (`value_missing`) |
+| `trade_time` | no | When the trade was struck, ISO 8601 (UTC unless an offset is given) |
+| `external_reference` | no | The Nexus trade id the ETRM carries in its external reference field. The firm's ETRM owner decides which field carries it; until one does, the venue's reference matches |
+| `venue`, `venue_reference` | no | The venue (ICE, EEX, BROKER...) and its own trade id |
+| `trader`, `counterparty` | no | As the ETRM names them |
+| `status` | no | See above |
+| `booked_at` | no | When the ETRM booked it, ISO 8601. Default: when Nexus first read the booking |
 
 ### `etrm.physical_positions.v1`: the physical schedule per gas day
 
@@ -251,6 +298,7 @@ configuration, so confirm every mapping with the system's administrator.
 | Contract | Typically supplied by | Fields such systems typically hold |
 |---|---|---|
 | `etrm.deals.v1` | Allegro, Endur (Openlink), RightAngle and other ETRMs (several of these are now ION products) | A deal or trade number, trade date and time, internal portfolio or book, counterparty, buy/sell, delivery location or pipeline point, start and end dates, volume with its unit and frequency, fixed price or price index with its currency and unit, and a deal status (validated, amended, cancelled). A position is often extracted per deal leg, and a firm with legs maps each leg to one row with its own `trade_id` |
+| `etrm.bookings.v1` | the ETRM's own trade or deal report, run at the close or during the day | The same deal fields as above, with the field the firm uses for an external or third-party reference (where the Nexus trade id is keyed) and the exchange or broker trade id. A firm with deal legs maps each leg to one row with its own `booking_id` |
 | `etrm.physical_positions.v1` | the ETRM's scheduling or logistics module, or a separate scheduling system | Daily scheduled quantities per location and path, storage injection and withdrawal by facility, and customer offtake. These are often held as nominations or schedules per gas day |
 | `etrm.nominations.v1` | the ETRM's scheduling module or the nominations agent's confirmations | Nomination and renomination quantities per gas day and point, with a status that moves from submitted to confirmed or matched, and confirmation times. TSO confirmations follow the Edig@s message flow, which the scheduler typically records |
 | `etrm.cargo_schedule.v1` | the ETRM's LNG or shipping module | A cargo or voyage id, vessel, load port, laycan or loading window, discharge terminal, ETA, and volume (m3) or energy |

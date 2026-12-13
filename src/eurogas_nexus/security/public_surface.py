@@ -87,6 +87,9 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/desk/deals/problems/{problem_id}/resolve",
         "/api/desk/deals/eod-check",
         "/api/desk/deals/close",
+        # ADR 44: the ETRM's bookings read and stored, the open differences, taking a booking.
+        "/api/desk/deals/etrm-bookings",
+        "/api/desk/deals/etrm-bookings/take",
         # Step 3: a captured deal counted as physical or financial by hand (audited).
         "/api/desk/deals/position-kind",
         # The regas auction desk (Desk > Cargoes > Regas auctions): cases, answer, snapshots,

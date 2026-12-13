@@ -55,8 +55,8 @@ _TEXT: dict[str, tuple[str, str]] = {
     "management.title": ("Daily management summary", "每日管理摘要"),
     "risk.title": ("Daily risk pack", "每日风险报告"),
     "estimate": ("Desk estimate, before ETRM close", "交易台估算，ETRM 日结前"),
-    "closed": ("Day closed against the ETRM entry by {who} at {when}",
-               "已由 {who} 于 {when} 对照 ETRM 录入完成日结"),
+    "closed": ("Day closed against the ETRM's bookings by {who} at {when}",
+               "已由 {who} 于 {when} 对照 ETRM 预订完成日结"),
     "scope": ("Books: {books}", "账簿：{books}"),
     "all_books": ("all books", "全部账簿"),
     "check.title": ("CHECK BEFORE USE:", "使用前请核对："),
@@ -64,8 +64,8 @@ _TEXT: dict[str, tuple[str, str]] = {
                        "本交易日未捕获任何交易"),
     "check.unreadable": ("{n} row(s) of the exchange files could not be read",
                          "交易所文件中有 {n} 行无法读取"),
-    "check.not_closed": ("the day is not closed against the ETRM entry",
-                         "当日尚未对照 ETRM 录入完成日结"),
+    "check.not_closed": ("the day is not closed against the ETRM's bookings",
+                         "当日尚未对照 ETRM 预订完成日结"),
     "check.simulated": ("prices are simulated, not market prices", "价格为模拟价格，并非市场价格"),
     "check.not_valued": ("{n} deal(s) could not be valued (no price held)",
                          "{n} 笔交易无法估值（无可用价格）"),
@@ -114,8 +114,9 @@ _TEXT: dict[str, tuple[str, str]] = {
     "col.deal": ("Deal", "交易"),
     "col.detail": ("Detail", "说明"),
     "col.kind": ("Difference", "差异"),
-    "col.acknowledged": ("Acknowledged", "确认说明"),
-    "col.by": ("By", "确认人"),
+    "col.acknowledged": ("Note", "说明"),
+    "col.by": ("By", "说明人"),
+    "col.booking": ("ETRM booking", "ETRM 预订"),
     "col.price": ("Price", "价格"),
     "col.as_of": ("As of", "截至"),
     "col.source": ("Source", "来源"),
@@ -125,11 +126,16 @@ _TEXT: dict[str, tuple[str, str]] = {
     "col.mandate": ("Mandate", "授权"),
     "col.largest": ("Largest net MWh", "最大净额 MWh"),
     "empty": ("None.", "无。"),
-    "eod.not_closed": ("The day is not closed: {n} captured deal(s) have not been checked "
-                       "against the ETRM entry.",
-                       "当日尚未日结：{n} 笔捕获交易尚未与 ETRM 录入核对。"),
-    "eod.closed": ("Closed by {who} at {when}; {n} difference(s) listed and acknowledged.",
-                   "由 {who} 于 {when} 日结；列出并确认 {n} 项差异。"),
+    "eod.not_closed": ("The day is not closed: {p} trade(s) are provisional (not booked in the "
+                       "ETRM); {n} open difference(s) against the ETRM's bookings.",
+                       "当日尚未日结：{p} 笔交易仍为临时（ETRM 未预订）；"
+                       "与 ETRM 预订有 {n} 项未结差异。"),
+    "eod.closed": ("Closed by {who} at {when} against the ETRM's bookings; {n} open "
+                   "difference(s) left with a note; {p} trade(s) still provisional.",
+                   "由 {who} 于 {when} 对照 ETRM 预订日结；{n} 项未结差异附说明；"
+                   "{p} 笔交易仍为临时。"),
+    "eod.not_read": ("The ETRM's bookings of this day have not been read.",
+                     "当日 ETRM 预订尚未读取。"),
     "overlay": ("Positions are the book plus {n} captured deal(s) not yet in the ETRM book; a "
                 "deal and its ETRM trade count once. Net in therms per day at NBP, MMBtu per "
                 "day at Henry Hub, MW at the continental hubs.",
@@ -158,6 +164,17 @@ _TEXT: dict[str, tuple[str, str]] = {
     "kind.counterparty": ("counterparty differs", "交易对手不同"),
     "kind.cancelled_in_capture": ("cancelled, still in the ETRM", "已取消，ETRM 中仍有"),
     "kind.etrm_unreadable": ("ETRM row not readable", "ETRM 行无法读取"),
+    "kind.field_differs": ("differs from the ETRM's booking", "与 ETRM 预订不一致"),
+    "kind.not_booked": ("not booked in the ETRM (provisional)", "ETRM 未预订（临时）"),
+    "kind.etrm_only": ("booked in the ETRM only", "仅 ETRM 有预订"),
+    "field.status": ("status", "状态"),
+    "field.book": ("book", "账簿"),
+    "field.side": ("buy/sell", "买卖方向"),
+    "field.hub": ("hub", "枢纽"),
+    "field.period": ("delivery period", "交割期"),
+    "field.volume": ("volume", "数量"),
+    "field.price": ("price", "价格"),
+    "field.counterparty": ("counterparty", "交易对手"),
     "no_limits": ("Limits are not shown: the person or service generating the pack may not "
                   "read them.", "未显示限额：生成本报告的人员或服务无权读取限额。"),
     "simulated": ("simulated", "模拟"),
@@ -400,7 +417,18 @@ def pack_data(session, caller, *, day: date, now: datetime | None = None) -> dic
     from eurogas_nexus.application.deal_capture import day_closes
 
     closes = day_closes(session, day)
-    differences = [item for row in closes for item in (row.differences or [])]
+    if status["closed"]:
+        # What the close recorded: the open differences it was closed with, and their note.
+        differences = [item for row in closes for item in (row.differences or [])]
+        provisional = sum(len((row.figures or {}).get("provisional") or []) for row in closes)
+        bookings_read = True
+    else:
+        from eurogas_nexus.application.etrm_bookings import open_differences
+
+        current = open_differences(session, day)
+        differences = current["differences"]
+        provisional = current["provisional"]
+        bookings_read = current["read"] is not None
     visible = visible_book_ids(session)
     return {
         "business_date": day,
@@ -426,7 +454,8 @@ def pack_data(session, caller, *, day: date, now: datetime | None = None) -> dic
         "problems": [{"file_name": p.file_name, "line": p.line, "code": p.reason_code,
                       "message": p.message, "value": p.raw_value} for p in problems],
         "eod": {"closed": status["closed"], "closes": status["closes"],
-                "differences": differences, "captured": len(records)},
+                "differences": differences, "captured": len(records),
+                "provisional": provisional, "bookings_read": bookings_read},
     }
 
 
@@ -543,22 +572,37 @@ def _sections(data: dict[str, Any], kind: str, lang: str) -> list[dict[str, Any]
         "rows": mandate_rows, "numeric": [False, False, False], "empty": t(lang, "empty"),
     })
     eod = data["eod"]
+    provisional = eod.get("provisional", 0)
     if eod["closed"]:
         last = eod["closes"][-1]
         line = t(lang, "eod.closed", who=last["closed_by"], when=last["closed_at_utc"][:16],
-                 n=len(eod["differences"]))
+                 n=len(eod["differences"]), p=provisional)
     else:
-        line = t(lang, "eod.not_closed", n=eod["captured"])
+        line = t(lang, "eod.not_closed", n=len(eod["differences"]), p=provisional)
+    lines = [line] if eod.get("bookings_read", True) else [line, t(lang, "eod.not_read")]
+
+    def detail(item: dict[str, Any]) -> str:
+        if item.get("fields"):
+            return "; ".join(
+                f"{t(lang, 'field.' + f['field'])}: {f['ours']} | ETRM {f['etrm']}"
+                + (f" {f['unit']}" if f.get("unit") else "")
+                for f in item["fields"])
+        # A close recorded before the ETRM's bookings were stored (2026-12-04) kept its own
+        # detail and acknowledgement per difference.
+        return "; ".join(f"{k}: {v}" for k, v in (item.get("detail") or {}).items())
+
     sections.append({
-        "key": "eod", "heading": t(lang, "section.eod"), "lines": [line],
+        "key": "eod", "heading": t(lang, "section.eod"), "lines": lines,
         "columns": [t(lang, "col.kind"), t(lang, "col.hub"), t(lang, "col.deal"),
-                    t(lang, "col.detail"), t(lang, "col.acknowledged"), t(lang, "col.by")],
+                    t(lang, "col.booking"), t(lang, "col.detail"), t(lang, "col.acknowledged"),
+                    t(lang, "col.by")],
         "rows": [[t(lang, f"kind.{item['kind']}"), item.get("hub") or "",
-                  item.get("deal_key") or item.get("etrm_trade_id") or "",
-                  "; ".join(f"{k}: {v}" for k, v in (item.get("detail") or {}).items()),
-                  item.get("acknowledgement") or "", item.get("acknowledged_by") or ""]
+                  item.get("deal_key") or "",
+                  item.get("etrm_booking_id") or item.get("etrm_trade_id") or "",
+                  detail(item), item.get("note") or item.get("acknowledgement") or "",
+                  item.get("noted_by") or item.get("acknowledged_by") or ""]
                  for item in eod["differences"]],
-        "numeric": [False] * 6, "empty": t(lang, "empty"),
+        "numeric": [False] * 7, "empty": t(lang, "empty"),
     })
     sections.append({
         "key": "unreadable", "heading": t(lang, "section.unreadable"),

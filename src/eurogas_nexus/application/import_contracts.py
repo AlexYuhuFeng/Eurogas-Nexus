@@ -2,9 +2,11 @@
 
 A contract is a named, versioned file shape (``etrm.deals.v1``): its columns, which are
 required, what each holds, the key that makes a row the same row on re-import, and where the
-rows land. The six contracts:
+rows land. The contracts:
 
 - ``etrm.deals.v1``: gas trades by trade id, cancellations too; into the books.
+- ``etrm.bookings.v1``: the ETRM's bookings, the record of the desk's trades (D44);
+  each booking into ``etrm_bookings``, matched one to one with the provisional trades.
 - ``etrm.physical_positions.v1``: the physical schedule per gas day and hub (storage,
   offtake, imports, exports); into ``gas_day_schedule_lines``.
 - ``etrm.nominations.v1``: nomination statuses the scheduler or the TSO confirmed; into
@@ -173,6 +175,8 @@ class ImportReport:
     #: Whether the file is refused as a whole (nothing stored).
     file_refused: bool = False
     notes: list[str] = field(default_factory=list)
+    #: The trade dates the accepted rows cover (``etrm.bookings.v1``); not part of the answer.
+    days: list[date] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -227,6 +231,43 @@ _DEALS = ImportContract(
            "trade are recognised as one deal"),
     ),
     notes="A re-sent deal replaces its earlier version; a cancelled deal is removed.",
+)
+
+_BOOKINGS = ImportContract(
+    name="etrm.bookings",
+    version=1,
+    title="The ETRM's bookings of the desk's trades",
+    lands_in="etrm_bookings (Close the business day: each booking replaces its provisional "
+    "trade; only what does not match is an open difference)",
+    key="(system, booking_id)",
+    columns=(
+        _c("booking_id", True, "The ETRM's deal number; with the system, the row's key"),
+        _c("book_id", True, "Book (portfolio) the trade is booked in; must be one of yours"),
+        _c("hub", True, "Delivery hub (TTF, THE, NBP, PEG, PSV, ZTP...)"),
+        _c("side", True, "BUY or SELL (B or S)"),
+        _c("delivery_start", True, "First gas day, YYYY-MM-DD"),
+        _c("delivery_end", True, "Last gas day, YYYY-MM-DD (inclusive)"),
+        _c("quantity", True, "Positive quantity; the sign is the side"),
+        _c("quantity_unit", True, "MWh (total), MWh/d, MW or th/d"),
+        _c("price", True, "Deal price"),
+        _c("price_unit", True, "Price quote, e.g. EUR/MWh or GBp/th, in the hub's currency"),
+        _c("trade_date", False, "Trade date, YYYY-MM-DD (one of trade_date or trade_time is "
+           "needed)"),
+        _c("trade_time", False, "When the trade was struck, ISO 8601 (UTC unless an offset is "
+           "given)"),
+        _c("external_reference", False, "The Nexus trade id (for example ICE:9100001) the "
+           "ETRM carries in its external reference field: matches the booking to its trade"),
+        _c("venue", False, "The venue the trade was done on (ICE, EEX, BROKER...)"),
+        _c("venue_reference", False, "The venue's own trade id: matches the booking to its "
+           "trade when no Nexus id is carried"),
+        _c("trader", False, "The trader as the ETRM names them"),
+        _c("counterparty", False, "Counterparty short name as the ETRM carries it"),
+        _c("status", False, "CANCELLED, CANCELED, DELETED or VOID marks the booking cancelled "
+           "(the row is kept)"),
+        _c("booked_at", False, "When the ETRM booked it, ISO 8601 (default: when first read)"),
+    ),
+    notes="A re-sent booking replaces its earlier values; a cancelled booking is kept as "
+    "cancelled. Nothing is written to the ETRM.",
 )
 
 _POSITIONS = ImportContract(
@@ -451,7 +492,7 @@ _BANK_RATES = ImportContract(
 CONTRACTS: dict[str, ImportContract] = {
     contract.contract_id: contract
     for contract in (
-        _DEALS, _POSITIONS, _NOMINATIONS, _CARGOES, _COUNTERPARTIES, _INVOICES,
+        _DEALS, _BOOKINGS, _POSITIONS, _NOMINATIONS, _CARGOES, _COUNTERPARTIES, _INVOICES,
         _CAPACITY_BOOKINGS, _BANK_FX, _BANK_RATES,
     )
 }
@@ -614,6 +655,7 @@ class _Context:
     erp_loaded: bool = False
     reference_column: str | None = None
     reference_read: bool = False
+    file_name: str = ""
 
 
 def _known_books(context: _Context) -> set[str] | None:
@@ -1122,8 +1164,69 @@ def _parse_bank_rate(context: _Context, header, raw, cells) -> _Row:
     return _Row(0, key, values)
 
 
+_BOOKING_CANCELLED = ("cancelled", "canceled", "deleted", "void")
+
+
+def _parse_booking(context: _Context, header, raw, cells) -> _Row:
+    """One ETRM booking, read with the deal-capture rules (exact decimals, the hub's units)."""
+
+    from eurogas_nexus.application.deal_capture import MANUAL_FORMAT
+    from eurogas_nexus.domain.deals.parse import (
+        RowError as DealRowError,
+    )
+    from eurogas_nexus.domain.deals.parse import (
+        canonical_deal,
+        hand_entry_row,
+    )
+
+    booking_id = cells.get("booking_id", "")
+    if not booking_id:
+        raise RowError("value_required", "booking_id is required")
+    if len(booking_id) > 64:
+        raise RowError("value_too_long", "booking_id is longer than 64 characters")
+    book_id = cells.get("book_id", "")
+    if not book_id:
+        raise RowError("value_required", "book_id is required")
+    _check_book(context, book_id)
+    cancelled = cells.get("status", "").strip().lower() in _BOOKING_CANCELLED
+    values = {
+        "venue": "ETRM", "venue_trade_id": booking_id,
+        "trade_date": cells.get("trade_date", ""), "trade_time": cells.get("trade_time", ""),
+        "trader": cells.get("trader", "") or "ETRM",
+        "counterparty": cells.get("counterparty", ""), "hub": cells.get("hub", ""),
+        "delivery_start": cells.get("delivery_start", ""),
+        "delivery_end": cells.get("delivery_end", ""), "side": cells.get("side", ""),
+        "volume": cells.get("quantity", ""), "volume_unit": cells.get("quantity_unit", ""),
+        "price": cells.get("price", ""), "price_unit": cells.get("price_unit", ""),
+        "book": book_id,
+    }  # fmt: skip
+    try:
+        deal = canonical_deal(hand_entry_row(MANUAL_FORMAT, {k: v for k, v in values.items()
+                                                              if v}),
+                              file_name=None, book_id=book_id, origin="etrm")
+    except DealRowError as exc:
+        raise RowError(exc.code, str(exc)) from None
+    booked_at = _instant(cells["booked_at"], "booked_at") if cells.get("booked_at") else None
+    record = {
+        "system": context.system_key, "booking_id": booking_id, "book_id": book_id,
+        "status": "cancelled" if cancelled else "booked", "trade_date": deal.trade_date,
+        "trade_time_utc": deal.trade_time_utc, "trader": cells.get("trader", "")[:128],
+        "counterparty": deal.counterparty, "venue": cells.get("venue", "").upper()[:32],
+        "venue_reference": cells.get("venue_reference", "")[:128] or None,
+        "external_reference": cells.get("external_reference", "")[:200] or None,
+        "hub": deal.hub, "product": deal.product, "delivery_start": deal.delivery_start,
+        "delivery_end": deal.delivery_end, "side": deal.side, "volume": deal.volume,
+        "volume_unit": deal.volume_unit, "total_mwh": deal.total_mwh, "price": deal.price,
+        "price_unit": deal.price_unit, "price_currency": deal.price_currency,
+        "booked_at_utc": booked_at,
+    }  # fmt: skip
+    record["content_digest"] = _digest(record)
+    return _Row(0, f"{context.system_key}:{booking_id}"[:96], record)
+
+
 _PARSERS: dict[str, Callable[..., _Row]] = {
     "etrm.deals": _parse_deal,
+    "etrm.bookings": _parse_booking,
     "etrm.physical_positions": _parse_position,
     "etrm.nominations": _parse_nomination,
     "etrm.cargo_schedule": _parse_cargo,
@@ -1228,6 +1331,47 @@ def _store_deals(context: _Context, rows: list[_Row], report: ImportReport, writ
             report.updated += 1
             if write:
                 session.merge(Model(**row.values))
+
+
+def _store_bookings(context: _Context, rows: list[_Row], report: ImportReport, write: bool):
+    """Upsert each booking by key; the same content again is unchanged (only the time and file
+    it was last read from are noted). A cancelled booking keeps its row, marked cancelled. With
+    ``write`` the trades of the days concerned are matched again (booked or provisional)."""
+
+    from eurogas_nexus.db.models import EtrmBookingRecord as Model
+
+    session = context.session
+    file_name = (context.file_name or "upload.csv")[:256]
+    for row in rows:
+        report.days.append(row.values["trade_date"])
+        held = session.get(Model, row.key)
+        cancelled = row.values["status"] == "cancelled"
+        if held is None:
+            report.created += 1
+            if write:
+                session.add(Model(booking_key=row.key, **row.values, file_name=file_name,
+                                  first_read_at_utc=context.now, changed_at_utc=context.now,
+                                  last_read_at_utc=context.now))
+            continue
+        if held.content_digest == row.values["content_digest"]:
+            report.unchanged += 1
+        elif cancelled and held.status != "cancelled":
+            report.removed += 1
+        else:
+            report.updated += 1
+        if write:
+            if held.content_digest != row.values["content_digest"]:
+                report.days.append(held.trade_date)
+                for name, value in row.values.items():
+                    setattr(held, name, value)
+                held.changed_at_utc = context.now
+            held.file_name = file_name
+            held.last_read_at_utc = context.now
+    if write and report.days:
+        from eurogas_nexus.application.etrm_bookings import refresh_booking_states
+
+        session.flush()
+        refresh_booking_states(session, set(report.days), now=context.now)
 
 
 def _store_by_key(model_name: str, ignore: tuple[str, ...]):
@@ -1402,6 +1546,7 @@ def _store_bank_rates(context: _Context, rows: list[_Row], report: ImportReport,
 
 _STORES: dict[str, Callable[..., None]] = {
     "etrm.deals": _store_deals,
+    "etrm.bookings": _store_bookings,
     "etrm.physical_positions": _store_by_key(
         "GasDayScheduleLineRecord", ("source_reference", "updated_at_utc")
     ),
@@ -1455,6 +1600,7 @@ def run_import(
         source_reference=f"import:{contract.contract_id}:{system_key.lower()}:{file_name}"[:256],
         now=moment,
         session=session,
+        file_name=str(file_name),
     )
     rows = _parse(context, text, report)
     if report.rows == 0:

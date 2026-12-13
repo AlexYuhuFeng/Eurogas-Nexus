@@ -1,12 +1,14 @@
 /**
  * Wire types of deal capture (`/api/desk/deals...`): the blotter, imports, manual deals, the
- * end-of-day check and close, the daily pack. Money and volume arrive as exact decimal text
+ * ETRM's bookings and the open differences, the close, the daily pack. Money and volume arrive as exact decimal text
  * ("31.25", "-1860"); the screen formats them and never sums them itself.
  */
 
 export interface DealSourceDTO {
-  kind: "file" | "manual";
+  kind: "file" | "manual" | "etrm";
   file_name?: string | null;
+  /** For a trade that took the ETRM's booking: that booking's id. */
+  booking_id?: string | null;
   line?: number | null;
   entered_by?: string;
   fields?: string[];
@@ -41,8 +43,12 @@ export interface DealRowDTO {
   fees: string | null;
   fee_currency: string | null;
   book_id: string | null;
-  origin: "file" | "manual";
+  origin: "file" | "manual" | "etrm";
   source: DealSourceDTO;
+  /** Provisional until the ETRM books it; booked once a booking of the ETRM pairs with it. */
+  booking_state: "provisional" | "booked";
+  etrm_booking_id: string | null;
+  booked_at_utc: string | null;
   recorded_at_utc: string;
   change_reason: string | null;
   superseded_at_utc?: string | null;
@@ -104,6 +110,8 @@ export interface DayStatusDTO {
   open_books: string[];
   closes: DayCloseDTO[];
   label: string | null;
+  /** Live trades of the day the ETRM has not booked yet. */
+  provisional?: number;
 }
 
 export interface DealBlotterDTO {
@@ -111,7 +119,7 @@ export interface DealBlotterDTO {
   deals: DealRowDTO[];
   unreadable: DealProblemDTO[];
   totals: DealTotalDTO[];
-  counts: { deals: number; live: number; cancelled: number; manual: number; unreadable: number };
+  counts: { deals: number; live: number; cancelled: number; manual: number; unreadable: number; provisional?: number };
   choices: { traders: string[]; hubs: string[]; venues: string[]; books: string[] };
   status: DayStatusDTO;
   books: { book_id: string; name: string; legal_entity: string }[];
@@ -188,40 +196,80 @@ export interface ManualDealResultDTO {
   entered_by_hand: string[];
 }
 
-export interface EodDifferenceDTO {
-  id: string;
-  kind: string;
-  deal_key: string | null;
-  etrm_trade_id: string | null;
-  hub: string | null;
-  product: string | null;
-  matched_by: "reference" | "terms" | null;
-  captured: Record<string, unknown> | null;
-  etrm: Record<string, unknown> | null;
-  detail: Record<string, unknown>;
+/** One field where our trade and the ETRM's booking differ. */
+export interface BookingFieldDTO {
+  field: "status" | "book" | "side" | "hub" | "period" | "volume" | "price" | "counterparty";
+  ours: string | null;
+  etrm: string | null;
+  unit: string | null;
 }
 
-export interface EodCheckDTO {
+/** An open difference: fields differ, a trade the ETRM has not booked, or a booking only the ETRM has. */
+export interface OpenDifferenceDTO {
+  id: string;
+  kind: "field_differs" | "not_booked" | "etrm_only";
+  deal_key: string | null;
+  etrm_booking_id: string | null;
+  hub: string | null;
+  product: string | null;
+  book_id: string | null;
+  matched_by: "taken" | "nexus_id" | "venue_reference" | null;
+  fields: BookingFieldDTO[];
+  trade: Record<string, unknown> | null;
+  booking: Record<string, unknown> | null;
+  /** The ETRM's booking can be taken (not for a trade the ETRM has not booked). */
+  can_take: boolean;
+}
+
+/** The last read of the ETRM's bookings for a day. */
+export interface EtrmBookingsReadDTO {
+  file_name: string;
+  read_at_utc: string;
+  bookings: number;
+  cancelled: number;
+}
+
+export interface EtrmBookingsDTO {
   business_date: string;
-  matched: number;
-  matched_by_terms: number;
-  differences: EodDifferenceDTO[];
+  read: EtrmBookingsReadDTO | null;
+  differences: OpenDifferenceDTO[];
   counts: Record<string, number>;
-  captured_deals: number;
-  etrm_trades: number;
-  etrm_cancelled: number;
-  etrm_rows_outside_your_books: number;
-  etrm_file_name: string;
-  reference_column: string | null;
-  tolerances: { volume_mwh: string; price_per_mwh: string };
+  trades: number;
+  booked: number;
+  provisional: number;
   status: DayStatusDTO;
 }
 
+export interface EtrmBookingsImportDTO {
+  file_name: string;
+  import: {
+    contract_id: string;
+    rows: number;
+    accepted: number;
+    created: number;
+    updated: number;
+    unchanged: number;
+    removed: number;
+    refused: { line: number; reason_code: string; message: string; key?: string | null }[];
+    file_refused: string | null;
+    committed: boolean;
+  };
+  days: string[];
+}
+
+export interface TakeBookingResultDTO {
+  difference_id: string;
+  kind: "field_differs" | "etrm_only";
+  deal_key: string;
+  etrm_booking_id: string;
+  outcome: string;
+  taken_by: string;
+  taken_at_utc: string;
+}
+
+/** The close reads the stored bookings; a note is required while differences are open. */
 export interface CloseDayInput {
   day: string;
-  etrm_file_name: string;
-  etrm_csv: string;
-  acknowledgements: Record<string, string>;
   note?: string;
 }
 
@@ -230,6 +278,7 @@ export interface CloseDayResultDTO {
   closed_by: string;
   closed_at_utc: string;
   differences: number;
+  provisional: number;
 }
 
 export interface DealPnlRowDTO {

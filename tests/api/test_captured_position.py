@@ -81,14 +81,31 @@ def _net(inputs, hub: str, kind: str | None = None, today: date = DAY) -> float:
 
 
 def _close(client, headers, etrm_rows: str) -> None:
-    text = ETRM_HEADER + etrm_rows
-    checked = client.post("/api/desk/deals/eod-check", params={"day": DAY.isoformat()},
-                          content=text.encode(),
-                          headers={**headers, "Content-Type": "text/csv"}).json()["data"]
-    acks = {d["id"]: "seen" for d in checked["differences"]}
+    """The ETRM's bookings read through ``etrm.bookings.v1`` (the same trades, the venue's
+    reference in ``venue_reference``), then the day closed with a note for what is open."""
+
+    import csv
+    import io
+
+    rows = list(csv.DictReader(io.StringIO(ETRM_HEADER + etrm_rows)))
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(["booking_id", "trade_time", "book_id", "hub", "side", "delivery_start",
+                     "delivery_end", "quantity", "quantity_unit", "price", "price_unit",
+                     "counterparty", "venue", "venue_reference"])
+    for row in rows:
+        writer.writerow([row["trade_id"], row["trade_time"], row["book_id"], row["hub"],
+                         row["side"], row["delivery_start"], row["delivery_end"],
+                         row["quantity"], row["quantity_unit"], row["price"],
+                         row["price_unit"], row["counterparty"],
+                         "ICE" if row["external_reference"] else "",
+                         row["external_reference"]])
+    read = client.post("/api/desk/deals/etrm-bookings", params={"file_name": "etrm.csv"},
+                       content=out.getvalue().encode(),
+                       headers={**headers, "Content-Type": "text/csv"})
+    assert read.status_code == 200, read.text
     closed = client.post("/api/desk/deals/close", json={
-        "day": DAY.isoformat(), "etrm_file_name": "etrm.csv", "etrm_csv": text,
-        "acknowledgements": acks}, headers=headers)
+        "day": DAY.isoformat(), "note": "seen"}, headers=headers)
     assert closed.status_code == 200, closed.text
 
 

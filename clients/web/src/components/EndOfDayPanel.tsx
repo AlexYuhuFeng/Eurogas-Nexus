@@ -2,11 +2,11 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api } from "@/api/client";
-import type { DealPnlRowDTO, EodCheckDTO, EodDifferenceDTO, PackScheduleDTO } from "@/api/deals";
+import type { DealPnlRowDTO, OpenDifferenceDTO, PackScheduleDTO } from "@/api/deals";
 import { readKey, useCachedRead } from "@/app/data/readCache";
 import { Button, DataGrid, Field, FileDrop, PeriodPicker, Select, StatusBadge, type DataGridColumn } from "@/components/ui";
 
-import { differenceText, shownDecimal, todayIso, unacknowledged } from "@/app/model/dealCaptureModel";
+import { closeNeedsNote, differenceText, shownDecimal, todayIso } from "@/app/model/dealCaptureModel";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -14,64 +14,81 @@ type Translate = (key: string, options?: Record<string, unknown>) => string;
 const SCHEDULE_TIMES = Array.from({ length: 13 }, (_, index) => `${String(16 + Math.floor(index / 2)).padStart(2, "0")}:${index % 2 ? "30" : "00"}`);
 
 /**
- * Book → Blotter, second part: the end-of-day check against the ETRM's own export, closing the
- * day with every difference acknowledged by the signed-in person, the day's P&L as a desk
- * estimate, and the daily pack (download, send by e-mail, or on the desk's schedule).
+ * Book → Blotter, second part: the close against the ETRM's bookings (D44). Step 1
+ * reads the ETRM's bookings export (stored; the latest booking of each id counts); step 2 lists
+ * only the open differences (fields differ, not booked, in the ETRM only), each with "Take the
+ * ETRM's booking" where there is one to take; step 3 closes the day, with a note while any
+ * difference is open. Then the day's P&L as a desk estimate and the daily pack.
  */
 export function EndOfDayPanel({ t, canWrite, canReadLimits }: { t: Translate; canWrite: boolean; canReadLimits: boolean }) {
   const { i18n } = useTranslation();
   const language = i18n.language;
   const [day, setDay] = useState(todayIso);
-  const [etrmFile, setEtrmFile] = useState<File | null>(null);
-  const [check, setCheck] = useState<EodCheckDTO | null>(null);
-  const [notes, setNotes] = useState<Record<string, string>>({});
   const [closeNote, setCloseNote] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [packLanguages, setPackLanguages] = useState<string[]>(["en", "zh-CN"]);
+  const bookings = useCachedRead(readKey("/desk/deals/etrm-bookings", { day }), (signal) =>
+    api.etrmBookings(day, { signal }).then((response) => response.data),
+  );
   const pnl = useCachedRead(readKey("/desk/deals/pnl", { day }), (signal) => api.dealPnl(day, { signal }).then((response) => response.data));
   const schedule = useCachedRead(readKey("/desk/deals/pack-schedule"), (signal) =>
     api.dailyPackSchedule({ signal }).then((response) => response.data),
   );
   const fail = (caught: unknown) => setMessage(caught instanceof Error ? caught.message : String(caught));
 
-  const runCheck = (file: File | null) => {
-    setEtrmFile(file);
-    setCheck(null);
+  const readFile = (file: File | null) => {
     if (!file) return;
     setBusy(true);
     setMessage(null);
     api
-      .dealEodCheck(file, day)
+      .readEtrmBookings(file)
       .then((response) => {
-        setCheck(response.data);
-        setNotes({});
+        const report = response.data.import;
+        setMessage(report.file_refused
+          ? t("eod.bookings_refused", { file: response.data.file_name, reason: report.file_refused })
+          : t("eod.bookings_imported", {
+              file: response.data.file_name,
+              created: report.created,
+              updated: report.updated,
+              unchanged: report.unchanged,
+              refused: report.refused.length,
+            }));
+        bookings.refresh();
       })
       .catch(fail)
       .finally(() => setBusy(false));
   };
 
-  const missing = unacknowledged(check?.differences ?? [], notes);
-
-  const close = async () => {
-    if (!check || !etrmFile) return;
+  const take = (item: OpenDifferenceDTO) => {
     setBusy(true);
-    try {
-      const text = await etrmFile.text();
-      const response = await api.closeDealDay({
-        day,
-        etrm_file_name: etrmFile.name,
-        etrm_csv: text,
-        acknowledgements: notes,
-        note: closeNote || undefined,
-      });
-      setMessage(t("eod.closed_message", { who: response.data.closed_by, count: response.data.differences }));
-      pnl.refresh();
-    } catch (caught) {
-      fail(caught);
-    } finally {
-      setBusy(false);
-    }
+    setMessage(null);
+    api
+      .takeEtrmBooking(day, item.id)
+      .then((response) => {
+        setMessage(t("eod.taken", { booking: response.data.etrm_booking_id, deal: response.data.deal_key }));
+        bookings.refresh();
+        pnl.refresh();
+      })
+      .catch(fail)
+      .finally(() => setBusy(false));
+  };
+
+  const differences = bookings.data?.differences ?? [];
+  const needsNote = closeNeedsNote(differences, closeNote);
+
+  const close = () => {
+    setBusy(true);
+    setMessage(null);
+    api
+      .closeDealDay({ day, note: closeNote.trim() || undefined })
+      .then((response) => {
+        setMessage(t("eod.closed_message", { who: response.data.closed_by, count: response.data.differences, provisional: response.data.provisional }));
+        bookings.refresh();
+        pnl.refresh();
+      })
+      .catch(fail)
+      .finally(() => setBusy(false));
   };
 
   const send = (kinds: string[]) => {
@@ -91,29 +108,23 @@ export function EndOfDayPanel({ t, canWrite, canReadLimits }: { t: Translate; ca
       .catch(fail);
   };
 
-  const diffColumns = useMemo<DataGridColumn<EodDifferenceDTO>[]>(() => [
-    { id: "kind", header: t("eod.col.kind"), value: (row) => row.kind, render: (row) => <span className="limit-badge" data-status={row.kind.startsWith("missing") ? "breach" : "watch"}>{t(`eod.kind.${row.kind}`)}</span>, rowHeader: true },
+  const diffColumns: DataGridColumn<OpenDifferenceDTO>[] = [
+    { id: "kind", header: t("eod.col.kind"), value: (row) => row.kind, render: (row) => <span className="limit-badge" data-status={row.kind === "field_differs" ? "watch" : "breach"}>{t(`eod.kind.${row.kind}`)}</span>, rowHeader: true },
     { id: "hub", header: t("deals.col.hub"), value: (row) => row.hub ?? "" },
     { id: "period", header: t("deals.col.period"), value: (row) => row.product ?? "" },
-    { id: "deal", header: t("eod.col.deal"), value: (row) => row.deal_key ?? "", render: (row) => <>{row.deal_key ?? "–"}{row.matched_by === "terms" && <small className="muted"> {t("eod.matched_by_terms")}</small>}</> },
-    { id: "etrm", header: t("eod.col.etrm"), value: (row) => row.etrm_trade_id ?? "" },
+    { id: "deal", header: t("eod.col.deal"), value: (row) => row.deal_key ?? "" },
+    { id: "etrm", header: t("eod.col.etrm"), value: (row) => row.etrm_booking_id ?? "" },
     { id: "detail", header: t("eod.col.detail"), value: (row) => differenceText(row, t) },
     {
-      id: "ack",
-      header: t("eod.col.acknowledge"),
-      value: (row) => notes[row.id] ?? "",
-      render: (row) => (
-        <input
-          aria-label={t("eod.ack_label", { kind: t(`eod.kind.${row.kind}`) })}
-          value={notes[row.id] ?? ""}
-          disabled={!canWrite}
-          data-eod-ack={row.id}
-          onChange={(event) => setNotes((current) => ({ ...current, [row.id]: event.target.value }))}
-        />
-      ),
+      id: "take",
+      header: t("eod.col.action"),
+      value: () => "",
+      render: (row) => canWrite && row.can_take
+        ? <Button disabled={busy} data-eod-take={row.id} onClick={() => take(row)}>{t("eod.take")}</Button>
+        : null,
       keepWhenEmpty: true,
     },
-  ], [t, notes, canWrite]);
+  ];
 
   const pnlColumns = useMemo<DataGridColumn<DealPnlRowDTO>[]>(() => [
     { id: "trader", header: t("deals.col.trader"), value: (row) => row.trader, rowHeader: true, span: true },
@@ -124,7 +135,8 @@ export function EndOfDayPanel({ t, canWrite, canReadLimits }: { t: Translate; ca
     { id: "currency", header: t("eod.col.currency"), value: (row) => row.currency },
   ], [t, language]);
 
-  const status = pnl.data?.status;
+  const status = bookings.data?.status ?? pnl.data?.status;
+  const read = bookings.data?.read ?? null;
   const current = schedule.data;
   const download = (kind: "management" | "risk", lang: "en" | "zh-CN", format: "pdf" | "xlsx") =>
     api.downloadDailyPack(day, kind, lang, format).catch(fail);
@@ -134,17 +146,7 @@ export function EndOfDayPanel({ t, canWrite, canReadLimits }: { t: Translate; ca
       <h2 id="eod-title">{t("eod.title")}</h2>
       <div className="ds-form-grid">
         <Field label={t("deals.day")}>
-          <PeriodPicker label={t("deals.day")} value={day} onChange={(value) => { setDay(value || todayIso()); setCheck(null); }} />
-        </Field>
-        <Field label={t("eod.etrm_file")} hint={t("eod.etrm_file_hint")}>
-          <FileDrop
-            prompt={t("eod.etrm_file_drop")}
-            chooseLabel={t("files.choose")}
-            accept=".csv,text/csv"
-            inputData={{ "data-eod-file": "true" }}
-            disabled={busy}
-            onFiles={(files) => runCheck(files[0] ?? null)}
-          />
+          <PeriodPicker label={t("deals.day")} value={day} onChange={(value) => { setDay(value || todayIso()); setCloseNote(""); setMessage(null); }} />
         </Field>
       </div>
       <p className="desk-status" data-day-status={status?.closed ? "closed" : "estimate"}>
@@ -155,35 +157,54 @@ export function EndOfDayPanel({ t, canWrite, canReadLimits }: { t: Translate; ca
         </StatusBadge>
       </p>
 
-      {check && (
-        <div data-eod-result="true">
-          <p>
-            {t("eod.summary", { captured: check.captured_deals, etrm: check.etrm_trades, matched: check.matched, differences: check.differences.length })}
-            {check.reference_column ? "" : ` ${t("eod.no_reference")}`}
-          </p>
-          <DataGrid
-            id="eod-differences"
-            label={t("eod.differences")}
-            columns={diffColumns}
-            rows={check.differences}
-            rowKey={(row) => row.id}
-            density="compact"
-            empty={t("eod.no_differences")}
-            rowAttributes={(row) => ({ "data-record": "eod-difference", "data-kind": row.kind })}
+      <h3>{t("eod.step_bookings")}</h3>
+      <div className="ds-form-grid">
+        <Field label={t("eod.bookings_file")} hint={t("eod.bookings_hint")}>
+          <FileDrop
+            prompt={t("eod.bookings_drop")}
+            chooseLabel={t("files.choose")}
+            accept=".csv,text/csv"
+            inputData={{ "data-etrm-bookings-file": "true" }}
+            disabled={busy || !canWrite}
+            onFiles={(files) => readFile(files[0] ?? null)}
           />
-          {canWrite && (
-            <div className="ds-form-grid">
-              <Field label={t("eod.close_note")}>
-                <input value={closeNote} onChange={(event) => setCloseNote(event.target.value)} />
-              </Field>
-              <div className="ds-form-grid-action">
-                <Button variant="primary" data-eod-close="true" disabled={busy || missing > 0} onClick={() => void close()}>
-                  {missing > 0 ? t("eod.close_missing", { count: missing }) : t("eod.close")}
-                </Button>
-              </div>
+        </Field>
+      </div>
+      <p className="muted" data-etrm-bookings-read={read ? "true" : "false"}>
+        {read
+          ? t("eod.bookings_read", { file: read.file_name, at: read.read_at_utc.slice(0, 16).replace("T", " "), count: read.bookings, cancelled: read.cancelled })
+          : t("eod.bookings_not_read")}
+        {bookings.data && ` ${t("eod.booked_count", { booked: bookings.data.booked, trades: bookings.data.trades, provisional: bookings.data.provisional })}`}
+      </p>
+
+      <h3>{t("eod.step_differences")}</h3>
+      <div data-eod-result="true">
+        <DataGrid
+          id="eod-differences"
+          label={t("eod.differences")}
+          columns={diffColumns}
+          rows={differences}
+          rowKey={(row) => row.id}
+          density="compact"
+          empty={t("eod.no_differences")}
+          rowAttributes={(row) => ({ "data-record": "eod-difference", "data-kind": row.kind })}
+        />
+      </div>
+
+      {canWrite && (
+        <>
+          <h3>{t("eod.step_close")}</h3>
+          <div className="ds-form-grid">
+            <Field label={t("eod.close_note")} hint={differences.length ? t("eod.close_note_required") : t("eod.close_note_optional")}>
+              <input value={closeNote} data-eod-close-note="true" onChange={(event) => setCloseNote(event.target.value)} />
+            </Field>
+            <div className="ds-form-grid-action">
+              <Button variant="primary" data-eod-close="true" disabled={busy || needsNote} onClick={close}>
+                {needsNote ? t("eod.close_needs_note", { count: differences.length }) : t("eod.close")}
+              </Button>
             </div>
-          )}
-        </div>
+          </div>
+        </>
       )}
 
       <h3>{t("eod.pnl_title")}</h3>

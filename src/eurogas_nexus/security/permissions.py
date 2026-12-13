@@ -161,6 +161,10 @@ ROUTE_PERMISSIONS: tuple[tuple[str, Permission], ...] = (
     ("/api/desk/deals/pack", Permission.READ),
     ("/api/desk/deals/pack-schedule", Permission.READ),
     ("/api/desk/deals/eod-check", Permission.READ),
+    # The ETRM's bookings and the open differences (portfolio.read in the handler); reading
+    # the export and taking a booking are declared per method below.
+    ("/api/desk/deals/etrm-bookings", Permission.READ),
+    ("/api/desk/deals/etrm-bookings/take", Permission.WRITE),
     ("/api/desk/deals/pack/send", Permission.WRITE),
     ("/api/desk/deals/import", Permission.WRITE),
     ("/api/desk/deals/manual", Permission.WRITE),
@@ -508,6 +512,10 @@ METHOD_ROUTE_PERMISSIONS: tuple[tuple[str, str, Permission], ...] = (
     ("POST", "/api/desk/deals/manual", Permission.WRITE),
     ("POST", "/api/desk/deals/problems/{problem_id}/resolve", Permission.WRITE),
     ("POST", "/api/desk/deals/close", Permission.WRITE),
+    # ADR 44: storing the ETRM's bookings as read and taking a booking for a difference change
+    # Nexus's own copy only; nothing is written to the ETRM.
+    ("POST", "/api/desk/deals/etrm-bookings", Permission.WRITE),
+    ("POST", "/api/desk/deals/etrm-bookings/take", Permission.WRITE),
     ("POST", "/api/desk/deals/pack/send", Permission.WRITE),
     ("PUT", "/api/desk/deals/pack-schedule", Permission.WRITE),
     # Regas auction cases: open, change, snapshot and close (portfolio.write in the handler,

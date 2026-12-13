@@ -9,11 +9,13 @@ adds a version and supersedes the earlier one, which is kept. A deal entered by 
 broker or bilateral deal) is the same record with ``origin = manual`` and the fields the
 person typed listed, so every result built from it can say so (AGENTS.md rule 19).
 
-The ETRM stays the official record (decision 11): the entry sheet is what the desk keys into
-the ETRM, the end-of-day check compares the ETRM's own export with what was captured, and
-closing the day records who acknowledged which differences. Book isolation applies through
-the ORM (every table here carries ``book_id``). Nothing places, sends or pre-fills an order,
-nominates, settles or books (rule 8).
+The ETRM is the sole record (D44): every captured trade is a provisional copy until
+the ETRM's bookings, read through ``etrm.bookings.v1`` (``application/etrm_bookings``), show it
+booked; only what does not match is an open difference, and the ETRM's booking wins. Closing
+the day records who closed it, the open differences left with their note, and the values the
+P&L carries. The entry sheet is what the desk keys into the ETRM. Book isolation applies
+through the ORM (every table here carries ``book_id``). Nothing places, sends or pre-fills an
+order, nominates, settles or books, and nothing is written to the ETRM (rule 8).
 
 交易捕获：导入交易所导出与手工录入、交易记录簿、ETRM 录入表、日终核对与日结；ETRM 仍为正式记录。
 """
@@ -223,8 +225,10 @@ def store_deal(session, deal: CanonicalDeal, *, entered_by: str, now: datetime,
         )
         if visible is None:
             return "held_elsewhere"
+    held_booking = (None, None, None)
     if current is not None:
         current.superseded_at_utc = now
+        held_booking = (current.booking_state, current.etrm_booking_id, current.booked_at_utc)
         outcome = "cancelled" if deal.status == "cancelled" else "amended"
     else:
         outcome = "cancelled" if deal.status == "cancelled" else "new"
@@ -272,6 +276,10 @@ def store_deal(session, deal: CanonicalDeal, *, entered_by: str, now: datetime,
         superseded_at_utc=None,
         change_reason=(reason or None) and reason[:200],
         content_digest=digest,
+        # A new version keeps the booking state until the bookings are matched again.
+        booking_state=held_booking[0] or "provisional",
+        etrm_booking_id=held_booking[1],
+        booked_at_utc=held_booking[2],
     ))
     session.flush()
     return outcome
@@ -397,6 +405,10 @@ def import_file(
         rows_unreadable=counts["unreadable"],
     ))
     outcome.counts = counts
+    if parsed.deals:
+        from eurogas_nexus.application.etrm_bookings import refresh_booking_states
+
+        refresh_booking_states(session, {deal.trade_date for deal in parsed.deals}, now=now)
     record_audit_event(
         session, event_type="desk.deal_capture", principal=actor, action="deals.import",
         resource=f"deal-file:{file_id}", outcome="recorded", now_utc=now,
@@ -465,6 +477,9 @@ def enter_manual_deal(session, caller, values: dict[str, Any], *, now: datetime 
     if outcome == "held_elsewhere":
         raise DealCaptureError("held_elsewhere", "this trade id is already captured in another "
                                "book", status=409)
+    from eurogas_nexus.application.etrm_bookings import refresh_booking_states
+
+    refresh_booking_states(session, {deal.trade_date}, now=now)
     record_audit_event(
         session, event_type="desk.deal_capture", principal=actor, action="deals.manual",
         resource=f"deal:{deal.deal_key}", outcome=outcome, now_utc=now,
@@ -587,6 +602,9 @@ def price_per_mwh(record) -> Decimal:
 
 
 def source_of(record) -> dict[str, Any]:
+    if record.origin == "etrm":
+        return {"kind": "etrm", "booking_id": record.etrm_booking_id,
+                "entered_by": record.entered_by}
     if record.origin == "manual":
         return {"kind": "manual", "entered_by": record.entered_by,
                 "fields": list(record.entered_by_hand or [])}
@@ -594,6 +612,8 @@ def source_of(record) -> dict[str, Any]:
 
 
 def source_text(record) -> str:
+    if record.origin == "etrm":
+        return f"the ETRM's booking {record.etrm_booking_id or ''}".strip()
     if record.origin == "manual":
         return f"entered by hand by {record.entered_by}"
     return f"{record.file_name} line {record.line}"
@@ -617,6 +637,9 @@ def deal_row(record, versions: int = 1) -> dict[str, Any]:
         "book_id": record.book_id, "origin": record.origin, "source": source_of(record),
         "recorded_at_utc": record.recorded_at_utc.isoformat(),
         "change_reason": record.change_reason,
+        "booking_state": record.booking_state or "provisional",
+        "etrm_booking_id": record.etrm_booking_id,
+        "booked_at_utc": record.booked_at_utc.isoformat() if record.booked_at_utc else None,
     }  # fmt: skip
 
 
@@ -740,7 +763,8 @@ def day_closes(session, day: date) -> list:
 
 
 def day_status(session, day: date, records=None) -> dict[str, Any]:
-    """Whether the day is closed for every book that has deals (and by whom)."""
+    """Whether the day is closed for every book that has deals (and by whom), and how many
+    live trades are still provisional (the ETRM has not booked them)."""
 
     records = current_deals(session, day=day) if records is None else records
     closes = day_closes(session, day)
@@ -751,6 +775,8 @@ def day_status(session, day: date, records=None) -> dict[str, Any]:
         "business_date": day.isoformat(),
         "closed": bool(closes) and not open_books,
         "open_books": open_books,
+        "provisional": sum(1 for record in records if record.status == "live"
+                           and (record.booking_state or "provisional") == "provisional"),
         "closes": [
             {"book_id": row.book_id, "closed_by": row.closed_by,
              "closed_at_utc": row.closed_at_utc.isoformat(),
@@ -793,6 +819,8 @@ def blotter(session, *, day: date, trader: str | None = None, hub: str | None = 
         "counts": {
             "deals": len(shown),
             "live": sum(1 for r in shown if r.status == "live"),
+            "provisional": sum(1 for r in shown if r.status == "live"
+                               and (r.booking_state or "provisional") == "provisional"),
             "cancelled": sum(1 for r in shown if r.status == "cancelled"),
             "manual": sum(1 for r in shown if r.origin == "manual"),
             "unreadable": len(problems),
@@ -939,7 +967,12 @@ def captured_side(record):
 
 
 def eod_check(session, *, day: date, etrm_text: str, etrm_file_name: str) -> dict[str, Any]:
-    """Captured deals of the day against the ETRM export; stores nothing."""
+    """Captured deals of the day against an ETRM export file; stores nothing.
+
+    Deprecated (2026-12-04): the close reads the ETRM's stored bookings
+    (``etrm.bookings.v1``, ``application/etrm_bookings``). Kept for the deprecated
+    ``POST /api/desk/deals/eod-check`` until its removal.
+    """
 
     from eurogas_nexus.domain.deals.eod import check
     from eurogas_nexus.security.portfolio_scope import visible_book_ids
@@ -979,39 +1012,51 @@ def eod_check(session, *, day: date, etrm_text: str, etrm_file_name: str) -> dic
     return payload
 
 
-def close_day(session, caller, *, day: date, etrm_text: str, etrm_file_name: str,
-              acknowledgements: dict[str, str], note: str | None = None,
+def close_day(session, caller, *, day: date, note: str | None = None,
               now: datetime | None = None, valuation=None) -> dict[str, Any]:
-    """Close the day for the caller's books once every difference is acknowledged.
+    """Close the day for the caller's books against the ETRM's stored bookings.
 
-    The check is run again here (never taken from the client). Each difference needs an
-    acknowledgement (a short note); one missing refuses the close and lists it. The close is
-    recorded per book with the person, the time, the ETRM file's digest, every difference
-    with its note, and the deal values the P&L carries to the next day. Audited.
+    The open differences are read again here from what is stored (never taken from the
+    client). A pair that agrees needs nothing; with open differences left the close needs a
+    note, which is recorded with each of them. The close is recorded per book with the person,
+    the time, the bookings file last read and a digest of the bookings it saw, every open
+    difference, the trade-booking pairs, and the deal values the P&L carries to the next day.
+    Trades the ETRM has not booked stay provisional and are named. Audited.
     """
 
+    from eurogas_nexus.application.etrm_bookings import (
+        bookings_digest,
+        compare_day,
+        last_read,
+        refresh_booking_states,
+    )
     from eurogas_nexus.db.models import DealDayCloseRecord
     from eurogas_nexus.db.repositories.audit import record_audit_event
 
     now = now or datetime.now(UTC)
     actor = actor_of(caller)
-    result = eod_check(session, day=day, etrm_text=etrm_text, etrm_file_name=etrm_file_name)
-    missing = [item["id"] for item in result["differences"]
-               if not str(acknowledgements.get(item["id"]) or "").strip()]
-    if missing:
+    refresh_booking_states(session, {day}, now=now)
+    result = compare_day(session, day)
+    open_items = result.differences
+    text = (note or "").strip()
+    if open_items and not text:
         raise DealCaptureError(
-            "differences_not_acknowledged",
-            f"{len(missing)} difference(s) are not acknowledged; each needs a note",
-            status=409, missing=missing,
+            "close_note_required",
+            f"{len(open_items)} open difference(s) remain; closing with them needs a note",
+            status=409, open_differences=len(open_items),
         )
+    read = last_read(session, day) or {}
+    digest = bookings_digest(result)
     records = current_deals(session, day=day)
     books = sorted({record.book_id or "" for record in records}
-                   | {(item.get("etrm") or {}).get("book_id") or "" for item in
-                      result["differences"] if item.get("etrm")})
+                   | {row.book_id or "" for row in result.bookings.values()
+                      if row.trade_date == day}
+                   | {item.get("book_id") or "" for item in open_items})
     if not books:
         books = [""]
     pnl = valuation if valuation is not None else day_pnl(session, caller, day=day, now=now)
-    pairs = dict(result.get("pairs") or {})
+    pairs = {key: booking.booking_id
+             for key, booking in result.comparison.matching.pairs.items()}
     closes = []
     for book in books:
         for previous in session.query(DealDayCloseRecord).filter(
@@ -1022,41 +1067,42 @@ def close_day(session, caller, *, day: date, etrm_text: str, etrm_file_name: str
             previous.superseded_at_utc = now
         in_book = {record.deal_key for record in records if (record.book_id or "") == book}
         differences = [
-            {**item, "acknowledgement": str(acknowledgements[item["id"]])[:500],
-             "acknowledged_by": actor}
-            for item in result["differences"]
-            if (item.get("deal_key") in in_book)
-            or ((item.get("etrm") or {}).get("book_id") or "") == book
-            or (item["kind"] == "etrm_unreadable" and book == books[0])
+            {**item, "note": text[:500], "noted_by": actor}
+            for item in open_items if (item.get("book_id") or "") == book
         ]
         figures = {
             "values": {key: value for key, value in pnl["values"].items() if key in in_book},
             "day_pnl": [row for row in pnl["by_trader_hub"] if row.get("book_id", "") == book],
             "pairs": {key: value for key, value in pairs.items() if key in in_book},
+            "provisional": sorted(record.deal_key for record in records
+                                  if (record.book_id or "") == book
+                                  and record.status == "live" and record.deal_key not in pairs),
             "etrm_system": sheet_layout().etrm_system,
             "marks_warnings": pnl["warnings"],
             "simulated_marks": pnl["simulated_marks"],
         }
         row = DealDayCloseRecord(
             close_id=uuid.uuid4().hex, business_date=day, book_id=book or None,
-            closed_by=actor, closed_at_utc=now, etrm_file_name=etrm_file_name[:256],
-            etrm_sha256=result["etrm_sha256"], differences=differences, figures=figures,
-            note=(note or None) and note[:500],
+            closed_by=actor, closed_at_utc=now,
+            etrm_file_name=str(read.get("file_name") or "")[:256], etrm_sha256=digest,
+            differences=differences, figures=figures, note=text[:500] or None,
         )
         session.add(row)
         closes.append({"book_id": book or None, "close_id": row.close_id,
-                       "differences": len(differences)})
+                       "differences": len(differences),
+                       "provisional": len(figures["provisional"])})
     record_audit_event(
         session, event_type="desk.deal_capture", principal=actor, action="deals.day.close",
         resource=f"deal-day:{day.isoformat()}", outcome="closed", now_utc=now,
-        detail=(f"ETRM file {etrm_file_name[:100]} sha256 {result['etrm_sha256'][:16]}; "
-                f"{len(result['differences'])} difference(s) acknowledged; books "
+        detail=(f"ETRM bookings {str(read.get('file_name') or 'none read')[:100]} "
+                f"sha256 {digest[:16]}; {len(open_items)} open difference(s); books "
                 f"{', '.join(b or '-' for b in books)}"),
     )
     session.flush()
     return {"business_date": day.isoformat(), "closed_by": actor,
             "closed_at_utc": now.isoformat(), "closes": closes,
-            "differences": len(result["differences"])}
+            "differences": len(open_items),
+            "provisional": sum(item["provisional"] for item in closes)}
 
 
 # ----------------------------------------------------------------------------- P&L

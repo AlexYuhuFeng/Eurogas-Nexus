@@ -5,7 +5,7 @@ import { api, type DealBlotterDTO, type DealRowDTO } from "@/api/client";
 import type { DealProblemDTO, DealTotalDTO, ManualDealInput } from "@/api/deals";
 import { readKey, useCachedRead } from "@/app/data/readCache";
 import { DEAL_LIVE_MS, DEAL_TOPICS, useLiveTopics } from "@/app/hooks/useLive";
-import { dealSourceText, importNoteLines, positionKindText, shownDecimal, todayIso } from "@/app/model/dealCaptureModel";
+import { dealSourceText, importNoteLines, isProvisional, positionKindText, shownDecimal, todayIso } from "@/app/model/dealCaptureModel";
 import { Button, DataGrid, Field, FileDrop, Instant, PeriodPicker, Select, Skeleton, StatusBadge, type DataGridColumn } from "@/components/ui";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -179,6 +179,7 @@ export function DealBlotterPanel({ t, canWrite }: { t: Translate; canWrite: bool
             </button>
           )}
           {row.status === "cancelled" && <span className="limit-badge" data-status="watch"> {t("deals.cancelled")}</span>}
+          {isProvisional(row) && <span className="limit-badge" data-provisional="true" title={t("deals.provisional_hint")}> {t("deals.provisional")}</span>}
         </>
       ),
       priority: "secondary",

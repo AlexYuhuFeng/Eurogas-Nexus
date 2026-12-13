@@ -192,6 +192,7 @@ REQUIRED_TABLES: tuple[RequiredTable, ...] = (
                   introduced_in="0106_benchmark_methodology"),
     RequiredTable(name="contract_terms", introduced_in="0107_contract_term_bank"),
     RequiredTable(name="contract_documents", introduced_in="0107_contract_term_bank"),
+    RequiredTable(name="etrm_bookings", introduced_in="0108_trade_booking_state"),
 )
 
 

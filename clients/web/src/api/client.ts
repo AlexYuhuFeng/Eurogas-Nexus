@@ -18,11 +18,13 @@ import type {
   DealImportDTO,
   DealPnlDTO,
   DealRowDTO,
-  EodCheckDTO,
+  EtrmBookingsDTO,
+  EtrmBookingsImportDTO,
   ManualDealInput,
   ManualDealResultDTO,
   PackScheduleDTO,
   PackScheduleInput,
+  TakeBookingResultDTO,
 } from "./deals";
 import type {
   RegasCaseAnswerDTO,
@@ -1000,11 +1002,14 @@ export type {
   DealImportDTO,
   DealPnlDTO,
   DealRowDTO,
-  EodCheckDTO,
+  EtrmBookingsDTO,
+  EtrmBookingsImportDTO,
   ManualDealInput,
   ManualDealResultDTO,
+  OpenDifferenceDTO,
   PackScheduleDTO,
   PackScheduleInput,
+  TakeBookingResultDTO,
 } from "./deals";
 
 const SOURCE_CATEGORY_BY_SYSTEM: Record<string, string> = {
@@ -2145,7 +2150,7 @@ export const api = {
   sellDownPlan: (body: SellDownInput, options?: ApiRequestOptions) =>
     post<SellDownPlanDTO>("/portfolio/sell-down-plan", body, options),
   // Deal capture (SMALL_DESK_PLAN steps 1-2): the blotter, imports, the ETRM entry sheet,
-  // the end-of-day check and close, and the daily pack. Types in ./deals.ts.
+  // the ETRM's bookings, the open differences and the close, and the daily pack. Types in ./deals.ts.
   dealBlotter: (filters: DealBlotterFilters, options?: ApiRequestOptions) =>
     get<DealBlotterDTO>("/desk/deals", dealBlotterParams(filters), options),
   dealFormats: (options?: ApiRequestOptions) => get<DealFormatsDTO>("/desk/deals/formats", undefined, options),
@@ -2160,8 +2165,15 @@ export const api = {
     post<{ deal_key: string; kind: string | null; entered_by: string }>("/desk/deals/position-kind", { deal_key: dealKey, kind, note }),
   resolveDealProblem: (problemId: string, note: string) =>
     post<{ problem_id: string }>(`/desk/deals/problems/${encodeURIComponent(problemId)}/resolve`, { note }),
-  dealEodCheck: (file: File, day: string) =>
-    postFile<EodCheckDTO>("/desk/deals/eod-check", file, { day, file_name: file.name }),
+  /** The ETRM's bookings for a day: the last read and the open differences, nothing else. */
+  etrmBookings: (day: string, options?: ApiRequestOptions) =>
+    get<EtrmBookingsDTO>("/desk/deals/etrm-bookings", { day }, options),
+  /** Read the ETRM's bookings export (etrm.bookings.v1); each booking is stored by its id. */
+  readEtrmBookings: (file: File) =>
+    postFile<EtrmBookingsImportDTO>("/desk/deals/etrm-bookings", file, { file_name: file.name }),
+  /** Take the ETRM's booking for one open difference (governed, audited). */
+  takeEtrmBooking: (day: string, differenceId: string) =>
+    post<TakeBookingResultDTO>("/desk/deals/etrm-bookings/take", { day, difference_id: differenceId }),
   closeDealDay: (body: CloseDayInput) => post<CloseDayResultDTO>("/desk/deals/close", body),
   sendDailyPack: (body: { day: string; kinds: string[]; languages: string[] }) =>
     post<{ queued: { pack_id: string; kind: string; language: string; warnings: string[] }[] }>("/desk/deals/pack/send", body),
