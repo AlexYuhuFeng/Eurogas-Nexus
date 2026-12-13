@@ -4,8 +4,10 @@ For one gas day, per hub (point) and counterparty, from the firm's own records o
 rule 19):
 
 - **traded**: the bilateral deals the ETRM import holds (``screen_order_observations``,
-  provider ``ETRM``) delivering on the gas day, their quantity for the day (a delivery that
-  does not start and end on the 06:00 CET gas-day boundary is pro-rated by hours and said so);
+  provider ``ETRM``) delivering on the gas day, their quantity for the day (by the hours of
+  each gas day at a hub traded in MW, equal per day at NBP: ``domain/market/delivery_split``;
+  a delivery that does not start and end on the 06:00 CET gas-day boundary is pro-rated by
+  hours and said so);
   exchange trades are counted per hub but not reconciled, since the exchange's clearing house
   notifies them to the TSO;
 - **confirmed**: the counterparty's confirmation of each deal, where the scheduling import
@@ -120,9 +122,18 @@ def _trade_days(start: datetime, end: datetime) -> tuple[date, date, bool]:
 
 
 def trade_fact(order, day: date, confirmation=None) -> TradeFact | None:
-    """One deal's share of ``day``: total over its gas days when it is aligned to them, else
-    pro-rated by the hours of the day it covers (and marked so); None when it misses the day."""
+    """One deal's share of ``day``; None when it misses the day.
 
+    A deal aligned to its gas days delivers on ``day`` its part of the total by the one rule
+    every position reader uses (``domain/market/delivery_split``): by the hours of each gas day
+    at a hub traded in MW (2,500 MWh of a 100 MW month on the 25-hour gas day, 2,300 on the
+    23-hour one), equal per day at NBP (therms/day). A delivery that does not start and end on
+    the gas-day boundary is pro-rated by the hours of the day it covers, and marked so.
+    """
+
+    from decimal import Decimal
+
+    from eurogas_nexus.domain.market.delivery_split import delivery_split
     from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
 
     start, end = _aware(order.delivery_start_utc), _aware(order.delivery_end_utc)
@@ -137,7 +148,9 @@ def trade_fact(order, day: date, confirmation=None) -> TradeFact | None:
     total = float(order.quantity_mwh or 0.0)
     full = overlap >= (day_end - day_start).total_seconds() - 60
     if aligned:
-        mwh = total / ((last - first).days + 1)
+        # The ETRM import holds the total only (a float): the hub's unit decides the spread.
+        split = delivery_split(Decimal(repr(total)), first, last, hub=str(order.hub))
+        mwh = float(split.on(day))
     else:
         mwh = total * overlap / (end - start).total_seconds()
     return TradeFact(

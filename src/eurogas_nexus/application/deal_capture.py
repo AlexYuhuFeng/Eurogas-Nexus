@@ -1311,25 +1311,19 @@ def _months(first: date, last: date) -> list[tuple[str, date, date]]:
 
 
 def monthly_mwh(record) -> list[tuple[str, Decimal]]:
-    """The deal's signed MWh per delivery month (by gas days, by hours for a MW deal)."""
+    """The deal's signed MWh per delivery month, by the shared spread rule
+    (``domain/market/delivery_split``: by the hours of each gas day for a MW deal, by gas days
+    for a daily quantity, a total by the hub's own unit); the months add up to the total."""
 
-    from eurogas_nexus.domain.deals.parse import period_hours
-    from eurogas_nexus.domain.ontology.boundary import check_boundary
+    from eurogas_nexus.domain.market.delivery_split import delivery_split
 
     total = Decimal(record.total_mwh) * (1 if record.side == "buy" else -1)
     parts = _months(record.delivery_start, record.delivery_end)
     if len(parts) == 1:
         return [(parts[0][0], total)]
-    if record.volume_unit in {"MW", "kWh/h"}:
-        market = check_boundary(market=record.hub, gas_hub_required=True).market
-        calendar = market.calendar if market else "EU-CAM-UTC-2025"
-        whole = period_hours(record.delivery_start, record.delivery_end, calendar)
-        weights = [period_hours(a, b, calendar) for _m, a, b in parts]
-    else:
-        whole = Decimal((record.delivery_end - record.delivery_start).days + 1)
-        weights = [Decimal((b - a).days + 1) for _m, a, b in parts]
-    return [(month, total * weight / whole) for (month, _a, _b), weight in zip(parts, weights,
-                                                                             strict=True)]
+    split = delivery_split(total, record.delivery_start, record.delivery_end, hub=record.hub,
+                           quantity_unit=record.volume_unit)
+    return [(month, split.between(a, b)) for month, a, b in parts]
 
 
 def marks_for(caller, today: date, last_day: date, *, now: datetime | None = None):

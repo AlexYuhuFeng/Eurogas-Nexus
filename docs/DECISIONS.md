@@ -79,6 +79,10 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   pinned to crate and checksum (D16).
 - The product ships no basemap; the operator brings one. ENTSOG and GIE are authoritative
   for topology, not pipeline geometry; an inferred corridor is never drawn as surveyed pipe.
+- A trade over several gas days is spread by the hours of each gas day when its quantity is a
+  rate per hour (MW, kWh/h, or a total at a hub that trades MW) and equally per day for a daily
+  quantity (MWh/d, th/d, or a total at NBP); exact to 1 Wh, the parts summing to the total, in
+  one module, `domain/market/delivery_split` (2026-12-04).
 - ENTSOG rates stay in native units; no calorific value is assumed (D19). Energy and volume are
   never mixed without a stated calorific value.
 - EEX publishes no zone for "Timestamp Let"; such rows stay pending and the machine zone is never

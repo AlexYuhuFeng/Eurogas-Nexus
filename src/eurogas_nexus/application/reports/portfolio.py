@@ -487,6 +487,8 @@ def _trade_rows(ctx: Ctx, data: dict[str, Any]) -> list[dict[str, Any]]:
         days = (leg.last_gas_day - leg.first_gas_day).days + 1
         done = _overlap(leg.first_gas_day, leg.last_gas_day, w["look_from"],
                         w["today"] - timedelta(days=1))
+        # What it delivered in those gas days, by its own split (by hours for a MW trade).
+        delivered = abs(leg.mwh_between(w["look_from"], w["today"] - timedelta(days=1)))
         rows.append({
             "trade": order.order_observation_id,
             "traded": str(order.observed_at_utc)[:10],
@@ -501,8 +503,8 @@ def _trade_rows(ctx: Ctx, data: dict[str, Any]) -> list[dict[str, Any]]:
             "price": float(order.price),
             "unit": f"{order.currency}/MWh",
             "currency": order.currency,
-            "delivered_mwh": abs(leg.mwh_per_day) * done,
-            "delivered_gwh": _gwh(abs(leg.mwh_per_day) * done),
+            "delivered_mwh": delivered,
+            "delivered_gwh": _gwh(delivered),
             "share_done": done / days if days else 0.0,
             "linked": contracts.get(order.linked_resource_id or "", order.linked_resource_id or ""),
             "book": leg.book_id,

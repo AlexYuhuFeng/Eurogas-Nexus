@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
+from eurogas_nexus.domain.market.delivery_split import DeliverySplit
 from eurogas_nexus.domain.market.returns import Contract, contract_move
 from eurogas_nexus.domain.ontology.markets import quote_currency
 from eurogas_nexus.domain.ontology.notes import declare, note
@@ -121,7 +122,9 @@ class PositionLeg:
     hub: str
     first_gas_day: date
     last_gas_day: date  # inclusive
-    mwh_per_day: float  # long positive, short negative
+    #: Long positive, short negative. A leg with ``delivery`` holds its average here (total
+    #: over gas days); what it delivers on a given day is :meth:`mwh_on`.
+    mwh_per_day: float
     price: float | None = None  # contract or trade price, in the hub's ladder currency/MWh
     reference: str = ""
     book_id: str = ""  # trading book; "" while unassigned
@@ -144,10 +147,36 @@ class PositionLeg:
     #: forward for each delivery month instead.
     price_native: float | None = None
     price_currency: str | None = None
+    #: A trade's exact total and how it is spread over its gas days
+    #: (``domain/market/delivery_split``): by the hours of each gas day for a quantity per
+    #: hour (MW at the continental hubs), equal per day for a fixed daily quantity (NBP
+    #: therms/day). ``None`` for a leg that delivers ``mwh_per_day`` every day (a contract's
+    #: daily quantity, a cargo's send-out by day). It keeps the trade's own window, so a leg
+    #: cut shorter (``dataclasses.replace`` of ``last_gas_day``) still reads each day's part.
+    delivery: DeliverySplit | None = None
 
     @property
     def from_cargo(self) -> bool:
         return self.source in CARGO_SOURCES
+
+    def mwh_on(self, day: date) -> float:
+        """Signed MWh the leg delivers on the gas day ``day`` (zero outside the leg)."""
+
+        return self.mwh_between(day, day)
+
+    def mwh_between(self, first: date, last: date) -> float:
+        """Signed MWh the leg delivers in the gas days ``first``..``last`` (inclusive).
+
+        By the leg's delivery split when it has one (exact, converted to float here, at the
+        ladder's boundary), else ``mwh_per_day`` times the days.
+        """
+
+        start, stop = max(first, self.first_gas_day), min(last, self.last_gas_day)
+        if stop < start:
+            return 0.0
+        if self.delivery is not None:
+            return float(self.delivery.between(start, stop))
+        return self.mwh_per_day * ((stop - start).days + 1)
 
 
 @dataclass(frozen=True)
@@ -460,10 +489,11 @@ def _leg_months(leg: PositionLeg, horizon_start: date, horizon_end: date):
     last = min(leg.last_gas_day, horizon_end)
     day = first
     while day <= last:
-        # Whole months at a time: count the days of this leg inside the month.
+        # Whole months at a time: the leg's MWh in the gas days of this month (by the hours
+        # of each gas day for a MW trade: ``PositionLeg.mwh_between``).
         month_end = (day.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
         stop = min(month_end, last)
-        yield _month_key(day), leg.mwh_per_day * ((stop - day).days + 1)
+        yield _month_key(day), leg.mwh_between(day, stop)
         day = stop + timedelta(days=1)
 
 

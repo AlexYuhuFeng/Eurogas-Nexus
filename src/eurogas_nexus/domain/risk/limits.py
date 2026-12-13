@@ -98,6 +98,10 @@ class CounterpartyLeg:
     mwh_per_day: float
     price: float | None
     open_ended: bool = False  # evergreen: committed only to the end of the current gas year
+    #: A trade's exact total and how it spreads over its gas days (``PositionLeg.delivery``,
+    #: ``domain/market/delivery_split``): by the hours of each gas day for a MW trade. ``None``
+    #: for a leg that delivers ``mwh_per_day`` every gas day.
+    delivery: Any = None
 
 
 def gas_year_end(day: date) -> date:
@@ -187,15 +191,30 @@ def _month(day: date) -> str:
     return f"{day.year:04d}-{day.month:02d}"
 
 
-def _days_by_month(first: date, last: date) -> dict[str, int]:
-    counts: dict[str, int] = defaultdict(int)
+def _month_windows(first: date, last: date) -> dict[str, tuple[date, date]]:
+    """Month -> (first, last) gas day of ``first``..``last`` inside that month."""
+
+    windows: dict[str, tuple[date, date]] = {}
     day = first
     while day <= last:
         month_end = (day.replace(day=1) + timedelta(days=32)).replace(day=1) - timedelta(days=1)
         chunk_end = min(month_end, last)
-        counts[_month(day)] += (chunk_end - day).days + 1
+        windows[_month(day)] = (day, chunk_end)
         day = chunk_end + timedelta(days=1)
-    return counts
+    return windows
+
+
+def _leg_mwh(leg: Any, first: date, last: date) -> float:
+    """Signed MWh a leg delivers in the gas days ``first``..``last`` (inside the leg).
+
+    By the leg's delivery split when it carries one (the rule the position ladder uses: by the
+    hours of each gas day for a MW trade), else its daily quantity times the days.
+    """
+
+    delivery = getattr(leg, "delivery", None)
+    if delivery is not None:
+        return float(delivery.between(first, last))
+    return leg.mwh_per_day * ((last - first).days + 1)
 
 
 def credit_exposure(
@@ -242,12 +261,12 @@ def credit_exposure(
             result.open_ended_legs += 1
             committed_last = min(committed_last, gas_year_end(today))
         if start <= committed_last:
-            for month, days in _days_by_month(start, committed_last).items():
+            for month, (chunk, chunk_end) in _month_windows(start, committed_last).items():
                 price = mark(leg.hub, month)
                 if price is None:
                     valued = False
                     break
-                volume = leg.mwh_per_day * days
+                volume = _leg_mwh(leg, chunk, chunk_end)
                 result.remaining_mwh += abs(volume)
                 if valuation is not None:
                     forward = valuation.fx(leg.currency, line.currency, month)
@@ -265,7 +284,7 @@ def credit_exposure(
             first = max(leg.first_gas_day, receivable_from)
             last = min(leg.last_gas_day, today - timedelta(days=1))
             if first <= last:
-                receivable = -leg.mwh_per_day * ((last - first).days + 1) * leg.price
+                receivable = -_leg_mwh(leg, first, last) * leg.price
         if not valued:
             result.unvalued_legs += 1
             continue
@@ -302,6 +321,10 @@ class MandateLeg:
     #: For a contract priced at a European hub index: the index's hub, which carries the
     #: leg's flat-price exposure (``position_ladder.PositionLeg.index_hub``).
     index_hub: str | None = None
+    #: A trade's exact total and how it spreads over its gas days (``PositionLeg.delivery``,
+    #: ``domain/market/delivery_split``): by the hours of each gas day for a MW trade. ``None``
+    #: for a leg that delivers ``mwh_per_day`` every gas day.
+    delivery: Any = None
 
 
 @dataclass(frozen=True)
@@ -487,12 +510,12 @@ def mandate_usage(
                     **ref(leg),
                 ),
             )
-        months = _days_by_month(max(leg.first_gas_day, today), leg.last_gas_day)
+        months = _month_windows(max(leg.first_gas_day, today), leg.last_gas_day)
         # Net size and hedge cover are measured in flat-price exposure: an index-priced
         # contract's exposure is on its index, equal and opposite to its volume.
         index = leg.index_hub.upper() if leg.index_hub else None
-        for month, days in months.items():
-            mwh = leg.mwh_per_day * days
+        for month, (chunk, chunk_end) in months.items():
+            mwh = _leg_mwh(leg, chunk, chunk_end)
             net[(hub, month)] += mwh
             side = physical if leg.kind == "physical" else financial
             side[(hub, month)] += mwh
@@ -642,6 +665,10 @@ class VolumeLeg:
     mwh_per_day: float
     #: Priced at a hub index: the volume has no flat-price exposure to hedge.
     floating: bool = False
+    #: A trade's exact total and how it spreads over its gas days (``PositionLeg.delivery``,
+    #: ``domain/market/delivery_split``): by the hours of each gas day for a MW trade. ``None``
+    #: for a leg that delivers ``mwh_per_day`` every gas day.
+    delivery: Any = None
 
 
 def _monthly(legs: Iterable[VolumeLeg], today: date) -> dict[str, float]:
@@ -650,8 +677,8 @@ def _monthly(legs: Iterable[VolumeLeg], today: date) -> dict[str, float]:
         start = max(leg.first_gas_day, today)
         if start > leg.last_gas_day:
             continue
-        for month, days in _days_by_month(start, leg.last_gas_day).items():
-            volumes[month] += leg.mwh_per_day * days
+        for month, (chunk, chunk_end) in _month_windows(start, leg.last_gas_day).items():
+            volumes[month] += _leg_mwh(leg, chunk, chunk_end)
     return volumes
 
 

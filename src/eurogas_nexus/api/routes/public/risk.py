@@ -391,7 +391,8 @@ def get_hedge_approvals(request: Request) -> dict:
 
     def volume(leg) -> VolumeLeg:
         return VolumeLeg(leg.reference, leg.first_gas_day, leg.last_gas_day, leg.mwh_per_day,
-                         floating=getattr(leg, "index_hub", None) is not None)
+                         floating=getattr(leg, "index_hub", None) is not None,
+                         delivery=getattr(leg, "delivery", None))
 
     rows = []
     for record in records:
