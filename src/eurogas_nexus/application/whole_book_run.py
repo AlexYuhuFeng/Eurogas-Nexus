@@ -28,6 +28,13 @@ said once for the span:
   payment dates. Gas bought for one month and kept for the next has to earn that wait. With
   no rate approved the money counts in full and the plan says so; a plan inside one delivery
   month is not touched;
+* what a right the desk could keep for later has to earn before the plan uses it: held
+  storage, a contract's swing and its take-or-pay room are used only where a MWh earns more
+  than the organisation's approved minimum gain (``flexibility.minimum_gain``), counted
+  once on a MWh that goes into storage and comes out again or moves from one gas day to
+  another under a contract. What it comes to is counted against the plan, so every figure a
+  step shows is what is left after it. With none approved nothing is counted and the plan
+  says so;
 * routes on capacity the firm holds (``route_candidates`` with booked capacity) at what
   flowing costs a holder, and daily capacity that would have to be booked between the book's
   hubs at the public tariff (``application/route_tariff_cost``);
@@ -198,6 +205,9 @@ TRADE_FEE_KEY = "trading.fee"
 FINANCING_KEY = "financing.rate"
 #: The firm's approved carbon price (EUR a tonne of CO2).
 CARBON_KEY = "carbon.eua_price"
+#: The approved assumption that holds what using a right the book could keep for later
+#: (held storage, a contract's swing, take-or-pay room) has to earn first, per MWh.
+MINIMUM_GAIN_KEY = "flexibility.minimum_gain"
 _GJ_PER_MWH = 3.6
 _MOVED = 0.5  # MWh: a planned quantity this close to the scheduled one is the same
 #: Contracts valued as ended in one run (each is one more plan of the book).
@@ -299,6 +309,10 @@ class Composed:
     #: "later": [{"paid_on", "days_later", "worth", "gas_days" (first and last, or none),
     #: "closing_stock"}]}``.
     financing: dict[str, Any] = field(default_factory=dict)
+    #: Where the book holds storage or a take that is a choice and a minimum gain above zero
+    #: is approved, what using them has to earn first: ``{"per_mwh" (in the plan's
+    #: currency), "value", "currency" (as approved), "source"}``.
+    minimum_gain: dict[str, Any] = field(default_factory=dict)
     reader: Any = None
 
     @property
@@ -678,6 +692,100 @@ class _Financing:
                 f"{self.said['rate_pct']:g}% a year ({self.said['source']}): {parts}. A gas "
                 "day is taken as paid on the 20th of the month after it."
             )
+
+
+def _minimum_gain(
+    reader,
+    money: _Money,
+    first: date,
+    inflows: Sequence[Inflow],
+    stores: Sequence[Store],
+    tanks: bool,
+    assumptions: _Notes,
+    left_out: _Notes,
+) -> tuple[list[Inflow], list[Store], dict[str, Any]]:
+    """The takes and the held stores with the minimum gain their use has to earn first.
+
+    Held storage, a contract's swing and its take-or-pay room are rights the desk could also
+    keep for a later, better moment; the plan holds no view of that later worth. The desk
+    states it as one figure per MWh, the organisation's approved minimum gain
+    (``flexibility.minimum_gain``): the plan moves a take off its schedule, or gas into or
+    out of held storage, only where that earns more, and counts the figure against the plan
+    for each MWh so used. With none approved nothing is counted, and the plan says so: a
+    standard figure is never put in its place. Storage on offer and a cargo's send-out from
+    the terminal's tank are not held to it (WB-24).
+    """
+
+    def swings(item: Inflow) -> bool:
+        return (
+            item.priced
+            and item.scheduled_mwh is not None
+            and item.maximum_mwh - item.minimum_mwh > _MOVED
+        )
+
+    takes = any(swings(item) for item in inflows)
+    held = any(store.level == "held" for store in stores)
+    if not takes and not held:
+        return list(inflows), list(stores), {}
+    rights = " and ".join(
+        part
+        for part in (
+            "held storage" if held else "",
+            "a contract's swing and take-or-pay room" if takes else "",
+        )
+        if part
+    )
+    try:
+        approved = reader.assumption(MINIMUM_GAIN_KEY)
+    except Exception:  # noqa: BLE001 - no assumption store: not estimated
+        approved = None
+    if approved is None or not approved.held or approved.value is None:
+        left_out.add(
+            f"No minimum gain is approved, so the plan uses {rights} wherever that earns "
+            "anything at all."
+        )
+        return list(inflows), list(stores), {}
+    value = float(approved.value)
+    currency = (approved.currency or CURRENCY).upper()
+    rate = money.rate(currency, first)
+    if rate is None:
+        left_out.add(
+            f"The minimum gain is approved in {currency} and no {currency}/{CURRENCY} rate "
+            f"is held, so none is counted: the plan uses {rights} wherever that earns "
+            "anything at all."
+        )
+        return list(inflows), list(stores), {}
+    per_mwh = round(value * rate, 6)
+    if per_mwh <= 0:
+        return list(inflows), list(stores), {}
+    detail = approved.detail or {}
+    source = f"{detail.get('set_name', '')} v{detail.get('version', '')}".strip()
+    once = ", or ".join(
+        part
+        for part in (
+            "a MWh put into storage and taken out again" if held else "",
+            "a MWh a take gives up on one gas day and makes up on another" if takes else "",
+        )
+        if part
+    )
+    assumptions.add(
+        f"The plan uses {rights} only where a MWh earns more than the approved minimum gain "
+        f"of {value:g} {currency} a MWh ({source}); {once}{',' if held and takes else ''} "
+        "counts it once. The plan's value, "
+        "and what a step is worth, are what is left after it."
+        + (" A cargo's send-out from the terminal's tank is not held to it." if tanks else "")
+    )
+    return (
+        [
+            replace(item, minimum_gain_per_mwh=per_mwh) if item.scheduled_mwh is not None else item
+            for item in inflows
+        ],
+        [
+            replace(store, minimum_gain_per_mwh=per_mwh) if store.level == "held" else store
+            for store in stores
+        ],
+        {"per_mwh": per_mwh, "value": value, "currency": currency, "source": source},
+    )
 
 
 class _CargoCosts:
@@ -3067,6 +3175,10 @@ def compose(
         ),
     )
     financing.say(assumptions, left_out)
+    # ---- a right kept for later is used only above the approved minimum gain (WB-24)
+    inflows, stores, minimum_gain = _minimum_gain(
+        reader, money, days[0], inflows, stores, bool(terminals.stores), assumptions, left_out
+    )
     book = Book(
         currency=CURRENCY,
         days=tuple(days),
@@ -3102,6 +3214,7 @@ def compose(
         cash_out=cash_out_basis,
         trade_fees=fees.said,
         financing=financing.said,
+        minimum_gain=minimum_gain,
         access={
             "limited": [kind for kind in PLANNED_KINDS if access.recorded(kind)],
             "not_recorded": not_recorded,
@@ -3148,6 +3261,7 @@ def given_document(composed: Composed) -> dict[str, Any]:
         | ({"cash_out": composed.cash_out} if composed.cash_out else {})
         | ({"trade_fees": composed.trade_fees} if composed.trade_fees else {})
         | ({"financing": composed.financing} if composed.financing else {})
+        | ({"minimum_gain": composed.minimum_gain} if composed.minimum_gain else {})
         | ({"cutoffs": composed.cutoffs} if composed.cutoffs else {})
     )
 
@@ -4007,6 +4121,13 @@ def message(
         if takes_worth.get("more_delivered_mwh", 0.0) > _MOVED:
             said += f", {takes_worth['more_delivered_mwh']:,.0f} MWh more firm gas delivered"
         lines.append(said + ".")
+    if composed.minimum_gain and best.money.minimum_gain >= 0.5:
+        lines.append(
+            "These figures are after the minimum gain of "
+            f"{composed.minimum_gain['value']:g} {composed.minimum_gain['currency']} a MWh on "
+            f"the storage and take room the plan uses: {CURRENCY} "
+            f"{best.money.minimum_gain:,.0f}."
+        )
     terminal_names = {str(item["node"]): str(item["label"]) for item in composed.terminals}
     held = _held_plan(result)
     if held is not None and held.key != best.key:

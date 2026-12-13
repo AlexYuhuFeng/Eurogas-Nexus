@@ -162,6 +162,16 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   energy prices only, so an allowance settlement the organisation holds is not read. The EU
   ETS cost of an FOB cargo's voyage stays with the voyage's other costs, not counted and said
   (2026-12-10).
+- The whole-book plan uses a right the desk could keep for later only above a minimum gain.
+  Held storage, a contract's swing and its take-or-pay room are moved only where a MWh earns
+  more than the organisation's approved figure (`flexibility.minimum_gain`, per MWh), counted
+  once on a MWh that goes into storage and comes out again, or moves from one gas day to
+  another under a contract. What it comes to is counted against the plan, so the plan's value
+  and a step's worth are what is left after it; no payment is recorded for it. Gas that has
+  already flowed counts nothing. Storage on offer and a cargo's send-out from the terminal's
+  tank are not held to it. With no figure approved nothing is counted and the plan says so; no
+  standard figure stands in. The plan holds no view of what flexibility is worth from price
+  swings (2026-12-13).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
 - Limits and reference data change by proposal and four-eyes approval in one table (D32).

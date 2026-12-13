@@ -39,7 +39,13 @@ constraint is answered for the whole book at once:
 - **worth**: what money settled for a gas day is worth against money settled for the first,
   where a later gas day is paid later (the cost of money over the wait). Every price of that
   gas day counts at that worth, so gas bought for one payment date and sold for a later one
-  has to earn the wait. What the waits come to is stated as the plan's ``financing``.
+  has to earn the wait. What the waits come to is stated as the plan's ``financing``;
+- **minimum gain**: what using a right the book could keep for later has to earn first, per
+  MWh (``minimum_gain_per_mwh`` on a store and on a take with a schedule). A MWh put into a
+  store, taken out of it, or both within the gas days counts it once, and so does a MWh a
+  take leaves its schedule by, or one moved from one gas day to another under a floor. What
+  it comes to over the flexibility a plan uses is that plan's ``minimum_gain``, taken off its
+  value, so a plan uses such a right only where it earns more than the figure.
 
 The result is never one answer (Decision 36): it is the complete plan at each level of new
 commitment, ranked. ``held`` uses only what the book already holds; ``trade`` adds hub
@@ -113,6 +119,9 @@ class Inflow:
     not known (``priced`` false) is taken as scheduled, in full, and left out of the money.
     ``scheduled_mwh`` is the take nominated now, where the take is a choice (a contract's
     swing): a different take has to pay, so a plan that gains nothing leaves it there.
+    ``minimum_gain_per_mwh`` is what a MWh off that schedule has to earn first (it counts for
+    nothing on a take with no schedule); under a floor a MWh one gas day gives up and another
+    takes counts it once, and every take under the floor carries the same figure.
     """
 
     inflow_id: str
@@ -126,6 +135,7 @@ class Inflow:
     label: str = ""
     book_id: str = ""
     scheduled_mwh: float | None = None
+    minimum_gain_per_mwh: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,6 +245,10 @@ class Store:
     ``holding_cost_per_mwh`` is charged on what is held at the end of each gas day. A store of
     level ``capacity`` is storage on offer: it is part of a plan only at a level that books
     capacity, starts and ends empty, and what it holds is a ``book_storage`` action.
+    ``minimum_gain_per_mwh`` is what a MWh through the store has to earn first: one put in and
+    kept, one taken out of the stock the gas days opened with, or one put in and taken out
+    again within them counts it once. Gas that has already flowed (a bound's least) counts
+    nothing.
     """
 
     store_id: str
@@ -254,6 +268,7 @@ class Store:
     stock_limits: tuple[tuple[date, float], ...] = ()
     holding_cost_per_mwh: float = 0.0
     level: Level = "held"
+    minimum_gain_per_mwh: float = 0.0
 
     def limit(self, day: date) -> float:
         """The most the store may hold at the end of ``day``."""
@@ -507,6 +522,9 @@ class Money:
     #: What the money above is worth less for the part of it paid later than the first gas
     #: day's (negative where the later payments are mostly the book's own).
     financing: float = 0.0
+    #: The minimum gain on the flexibility the plan uses (storage, takes off their schedule):
+    #: no payment, the figure those uses have to earn before they count for the plan.
+    minimum_gain: float = 0.0
 
     @property
     def value(self) -> float:
@@ -524,6 +542,7 @@ class Money:
             - self.penalties
             - self.cash_out_paid
             - self.financing
+            - self.minimum_gain
         )
 
 
@@ -796,6 +815,12 @@ def _same(a: _Outcome, b: _Outcome) -> bool:
     )
 
 
+def _take_gain(item: Inflow) -> float:
+    """What a MWh off the take's schedule has to earn first; nothing without a schedule."""
+
+    return item.minimum_gain_per_mwh if item.priced and item.scheduled_mwh is not None else 0.0
+
+
 class _Run:
     """The book as arcs, solved per group of gas days and per level, each solve kept once."""
 
@@ -827,6 +852,26 @@ class _Run:
             for day in book.days
             if item.first_day <= day <= item.last_day
         }
+        # Per floor whose takes carry a minimum gain, that figure: a MWh one gas day gives up
+        # and another takes counts it once. Not where a take under the floor has no schedule
+        # and is still a choice: there each scheduled take counts its own moves in full.
+        self.floor_gain: dict[int, float] = {}
+        for index, floor in enumerate(book.floors):
+            under = [
+                item
+                for item in book.inflows
+                if item.inflow_id == floor.inflow_id
+                and floor.first_day <= item.day <= floor.last_day
+            ]
+            gain = max((_take_gain(item) for item in under), default=0.0)
+            loose = any(
+                item.priced
+                and item.scheduled_mwh is None
+                and item.maximum_mwh > item.minimum_mwh + _QUANTITY
+                for item in under
+            )
+            if gain > 0 and not loose:
+                self.floor_gain[index] = gain
         self.must_serve = _must_serve_price(book)
         # Per gas day, what its money is worth against the first gas day's.
         self.worth: dict[date, float] = {item.day: item.factor for item in book.worth}
@@ -906,6 +951,35 @@ class _Run:
             ):
                 cap = min(cap, item.maximum_mwh)
         return cap
+
+    def _take(self, item: Inflow, skip: str | None) -> tuple[float, float, float]:
+        """An inflow's least take that gas day, the take it is held at (its schedule inside
+        what the gas day can still carry; its least where it has none) and its most."""
+
+        upper = min(item.maximum_mwh, self._cap("inflow", item.inflow_id, item.day, skip))
+        lower = min(item.minimum_mwh if item.priced else item.maximum_mwh, upper)
+        if item.priced and item.scheduled_mwh is not None:
+            return lower, min(max(item.scheduled_mwh, lower), upper), upper
+        return lower, lower, upper
+
+    def _flowed(self, store: Store, target: str, day: date) -> float:
+        """What has already gone into (``injection``) or come out of (``withdrawal``) a store
+        that gas day, at the hub: no choice any more."""
+
+        floor, most = self.bounds.get((target, store.store_id, day), (0.0, math.inf))
+        limit = store.injection_limit_mwh if target == "injection" else store.withdrawal_limit_mwh
+        return max(min(floor, most, limit), 0.0)
+
+    def _stock_kept(self, store: Store, days: Sequence[date]) -> float:
+        """The stock a store ends the gas days with where no choice moves it: what it opened
+        with and what has already flowed, inside what it may end with."""
+
+        stock = store.opening_mwh + sum(
+            self._flowed(store, "injection", day) * store.injection_efficiency
+            - self._flowed(store, "withdrawal", day) / store.withdrawal_efficiency
+            for day in days
+        )
+        return min(max(stock, store.closing_minimum_mwh), store.maximum_mwh)
 
     def _touches(self, restriction_id: str | None, days: tuple[date, ...]) -> bool:
         if restriction_id is None:
@@ -1026,15 +1100,15 @@ class _Run:
         # Firm gas with no recorded penalty, per gas day and node: the most a short
         # imbalance there can stand for.
         uncovered: dict[tuple[date, str], float] = {}
-        # Per floor, what the gas days its inflow is on owe and the most they can carry.
-        floored: dict[int, tuple[float, float]] = {}
+        # Per floor, what the gas days its inflow is on owe, the most they can carry and
+        # what they are held at.
+        floored: dict[int, tuple[float, float, float]] = {}
         for item in book.inflows:
             if item.day not in wanted:
                 continue
             cap = self._cap("inflow", item.inflow_id, item.day, skip)
             price = item.cost_per_mwh * self.worth.get(item.day, 1.0)
-            upper = min(item.maximum_mwh, cap)
-            lower = min(item.minimum_mwh if item.priced else item.maximum_mwh, upper)
+            lower, held, upper = self._take(item, skip)
             arrives += lower
             hubs.add((item.day, item.node))
             # A take under a floor comes through the floor's own node, which counts it.
@@ -1043,18 +1117,20 @@ class _Run:
             if under is not None:
                 floor = book.floors[under]
                 share = min(floor.per_day_mwh, cap) if floor.outage_relieves else floor.per_day_mwh
-                owed_under, most_under = floored.get(under, (0.0, 0.0))
-                floored[under] = (owed_under + share, most_under + upper)
+                owed_under, most_under, held_under = floored.get(under, (0.0, 0.0, 0.0))
+                floored[under] = (owed_under + share, most_under + upper, held_under + held)
             if item.priced and item.scheduled_mwh is not None:
                 # The take up to the schedule, then the take above it: moving off the
-                # schedule either way has to pay.
-                held = min(max(item.scheduled_mwh, lower), upper)
-                bias = _SCHEDULE_BIAS
+                # schedule either way has to pay, and to earn the minimum gain first. Under
+                # a floor that counts a move to another gas day once, half of it counts
+                # here and half on what the gas days take together.
+                gain = _take_gain(item) / (2.0 if under in self.floor_gain else 1.0)
+                bias = _SCHEDULE_BIAS + gain
                 if under is not None:
                     # Under a floor a move is worth the same on gas days priced alike: the
                     # nearer one, the first that can no longer be taken back, moves last.
                     ahead = len(book.days) - 1 - book.days.index(item.day)
-                    bias *= 1 + _NEARER_FIRST * ahead / max(len(book.days) - 1, 1)
+                    bias += _SCHEDULE_BIAS * _NEARER_FIRST * ahead / max(len(book.days) - 1, 1)
                 arcs.append(
                     Arc(
                         _inflow_arc(item),
@@ -1087,20 +1163,39 @@ class _Run:
                     price if item.priced else 0.0,
                 )
             )
-        for under, (owed_under, most_under) in sorted(floored.items()):
+        for under, (owed_under, most_under, held_under) in sorted(floored.items()):
             # What the gas days in the book owe and what earlier ones left, no more than the
             # days can carry.
-            owed = max(0.0, book.floors[under].carried_mwh + owed_under)
+            owed = min(max(0.0, book.floors[under].carried_mwh + owed_under), most_under)
+            half = self.floor_gain.get(under, 0.0) / 2.0
+            if not half:
+                arcs.append(Arc(f"floor:{under}", "source", f"take:{under}", owed, most_under, 0.0))
+                continue
+            # Taking less than the gas days are held at together, or more, has to earn the
+            # other half of the minimum gain: a take moved to another gas day changes
+            # nothing here.
+            held_under = min(held_under, most_under)
             arcs.append(
                 Arc(
                     f"floor:{under}",
                     "source",
                     f"take:{under}",
-                    min(owed, most_under),
-                    most_under,
-                    0.0,
+                    min(owed, held_under),
+                    held_under,
+                    -half,
                 )
             )
+            if most_under - held_under > _QUANTITY:
+                arcs.append(
+                    Arc(
+                        f"floor:{under}{_ABOVE}",
+                        "source",
+                        f"take:{under}",
+                        max(owed - held_under, 0.0),
+                        most_under - held_under,
+                        half,
+                    )
+                )
         for item in book.outflows:
             if item.day not in wanted:
                 continue
@@ -1241,6 +1336,10 @@ class _Run:
                     0.0,
                 )
             )
+            # Half the minimum gain counts on each MWh put in or taken out at the hub, half
+            # on what the closing stock differs by from the stock kept: so a MWh through the
+            # store counts it once, kept in, taken out, or both.
+            half = store.minimum_gain_per_mwh / 2.0
             for index, day in enumerate(days):
                 before = f"before:{store.store_id}:{index}"
                 at = self.worth.get(day, 1.0)
@@ -1264,7 +1363,7 @@ class _Run:
                                 before,
                                 0.0,
                                 store.injection_limit_mwh,
-                                store.injection_cost_per_mwh * at + _COMMITMENT_BIAS,
+                                store.injection_cost_per_mwh * at + _COMMITMENT_BIAS + half,
                             ),
                             "injection",
                             store.store_id,
@@ -1283,7 +1382,8 @@ class _Run:
                                 _hub(day, store.node),
                                 0.0,
                                 store.withdrawal_limit_mwh / kept,
-                                (store.withdrawal_cost_per_mwh * at + _COMMITMENT_BIAS) * kept,
+                                (store.withdrawal_cost_per_mwh * at + _COMMITMENT_BIAS + half)
+                                * kept,
                             ),
                             "withdrawal",
                             store.store_id,
@@ -1301,17 +1401,43 @@ class _Run:
                         store.holding_cost_per_mwh * at,
                     )
                 )
+            ending = -(store.closing_value_per_mwh or 0.0) * self.worth.get(
+                days[-1] + timedelta(days=1), 1.0
+            )
+            if not half:
+                arcs.append(
+                    Arc(
+                        f"close:{store.store_id}",
+                        _state(store, len(days)),
+                        "sink",
+                        store.closing_minimum_mwh,
+                        store.maximum_mwh,
+                        ending,
+                    )
+                )
+                continue
+            kept_stock = self._stock_kept(store, days)
             arcs.append(
                 Arc(
                     f"close:{store.store_id}",
                     _state(store, len(days)),
                     "sink",
                     store.closing_minimum_mwh,
-                    store.maximum_mwh,
-                    -(store.closing_value_per_mwh or 0.0)
-                    * self.worth.get(days[-1] + timedelta(days=1), 1.0),
+                    kept_stock,
+                    ending - half,
                 )
             )
+            if store.maximum_mwh - kept_stock > _QUANTITY:
+                arcs.append(
+                    Arc(
+                        f"close:{store.store_id}{_ABOVE}",
+                        _state(store, len(days)),
+                        "sink",
+                        0.0,
+                        store.maximum_mwh - kept_stock,
+                        ending + half,
+                    )
+                )
         if holds:
             before = sum(arc.lower for arc in arcs if arc.source == "source")
             arcs = self._held(arcs, holds)
@@ -1392,6 +1518,10 @@ class _Run:
         # come to over the plan: money received later counts for, money paid later against.
         late = {day: 1.0 - factor for day, factor in self.worth.items()}
         financing = 0.0
+        # What the minimum gain comes to on the flexibility used, and per floor what its gas
+        # days take together above (below) what they are held at.
+        gain_used = 0.0
+        off_floor: dict[int, float] = {}
         plans = {day: _DayLists() for day in book.days}
         delivered = supply = transport = capacity = 0.0
         bought = sold = fees = storage = closing = penalties = 0.0
@@ -1405,6 +1535,17 @@ class _Run:
                 if item.priced:
                     supply += taken * item.cost_per_mwh
                     financing -= taken * item.cost_per_mwh * late.get(item.day, 0.0)
+            under = self.floor_at.get((item.inflow_id, item.day))
+            shared = under in self.floor_gain
+            if shared or _take_gain(item):
+                off = taken - self._take(item, skip)[1]
+                if shared:
+                    off_floor[under] = off_floor.get(under, 0.0) + off
+                if abs(off) > _QUANTITY:
+                    gain_used += abs(off) * _take_gain(item) / (2.0 if shared else 1.0)
+        for under, off in sorted(off_floor.items()):
+            if abs(off) > _QUANTITY:
+                gain_used += abs(off) * self.floor_gain[under] / 2.0
         for item in sorted(book.outflows, key=lambda x: (x.day, x.outflow_id)):
             cap = self._cap("outflow", item.outflow_id, item.day, skip)
             firm = min(item.firm_mwh, item.maximum_mwh, cap)
@@ -1474,6 +1615,7 @@ class _Run:
         for store in sorted(book.stores, key=lambda x: x.store_id):
             if store.level == "capacity" and CAPACITY not in levers:
                 continue
+            through = 0.0
             for day in book.days:
                 injected = flow(f"inject:{day}:{store.store_id}") + flow(
                     f"inject:{day}:{store.store_id}{_ABOVE}"
@@ -1486,6 +1628,8 @@ class _Run:
                     plans[day].injections.append((store.store_id, _quantity(injected)))
                 if withdrawn:
                     plans[day].withdrawals.append((store.store_id, _quantity(withdrawn)))
+                through += max(injected - self._flowed(store, "injection", day), 0.0)
+                through += max(withdrawn - self._flowed(store, "withdrawal", day), 0.0)
                 kept = flow(f"stock:{day}:{store.store_id}")
                 plans[day].stock.append((store.store_id, _quantity(kept)))
                 moved = (
@@ -1508,8 +1652,15 @@ class _Run:
                         )
                 else:
                     storage += moved
+            closed = flows.get(f"close:{store.store_id}", 0.0) + flows.get(
+                f"close:{store.store_id}{_ABOVE}", 0.0
+            )
+            if store.minimum_gain_per_mwh:
+                through += abs(closed - self._stock_kept(store, book.days))
+                if through > _QUANTITY:
+                    gain_used += through * store.minimum_gain_per_mwh / 2.0
             if store.closing_value_per_mwh is not None:
-                ending = flows.get(f"close:{store.store_id}", 0.0) * store.closing_value_per_mwh
+                ending = closed * store.closing_value_per_mwh
                 closing += ending
                 financing += ending * late.get(book.days[-1] + timedelta(days=1), 0.0)
         unplaced_rows: list[tuple[str, date, float]] = []
@@ -1552,6 +1703,7 @@ class _Run:
             cash_out_received=_money(received),
             cash_out_paid=_money(paid),
             financing=_money(financing),
+            minimum_gain=_money(gain_used),
         )
         return _Outcome(
             money=money,
@@ -1993,6 +2145,7 @@ def _validate(book: Book) -> None:
             raise ValueError(f"inflow {item.inflow_id}: minimum above maximum")
         if item.scheduled_mwh is not None:
             number(item.scheduled_mwh, f"inflow {item.inflow_id} scheduled take")
+        number(item.minimum_gain_per_mwh, f"inflow {item.inflow_id} minimum gain")
     unique([(item.inflow_id, item.day) for item in book.inflows], "inflow on one gas day")
     for item in book.outflows:
         named(item.outflow_id, "outflow id")
@@ -2078,6 +2231,7 @@ def _validate(book: Book) -> None:
         if not store.minimum_mwh <= store.closing_minimum_mwh <= store.maximum_mwh:
             raise ValueError(f"store {store.store_id}: closing minimum outside its bounds")
         number(store.holding_cost_per_mwh, f"store {store.store_id} holding cost")
+        number(store.minimum_gain_per_mwh, f"store {store.store_id} minimum gain")
         if store.level not in ("held", "capacity"):
             raise ValueError(f"unknown store level: {store.level}")
         unique([day for day, _most in store.stock_limits], f"store {store.store_id} limit day")
@@ -2138,6 +2292,16 @@ def _validate(book: Book) -> None:
             raise ValueError(f"floor under {item.inflow_id}: ends before it starts")
         number(item.per_day_mwh, f"floor under {item.inflow_id} per day")
         number(item.carried_mwh, f"floor under {item.inflow_id} carried", negative=True)
+        gains = {
+            _take_gain(take)
+            for take in book.inflows
+            if take.inflow_id == item.inflow_id
+            and item.first_day <= take.day <= item.last_day
+            and take.priced
+            and take.scheduled_mwh is not None
+        }
+        if len(gains) > 1:
+            raise ValueError(f"floor under {item.inflow_id}: its takes carry one minimum gain")
     unique(
         [
             (item.inflow_id, day)

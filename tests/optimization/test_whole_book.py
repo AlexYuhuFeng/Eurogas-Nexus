@@ -2084,3 +2084,211 @@ def test_stock_left_at_the_end_is_worth_what_the_day_after_is_paid_at() -> None:
 def test_a_worth_that_does_not_fit_is_refused(worth: tuple[Worth, ...], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         optimise(_carry(worth=worth))
+
+
+def _gain_on_takes(book: Book, gain: float) -> Book:
+    return replace(
+        book,
+        inflows=tuple(replace(item, minimum_gain_per_mwh=gain) for item in book.inflows),
+    )
+
+
+def _gain_on_stores(book: Book, gain: float, **changes) -> Book:
+    return replace(
+        book,
+        stores=tuple(replace(store, minimum_gain_per_mwh=gain, **changes) for store in book.stores),
+    )
+
+
+@pytest.mark.parametrize("highs", [True, False])
+def test_a_take_leaves_its_schedule_only_above_the_minimum_gain(monkeypatch, highs: bool) -> None:
+    if not highs:
+        monkeypatch.setattr(wb, "_highs", lambda: None)
+    # Taking 100 MWh more at 20 to sell at 22 earns 2.00 a MWh.
+    free = optimise(_swing()).best
+    assert (free.days[0].takes, free.money.minimum_gain) == ((("tender", 600.0),), 0.0)
+
+    # Above a minimum gain of 1.50 the take still goes up; the 150 is counted against the
+    # plan, and every other part of the money is what is invoiced.
+    above = optimise(_gain_on_takes(_swing(), 1.5)).best
+    assert above.days[0].takes == (("tender", 600.0),)
+    assert above.money.minimum_gain == 150.0
+    assert replace(above.money, minimum_gain=0.0) == free.money
+    assert above.value == free.value - 150.0
+
+    # Below one of 2.50 it stays where it is scheduled, and nothing is counted.
+    below = optimise(_gain_on_takes(_swing(), 2.5))
+    assert [plan.key for plan in below.plans] == ["held"]
+    assert below.best.days[0].takes == (("tender", 500.0),)
+    assert below.best.money.minimum_gain == 0.0
+
+    # The same going down: taking 100 MWh less and buying them at 18.2 saves 1.80 a MWh.
+    cheap = _swing(bid=18.0, ask=18.2)
+    assert optimise(_gain_on_takes(cheap, 1.7)).best.days[0].takes == (("tender", 400.0),)
+    assert optimise(_gain_on_takes(cheap, 1.7)).best.money.minimum_gain == 170.0
+    assert optimise(_gain_on_takes(cheap, 1.9)).best.days[0].takes == (("tender", 500.0),)
+
+
+def test_a_minimum_gain_counts_for_nothing_on_a_take_with_no_schedule() -> None:
+    book = _book(**_desk())
+    plain = optimise(book)
+    gained = optimise(_gain_on_takes(book, 5.0))
+
+    assert [plan.value for plan in gained.plans] == [plan.value for plan in plain.plans]
+    assert all(plan.money.minimum_gain == 0.0 for plan in gained.plans)
+
+
+@pytest.mark.parametrize("highs", [True, False])
+def test_a_take_moved_to_another_gas_day_under_a_floor_counts_the_minimum_gain_once(
+    monkeypatch, highs: bool
+) -> None:
+    if not highs:
+        monkeypatch.setattr(wb, "_highs", lambda: None)
+    floors = (TakeFloor("tender", D1, D3, per_day_mwh=500.0),)
+    # Under the floor 100 MWh move from the first gas day (bought at 18.2 instead of taken at
+    # 20) to the third (taken at 20 and sold at 22): 3.80 a MWh moved.
+    free = optimise(_tender(floors=floors)).best
+    assert _takes(free) == [400.0, 500.0, 600.0]
+
+    # A minimum gain of 3.00 is counted once on the 100 MWh moved, not once for each gas day.
+    moved = optimise(_gain_on_takes(_tender(floors=floors), 3.0)).best
+    assert _takes(moved) == [400.0, 500.0, 600.0]
+    assert moved.money.minimum_gain == 300.0
+    assert moved.value == pytest.approx(free.value - 300.0)
+
+    # One of 4.00 is more than the move earns: every take stays where it is scheduled.
+    kept = optimise(_gain_on_takes(_tender(floors=floors), 4.0)).best
+    assert _takes(kept) == [500.0, 500.0, 500.0]
+    assert kept.money.minimum_gain == 0.0
+
+    # With no floor each gas day stands alone: at 1.90 only the third gas day's 2.00 pays.
+    alone = optimise(_gain_on_takes(_tender(), 1.9)).best
+    assert _takes(alone) == [500.0, 500.0, 600.0]
+    assert alone.money.minimum_gain == 190.0
+
+
+def test_takes_above_what_a_floor_schedules_together_count_the_minimum_gain_too() -> None:
+    # Only the third gas day pays (sold at 22): 100 MWh more than the gas days are scheduled
+    # at together, half the figure on the gas day and half on the total.
+    floors = (TakeFloor("tender", D1, D3, per_day_mwh=400.0),)
+    book = _tender(asks=(20.2, 20.2, 22.2), floors=floors)
+
+    assert _takes(optimise(book).best) == [500.0, 500.0, 600.0]
+    above = optimise(_gain_on_takes(book, 1.5)).best
+    assert (_takes(above), above.money.minimum_gain) == ([500.0, 500.0, 600.0], 150.0)
+    below = optimise(_gain_on_takes(book, 2.5)).best
+    assert (_takes(below), below.money.minimum_gain) == ([500.0, 500.0, 500.0], 0.0)
+
+
+@pytest.mark.parametrize("highs", [True, False])
+def test_gas_through_a_store_counts_the_minimum_gain_once(monkeypatch, highs: bool) -> None:
+    if not highs:
+        monkeypatch.setattr(wb, "_highs", lambda: None)
+    # Bought at 20.0, kept and sold the next gas day at 20.4: 0.40 a MWh on 300 MWh.
+    free = optimise(_carry()).best
+    assert (free.value, free.money.minimum_gain) == (120.0, 0.0)
+
+    # A minimum gain of 0.30 is counted once on the 300 MWh, in and out together.
+    above = optimise(_gain_on_stores(_carry(), 0.3)).best
+    assert above.days[0].injections == (("cavern", 300.0),)
+    assert above.days[1].withdrawals == (("cavern", 300.0),)
+    assert replace(above.money, minimum_gain=0.0) == free.money
+    assert (above.money.minimum_gain, above.value) == (90.0, 30.0)
+
+    # One of 0.50 is more than the two gas days' prices leave: nothing goes into the store.
+    below = optimise(_gain_on_stores(_carry(), 0.5)).best
+    assert (below.actions, below.value, below.money.minimum_gain) == ((), 0.0, 0.0)
+
+
+def test_stock_taken_out_or_gas_put_in_and_kept_counts_the_minimum_gain_once() -> None:
+    # 300 MWh in stock, worth 20.0 left at the end, 20.4 sold on the first gas day.
+    stocked = {"opening_mwh": 300.0, "closing_value_per_mwh": 20.0}
+    quiet = replace(
+        _carry(bid_later=19.0),
+        markets=(
+            Market("TTF", D1, bid=20.4, ask=21.0, max_buy_mwh=1000.0, max_sell_mwh=1000.0),
+            Market("TTF", D2, bid=19.0, ask=21.0, max_buy_mwh=1000.0, max_sell_mwh=1000.0),
+        ),
+    )
+    out = optimise(_gain_on_stores(quiet, 0.3, **stocked)).best
+    assert out.days[0].withdrawals == (("cavern", 300.0),)
+    assert (out.money.minimum_gain, out.value) == (90.0, 300 * 20.4 - 90.0)
+    held = optimise(_gain_on_stores(quiet, 0.5, **stocked)).best
+    assert (held.actions, held.money.minimum_gain) == ((), 0.0)
+    assert held.value == held.money.closing_stock == 6000.0
+
+    # Bought at 20.0 and left in the store, where it is worth 20.3 at the end.
+    worth = {"closing_value_per_mwh": 20.3}
+    kept = optimise(_gain_on_stores(_carry(bid_later=19.9), 0.2, **worth)).best
+    assert kept.days[1].stock == (("cavern", 300.0),)
+    assert (kept.money.minimum_gain, kept.value) == (60.0, 30.0)
+    none = optimise(_gain_on_stores(_carry(bid_later=19.9), 0.4, **worth)).best
+    assert (none.actions, none.money.minimum_gain, none.value) == ((), 0.0, 0.0)
+
+
+def test_gas_that_has_already_flowed_counts_no_minimum_gain() -> None:
+    # 100 MWh arrived and went into the store earlier in the gas day: no choice any more.
+    # Left there they are worth 19.6 at the end; taken out again they sell at 19.8.
+    def flowed(gain: float) -> Book:
+        return replace(
+            _gain_on_stores(_carry(bid_later=19.0), gain, closing_value_per_mwh=19.6),
+            inflows=(Inflow("supply", "contract", "TTF", D1, 100.0, 100.0, cost_per_mwh=19.0),),
+            bounds=(Bound("injection", "cavern", D1, 100.0, 300.0),),
+        )
+
+    out = optimise(flowed(0.0)).best
+    assert out.days[0].withdrawals == (("cavern", 100.0),)
+
+    # Taking them out earns 0.20 a MWh, under a minimum gain of 0.30: they stay, and what
+    # had already flowed counts nothing.
+    plan = optimise(flowed(0.3)).best
+    assert plan.days[0].injections == (("cavern", 100.0),)
+    assert plan.days[0].withdrawals == ()
+    assert plan.days[1].stock == (("cavern", 100.0),)
+    assert plan.money.minimum_gain == 0.0
+    # At 0.10 they come out again, and only that move is counted.
+    again = optimise(flowed(0.1)).best
+    assert again.days[0].withdrawals == (("cavern", 100.0),)
+    assert again.money.minimum_gain == 10.0
+
+
+def test_a_step_left_out_costs_what_it_earns_above_the_minimum_gain() -> None:
+    book = _gain_on_stores(_carry(), 0.3)
+
+    # The 300 MWh earn 120, 90 of it the minimum gain: left out, the plan is 30 lower.
+    assert _cost(book, "trade", Hold("injection", "cavern", D1, 0.0)).cost == 30.0
+    stored = json.loads(json.dumps(result_dict(optimise(book))))
+    assert stored["plans"][0]["money"]["minimum_gain"] == 90.0
+    assert stored["plans"][0]["money"]["value"] == 30.0
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (
+            {"inflows": (Inflow("t", "contract", "TTF", D1, 1.0, minimum_gain_per_mwh=-0.1),)},
+            "inflow t minimum gain cannot be negative",
+        ),
+        (
+            {"stores": (Store("s", "TTF", 0.0, 1.0, 1.0, 1.0, minimum_gain_per_mwh=float("nan")),)},
+            "store s minimum gain must be a finite number",
+        ),
+        (
+            {
+                "days": (D1, D2),
+                "inflows": tuple(
+                    Inflow(
+                        "t", "contract", "TTF", day, 1.0, scheduled_mwh=1.0, minimum_gain_per_mwh=g
+                    )
+                    for day, g in ((D1, 0.1), (D2, 0.2))
+                ),
+                "floors": (TakeFloor("t", D1, D2, per_day_mwh=1.0),),
+            },
+            "floor under t: its takes carry one minimum gain",
+        ),
+    ],
+)
+def test_a_minimum_gain_that_does_not_fit_is_refused(change: dict, message: str) -> None:
+    parts = {"currency": "EUR", "days": (D1,)} | change
+    with pytest.raises(ValueError, match=message):
+        optimise(Book(**parts))

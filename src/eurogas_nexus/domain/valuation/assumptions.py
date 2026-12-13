@@ -130,6 +130,14 @@ ASSUMPTION_CATALOGUE: dict[str, AssumptionSpec] = {
             "whole-portfolio plan",
         ),
         _spec(
+            "flexibility.minimum_gain",
+            "Minimum gain before storage, swing or take-or-pay room is used",
+            "{ccy}/MWh",
+            "0",
+            "20",
+            "whole-portfolio plan",
+        ),
+        _spec(
             "transport.fuel_shrinkage",
             "Fuel and shrinkage (where not published)",
             "%",
