@@ -55,8 +55,8 @@ def _npm_packages(lock: Path) -> set[str]:
 
 
 def test_the_locks_exist() -> None:
-    assert CARGO_LOCKS, "no Cargo.lock under clients/"
-    assert len(NPM_LOCKS) >= 2, NPM_LOCKS
+    assert len(NPM_LOCKS) >= 1, NPM_LOCKS
+    assert not (ROOT / "clients" / "desktop").exists(), "desktop client was retired"
 
 
 def test_no_embedded_database_in_a_client() -> None:
@@ -82,7 +82,7 @@ def test_no_map_dependency_or_tile_host_that_excludes_commercial_use() -> None:
         for name in sorted(_npm_packages(lock) & NON_COMMERCIAL_MAP_NPM)
     ]
     tracked = subprocess.run(
-        ["git", "ls-files", "clients/web/src", "clients/desktop/src-tauri", "src", "apps"],
+        ["git", "ls-files", "clients/web/src", "src", "apps"],
         cwd=ROOT, capture_output=True, text=True, check=True,
     ).stdout.split()
     for relative in tracked:

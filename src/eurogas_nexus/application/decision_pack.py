@@ -101,10 +101,14 @@ def load_decision_pack(
         The pack body, or ``None`` when no such case exists.
     """
 
-    from eurogas_nexus.db.repositories.audit import list_audit_events_for_resource
-    from eurogas_nexus.db.repositories.data_platform import (
-        get_existing_analysis_snapshot_ids,
+    from sqlalchemy import select, union_all
+
+    from eurogas_nexus.db.models import (
+        AnalysisSnapshotRecord,
+        DatasetSnapshotRecord,
+        ValuationSnapshotRecord,
     )
+    from eurogas_nexus.db.repositories.audit import list_audit_events_for_resource
     from eurogas_nexus.db.repositories.decision import get_decision_case
 
     resolved_case = case if case is not None else get_decision_case(session, case_id)
@@ -115,7 +119,21 @@ def load_decision_pack(
         for item in (resolved_case.get("evidence") or [])
         if item.get("snapshot_id")
     }
-    resolvable = get_existing_analysis_snapshot_ids(session, cited)
+    if cited:
+        stmt = union_all(
+            select(AnalysisSnapshotRecord.snapshot_id.label("sid")).where(
+                AnalysisSnapshotRecord.snapshot_id.in_(cited)
+            ),
+            select(ValuationSnapshotRecord.snapshot_id.label("sid")).where(
+                ValuationSnapshotRecord.snapshot_id.in_(cited)
+            ),
+            select(DatasetSnapshotRecord.dataset_snapshot_id.label("sid")).where(
+                DatasetSnapshotRecord.dataset_snapshot_id.in_(cited)
+            ),
+        )
+        resolvable = {row[0] for row in session.execute(stmt).all()}
+    else:
+        resolvable = set()
     audit_events = list_audit_events_for_resource(session, f"decision_case:{case_id}")
     return build_decision_pack(
         resolved_case, resolvable_snapshots=resolvable, audit_events=audit_events

@@ -28,6 +28,7 @@ import hashlib
 import json
 from typing import Any
 
+from anyio import to_thread
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -155,7 +156,10 @@ class ConditionalReadMiddleware:
             if more:
                 return
             body = b"".join(chunks)
-            etag = content_etag(body)
+            if len(body) >= 16_384:
+                etag = await to_thread.run_sync(content_etag, body)
+            else:
+                etag = content_etag(body)
             assert start is not None
             headers = MutableHeaders(raw=list(start.get("headers", [])))
             headers["etag"] = etag

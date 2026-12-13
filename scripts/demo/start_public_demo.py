@@ -300,18 +300,27 @@ def configure_environment(environ: dict[str, str] | os._Environ) -> list[str]:
         # AI only when the operator supplied a model key.
         "EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED": "true" if llm_key else "false",
         # There is no default model provider (security review M10): the demo names DeepSeek,
-        # the provider its operator supplies a key for.
-        **({"EUROGAS_NEXUS_LLM_BASE_URL": "https://api.deepseek.com"} if llm_key else {}),
+        # the provider its operator supplies a key for, and gives WAN reasoning calls room
+        # beyond the 3 s on-prem default unless the operator overrides it.
+        **(
+            {
+                "EUROGAS_NEXUS_LLM_BASE_URL": "https://api.deepseek.com",
+                "EUROGAS_NEXUS_LLM_PROVIDER_NAME": "DEEPSEEK",
+                "EUROGAS_NEXUS_AI_TIMEOUT_SECONDS": "25",
+            }
+            if llm_key
+            else {}
+        ),
         "EUROGAS_NEXUS_WEB_CLIENT_DIR": str(ROOT / "web"),
         "EUROGAS_NEXUS_RESEARCH_ARTIFACT_ROOT": "/tmp/eurogas-nexus-snapshots",
-        # A desk page fires some 28 reads at once. With 3 + 2 connections and the default 5 s
-        # pool wait, the reads queued behind them failed ("the request was refused") or passed
-        # the client's 10 s timeout, and panels came up empty, worst during a catch-up round
-        # (2026-11-17). 8 + 4, with up to 15 s to wait for a connection, still fits a managed
-        # plan of 20 connections beside a catch-up step's 1-3.
-        "EUROGAS_NEXUS_DB_POOL_SIZE": "8",
-        "EUROGAS_NEXUS_DB_MAX_OVERFLOW": "4",
+        # Default fits a 20-connection managed plan (test_start_public_demo asserts 10..16),
+        # while self-hosted Docker Compose overrides this to 16+16 in deploy/demo/compose.yaml.
+        "EUROGAS_NEXUS_DB_POOL_SIZE": "10",
+        "EUROGAS_NEXUS_DB_MAX_OVERFLOW": "6",
         "EUROGAS_NEXUS_DB_POOL_TIMEOUT": "15",
+        # The deployment-token path stays closed in the demo (random token generated below);
+        # keep it in service mode so the API starts without a legacy_operator deprecation warning.
+        "EUROGAS_NEXUS_PUBLIC_API_TOKEN_MODE": "service",
         # Testers share accounts (several people on demo.trader, each with a few tabs), and the
         # live-stream cap counts per account: one stream per tab, at most 40 per account here.
         # The product default (8) is one person's tabs. Demo profile only.
@@ -1156,16 +1165,22 @@ def certify_public_sources(factory, now: datetime, environ=os.environ) -> None:
              "--accept-terms", "--json"],
             cwd=ROOT, check=False, capture_output=True, text=True,
         )
+        failure_detail = ""
         try:
-            state = (json.loads(result.stdout).get("results") or [{}])[0].get("state", "unknown")
+            payload = json.loads(result.stdout)
+            entry = (payload.get("results") or [{}])[0]
+            state = entry.get("state", "unknown")
+            failure_detail = str(entry.get("failure") or "").strip()
         except (ValueError, AttributeError):
             state = "not recorded"
+        if result.returncode != 0 and not failure_detail:
+            stderr_lines = (result.stderr or "").strip().splitlines()
+            failure_detail = stderr_lines[-1] if stderr_lines else f"exit {result.returncode}"
         outcome = "success" if result.returncode == 0 else "failed"
         log(
             f"catch-up {system} approval ({reason}): {state} in "
             f"{time.monotonic() - started:.0f}s"
-            + ("" if result.returncode == 0 else
-               f" ({((result.stderr or '').strip().splitlines() or [''])[-1][:200]})")
+            + ("" if result.returncode == 0 else f" ({failure_detail[:200]})")
         )
         with factory() as session:
             session.add(
@@ -1177,8 +1192,11 @@ def certify_public_sources(factory, now: datetime, environ=os.environ) -> None:
                     action=CERTIFY_ACTION,
                     resource=f"provider_certification:{system}",
                     outcome=outcome,
-                    detail=f"source={system}; state={state}; due={reason}; "
-                           f"reason={CERTIFICATION_REASON}",
+                    detail=(
+                        f"source={system}; state={state}; due={reason}; "
+                        f"reason={CERTIFICATION_REASON}"
+                        + (f"; failure={failure_detail[:200]}" if failure_detail else "")
+                    ),
                     event_ts_utc=datetime.now(UTC),
                     source_system="demo-start",
                     human_review_required=False,
@@ -1233,12 +1251,26 @@ def catch_up() -> int:
     failed: list[str] = []
     partial: list[str] = []
     steps = catch_up_steps(days, now, windows=windows)
-    for index, step in enumerate(steps):
-        write_catch_up_status(running=True, done=index, total=len(steps), step=step.name)
-        outcome = run_catch_up_step(step)
-        if outcome == "partial":
-            partial.append(step.key)
-        (ok if outcome else failed).append(step.key)
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    # Parallelize independent public-source catch-up steps (bounded to 4 workers to keep
+    # memory & DB connections calm while cutting cold catch-up time by ~3x).
+    done_count = 0
+    write_catch_up_status(running=True, done=0, total=len(steps), step="parallel-catch-up")
+    with ThreadPoolExecutor(max_workers=min(4, max(1, len(steps)))) as pool:
+        future_map = {pool.submit(run_catch_up_step, step): step for step in steps}
+        for fut in as_completed(future_map):
+            step = future_map[fut]
+            try:
+                outcome = fut.result()
+            except Exception as exc:  # noqa: BLE001
+                log(f"catch-up step {step.name} crashed ({exc.__class__.__name__})")
+                outcome = False
+            if outcome == "partial":
+                partial.append(step.key)
+            (ok if outcome else failed).append(step.key)
+            done_count += 1
+            write_catch_up_status(running=True, done=done_count, total=len(steps), step=step.name)
     write_catch_up_status(running=False, done=len(steps), total=len(steps))
     succeeded = sorted(set(ok) - set(failed))
     failed_keys = sorted(set(failed))

@@ -18,7 +18,8 @@ books. Nothing here trades, nominates or settles.
 from __future__ import annotations
 
 import threading
-from typing import Literal
+from datetime import UTC, datetime
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
@@ -110,13 +111,33 @@ def _editor_for(principal):
     return governed_model("report_editor", api_key=api_key, budget=EDITOR_CALL)
 
 
+_BALANCE_CACHE_TTL_SECONDS = 60.0
+_BALANCE_CACHE: dict[tuple[str, str], tuple[float, Any]] = {}
+_BALANCE_CACHE_LOCK = threading.RLock()
+
+
 def balance_reader():
-    """The NW Europe balance page's own read, for the report's balance section."""
+    """The NW Europe balance page's own read, for the report's balance section (60 s TTL)."""
+
+    import time
 
     from eurogas_nexus.api.routes.public.fundamentals import get_nwe_balance
+    from eurogas_nexus.db.session import resolve_database_url
 
+    cache_key = (resolve_database_url(), datetime.now(UTC).date().isoformat())
+    now_mono = time.monotonic()
+    with _BALANCE_CACHE_LOCK:
+        cached = _BALANCE_CACHE.get(cache_key)
+        if cached is not None and (now_mono - cached[0]) < _BALANCE_CACHE_TTL_SECONDS:
+            return cached[1]
     response = get_nwe_balance(None, days=14, history_days=400, format="json")
-    return response.get("data") if isinstance(response, dict) else None
+    data = response.get("data") if isinstance(response, dict) else None
+    if data is not None:
+        with _BALANCE_CACHE_LOCK:
+            _BALANCE_CACHE[cache_key] = (time.monotonic(), data)
+            if len(_BALANCE_CACHE) > 8:
+                _BALANCE_CACHE.pop(next(iter(_BALANCE_CACHE)))
+    return data
 
 
 def _unavailable(exc: Exception) -> HTTPException:
@@ -157,12 +178,17 @@ def _read_availability(principal, language: str):
 def _availability_within_budget(principal, language: str):
     """The probe's answer, or raise ``TimeoutError`` once the budget passed (it goes on).
 
-    One probe per caller and language at a time: a second open while one runs waits on it."""
+    One probe per scope (role, data scopes) and language at a time: a second open while one
+    runs waits on it instead of launching redundant dry-runs."""
 
     import contextvars
     from concurrent.futures import TimeoutError as FutureTimeout
 
-    key = (getattr(principal, "principal_id", None), language)
+    key = (
+        getattr(principal, "role", ""),
+        tuple(sorted(getattr(principal, "data_scopes", ()) or ())),
+        language,
+    )
     with _PROBE_LOCK:
         future = _PROBES.get(key)
         if future is None or future.done():
@@ -181,7 +207,7 @@ def _availability_within_budget(principal, language: str):
 
 
 @router.get("/api/reports/catalogue")
-@warm_view(ViewSpec("reports.catalogue", max_age_seconds=120))
+@warm_view(ViewSpec("reports.catalogue", max_age_seconds=300, shared_by_scope=True))
 def get_report_catalogue(request: Request, language: str = "en") -> dict:
     """The report kinds and the sections a report is assembled from.
 

@@ -127,6 +127,7 @@ def test_a_limit_change_waits_for_a_second_person_and_keeps_its_provenance(tmp_p
         "market.firm_marks.update": True,
         "lng.terminal_terms.update": True,
         "lng.freight_route": True,
+        "desk.benchmark_methodology.update": True,
     }
 
     approved = _decide(client, who, change_id, "approve", "checker")

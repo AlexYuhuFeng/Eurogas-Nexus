@@ -308,13 +308,6 @@ DERIVED_FILES = (
     "clients/web/public/brand/eurogas-nexus-mark-mono.svg",
     "clients/web/public/brand/eurogas-nexus-lockup.svg",
     "clients/web/public/brand/eurogas-nexus-lockup-reverse.svg",
-    "clients/desktop/src-tauri/icons/32x32.png",
-    "clients/desktop/src-tauri/icons/128x128.png",
-    "clients/desktop/src-tauri/icons/128x128@2x.png",
-    "clients/desktop/src-tauri/icons/icon.png",
-    "clients/desktop/src-tauri/icons/icon.ico",
-    "clients/desktop/src-tauri/installer/nsis-sidebar.bmp",
-    "clients/desktop/src-tauri/installer/nsis-header.bmp",
 )
 
 
@@ -333,7 +326,6 @@ def write_manifest() -> None:
 def main(argv: list[str]) -> int:
     write_svgs()
     if "--svg-only" not in argv:
-        write_rasters()
         write_web_icons()
         write_manifest()
     print("brand assets written")

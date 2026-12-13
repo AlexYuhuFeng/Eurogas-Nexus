@@ -104,14 +104,30 @@ deployment (UK, Canada, Singapore; separate China installation):
 
 ## Deploy
 
-Two roles: a **server** (PostgreSQL, API, HTTPS gateway, ingestion workers, in Docker
+Two roles: a **server** (PostgreSQL 16, API, HTTPS gateway, ingestion workers, in Docker
 Compose) and **clients** (Windows or Linux desktop installer, the browser, or the Python
-SDK).
+SDK). Optional server extensions: **TimescaleDB Community Edition** for hypertable
+compression (`compose.timescale.yaml`, off by default; [TimescaleDB](docs/deployment/TIMESCALEDB.md))
+and **Valkey** for multi-worker API scaling (`compose.scale.yaml`).
+
+### Choosing a deployment stack
+
+| Scenario | Stack location | Database & optional overlays | Notes |
+| --- | --- | --- | --- |
+| **Self-hosted test / demo server** | [deploy/demo](deploy/demo/compose.yaml) ([guide](docs/deployment/SELF_HOSTED_DEMO.md)) | PostgreSQL 16 + optional [compose.timescale.yaml](deploy/demo/compose.timescale.yaml) | Single container (`Dockerfile`, API + web client on port 8080), seeded demo desk, live public-source catch-up when keys are set. Not a customer runtime. |
+| **Small desk (single Linux PC)** | [deploy/small-desk](deploy/small-desk/compose.yaml) | PostgreSQL 16 + Caddy | Managed via `deploy/small-desk/nexus`, release profile, local accounts + MFA, no demo data. |
+| **Production server runtime** | [deploy/runtime](deploy/runtime/README-EN.md) | PostgreSQL 16 + optional [compose.scale.yaml](deploy/runtime/compose.scale.yaml) (Valkey) + [compose.timescale.yaml](deploy/runtime/compose.timescale.yaml) | Digest-pinned customer API image (`deploy/runtime/Dockerfile.api`), gated migrations, Caddy HTTPS gateway. |
+| **High-availability database** | [deploy/ha](deploy/ha/compose.yaml) | Primary + standby PostgreSQL 16 | Multi-node failover topology. |
+
+> **Note on root `docker-compose.yml`:** The root [docker-compose.yml](docker-compose.yml) is
+> strictly for local acceptance database verification (`Start-LocalAcceptance.ps1`) and expects a
+> pre-populated external volume; use one of the stacks under `deploy/` above for standard deployments.
 
 1. **Server.** Follow [Deployment roles](docs/deployment/DEPLOYMENT_ROLES-EN.md). Windows
    servers use `Deploy-EurogasNexus.ps1 -Role Server`; Linux servers use
-   [deploy/runtime](deploy/runtime/README-EN.md). Configuration comes from
-   `deploy/runtime/env.server.example` and is checked at start-up
+   [deploy/runtime](deploy/runtime/README-EN.md) (add `-f compose.timescale.yaml` for
+   TimescaleDB CE and/or `-f compose.scale.yaml` for Valkey multi-worker serving). Configuration
+   comes from `deploy/runtime/env.server.example` and is checked at start-up
    (`python scripts/ops/check_config.py --strict`). Two values are required before the
    server returns any data:
    - `RUNTIME_STORE_DATABASE_URL`, in the form

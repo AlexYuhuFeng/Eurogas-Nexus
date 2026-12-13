@@ -4,7 +4,17 @@
 the same trade adds nothing, a correction or a cancellation adds a version and marks the
 earlier one superseded; nothing is deleted. Money and volume are exact decimals. Each row
 says where it came from (file and line, or entered by hand, by whom). These are the desk's
-own record of the day's trades before the ETRM close; the ETRM stays the official record.
+own provisional copy of the day's trades; the ETRM stays the sole record (D44):
+``booking_state`` says whether the ETRM has booked a trade (``booked``, with its deal number
+and when) or not yet (``provisional``, the default). A phone trade (``origin`` ``phone``) carries
+its call reference, and the ``ticket_*`` fields say when a pre-filled ETRM ticket was made for
+it (``etrm.ticket.v1``), by whom and in which file; a ticket made does not change
+``booking_state``. The ``decision_*`` fields link a trade to the decision behind it (an
+opportunity or a hedge band), and ``kept_beside`` names look-alike trades a trader kept as
+different trades (both only in Nexus; the ETRM does not hold them).
+
+``etrm_bookings`` holds every booking read from the ETRM (``etrm.bookings.v1``), one row per
+system and ETRM deal number; a cancelled booking keeps its row.
 
 ``deal_day_closes`` records that a business day was closed for a book: who closed it, when,
 and the end-of-day differences they acknowledged, with the figures the daily pack used.
@@ -129,6 +139,89 @@ class CapturedDealRecord(Base):
                                                                nullable=True)
     change_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
     content_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    #: ``provisional`` until a stored ETRM booking matches the trade, then ``booked``.
+    booking_state: Mapped[str] = mapped_column(String(16), nullable=False,
+                                               default="provisional",
+                                               server_default="provisional")
+    #: The ETRM's deal number of the booking that matched the trade (or that it was taken from).
+    etrm_booking_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: When the ETRM booked it (as the ETRM states, else when Nexus first read the booking).
+    booked_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True),
+                                                           nullable=True)
+    #: A phone trade's call reference as the trader typed it (free text; ``origin`` ``phone``).
+    call_reference: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    #: The last ETRM ticket made for the trade (``etrm.ticket.v1``): its id, when, by whom and
+    #: the file's name. Kept apart from ``booking_state``: a ticket made is not a booking.
+    ticket_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    ticket_made_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True),
+                                                                nullable=True)
+    ticket_made_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    ticket_file_name: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    #: How many tickets were made for the trade (more than one only when made again).
+    tickets_made: Mapped[int] = mapped_column(Integer, nullable=False, default=0,
+                                              server_default="0")
+    #: The decision behind the trade, which the ETRM does not hold (D44, item 3):
+    #: ``opportunity`` (an opportunity's id) or ``hedge_band`` (the contract whose approved
+    #: hedge band the trade serves), who linked it and when. Kept on every later version.
+    decision_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    decision_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    decision_linked_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    decision_linked_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True),
+                                                                    nullable=True)
+    #: Trades of the day that look the same as this one and that a trader said are different
+    #: trades (kept both): no longer shown as the same trade twice. Kept on every later version.
+    kept_beside: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+
+
+class EtrmBookingRecord(Base):
+    """One booking as the ETRM holds it, read through ``etrm.bookings.v1`` (never written to
+    the ETRM). Matched one to one with a captured trade by the references it carries."""
+
+    __tablename__ = "etrm_bookings"
+    __table_args__ = (
+        Index("ix_etrm_bookings_day", "trade_date"),
+        Index("ix_etrm_bookings_external", "external_reference"),
+        Index("ix_etrm_bookings_venue_ref", "venue_reference"),
+    )
+
+    #: ``<system>:<booking_id>``: the row's key on every re-read.
+    booking_key: Mapped[str] = mapped_column(String(96), primary_key=True)
+    system: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: The ETRM's own deal number.
+    booking_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    book_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)  # booked | cancelled
+    trade_date: Mapped[date] = mapped_column(Date, nullable=False)
+    trade_time_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True),
+                                                            nullable=True)
+    trader: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    counterparty: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    venue: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    #: The venue's trade id, where the ETRM carries it.
+    venue_reference: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    #: The Nexus trade id (deal key) the ETRM carries in its external reference field.
+    external_reference: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    hub: Mapped[str] = mapped_column(String(16), nullable=False)
+    product: Mapped[str] = mapped_column(String(32), nullable=False)
+    delivery_start: Mapped[date] = mapped_column(Date, nullable=False)
+    delivery_end: Mapped[date] = mapped_column(Date, nullable=False)
+    side: Mapped[str] = mapped_column(String(4), nullable=False)
+    volume: Mapped[Decimal] = mapped_column(Numeric(20, 6), nullable=False)
+    volume_unit: Mapped[str] = mapped_column(String(16), nullable=False)
+    total_mwh: Mapped[Decimal] = mapped_column(Numeric(20, 6), nullable=False)
+    price: Mapped[Decimal] = mapped_column(Numeric(28, 10), nullable=False)
+    price_unit: Mapped[str] = mapped_column(String(16), nullable=False)
+    price_currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    #: When the ETRM says it booked the trade (optional in the file).
+    booked_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True),
+                                                           nullable=True)
+    content_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    #: The file the booking was last read from.
+    file_name: Mapped[str] = mapped_column(String(256), nullable=False)
+    first_read_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True),
+                                                        nullable=False)
+    changed_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_read_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class DealDayCloseRecord(Base):
