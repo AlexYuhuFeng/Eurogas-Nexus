@@ -158,8 +158,6 @@ export {
   ROLE_COMPOSITIONS,
   ROLE_COMPOSITION_GRANTS_AUTHORITY,
   STRIP_AUDIENCES,
-  TODAY_ROW_KEYS,
-  composedTodayRows,
   declaredJobFunctions,
   fallbackComposition,
   isJobFunctionId,
@@ -171,7 +169,6 @@ export {
   type ResolvedComposition,
   type RoleComposition,
   type StripAudience,
-  type TodayRowKey,
 } from "./roleComposition.ts";
 
 export {

@@ -68,7 +68,7 @@ async function savePreferences(page, patch) {
 }
 
 async function reload(page, base) {
-  await page.goto(`${base}/?workspace=market&task=overview`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${base}/?workspace=market&task=operations`, { waitUntil: "domcontentloaded" });
   await page.locator("main").waitFor({ state: "visible", timeout: 20_000 });
   await page.waitForTimeout(4000);
 }

@@ -77,7 +77,6 @@ PLACES: tuple[Place, ...] = (
     _task("opportunities", "network", "market", "network", "market.read"),
     _task("opportunities", "all", "scenario", "opportunities", "portfolio.read"),
     _task("operations", "gasday", "market", "operations", "portfolio.read"),
-    _task("operations", "today", "market", "overview", "market.read"),
     _task("operations", "delivery", "contracts", "delivery", "portfolio.read"),
     _task(
         "operations", "nominations", "scenario", "nomination", "portfolio.read", "scenario.create"

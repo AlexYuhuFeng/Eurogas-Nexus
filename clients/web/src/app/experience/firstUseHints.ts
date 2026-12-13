@@ -7,11 +7,6 @@ import type { FirstUseHint } from "../../components/ui/firstUseHintsModel.ts";
 const hint = (id: string, anchor: string): FirstUseHint => ({ id, anchor, textKey: `hints.${id}` });
 
 export const FIRST_USE_HINTS: Readonly<Record<string, readonly FirstUseHint[]>> = {
-  "desk.today": [
-    hint("desk.today.name", ".today-figure-name"),
-    hint("desk.today.feeds", ".projection-context-trigger"),
-    hint("desk.today.brief", '[data-hint-anchor="desk-brief"]'),
-  ],
   "deals.contracts": [
     hint("deals.contracts.find", '[data-hint-anchor="contract-kind-filter"]'),
     hint("deals.contracts.new", '[data-page-action="contract-new"]'),

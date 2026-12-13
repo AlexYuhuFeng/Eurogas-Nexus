@@ -652,7 +652,7 @@ def test_the_market_board_compares_the_pairs_the_sweep_declares() -> None:
 
     declared = sorted(_hub_scope_declaration())
     assert declared == sorted(_model_major_hubs())
-    assert declared == ["NBP", "PEG", "PSV", "THE", "TTF", "ZTP"]
+    assert declared == ["NBP", "PVB", "THE", "TTF", "ZTP"]
 
     terminal = MARKET_TERMINAL.read_text(encoding="utf-8")
     for marker in (
@@ -921,7 +921,7 @@ def test_the_live_capture_runner_reads_the_market_route_the_app_serves() -> None
     )
     assert '"market"' in navigation, "the workspace the runner navigates is a declared page id"
     cockpit_model = MARKET_COCKPIT_MODEL.read_text(encoding="utf-8")
-    assert '"overview", "curves", "network"' in cockpit_model
+    assert '"operations", "curves", "network"' in cockpit_model
     # The market area lands on the Opportunities board (web client stage 1), which does not
     # carry the hub-prices board the runner collects; so the runner names the numeric task in
     # its route rather than trusting the landing. The landing must therefore not be `curves`

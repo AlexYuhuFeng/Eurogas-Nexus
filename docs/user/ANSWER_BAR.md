@@ -45,8 +45,8 @@ its as-of time and source; **Enter** opens the page where the number lives.
 | You type | The answer row shows | Enter opens |
 |---|---|---|
 | `TTF` · `NBP` · `TTF Dec-26` · `NBP DA` | the price in the hub's quotation (NBP in p/th), the day change, close date and source | Desk → Prices |
-| `storage` · `storage DE` · `German storage` | fill %, TWh in store, the target status | Desk → Today |
-| `LNG` · `LNG FR` · `Norway` | GWh/d and the change against a week earlier | Desk → Today |
+| `storage` · `storage DE` · `German storage` | fill %, TWh in store, the target status | Analysis → Fundamentals |
+| `LNG` · `LNG FR` · `Norway` | GWh/d and the change against a week earlier | Analysis → Fundamentals |
 | `outages` · `outages NBP` · `UK outages` · `outages Haldor` | active count, GWh/d offline, the largest three | Desk → Outages & capacity |
 | `position` · `position NBP Dec-26` | net MWh/d (with your book permission) | Book → Position |
 | `credit Rhinmark` · `Rhinmark headroom` | headroom, % used, status | Book → Limits & P&L |

@@ -1,0 +1,103 @@
+/*
+ * The desk's freshness line and its list of figures that are not current (FRESH-02): on the
+ * context strip of a simulated desk, on Position and in the top bar's status panel. The class
+ * names keep the `today-` prefix of the `GET /api/desk/today` read they come from. Tokens only
+ * (scripts/cssTokenLint.mjs).
+ */
+
+@layer ds-components {
+  /* Freshness: a link naming the late and stale figures, or one quiet line when all are current. */
+  .today-freshness {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ds-space-2);
+  }
+
+  .today-fresh {
+    color: var(--ds-text-3);
+    font-size: var(--ds-text-sm);
+  }
+
+  .today-stale-trigger {
+    display: inline-flex;
+    align-items: center;
+    height: var(--ds-control-sm);
+    min-height: var(--ds-control-sm);
+    padding: 0 var(--ds-space-2);
+    border: 0;
+    border-radius: var(--ds-radius-sm);
+    background: transparent;
+    color: var(--ds-text-2);
+    font-size: var(--ds-text-sm);
+    font-weight: var(--ds-weight-medium);
+    text-decoration: underline;
+    text-decoration-color: var(--ds-border-strong);
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+
+  .today-stale-trigger.is-degraded {
+    background: var(--ds-status-watch-soft);
+    color: var(--ds-status-watch);
+  }
+
+  .today-stale-trigger:focus-visible {
+    outline: var(--ds-focus-outline);
+    outline-offset: var(--ds-focus-offset);
+    box-shadow: var(--ds-focus);
+  }
+
+  .today-stale-list {
+    padding: 0;
+    list-style: none;
+  }
+
+  .ds-popover .today-stale-list {
+    padding-left: 0;
+  }
+
+  .today-stale-item {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--ds-space-2);
+    width: 100%;
+    min-height: var(--ds-control-sm);
+    padding: 0 var(--ds-space-2);
+    border: 0;
+    border-radius: var(--ds-radius-sm);
+    background: transparent;
+    color: var(--ds-text-1);
+    font-size: var(--ds-text-sm);
+    text-align: left;
+    cursor: pointer;
+    align-items: center;
+  }
+
+  .today-stale-item:hover {
+    background: var(--ds-surface-2);
+  }
+
+  .today-stale-item:focus-visible {
+    outline: var(--ds-focus-outline);
+    outline-offset: var(--ds-focus-offset);
+    box-shadow: var(--ds-focus);
+  }
+
+  .today-stale-state {
+    color: var(--ds-status-stale);
+    font-weight: var(--ds-weight-medium);
+    white-space: nowrap;
+  }
+
+  .today-stale-state[data-state="late"] {
+    color: var(--ds-status-watch);
+  }
+
+  @media (pointer: coarse) {
+    .today-stale-trigger,
+    .today-stale-item {
+      min-height: var(--ds-control-touch);
+    }
+  }
+}

@@ -767,7 +767,7 @@ test("the three deployment states read differently, and the countdown names its 
   assert.match(panel, /t\("day_board\.clock\.next_window"\)/);
 });
 
-test("the board is mounted in the Decision workspace, above every task's panel", () => {
+test("the board is mounted in the Decision workspace, above every task's panel but the decision cases", () => {
   const workspace = readWebSource("components/DecisionWorkspace.tsx");
 
   assert.match(
@@ -778,8 +778,10 @@ test("the board is mounted in the Decision workspace, above every task's panel",
   const stripIndex = workspace.indexOf("<ReviewContextStrip");
   assert.ok(panelIndex > 0, "the day board is mounted");
   assert.ok(stripIndex > panelIndex, "the day board sits above the per-task panels");
-  // It is inside the task panel container, so it appears for every task rather than one page.
+  // It is inside the task panel container, so it appears for the nomination and dispatch tasks;
+  // the decision cases (review) leave it out, since a frozen case has no cut-off to meet.
   assert.ok(workspace.indexOf('id="decision-task-panel"') < panelIndex);
+  assert.match(workspace, /\{task !== "review" && \(\s*<DayBoardPanel/);
   // It navigates through the workspace's own task switch.
   assert.match(workspace, /onOpenTask=\{openTask\}/);
   assert.match(workspace, /onOpenAlerts=\{\(\) => navigation\.openWorkspace\("market"\)\}/);

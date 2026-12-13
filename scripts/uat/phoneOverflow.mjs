@@ -15,7 +15,7 @@
 // page, so a page that only overflows on its third tab is still found.
 
 export const PHONE_ROUTES = [
-  ...["board", "operations", "overview", "curves", "network", "capacity"].map((task) => `?workspace=market&task=${task}`),
+  ...["board", "operations", "curves", "network", "capacity"].map((task) => `?workspace=market&task=${task}`),
   // Desk → Cargoes → Netback & pricing and Regas auctions.
   "?workspace=market&task=netback",
   "?workspace=market&task=auctions",
@@ -146,7 +146,7 @@ export function findVisibleEnums() {
 export const JSON_UPLOAD_PENDING_REMOVAL = new Set(["?workspace=contracts&task=resources"]);
 
 export const PURPOSE_ROUTES = new Set([
-  ...["board", "operations", "overview", "curves", "network"].map((task) => `?workspace=market&task=${task}`),
+  ...["board", "operations", "curves", "network"].map((task) => `?workspace=market&task=${task}`),
   "?workspace=market&task=netback",
   "?workspace=market&task=auctions",
   ...["overview", "resources", "exposure", "delivery", "trades", "deals"].map((task) => `?workspace=contracts&task=${task}`),

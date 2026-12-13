@@ -26,14 +26,14 @@ covers it.
 
 | When | Workflow | Where | Described |
 |---|---|---|---|
-| Morning | Check prices, freshness and alerts | Desk → Today, Desk → Prices; top bar | Guide |
-| Every day | See the gas day: IN, OUT and net to clear per hub; nomination status and LNG terminal steps | Desk → Today → My gas day, Gas day checklist | [Steps](TRADER.md) |
+| Morning | Check prices, freshness and alerts | Opportunities → Board, Prices; top bar | Guide |
+| Every day | See the gas day: IN, OUT and net to clear per hub; nomination status and LNG terminal steps | Operations → Gas days | [Steps](TRADER.md) |
 | Morning | Review the position ladder: net long/short per hub and month, hedge, marks, VaR | Book → Limits & P&L | [Steps](TRADER.md#4-monitor-the-book-position) |
 | Morning | See where the mandate stands before trading | Book → Limits & P&L → Credit and mandates | [Steps](TRADER.md#4-monitor-the-book-position) |
 | Every day | See each gas day's balance: supply, exchange and bilateral trades, the residual still to sell or buy, and the cash-out cost if left | Book → Delivery → Daily gas balance | [Steps](TRADER.md#5-balance-each-gas-day) |
 | Day-ahead | Decide how much of tomorrow's supply to sell DA and how much to keep for WD | Book → Delivery → Tomorrow's sell-down | [Steps](TRADER.md#5-balance-each-gas-day) |
 | Daily | Watch delivered against nominated volume per contract | Book → Delivery → Delivery against nominations | [Steps](TRADER.md#5-balance-each-gas-day) |
-| Before each cut-off | See why trades, confirmations and nominations disagree, each break explained with the next step (operations) | Desk → Today → Reconciliation; What needs me | [Steps](TRADER.md#scheduler-why-trades-confirmations-and-nominations-disagree) |
+| Before each cut-off | See why trades, confirmations and nominations disagree, each break explained with the next step (operations) | What needs me (the per-counterparty view has no page since Gas days replaced Today) | [Steps](TRADER.md#scheduler-why-trades-confirmations-and-nominations-disagree) |
 | New deal | Find what is worth doing: evaluators and the market lane, net of tariffs | Deals → Opportunities | [Steps](TRADER.md#6-study-a-cargo-and-its-netback) |
 | New deal | Enter a contract by hand: choose its kind, then its terms | Deals → Contracts → New contract | [Steps](TRADER.md#1-enter-a-new-contract) |
 | New deal | Read a signed contract PDF into a new contract and check each term | Deals → Contracts → Import PDF | [Steps](TRADER.md#2-read-a-contract-pdf-into-a-new-contract) |
@@ -44,7 +44,7 @@ covers it.
 | When a leg is unpriced | Enter a TSO's published tariff ENTSOG lacks; a second person reviews it | Administration → Data Sources → Access & certification | [Steps](TRADER.md#7-track-tso-tariff-publications) |
 | Reporting | Export the ladder, credit and mandate tables to Excel, PDF or CSV | Export buttons on each table | [Steps](TRADER.md#4-monitor-the-book-position) |
 | Research | Write a market report from the catalogue's sections | Research → Reports | Guide |
-| Start and end of day | Draft the morning brief or end-of-day report | Desk → Today → Desk brief, or Ctrl K | [Steps](TRADER.md#8-draft-the-morning-brief-or-end-of-day-report) |
+| Start and end of day | Draft the morning brief or end-of-day report | Ctrl K → brief | [Steps](TRADER.md#8-draft-the-morning-brief-or-end-of-day-report) |
 | Any time | Look up a term, its unit, formula and where it appears | Help & Settings → Glossary | [Steps](TRADER.md#9-look-up-a-term) |
 | Any time | Report a problem to the IT desk with diagnostics attached | Top bar "?" | [Steps](TRADER.md#10-report-a-problem) |
 

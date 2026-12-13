@@ -23,7 +23,7 @@ import { DailyBalancePanel } from "@/components/DailyBalancePanel";
 import { DealHedgeApprovalsPanel } from "@/components/DealHedgeApprovalsPanel";
 import { SellDownPanel } from "@/components/SellDownPanel";
 import { PortfolioContextStrip } from "@/components/PortfolioContextStrip";
-import { TodayFreshness } from "@/components/TodayScreen";
+import { FigureFreshness, openFigureHome } from "@/components/FigureFreshness";
 import { useDeskToday } from "@/app/hooks/useDeskToday";
 import type { AppController } from "@/app/hooks/useAppController";
 import { CommercialWarningList } from "@/components/CommercialWarningList";
@@ -277,7 +277,7 @@ export function PortfolioWorkspace({ controller }: { controller: AppController }
           // that change nothing).
           controls={task === "overview" ? tradingContextControlsFor(controller.traderContext, t, { summary: true }) : undefined}
           // A simulated desk's static store is not counted stale.
-          freshness={deskToday.today?.simulated ? <TodayFreshness today={deskToday.today} t={t} nowMs={Date.parse(deskToday.today.as_of)} /> : undefined}
+          freshness={deskToday.today?.simulated ? <FigureFreshness today={deskToday.today} t={t} nowMs={Date.parse(deskToday.today.as_of)} onOpenFigure={(key) => openFigureHome(controller.navigation.openWorkspace, key)} /> : undefined}
         />
         {/* One number, one place: Position owns the ladder, its totals and the exposure by tenor;
             Limits & P&L owns limits, mandates, credit and P&L and links here for the ladder. */}

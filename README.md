@@ -49,7 +49,7 @@ the firm's entitled sources or approved imports; simulated observations are labe
 
 | Role | Primary work | Guide |
 |---|---|---|
-| Trader | Desk → Today, Prices; Deals → Opportunities, Contracts | [Trader](docs/guides/TRADER.md) |
+| Trader | Opportunities → Board, Prices; Operations → Gas days; Deals → Opportunities, Contracts | [Trader](docs/guides/TRADER.md) |
 | Analyst, quant | Research → Fundamentals, Spreads, Cargo & netback; Python SDK | [Analyst and quant](docs/guides/ANALYST_QUANT.md), [SDK examples](docs/sdk/EXAMPLES.md) |
 | Risk, finance | Book → Limits & P&L | [Risk and finance](docs/guides/RISK_AND_FINANCE.md) |
 | Management | Book → Position; Research → Reports | [Management](docs/guides/MANAGEMENT.md) |

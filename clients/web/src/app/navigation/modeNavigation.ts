@@ -103,8 +103,8 @@ export const PRODUCT_MODES: readonly ProductMode[] = [
       // One screen (stage 2): every physical flow on one rolling timeline, the balance per hub,
       // the deadlines and the instruction sheet. The earlier screens are parked: Ctrl K finds
       // them and they open with the way back to Operations.
-      { id: "gasday", labelKey: "nav.area.operations.gasday", page: "market", pageTask: "operations", permissions: ["portfolio.read"], aliasKeys: ["ops.alias.timeline", "ops.alias.sheet"] },
-      { id: "today", labelKey: "nav.area.operations.today", page: "market", pageTask: "overview", parked: true, permissions: ["market.read"], aliasKeys: ["nav.mode.desk.today", "market.task.overview"] },
+      // Gas days replaced Today ("My gas day", owner 2026-12-04): its old names find this page.
+      { id: "gasday", labelKey: "nav.area.operations.gasday", page: "market", pageTask: "operations", permissions: ["portfolio.read"], aliasKeys: ["ops.alias.timeline", "ops.alias.sheet", "nav.mode.desk.today", "market.task.overview"] },
       { id: "delivery", labelKey: "nav.area.operations.delivery", page: "contracts", pageTask: "delivery", parked: true, permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.delivery"] },
       { id: "nominations", labelKey: "nav.area.operations.nominations", page: "scenario", pageTask: "nomination", parked: true, permissions: ["portfolio.read", "scenario.create"], aliasKeys: ["decision.task.nomination", "nav.mode.book.nominations", "nav.mode.book.planning"] },
       // On demand: the desk holds no storage and no cargoes today.
@@ -357,13 +357,15 @@ const AREA_REDIRECTS: Readonly<Record<string, { page: WorkspacePageId; task?: st
 /**
  * Tasks of a surviving page that were removed (section I.1, B.8), and where their links now
  * land: Deals → Evaluate and Optimise and Routes & netback land on Deals → Opportunities;
- * Research → Data lands on Reports.
+ * Research → Data lands on Reports; Today lands on Operations → Gas days.
  */
 const TASK_REDIRECTS: Readonly<Record<string, { page: WorkspacePageId; task?: string }>> = {
   "scenario:scenario": { page: "scenario", task: "opportunities" },
   "scenario:optimize": { page: "scenario", task: "opportunities" },
   "contracts:routes": { page: "scenario", task: "opportunities" },
   "research:cargo": { page: "market", task: "netback" },
+  // Today ("My gas day") was replaced by Operations → Gas days (owner, 2026-12-04).
+  "market:overview": { page: "market", task: "operations" },
   "research:datasets": { page: "research", task: "reports" },
   "research:products": { page: "research", task: "reports" },
   "research:features": { page: "research", task: "reports" },
@@ -389,7 +391,7 @@ const RETIRED_MODE_TASKS: Readonly<Record<string, { page: WorkspacePageId; task?
   "research:fundamentals": { page: "research", task: "fundamentals" },
   "research:spreads": { page: "research", task: "spreads" },
   "research:reports": { page: "research", task: "reports" },
-  "desk:today": { page: "market", task: "overview" },
+  "desk:today": { page: "market", task: "operations" },
   "desk:prices": { page: "market", task: "curves" },
   "book:delivery": { page: "contracts", task: "delivery" },
   "book:planning": { page: "scenario", task: "nomination" },
