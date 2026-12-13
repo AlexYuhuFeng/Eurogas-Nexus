@@ -24,12 +24,13 @@ import { api, type AskAnswerDTO, type CargoPlanBoardLineDTO, type MapCargoDTO, t
 import { loadRead, peekRead, readKey } from "@/app/data/readCache";
 import { useDeskSelection } from "@/stores/deskSelection";
 import { CARGO_BOARD_KEY, readCargoBoard } from "@/app/hooks/useCargoBoard";
-import type { AnswerView, LookupState } from "@/app/answer/answerModel";
+import type { AnswerTarget, AnswerView, LookupState } from "@/app/answer/answerModel";
 import type { GlossaryEntry } from "@/app/answer/glossary";
 import { instantAnswer } from "@/app/answer/instant";
 import { intentKey, type LookupIntent } from "@/app/answer/intent";
 import { lookup, type AnswerReads } from "@/app/answer/lookups";
 import { routeQuery, type Route } from "@/app/answer/route";
+import { PRODUCT_MODES } from "@/app/navigation/modeNavigation";
 import { fxHeldFrom, type FxHeld } from "@/app/answer/units";
 import { useLiveTopics } from "@/app/hooks/useLive";
 import { useAiAvailability } from "@/app/model/aiAvailability";
@@ -240,6 +241,8 @@ export interface AnswerBarController {
   ask: AskState;
   runAsk: (question?: string) => void;
   cancelAsk: () => void;
+  /** Whether this caller holds a permission the target's task lists: an answer links only to a page its reader may open. */
+  canOpen: (target: AnswerTarget, needs?: string) => boolean;
 }
 
 export function useAnswerBar({
@@ -430,5 +433,14 @@ export function useAnswerBar({
     ask: askState,
     runAsk,
     cancelAsk,
+    canOpen: (target, needs) => (!needs || permissions.includes(needs)) && answerTargetAllowed(target, permissions),
   };
+}
+
+/** A task target is openable when the caller holds one of the permissions its task lists (navigation's own rule). */
+export function answerTargetAllowed(target: AnswerTarget, permissions: readonly string[]): boolean {
+  if (target.kind !== "task") return true;
+  const task = PRODUCT_MODES.find((mode) => mode.id === target.mode)?.tasks.find((item) => item.id === target.task);
+  if (!task?.permissions?.length) return true;
+  return task.permissions.some((permission) => permissions.includes(permission));
 }

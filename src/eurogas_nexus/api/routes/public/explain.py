@@ -132,7 +132,10 @@ def post_ask(body: AskRequest, request: Request) -> dict:
     The facts are the Today read's (prices, outages, alerts, storage, the NW Europe balance;
     the book and limits only for a caller with ``portfolio.read``), each line with its source
     and as-of. ``ai`` says whether the model answered (``used``), was not available to this
-    caller or deployment (``off``), or wrote text the checks refused (``refused``).
+    caller or deployment (``off``), or wrote text the checks refused (``refused``; the warning
+    ``ASK_MODEL_TEXT_REFUSED:<check>:<token>`` names the check and the offending token, and the
+    audit outcome the check). A cargo or "what do I do today" question adds the cargo board's
+    lines and the checklist's and stored plan's, and a rule-based ``headline`` built from them.
     """
 
     from sqlalchemy.exc import SQLAlchemyError
@@ -157,6 +160,17 @@ def post_ask(body: AskRequest, request: Request) -> dict:
                                    format="json")
         return response.get("data") if isinstance(response, dict) else None
 
+    def cargoes(session) -> list[dict]:
+        # The cargo board's own read (portfolio.read, the caller's book scope).
+        from eurogas_nexus.application.lng_in_transit import cargo_plans
+
+        return cargo_plans(session)
+
+    def stored_plan(session) -> dict | None:
+        from eurogas_nexus.application.whole_book_view import plan_view
+
+        return plan_view(session)
+
     try:
         with get_session_factory()() as session:
             result = ask(
@@ -167,10 +181,13 @@ def post_ask(body: AskRequest, request: Request) -> dict:
                 model=model,
                 book_allowed=book_allowed,
                 balance_reader=balance,
+                cargo_reader=cargoes,
+                plan_reader=stored_plan,
             )
             if model is not None and result.lines:
+                refused = f":{result.refusal_check}" if result.refusal_check else ""
                 _audit(session, request, principal, f"ask:{','.join(result.topics)}",
-                       f"{result.basis}; ai={result.ai}", action="ai.ask", model=model)
+                       f"{result.basis}; ai={result.ai}{refused}", action="ai.ask", model=model)
                 session.commit()
     except SQLAlchemyError as exc:
         raise HTTPException(

@@ -157,7 +157,7 @@ AI_USES: tuple[AiUse, ...] = (
             f"{_NOTE}:language_rule",
             "application.ai_payloads:ask_messages",
         ),
-        prompt_version="answer-2026.11.24",
+        prompt_version="answer-2026.12.13",
         evaluation_set="tests/evals/ai_note_cases.json",
         scorer="note_cases:answer:ask",
         threshold=1.0,
