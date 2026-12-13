@@ -68,6 +68,13 @@ FOUR_EYES_WRITES: tuple[FourEyesWrite, ...] = (
         DESK,
     ),
     FourEyesWrite("lng.freight_route", "freight_route", "Freight route", "航运路线", DESK),
+    FourEyesWrite(
+        "desk.benchmark_methodology.update",
+        "benchmark_methodology",
+        "Benchmark methodology",
+        "基准价格方法",
+        DESK,
+    ),
 )
 
 FOUR_EYES_BY_ACTION: dict[str, FourEyesWrite] = {write.action: write for write in FOUR_EYES_WRITES}

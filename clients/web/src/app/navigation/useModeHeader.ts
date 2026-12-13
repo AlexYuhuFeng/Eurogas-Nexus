@@ -44,7 +44,6 @@ const SUBVIEW_PURPOSE_KEYS: Readonly<Record<string, string>> = {
   "market:network": "purpose.desk.network",
   "market:cargoes": "purpose.desk.cargoes",
   "contracts:delivery": "purpose.book.delivery",
-  "contracts:deals": "purpose.book.blotter",
   "contracts:resources": "purpose.deals.contracts",
   "scenario:nomination": "purpose.book.planning",
   "scenario:dispatch": "purpose.book.planning",

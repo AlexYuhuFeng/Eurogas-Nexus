@@ -12,6 +12,11 @@ A released or cancelled booking keeps its row with ``released_at_utc``, so a val
 an earlier instant still finds what the firm held then. Nothing here books, nominates or
 releases capacity; the booking platform and the ETRM stay the books of record.
 
+Migration ``0105_beach_delivery`` adds what a beach contract's staged capacity plan needs
+(``domain/beach``): the contract and the stage a booking serves, who booked it and when (a
+trader recording a booking made on the platform, or an import), its confirmation, and whether
+it is a demonstration figure. All nullable; a TAR-2 import leaves them empty.
+
 TAR-2：企业已持有的容量（拍卖、长期合同、分配、二级市场），按其合同成本优先计价。
 """
 
@@ -19,7 +24,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import CheckConstraint, Date, DateTime, Float, Index, String
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Float, Index, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from eurogas_nexus.db.base import Base
@@ -42,6 +47,7 @@ class CapacityBookingRecord(Base):
         ),
         Index("ix_capacity_bookings_facility", "facility_id", "kind"),
         Index("ix_capacity_bookings_book", "book_id"),
+        Index("ix_capacity_bookings_contract", "contract_id", "stage_key"),
     )
 
     #: ``<SYSTEM>:<the system's booking id>``.
@@ -83,3 +89,21 @@ class CapacityBookingRecord(Base):
     released_at_utc: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Migration 0105: a beach contract's staged capacity plan (``domain/beach/capacity.py``).
+    #: The contract whose flow the booking serves; NULL: not tied to one contract.
+    contract_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    #: The capacity plan's stage the booking fills (``capacity.stages[].key``).
+    stage_key: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    #: Who booked it on the platform (a person, or ``scheduling agent``), and when.
+    booked_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    booked_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True),
+                                                           nullable=True)
+    #: Who recorded it here: the platform's confirmation, by whom and when.
+    recorded_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    confirmed_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    confirmed_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True),
+                                                              nullable=True)
+    confirmation_reference: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    #: A demonstration booking, never one the firm holds.
+    simulated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False,
+                                            server_default="false")

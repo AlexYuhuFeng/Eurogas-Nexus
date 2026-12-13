@@ -121,8 +121,13 @@ export const PRODUCT_MODES: readonly ProductMode[] = [
       { id: "position", labelKey: "nav.area.book.position", page: "contracts", pageTask: "overview", permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.position", "portfolio.task.overview", "nav.primary.portfolio"] },
       // Limits carries the hedge approvals, the books and the P&L snapshots; `orders` lands here.
       { id: "limits", labelKey: "nav.area.book.limits", shortLabelKey: "nav.mode.book.limits.short", page: "contracts", pageTask: "exposure", alsoPages: ["orders"], permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.limits", "portfolio.task.exposure", "nav.orders"] },
-      // The day's deals, the ETRM entry sheet, the end-of-day check and the daily pack.
-      { id: "close", labelKey: "nav.area.book.close", page: "contracts", pageTask: "deals", permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.blotter", "portfolio.task.deals", "deals.alias_eod", "deals.alias_etrm"] },
+      // Every trade the moment it is done, with its ETRM state (D44): screen trades
+      // from the feeds and files, a phone trade recorded once and its ETRM ticket, the trader,
+      // book and decision of each. The blotter's earlier names find it.
+      { id: "trades", labelKey: "nav.area.book.trades", page: "contracts", pageTask: "trades", permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.blotter", "deals.alias_etrm", "deals.alias_phone"] },
+      // The close against the ETRM's bookings: bookings taken, open differences, the close note,
+      // the day's P&L and the daily pack. It links to Trades for the trades themselves.
+      { id: "close", labelKey: "nav.area.book.close", page: "contracts", pageTask: "deals", permissions: ["portfolio.read"], aliasKeys: ["portfolio.task.deals", "deals.alias_eod"] },
       // Decision cases left the navigation; Ctrl K "decision cases" still opens them.
       { id: "review", labelKey: "nav.area.book.review", page: "scenario", pageTask: "review", alsoPages: ["review"], parked: true, permissions: ["review.read", "review.record"], aliasKeys: ["nav.mode.deals.review", "decision.task.review", "nav.review"] },
     ],
@@ -337,7 +342,8 @@ const RETIRED_MODE_TASKS: Readonly<Record<string, { page: WorkspacePageId; task?
   "deals:opportunities": { page: "scenario", task: "opportunities" },
   "deals:contracts": { page: "contracts", task: "resources" },
   "deals:review": { page: "scenario", task: "review" },
-  "book:blotter": { page: "contracts", task: "deals" },
+  // The blotter moved from Close to Trades (rule 9: one home for the day's trades).
+  "book:blotter": { page: "contracts", task: "trades" },
   "book:scheduling": { page: "contracts", task: "delivery" },
   "research:fundamentals": { page: "research", task: "fundamentals" },
   "research:spreads": { page: "research", task: "spreads" },
