@@ -340,3 +340,16 @@ def test_a_bad_screen_layout_is_refused_and_changes_nothing(tmp_path, monkeypatc
         clients["trader"].get("/api/me/preferences").json()["data"]["personal"]["screen_layouts"]
     )
     assert stored["opportunities"]["panels"] == [{"id": "prices", "c": 6, "r": 4}]
+
+
+def test_a_version_two_layout_round_trips_and_version_one_is_still_read(tmp_path, monkeypatch):
+    clients = _clients(tmp_path, monkeypatch)
+    v2 = {"v": 2, "variants": {"desk": [{"id": "chart", "c": 3, "r": 4, "h": 1}]}}
+    body = {"screen_layouts": {"opportunities": v2}}
+    saved = clients["trader"].put("/api/me/preferences", json=body)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["data"]["personal"]["screen_layouts"]["opportunities"] == v2
+    v1 = {"v": 1, "panels": [{"id": "prices", "c": 6, "r": 4}]}
+    body = {"screen_layouts": {"opportunities": v1}}
+    again = clients["other"].put("/api/me/preferences", json=body)
+    assert again.json()["data"]["personal"]["screen_layouts"]["opportunities"] == v1

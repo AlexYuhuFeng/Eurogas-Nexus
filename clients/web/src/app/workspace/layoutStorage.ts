@@ -12,7 +12,7 @@
  *
  * A record kept for another person on this browser is discarded, never shown to this one.
  */
-import { LAYOUT_VERSION, type LayoutPayload } from "./panelLayout.ts";
+import { LAYOUT_VERSION, LEGACY_LAYOUT_VERSION, type LayoutPayload } from "./panelLayout.ts";
 
 export const SCREEN_LAYOUTS_STORAGE_KEY = "egn.screen_layouts";
 
@@ -34,7 +34,9 @@ export const emptyLocal = (): LocalLayouts => ({ principal: null, screens: {} })
 export function isReadablePayload(value: unknown): value is LayoutPayload {
   if (!value || typeof value !== "object") return false;
   const item = value as { v?: unknown; panels?: unknown };
-  return item.v === LAYOUT_VERSION && Array.isArray(item.panels);
+  const bag = value as { variants?: unknown };
+  if (item.v === LEGACY_LAYOUT_VERSION) return Array.isArray(item.panels);
+  return item.v === LAYOUT_VERSION && Boolean(bag.variants) && typeof bag.variants === "object" && !Array.isArray(bag.variants);
 }
 
 export function parseLocal(raw: string | null | undefined): LocalLayouts {

@@ -503,7 +503,10 @@ export interface WorkspacePreferencePatch {
  */
 export interface ScreenLayoutPayloadDTO {
   v: number;
-  panels: { id: string; c: number; r: number; h?: 1 }[];
+  /** Version 2: one arrangement per window variant (`wide`, `desk`). */
+  variants?: Record<string, { id: string; c: number; r: number; h?: 1 }[]>;
+  /** Version 1 (read only): one list for every variant. */
+  panels?: { id: string; c: number; r: number; h?: 1 }[];
 }
 
 export interface ScreenLayoutsPatch {

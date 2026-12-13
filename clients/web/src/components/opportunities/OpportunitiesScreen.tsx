@@ -322,7 +322,7 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
   };
 
   const changeArrangement = (next: PanelLayout, text?: string) => {
-    useScreenLayoutStore.getState().save(OPPORTUNITIES_SCREEN_ID, toPayload(OPPORTUNITIES_SPEC, next, variant));
+    useScreenLayoutStore.getState().save(OPPORTUNITIES_SCREEN_ID, toPayload(OPPORTUNITIES_SPEC, next, variant, savedLayout));
     if (text) setSaid(text);
   };
   const startArranging = () => {

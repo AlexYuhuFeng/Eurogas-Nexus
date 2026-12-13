@@ -16,7 +16,13 @@
  */
 
 /** The version of the stored shape. A newer shape than this is not read (the default stands). */
-export const LAYOUT_VERSION = 1;
+export const LAYOUT_VERSION = 2;
+
+/** The version before arrangements were kept per window variant; still read, never written. */
+export const LEGACY_LAYOUT_VERSION = 1;
+
+/** The key a window variant is kept under (the screen's built-in board, no variant, is "wide"). */
+export const variantKey = (variant?: string | null): string => variant ?? "wide";
 
 /** `[min, max, default]` of a panel's span on one axis. */
 export type SpanRange = readonly [min: number, max: number, preferred: number];
@@ -55,9 +61,18 @@ export interface PanelEntry {
 export type PanelLayout = readonly PanelEntry[];
 
 /** The stored shape (what the browser keeps and the preferences API carries). */
+export interface PanelRecord { id: string; c: number; r: number; h?: 1 }
+
+/**
+ * Version 2 keeps one arrangement per window variant (`wide`, `desk`) under the screen's key, so
+ * what a person does on the narrower desktop never becomes their choice on the wide one (the
+ * variants differ in order, sizes and which panels are shown). Version 1 held one list for both
+ * and is still read, as the arrangement of every variant, until the next change rewrites it.
+ */
 export interface LayoutPayload {
   readonly v: number;
-  readonly panels: { id: string; c: number; r: number; h?: 1 }[];
+  readonly variants?: Readonly<Record<string, PanelRecord[]>>;
+  readonly panels?: PanelRecord[];
 }
 
 /** Where the grid puts a visible panel (1-based lines). */
@@ -108,14 +123,22 @@ export function isDefaultLayout(spec: ScreenSpec, layout: PanelLayout, variant?:
  * is placed after the panel that precedes it in the built-in order, as the built-in says
  * (hidden if the built-in hides it).
  */
+function recordsFor(saved: unknown, variant?: string | null): unknown[] | null {
+  const payload = saved as { v?: unknown; panels?: unknown; variants?: unknown };
+  if (payload.v === LEGACY_LAYOUT_VERSION) return Array.isArray(payload.panels) ? payload.panels : null;
+  if (payload.v !== LAYOUT_VERSION || !payload.variants || typeof payload.variants !== "object") return null;
+  const own = (payload.variants as Record<string, unknown>)[variantKey(variant)];
+  return Array.isArray(own) ? own : null;
+}
+
 export function applySaved(spec: ScreenSpec, saved: unknown, variant?: string | null): PanelLayout {
   const builtIn = defaultLayout(spec, variant);
   if (!saved || typeof saved !== "object") return builtIn;
-  const payload = saved as { v?: unknown; panels?: unknown };
-  if (payload.v !== LAYOUT_VERSION || !Array.isArray(payload.panels)) return builtIn;
+  const records = recordsFor(saved, variant);
+  if (!records) return builtIn;
   const seen = new Set<string>();
   const kept: PanelEntry[] = [];
-  for (const raw of payload.panels.slice(0, 64)) {
+  for (const raw of records.slice(0, 64)) {
     if (!raw || typeof raw !== "object") continue;
     const item = raw as { id?: unknown; c?: unknown; r?: unknown; h?: unknown };
     if (typeof item.id !== "string" || seen.has(item.id)) continue;
@@ -148,13 +171,24 @@ export function applySaved(spec: ScreenSpec, saved: unknown, variant?: string | 
   return kept;
 }
 
-/** The value to store: `null` for the built-in arrangement (nothing is kept for it). */
-export function toPayload(spec: ScreenSpec, layout: PanelLayout, variant?: string | null): LayoutPayload | null {
-  if (isDefaultLayout(spec, layout, variant)) return null;
-  return {
-    v: LAYOUT_VERSION,
-    panels: layout.map((entry) => (entry.hidden ? { id: entry.id, c: entry.cols, r: entry.rows, h: 1 as const } : { id: entry.id, c: entry.cols, r: entry.rows })),
-  };
+/**
+ * The value to store for a change made in one window variant: that variant's arrangement is set
+ * (or dropped, when it is the built-in one) and every other variant's is kept as `previous` had
+ * it. `null` when no variant differs from its built-in arrangement.
+ */
+export function toPayload(spec: ScreenSpec, layout: PanelLayout, variant?: string | null, previous?: unknown): LayoutPayload | null {
+  const variants: Record<string, PanelRecord[]> = {};
+  const before = previous && typeof previous === "object" ? (previous as { v?: unknown; panels?: unknown; variants?: unknown }) : null;
+  if (before?.v === LEGACY_LAYOUT_VERSION && Array.isArray(before.panels)) {
+    for (const key of ["wide", ...Object.keys(spec.variants ?? {})]) variants[key] = before.panels as PanelRecord[];
+  } else if (before?.v === LAYOUT_VERSION && before.variants && typeof before.variants === "object") {
+    for (const [key, list] of Object.entries(before.variants as Record<string, unknown>)) if (Array.isArray(list)) variants[key] = list as PanelRecord[];
+  }
+  if (isDefaultLayout(spec, layout, variant)) delete variants[variantKey(variant)];
+  else {
+    variants[variantKey(variant)] = layout.map((entry) => (entry.hidden ? { id: entry.id, c: entry.cols, r: entry.rows, h: 1 as const } : { id: entry.id, c: entry.cols, r: entry.rows }));
+  }
+  return Object.keys(variants).length === 0 ? null : { v: LAYOUT_VERSION, variants };
 }
 
 export const visiblePanels = (layout: PanelLayout): PanelEntry[] => layout.filter((entry) => !entry.hidden);

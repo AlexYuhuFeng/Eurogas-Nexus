@@ -26,7 +26,10 @@ from eurogas_nexus.domain.settings.preferences import SettingsError
 SCREEN_LAYOUTS_KEY = "screen_layouts"
 
 #: The version of the stored shape. A value of any other version is refused, never guessed at.
-LAYOUT_VERSION = 1
+LAYOUT_VERSION = 2
+
+#: The version before arrangements were kept per window variant; still accepted.
+LEGACY_LAYOUT_VERSION = 1
 
 #: The grid every registered screen is laid out on.
 GRID_COLUMNS = 12
@@ -66,36 +69,29 @@ SCREEN_PANELS: dict[str, dict[str, PanelLimits]] = {
 }
 
 
+#: Screen id -> the window variants an arrangement is kept for ("wide" is the built-in board).
+SCREEN_VARIANTS: dict[str, tuple[str, ...]] = {"opportunities": ("wide", "desk")}
+
+
 def _span(value: Any, low: int, high: int) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise SettingsError("a panel size must be a finite number")
     return max(low, min(high, int(round(value))))
 
 
-def validate_screen_layout(screen: str, value: Any) -> dict[str, Any] | None:
-    """The canonical value of one screen's arrangement, or ``None`` when nothing usable is left.
-
-    Raises:
-        SettingsError: the shape is wrong, the version is not this one, or the value is too big.
-    """
+def _panel_records(screen: str, label: str, items: Any) -> list[dict[str, Any]]:
+    """One arrangement's panels, canonical: known panels once each, sizes clamped."""
 
     panels = SCREEN_PANELS[screen]
-    if not isinstance(value, Mapping):
-        raise SettingsError(f"{SCREEN_LAYOUTS_KEY}.{screen} must be an object")
-    if value.get("v") != LAYOUT_VERSION or isinstance(value.get("v"), bool):
-        raise SettingsError(f"{SCREEN_LAYOUTS_KEY}.{screen} must have version {LAYOUT_VERSION}")
-    items = value.get("panels")
     if not isinstance(items, list):
-        raise SettingsError(f"{SCREEN_LAYOUTS_KEY}.{screen}.panels must be a list")
+        raise SettingsError(f"{label} must be a list")
     if len(items) > MAX_PANELS_PER_SCREEN:
-        raise SettingsError(
-            f"{SCREEN_LAYOUTS_KEY}.{screen} holds at most {MAX_PANELS_PER_SCREEN} panels"
-        )
+        raise SettingsError(f"{label} holds at most {MAX_PANELS_PER_SCREEN} panels")
     seen: set[str] = set()
     kept: list[dict[str, Any]] = []
     for item in items:
         if not isinstance(item, Mapping):
-            raise SettingsError(f"{SCREEN_LAYOUTS_KEY}.{screen}.panels must hold objects")
+            raise SettingsError(f"{label} must hold objects")
         panel_id = item.get("id")
         limits = panels.get(panel_id) if isinstance(panel_id, str) else None
         if limits is None or panel_id in seen:
@@ -109,11 +105,46 @@ def validate_screen_layout(screen: str, value: Any) -> dict[str, Any] | None:
         if item.get("h") in (1, True):
             entry["h"] = 1
         kept.append(entry)
-    if not kept:
-        return None
-    layout = {"v": LAYOUT_VERSION, "panels": kept}
+    return kept
+
+
+def validate_screen_layout(screen: str, value: Any) -> dict[str, Any] | None:
+    """The canonical value of one screen's arrangement, or ``None`` when nothing usable is left.
+
+    Version 2 holds one arrangement per window variant (``SCREEN_VARIANTS``; a variant the
+    screen does not have is ignored), so the narrower desktop's choices never become the wide
+    board's. Version 1 (one list for every variant) is still accepted and kept as it came.
+
+    Raises:
+        SettingsError: the shape is wrong, the version is not one of these, or the value is too big.
+    """
+
+    label = f"{SCREEN_LAYOUTS_KEY}.{screen}"
+    if not isinstance(value, Mapping):
+        raise SettingsError(f"{label} must be an object")
+    version = value.get("v")
+    if isinstance(version, bool) or version not in (LEGACY_LAYOUT_VERSION, LAYOUT_VERSION):
+        raise SettingsError(f"{label} must have version {LAYOUT_VERSION}")
+    if version == LEGACY_LAYOUT_VERSION:
+        kept = _panel_records(screen, f"{label}.panels", value.get("panels"))
+        layout: dict[str, Any] = {"v": LEGACY_LAYOUT_VERSION, "panels": kept}
+        if not kept:
+            return None
+    else:
+        variants = value.get("variants")
+        if not isinstance(variants, Mapping):
+            raise SettingsError(f"{label}.variants must be an object")
+        out: dict[str, list[dict[str, Any]]] = {}
+        for name in SCREEN_VARIANTS[screen]:
+            if name in variants:
+                kept = _panel_records(screen, f"{label}.variants.{name}", variants[name])
+                if kept:
+                    out[name] = kept
+        if not out:
+            return None
+        layout = {"v": LAYOUT_VERSION, "variants": out}
     if len(json.dumps(layout, separators=(",", ":"))) > MAX_LAYOUT_BYTES:
-        raise SettingsError(f"{SCREEN_LAYOUTS_KEY}.{screen} is too large")
+        raise SettingsError(f"{label} is too large")
     return layout
 
 

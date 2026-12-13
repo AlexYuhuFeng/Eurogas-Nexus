@@ -8,7 +8,11 @@ dropped or a size clamped differently on each side, so the one declaration is ch
 import re
 from pathlib import Path
 
-from eurogas_nexus.domain.settings.screen_layouts import GRID_COLUMNS, SCREEN_PANELS
+from eurogas_nexus.domain.settings.screen_layouts import (
+    GRID_COLUMNS,
+    SCREEN_PANELS,
+    SCREEN_VARIANTS,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 DECLARATION = ROOT / "clients/web/src/app/workspace/opportunitiesWorkspace.ts"
@@ -30,3 +34,10 @@ def test_the_opportunities_registry_equals_the_client_declaration():
     }
     assert declared == served
     assert f"columns: {GRID_COLUMNS}," in source
+
+
+def test_the_server_keeps_an_arrangement_for_each_variant_the_client_declares():
+    source = DECLARATION.read_text(encoding="utf-8")
+    block = source[source.index("variants: {") :]
+    declared = set(re.findall(r"^    (\w+): \{", block, re.MULTILINE))
+    assert set(SCREEN_VARIANTS["opportunities"]) == {"wide"} | declared
