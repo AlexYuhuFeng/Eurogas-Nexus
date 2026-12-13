@@ -1749,32 +1749,39 @@ def test_the_stored_plan_follows_the_book_when_what_it_asks_is_unchanged(
         first = _runs(session)[-1]
         told = len(_told(session))
 
-        # Another quantity on a later gas day.
+        # Another quantity on a later gas day, three times over.
         line = (
             session.query(GasDayScheduleLineRecord)
             .filter(GasDayScheduleLineRecord.gas_day >= TODAY)
             .order_by(GasDayScheduleLineRecord.gas_day.desc(), GasDayScheduleLineRecord.line_id)
             .first()
         )
-        line.quantity_mwh = float(line.quantity_mwh) + 40.0
-        session.commit()
-        later = NOW + timedelta(minutes=5)
-        summary = whole_book.rerun(session, trigger="book.changed", now=later)
-        session.commit()
-        runs = _runs(session)
-
-        assert summary["status"] == "refreshed" and summary["notified"] is False
-        assert summary["digest"] == first.output_snapshot["digest"]
-        assert len(runs) == 2 and len(_told(session)) == told
-        kept = runs[-1]
-        assert kept.output_snapshot["decision"] == "duplicate" and not kept.output_snapshot[
-            "notified"
-        ]
-        # What the desk reads is the new run: its inputs hold the new quantity.
-        shown = plan_view(session, now=later)["plan"]
-        assert shown["run_id"] == kept.run_id != first.run_id
-        assert kept.input_snapshot["book"] != first.input_snapshot["book"]
-        # A step is marked against the plan before, as in any run.
+        snapshots = session.query(ValuationSnapshotRecord).count()
+        books, ids = [first.input_snapshot["book"]], []
+        for step in range(1, 4):
+            line.quantity_mwh = float(line.quantity_mwh) + 40.0
+            session.commit()
+            later = NOW + timedelta(minutes=5 * step)
+            summary = whole_book.rerun(session, trigger="book.changed", now=later)
+            session.commit()
+            runs = _runs(session)
+            assert summary["status"] == "refreshed" and summary["notified"] is False
+            assert summary["digest"] == first.output_snapshot["digest"]
+            # One told plan and at most one refresh row after it; no one is told again.
+            assert len(runs) == 2 and len(_told(session)) == told
+            kept = runs[-1]
+            ids.append(kept.run_id)
+            books.append(kept.input_snapshot["book"])
+            # Its snapshot replaces the last refresh's; the told plan's stays.
+            assert session.query(ValuationSnapshotRecord).count() == snapshots + 1
+            assert kept.output_snapshot["decision"] == "duplicate"
+            assert kept.output_snapshot["notified"] is False
+            # What the desk reads is the newest: its inputs, its time.
+            shown = plan_view(session, now=later)["plan"]
+            assert shown["run_id"] == kept.run_id != first.run_id
+            assert shown["planned_at_utc"] == later.isoformat()
+        assert len(set(ids)) == 1 and len({str(item) for item in books}) == 4
+        assert runs[0].run_id == first.run_id and runs[0].output_snapshot["notified"]
         assert {row["status"] for row in kept.output_snapshot["now"]["steps"]} <= {
             "new", "changed", "same"
         }
