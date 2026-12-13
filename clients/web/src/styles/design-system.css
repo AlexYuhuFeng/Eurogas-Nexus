@@ -34,9 +34,8 @@
 /* The live connection's state on the top bar (LiveIndicator). */
 @import url("../components/ui/liveIndicator.css");
 @import url("../components/ui/nx.css");
-/* Today (UX-05): the first screen, tokens only. */
-@import url("../components/today.css");
-@import url("../components/today/gasDay.css");
+/* The desk's freshness line and its list of figures not current (FRESH-02). */
+@import url("../components/figureFreshness.css");
 /* Desk → Network: the page frame, the map panel and the information panel beside it. */
 @import url("../components/network-desk.css");
 /* Deals → Opportunities (CP-14): lanes, folded groups, the detail beside the list. */

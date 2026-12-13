@@ -36,7 +36,6 @@ import "./ViewFreshnessNote";
 import { requestFeedback, requestProblemReport } from "@/app/model/supportReport";
 import { resolveComposition } from "@/app/experience/roleComposition";
 import { useDeskToday } from "@/app/hooks/useDeskToday";
-import { focusFigure } from "./TodayScreen";
 import { canAcknowledgeAlerts } from "@/app/model/tickerItems";
 import { BOARD_HUBS, boardContracts, boardDelayedHubs, boardSimulation, buildBoard, delayedSourceCount, gasDayOf } from "@/app/model/traderBoardModel";
 import { useNow } from "@/app/data/connection";
@@ -105,8 +104,8 @@ interface WorkspaceTopBarProps {
   onOpenSettings: () => void;
   /** Opens the command palette: search and jump to any workspace or action. */
   onOpenCommandPalette?: () => void;
-  /** Opens Today (the status panel's list of figures not current leads there). */
-  onOpenToday?: () => void;
+  /** Opens a figure's home page (the status panel's list of figures not current leads there). */
+  onOpenFigure?: (key: string) => void;
   onLanguageChange: (language: string) => void;
   onModeChange: (mode: ThemeMode) => void;
   /** Reads that did not load (the status indicator lists them; app/model/endpointFailures.ts). */
@@ -139,7 +138,7 @@ export function WorkspaceTopBar({
   onOpenAccess,
   onOpenSettings,
   onOpenCommandPalette,
-  onOpenToday,
+  onOpenFigure,
   onLanguageChange,
   onModeChange,
   endpointFailures,
@@ -150,17 +149,6 @@ export function WorkspaceTopBar({
   // Today's read, when a page has made it: the status panel names the same figures that are not
   // current. Cache only: the bar never sends a request of its own.
   const deskToday = useDeskToday(false);
-  const openFigure = (key: string) => {
-    if (focusFigure(key)) return;
-    onOpenToday?.();
-    // Today mounts and reads; focus the figure once it is drawn.
-    let tries = 0;
-    const retry = () => {
-      if (focusFigure(key) || ++tries > 40) return;
-      window.setTimeout(retry, 100);
-    };
-    window.setTimeout(retry, 100);
-  };
   const sourceSummary = buildSourceSummary(sourceStats, {
     loading,
     sourceError: sourceEndpointError,
@@ -426,7 +414,7 @@ export function WorkspaceTopBar({
             showSourceCounts={compositionSeesAdministration(composition)}
             simulatedPrices={simulatedPrices}
             staleFigures={seesCommercial ? deskToday.today?.stale_figures ?? [] : []}
-            onOpenFigure={openFigure}
+            onOpenFigure={onOpenFigure}
             endpointFailures={endpointFailures}
             endpointRetry={endpointRetry}
             onRetry={onRetryEndpoints}

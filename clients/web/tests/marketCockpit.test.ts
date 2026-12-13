@@ -19,9 +19,11 @@ function readWebSource(relativePath: string): string {
 test("market cockpit has linked tasks including unified LNG netback; the retired capacity task lands on Network", () => {
   // `netback` and `auctions` sit beside `cargoes` under Desk → Cargoes.
   // Operations (stage 2) is a market task: the rolling timeline, key 2.
-  assert.deepEqual(MARKET_TASKS, ["board", "operations", "overview", "curves", "network", "cargoes", "netback", "auctions"]);
+  assert.deepEqual(MARKET_TASKS, ["board", "operations", "curves", "network", "cargoes", "netback", "auctions"]);
   // "Outages & capacity" became the Network page's panel beside the map.
   assert.equal(marketTaskFromSearch("?task=capacity"), "network");
+  // Today ("My gas day") was replaced by Operations → Gas days (owner, 2026-12-04).
+  assert.equal(marketTaskFromSearch("?task=overview"), "operations");
 });
 
 test("Opportunities opens on its board; Prices and Network are parked views reached from it", () => {
@@ -35,11 +37,11 @@ test("legacy technical deep links map to cockpit tasks", () => {
   assert.equal(marketTaskFromLocation("?workspace=capacity", "capacity"), "network");
   assert.equal(marketTaskFromLocation("?workspace=market&task=capacity", "market"), "network");
   assert.equal(marketTaskFromLocation("?workspace=market&task=curves", "market"), "curves");
-  // The board is the landing task (web client design); Today needs `?task=overview`.
+  // The board is the landing task (web client design); a link to the retired Today opens Gas days.
   assert.equal(marketTaskFromLocation("?workspace=market", "market"), "board");
   assert.equal(marketTaskFromLocation("", "market"), "board");
-  assert.equal(marketTaskFromLocation("?workspace=market&task=overview", "market"), "overview");
-  assert.equal(marketTaskFromSearch("?task=overview"), "overview");
+  assert.equal(marketTaskFromLocation("?workspace=market&task=overview", "market"), "operations");
+  assert.equal(marketTaskFromSearch("?task=overview"), "operations");
   assert.equal(marketTaskFromSearch("?task=network"), "network");
   assert.equal(marketTaskFromSearch("?task=unsupported"), null);
   assert.equal(marketTaskFromSearch(""), null);
@@ -47,8 +49,8 @@ test("legacy technical deep links map to cockpit tasks", () => {
 
 test("task navigation preserves unrelated trader context query keys", () => {
   assert.equal(
-    marketTaskToSearch("?gasDay=2026-09-07&product=day-ahead", "overview"),
-    "gasDay=2026-09-07&product=day-ahead&workspace=market&task=overview",
+    marketTaskToSearch("?gasDay=2026-09-07&product=day-ahead", "operations"),
+    "gasDay=2026-09-07&product=day-ahead&workspace=market&task=operations",
   );
   const context = "?gasDay=2026-09-07&product=day-ahead&hub=TTF&route=route-1";
   const toMap = marketTaskToSearch(context, "network");
@@ -124,18 +126,14 @@ test("the market overview renders the data status as a translated label", () => 
   }
 });
 
-test("Desk -> Today never renders a duplicate today-head or data-today-headline strip", () => {
+test("Gas days replaced Today: no page renders it, and its own figures have their one home", () => {
   const cockpit = readWebSource("components/MarketCockpit.tsx");
-  const today = readWebSource("components/TodayScreen.tsx");
-  const strip = readWebSource("components/MarketContextStrip.tsx");
-
-  // MarketCockpit always renders TodayHeadline and TodayHeadActions inside MarketContextStrip
-  // on overview (even when projection is null), and passes headInStrip={true} unconditionally so
-  // TodayScreen never renders a second `.today-head` strip.
-  assert.match(cockpit, /<TodayScreen[\s\S]*?headInStrip=\{true\}/);
-  assert.equal(cockpit.includes("headInStrip={Boolean(api.marketContext)}"), false);
-  assert.match(strip, /if \(!projection \|\| sliceReadings\(projection\)\.length === 0\)[\s\S]*?\{controls\}[\s\S]*?\{children\}/);
-  assert.match(today, /\{!headInStrip && \(\s*<div className="today-head">/);
+  assert.doesNotMatch(cockpit, /TodayScreen|task === "overview"|NewsPanel/);
+  assert.throws(() => readWebSource("components/TodayScreen.tsx"));
+  // The freshness line names late figures, each leading to its home page, not to Today.
+  assert.match(cockpit, /<FigureFreshness[^>]*onOpenFigure=\{\(key\) => openFigureHome\(navigation\.openWorkspace, key\)\}/);
+  // Operations' on-demand Cargoes screen is one link away from Gas days (B10).
+  assert.match(cockpit, /task === "operations" && canSeeBook && \(\s*<nav className="ops-more-links"/);
 });
 
 test("network map suppresses empty-state overlay while loading without error", () => {

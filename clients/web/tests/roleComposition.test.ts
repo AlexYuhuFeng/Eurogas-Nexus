@@ -12,7 +12,6 @@ import {
   STRIP_AUDIENCES,
   composedLanding,
   composedShortlist,
-  composedTodayRows,
   moreTasks,
   panelDefault,
   placeKey,
@@ -81,9 +80,6 @@ test("every job function has a composition, and every composition is well formed
     assert.ok(composition.shortlist.length <= MAX_SHORTLIST, id);
     assert.equal(placeKey(composition.shortlist[0]), placeKey(composition.landing), `${id}: landing first`);
     assert.ok(STRIP_AUDIENCES.includes(composition.stripAudience), id);
-    // Today's rows (design basis 2, E.3): two to six of the six, none twice.
-    assert.equal(new Set(composition.todayRows).size, composition.todayRows.length, id);
-    assert.ok(composition.todayRows.length >= 2 && composition.todayRows.length <= 6, id);
     // Every task named is a real task of a real mode.
     for (const ref of composition.shortlist) {
       if (ref.kind === "task") {
@@ -179,28 +175,15 @@ test("a panel the role may not read is hidden whatever the registry says; the re
   assert.equal(panelDefault(composition, "contracts", "unlisted", false), "hidden");
 });
 
-test("Today's row order keeps only the rows the read returned", () => {
-  assert.deepEqual(composedTodayRows(ROLE_COMPOSITIONS.analyst, ["market", "book", "fundamentals"]), ["fundamentals", "market", "book"]);
-  // E.3: the trader leads with the market and a gas-day strip above it (owner, 2026-11-24);
-  // operations lead with the gas day to clear, risk with the book, the analyst with
-  // fundamentals, the originator with what needs them; every other role keeps its order and
-  // has no gas-day row.
-  assert.equal(ROLE_COMPOSITIONS.trader.todayRows[0], "market");
-  assert.equal(ROLE_COMPOSITIONS.trader.todayRows[1], "gas_day");
-  assert.equal(ROLE_COMPOSITIONS.trader.todayGasDayStrip, true);
-  assert.ok(!ROLE_COMPOSITIONS.operations.todayGasDayStrip);
-  assert.equal(ROLE_COMPOSITIONS.risk.todayRows[0], "book");
-  assert.equal(ROLE_COMPOSITIONS.analyst.todayRows[0], "fundamentals");
-  assert.equal(ROLE_COMPOSITIONS.operations.todayRows[0], "checklist");
-  assert.equal(ROLE_COMPOSITIONS.operations.todayRows[1], "reconciliation");
-  assert.equal(ROLE_COMPOSITIONS.operations.todayRows[2], "gas_day");
-  assert.equal(ROLE_COMPOSITIONS.trader.todayRows.indexOf("checklist"), 2);
-  for (const id of ["analyst", "risk", "finance", "compliance", "originator", "reviewer", "desk_head"] as const) {
-    assert.ok(!ROLE_COMPOSITIONS[id].todayRows.includes("gas_day"), id);
-    assert.ok(!ROLE_COMPOSITIONS[id].todayRows.includes("checklist"), id);
-    assert.ok(!ROLE_COMPOSITIONS[id].todayRows.includes("reconciliation"), id);
+test("Today is retired: no composition orders its rows", () => {
+  // Gas days replaced Today (owner, 2026-12-04); each figure has one home page, so a role no
+  // longer orders a first screen of copies.
+  for (const id of COMPOSITION_IDS) {
+    assert.equal("todayRows" in ROLE_COMPOSITIONS[id], false, id);
+    assert.equal("todayGasDayStrip" in ROLE_COMPOSITIONS[id], false, id);
   }
-  assert.equal(ROLE_COMPOSITIONS.originator.todayRows[0], "needs_me");
+  // Operations lands on Gas days.
+  assert.equal(placeKey(ROLE_COMPOSITIONS.operations.landing), placeKey({ kind: "task", mode: "operations", task: "gasday" }));
 });
 
 test("strip audience per composition (§5.2)", () => {

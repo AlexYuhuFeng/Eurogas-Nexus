@@ -7,7 +7,6 @@
  * - an ordered shortlist of at most four places (the task row shows them first; the rest stay
  *   under "More" and in the palette, decision D6);
  * - per page, each panel's default state (`open`, `folded` or `hidden`);
- * - the order of Today's rows (a placeholder until the Today package composes by role);
  * - the audience of the situational strip under the top bar (§5): which rule decides what may
  *   appear there for this person.
  *
@@ -86,13 +85,6 @@ export type StripAudience = (typeof STRIP_AUDIENCES)[number];
 
 export type PanelDefault = "open" | "folded" | "hidden";
 
-/**
- * Today's rows (design basis 2, E.2): my market, my book, what needs me, fundamentals, and
- * "My gas day" (what to clear today and tomorrow per hub; first for the trader and operations).
- */
-export const TODAY_ROW_KEYS = ["market", "book", "needs_me", "fundamentals", "gas_day", "checklist", "reconciliation"] as const;
-export type TodayRowKey = (typeof TODAY_ROW_KEYS)[number];
-
 /** A place: a mode task, or a utility page (administration, settings). */
 export type PlaceRef =
   | { readonly kind: "task"; readonly mode: ModeId; readonly task: string }
@@ -108,13 +100,6 @@ export interface RoleComposition {
    * a panel without an entry is `open`.
    */
   readonly panels: Readonly<Partial<Record<WorkspacePageId, Readonly<Record<string, PanelDefault>>>>>;
-  /**
-   * Today's rows in this role's order (design basis 2, E.3). A row a role does not need is
-   * left out; a row with nothing to say is absent at run time (What needs me when quiet).
-   */
-  readonly todayRows: readonly TodayRowKey[];
-  /** A one-line gas-day strip above the rows (next cut-off, overdue, open nets). */
-  readonly todayGasDayStrip?: boolean;
   readonly stripAudience: StripAudience;
 }
 
@@ -126,18 +111,13 @@ const page = (id: WorkspacePageId): PlaceRef => ({ kind: "page", page: id });
 /** §4.2, one row per composition. */
 export const ROLE_COMPOSITIONS: Readonly<Record<CompositionId, RoleComposition>> = {
   // The small desk's trader lands on Desk → Board, the one screen beside the trading screen
-  // (SMALL_DESK_PLAN step 4); Today keeps the gas-day rows (D1); place 2 is Book → Trades, where
-  // the blotter moved (every trade as it is done, recorded and assigned there); Limits third.
+  // (SMALL_DESK_PLAN step 4); place 2 is Book → Trades, where the blotter moved (every trade as
+  // it is done, recorded and assigned there); Limits third.
   trader: {
     id: "trader",
     landing: task("opportunities", "board"),
     shortlist: [task("opportunities", "board"), task("book", "trades"), task("book", "limits"), task("opportunities", "network")],
     panels: {},
-    // A trader reads prices first (owner, 2026-11-24, replacing "My gas day" first of
-    // 2026-11-19): "My market" leads, and a slim strip above it carries the next nomination
-    // cut-off, overdue steps and any open net, so nothing urgent sits below the fold.
-    todayRows: ["market", "gas_day", "checklist", "book", "needs_me", "fundamentals"],
-    todayGasDayStrip: true,
     stripAudience: "trader",
   },
   // QA-L-05: a trader whose books hold LNG cargoes lands on the cargo board, then Board and
@@ -148,7 +128,6 @@ export const ROLE_COMPOSITIONS: Readonly<Record<CompositionId, RoleComposition>>
     landing: task("operations", "cargoes"),
     shortlist: [task("operations", "cargoes"), task("opportunities", "board"), task("book", "limits"), task("opportunities", "network")],
     panels: {},
-    todayRows: ["gas_day", "checklist", "market", "book", "needs_me", "fundamentals"],
     stripAudience: "trader",
   },
   // The originator lands on Deals → Opportunities (design basis 2, A.4 and B.8), then the book
@@ -158,7 +137,6 @@ export const ROLE_COMPOSITIONS: Readonly<Record<CompositionId, RoleComposition>>
     landing: task("opportunities", "all"),
     shortlist: [task("opportunities", "all"), task("contracts", "contracts"), task("book", "review"), task("opportunities", "board")],
     panels: {},
-    todayRows: ["needs_me", "market", "fundamentals"],
     stripAudience: "originator",
   },
   analyst: {
@@ -167,7 +145,6 @@ export const ROLE_COMPOSITIONS: Readonly<Record<CompositionId, RoleComposition>>
     landing: task("analysis", "fundamentals"),
     shortlist: [task("analysis", "fundamentals"), task("analysis", "spreads"), task("analysis", "reports"), task("opportunities", "board")],
     panels: {},
-    todayRows: ["fundamentals", "market", "needs_me", "book"],
     stripAudience: "analyst",
   },
   risk: {
@@ -175,7 +152,6 @@ export const ROLE_COMPOSITIONS: Readonly<Record<CompositionId, RoleComposition>>
     landing: task("book", "limits"),
     shortlist: [task("book", "limits"), task("book", "review"), task("book", "position"), task("opportunities", "board")],
     panels: {},
-    todayRows: ["book", "needs_me", "market"],
     stripAudience: "risk",
   },
   // Scheduling lands on Operations' one rolling timeline (stage 2): every flow, the balance per
@@ -185,10 +161,6 @@ export const ROLE_COMPOSITIONS: Readonly<Record<CompositionId, RoleComposition>>
     landing: task("operations", "gasday"),
     shortlist: [task("operations", "gasday"), task("operations", "delivery"), task("contracts", "contracts"), task("book", "position")],
     panels: {},
-    // Operations schedules what the desk clears: the nomination checklist first, then why the
-    // trades, confirmations and nominations disagree (SCHED-1), then the gas day it clears, for
-    // every book it may see. A trader meets a break near its cut-off in What needs me.
-    todayRows: ["checklist", "reconciliation", "gas_day", "needs_me", "book", "market"],
     stripAudience: "operations",
   },
   finance: {
@@ -196,7 +168,6 @@ export const ROLE_COMPOSITIONS: Readonly<Record<CompositionId, RoleComposition>>
     landing: task("book", "position"),
     shortlist: [task("book", "position"), task("operations", "delivery"), task("contracts", "contracts"), task("book", "limits")],
     panels: {},
-    todayRows: ["book", "needs_me", "market"],
     stripAudience: "finance",
   },
   compliance: {
@@ -204,7 +175,6 @@ export const ROLE_COMPOSITIONS: Readonly<Record<CompositionId, RoleComposition>>
     landing: task("book", "review"),
     shortlist: [task("book", "review"), task("contracts", "contracts"), task("analysis", "reports"), page("access")],
     panels: {},
-    todayRows: ["needs_me", "market"],
     stripAudience: "compliance",
   },
   // A decision reviewer: the review queue first, then the book it decides about.
@@ -213,7 +183,6 @@ export const ROLE_COMPOSITIONS: Readonly<Record<CompositionId, RoleComposition>>
     landing: task("book", "review"),
     shortlist: [task("book", "review"), task("book", "limits"), task("book", "position"), task("opportunities", "board")],
     panels: {},
-    todayRows: ["book", "needs_me", "market", "fundamentals"],
     stripAudience: "desk_head",
   },
   desk_head: {
@@ -221,7 +190,6 @@ export const ROLE_COMPOSITIONS: Readonly<Record<CompositionId, RoleComposition>>
     landing: task("opportunities", "board"),
     shortlist: [task("opportunities", "board"), task("book", "review"), task("book", "limits"), task("book", "position")],
     panels: {},
-    todayRows: ["book", "needs_me", "market", "fundamentals"],
     stripAudience: "desk_head",
   },
   platform: {
@@ -229,7 +197,6 @@ export const ROLE_COMPOSITIONS: Readonly<Record<CompositionId, RoleComposition>>
     landing: page("sources"),
     shortlist: [page("sources"), page("runtime"), page("access"), page("settings")],
     panels: {},
-    todayRows: ["needs_me", "market", "fundamentals"],
     stripAudience: "platform",
   },
 };
@@ -448,8 +415,3 @@ export function panelDefault(
   return composition.panels[pageId]?.[panel] ?? "open";
 }
 
-/** Today's row order, keeping only the rows the read returned (a row without permission is absent). */
-export function composedTodayRows(composition: RoleComposition, available: readonly TodayRowKey[]): TodayRowKey[] {
-  const present = new Set(available);
-  return composition.todayRows.filter((key) => present.has(key));
-}

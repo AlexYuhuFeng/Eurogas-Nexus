@@ -33,7 +33,7 @@ interface HintsSeenState {
   /** From the server's effective preferences at sign-in. */
   apply: (value: string | null | undefined) => void;
   dismiss: (ids: readonly string[]) => void;
-  /** Forget one page's hints ("desk.today"), or every page's with no prefix. */
+  /** Forget one page's hints ("deals.contracts"), or every page's with no prefix. */
   replay: (pagePrefix?: string) => void;
 }
 

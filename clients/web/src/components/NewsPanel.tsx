@@ -5,6 +5,11 @@
  * touches, related items and the note "what this means for my book": the rule note, each
  * sentence citing its lines; on request, the AI note, shown only when every sentence passed the
  * grounding check, and labelled. Decision support: nothing is traded, nominated or sent.
+ *
+ * Not mounted on any page: its only page was Today, retired for Operations → Gas days
+ * (owner, 2026-12-04). Board's Events list shows the news items one line each; the filters,
+ * an item's detail and its note for my book are only here, and where this panel lives is the
+ * owner's decision, so it is kept, not deleted.
  */
 import { useState } from "react";
 

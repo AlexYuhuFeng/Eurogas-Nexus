@@ -46,14 +46,14 @@ function storageWith(raw: string) {
   return storage;
 }
 
-test("Desk opens on Today unless the person chose Prices or Network (decision D1)", () => {
+test("the market opens on Board; Prices and Network are the views a person may keep", () => {
   assert.deepEqual(MARKET_VIEW_TASKS, ["curves", "network"]);
-  assert.deepEqual(MARKET_VIEW_PREFERENCE_IDS, ["overview", "curves", "network"]);
-  assert.equal(DEFAULT_MARKET_VIEW_PREFERENCE, "overview");
+  assert.deepEqual(MARKET_VIEW_PREFERENCE_IDS, ["board", "curves", "network"]);
+  assert.equal(DEFAULT_MARKET_VIEW_PREFERENCE, "board");
   assert.equal(DEFAULT_MARKET_TASK, "board");
 });
 
-test("the landing is chosen in Preferences: Today, Prices or Network", () => {
+test("the stored view: Board, Prices or Network; the retired Today reads as Board", () => {
   assert.equal(marketViewPreferenceForTask("curves"), "curves");
   assert.equal(marketViewPreferenceForTask("network"), "network");
   assert.equal(marketViewPreferenceForTask("overview"), null);
@@ -61,15 +61,17 @@ test("the landing is chosen in Preferences: Today, Prices or Network", () => {
 
   assert.equal(isMarketViewPreferenceId("curves"), true);
   assert.equal(isMarketViewPreferenceId("network"), true);
-  assert.equal(isMarketViewPreferenceId("overview"), true);
+  assert.equal(isMarketViewPreferenceId("board"), true);
+  // Today was retired for Gas days (owner, 2026-12-04): its stored value is not an id, it maps.
+  assert.equal(isMarketViewPreferenceId("overview"), false);
   assert.equal(isMarketViewPreferenceId("capacity"), false);
   assert.equal(isMarketViewPreferenceId(""), false);
   assert.equal(isMarketViewPreferenceId(null), false);
 
   assert.equal(normalizeMarketViewPreference("network"), "network");
-  assert.equal(normalizeMarketViewPreference("overview"), "overview");
-  for (const rejected of ["capacity", "grid", "", null, undefined, "NETWORK"]) {
-    assert.equal(normalizeMarketViewPreference(rejected), "overview", String(rejected));
+  assert.equal(normalizeMarketViewPreference("overview"), "board");
+  for (const rejected of ["capacity", "grid", "", null, undefined, "NETWORK", "toString"]) {
+    assert.equal(normalizeMarketViewPreference(rejected), "board", String(rejected));
   }
   assert.equal(normalizeMarketViewPreference("capacity", "network"), "network");
 });
@@ -122,7 +124,10 @@ test("unknown and legacy stored values fall back safely", () => {
   assert.equal(readMarketViewPreference("anonymous", storageWith("not json at all")), null);
   assert.equal(readMarketViewPreference("anonymous", storageWith("null")), null);
   assert.equal(readMarketViewPreference("anonymous", storageWith("[]")), null);
-  assert.equal(readMarketViewPreference("anonymous", storageWith('{"anonymous":"overview"}')), "overview");
+  // A stored Today (the server's built-in default) keeps working: it reads as Board.
+  assert.equal(readMarketViewPreference("anonymous", storageWith('{"anonymous":"overview"}')), "board");
+  assert.equal(readMarketViewPreference("anonymous", storageWith('"overview"')), "board");
+  assert.equal(readMarketViewPreference("anonymous", storageWith('{"anonymous":{"view":"overview"}}')), "board");
   assert.equal(readMarketViewPreference("anonymous", storageWith('{"anonymous":"grid"}')), null);
   assert.equal(readMarketViewPreference("anonymous", storageWith('{"other-user":"network"}')), null);
   assert.equal(
@@ -150,7 +155,7 @@ test("unknown and legacy stored values fall back safely", () => {
   assert.doesNotThrow(() => writeMarketViewPreference("anonymous", "network", throwing));
 });
 
-test("an unknown or legacy stored view cannot override the Today default", () => {
+test("an unknown or legacy stored view cannot override the Board default", () => {
   const persisted = readMarketViewPreference("anonymous", storageWith('{"anonymous":"grid"}'));
   assert.deepEqual(
     resolveMarketViewTask({ search: "", activeWorkspace: "market", persisted }),
@@ -162,7 +167,7 @@ test("an unknown or legacy stored view cannot override the Today default", () =>
   );
 });
 
-test("resolution precedence is URL task, then the chosen view, then Today", () => {
+test("resolution precedence is the URL task, then Board", () => {
   assert.deepEqual(
     resolveMarketViewTask({
       search: "?workspace=market&task=network",
@@ -222,17 +227,17 @@ test("the network deep link keeps its task; the retired capacity links open Netw
   assert.equal(marketTaskFromLocation("?workspace=capacity", "capacity"), "network");
 });
 
-test("Today is reachable by address and is the implicit landing (decision D1)", () => {
+test("a link to the retired Today opens Operations → Gas days; Board is the implicit landing", () => {
   assert.deepEqual(
     resolveMarketViewTask({
       search: "?workspace=market&task=overview",
       activeWorkspace: "market",
       persisted: "network",
     }),
-    { task: "overview", source: "url" },
+    { task: "operations", source: "url" },
   );
-  assert.equal(marketTaskFromLocation("?workspace=market&task=overview", "market"), "overview");
-  // Opportunities lands on its board (web client design); Today (My gas day) stays addressable.
+  assert.equal(marketTaskFromLocation("?workspace=market&task=overview", "market"), "operations");
+  // Opportunities lands on its board (web client design).
   assert.equal(marketTaskFromLocation("", "market"), "board");
   assert.equal(marketTaskFromLocation("?workspace=market", "market"), "board");
   assert.equal(marketTaskFromLocation("?workspace=market&task=legacy-unknown", "market"), "board");
@@ -253,7 +258,7 @@ test("the persisted view also chooses which market child page opens", () => {
   assert.equal(marketViewLandingPageCandidate({ task: null, persisted: undefined }), null);
   // An explicit URL task needs the shell that owns the task switcher.
   assert.equal(marketViewLandingPageCandidate({ task: "curves", persisted: "network" }), "market");
-  assert.equal(marketViewLandingPageCandidate({ task: "overview", persisted: "network" }), "market");
+  assert.equal(marketViewLandingPageCandidate({ task: "operations", persisted: "network" }), "market");
 });
 
 test("a stored view survives a write/read/resolve round trip for its principal", () => {

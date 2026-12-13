@@ -89,5 +89,8 @@ test("the panel uses shared ui components and its styles sit in the design-syste
   assert.match(css, /^\/\*[^]*?\*\/\s*@layer ds-components \{/);
   assert.doesNotMatch(css, /#[0-9a-fA-F]{3,6}\b/);
   assert.match(read("styles/design-system.css"), /news-panel\.css/);
-  assert.match(read("components/MarketCockpit.tsx"), /<NewsPanel /);
+  // Its only page was Today, retired for Gas days (owner, 2026-12-04): the panel is kept, unmounted,
+  // until the owner names its page; Board's Events list shows the news items meanwhile.
+  assert.doesNotMatch(read("components/MarketCockpit.tsx"), /<NewsPanel /);
+  assert.match(panel, /Not mounted on any page/);
 });

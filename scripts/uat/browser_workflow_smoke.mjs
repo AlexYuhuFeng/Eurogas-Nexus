@@ -204,8 +204,8 @@ const SURFACE_SIGNALS = {
   // Context the surfaces are showing, so the probe reads that projection for the *displayed* gas
   // day, product and hub; `quotedBoard` declares the hub scope the board prices and how its cards
   // are compared with the rows they name.
-  // The board and its context controls are on Prices; Desk opens on Today (decision D1), which
-  // has neither, so the signal names the task it measures.
+  // The board and its context controls are on Prices; the market opens on Board, which has
+  // neither, so the signal names the task it measures.
   market: { heading: /market/i, task: "curves", apiPath: "/api/projections/market-context", displayedContext: "[data-context-gas-day]", quotedBoard: { hubScope: ["TTF", "NBP", "THE", "PEG", "ZTP", "PSV"] } },
   scenario: { heading: /decision/i, apiPath: "/api/decision-cases?limit=5" },
   // Match the client's upstream-terms read; this endpoint has no limit parameter. One persisted
@@ -640,7 +640,7 @@ async function regasAuctionCheck(page, failures) {
   }
 }
 
-/** A first-use hint shows once on Today after "Show the tips again", and "Got it" moves on. */
+/** A first-use hint shows once on Contracts after "Show the tips again", and "Got it" moves on. */
 async function firstUseHintCheck(page, failures) {
   const scope = "interaction/first-use-hints";
   try {
@@ -650,7 +650,7 @@ async function firstUseHintCheck(page, failures) {
     const replay = page.locator('[data-preference="hints_seen"] button');
     await replay.waitFor({ state: "visible", timeout: 15_000 });
     await replay.click();
-    await page.goto(`${BASE}/?workspace=market&task=overview`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${BASE}/?workspace=contracts&task=resources`, { waitUntil: "domcontentloaded" });
     const hint = page.locator("[data-first-use-hint]");
     await hint.waitFor({ state: "visible", timeout: 20_000 });
     const first = await hint.getAttribute("data-first-use-hint");
