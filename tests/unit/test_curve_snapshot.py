@@ -124,3 +124,32 @@ def test_a_season_beyond_the_quoted_quarters_takes_their_shape():
         hours.values()
     )
     assert average == pytest.approx(42.0)
+
+
+@pytest.mark.parametrize("rolled_label", ["month-ahead", "Front-Month", "MA", "m+1"])
+def test_at_one_instant_the_contracts_own_close_prices_its_month_in_either_order(rolled_label):
+    """The rule of the full-curve VaR series (``tenor_series_of_closes``): at the same instant
+    a contract's own close beats a close under a rolling label rolled onto its month, so the
+    snapshot and the VaR series price the month with the same close, whatever the row order."""
+
+    own = _row(JAN, FEB, 31.25, label="Jan-27")
+    rolled = _row(JAN, FEB, 41.0, label=rolled_label)
+    for rows in ([own, rolled], [rolled, own]):
+        quotes, _ = curve_snapshot(rows)
+        assert [(q.price, q.label) for q in quotes] == [(31.25, "Jan-27")]
+
+
+def test_a_remaining_tie_keeps_the_close_read_last_as_the_var_series_does():
+    """Two closes of one window, one source, one instant and both own (a republished close):
+    the one read last is kept, as ``tenor_series_of_closes`` keeps it; the read orders such
+    rows by the primary key in binary order, so that is the same close on every database."""
+
+    first, last = _row(JAN, FEB, 30.0, label="Jan-27"), _row(JAN, FEB, 30.5, label="Jan-27")
+    quotes, _ = curve_snapshot([first, last])
+    assert [q.price for q in quotes] == [30.5]
+    # A later close still wins over an own close read after it; a settlement still first.
+    later = _row(JAN, FEB, 29.0, label="month-ahead", observed_at=last["observed_at"]
+                 + timedelta(minutes=1))
+    assert [q.price for q in curve_snapshot([later, first])[0]] == [29.0]
+    settled = _row(JAN, FEB, 28.0, label="month-ahead", settlement=True)
+    assert [q.price for q in curve_snapshot([settled, first, last])[0]] == [28.0]

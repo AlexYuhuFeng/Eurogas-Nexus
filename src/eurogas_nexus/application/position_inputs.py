@@ -154,7 +154,10 @@ def curve_snapshot(rows: list[dict]) -> tuple[list, list[str]]:
     - **products**: day-ahead and weekend windows are not curve products and are left out;
     - **source precedence**, per delivery window: settlements before other quotes; then the
       hub's primary source (the one quoting the most windows on the as-of day), then the
-      others by name; then the newest;
+      others by name; then the newest; at the same instant a contract's own close before a
+      close under a rolling label (``daily_closes.is_rolling_month_tenor`` on ``label``, the
+      stated tenor) rolled onto its month, and of closes still tied the one read last, as the
+      full-curve VaR series keeps a day's close (``tenor_series_of_closes``);
     - **staleness**: a quote older than its tenor's limit (``CURVE_STALENESS_DAYS``) against
       the as-of is left out, so a nine-day-old quarter never meets today's month.
     """
@@ -162,6 +165,7 @@ def curve_snapshot(rows: list[dict]) -> tuple[list, list[str]]:
     from collections import Counter
     from datetime import timedelta
 
+    from eurogas_nexus.application.projections.daily_closes import is_rolling_month_tenor
     from eurogas_nexus.domain.market.forward_curve import CurveQuote
 
     usable: dict[str, list[dict]] = {}
@@ -195,9 +199,13 @@ def curve_snapshot(rows: list[dict]) -> tuple[list, list[str]]:
                 row["source_system"] == primary,
                 _desc(row["source_system"]),
                 row["observed_at"],
+                # The VaR series' rule for two closes at one instant (``_later_close``): the
+                # contract's own close beats a rolling label; a full tie keeps the close read
+                # last (``>=``), which ``curve_quotes`` orders by the primary key in binary order.
+                not is_rolling_month_tenor(row.get("label")),
             )
             key = (row["first"], row["end"])
-            if key not in chosen or rank > chosen[key]["_rank"]:
+            if key not in chosen or rank >= chosen[key]["_rank"]:
                 chosen[key] = {**row, "_rank": rank}
         # A window with a quote in date is priced, not left out; a window whose delivery has
         # begun (yesterday's balance of month) is superseded, not missing.
@@ -226,13 +234,27 @@ def curve_quotes(who: Any, date_from, date_to, *, left_out: list | None = None) 
     A window that starts on the 1st and lasts 28 to 31 days is read as that whole month,
     so a month-ahead quote with a gas-day-aligned end prices its month. ``left_out``, when
     given, receives the snapshot's sentences about the quotes it left out.
+
+    The read is in the order of the VaR series' close read (``daily_closes._entitled_closes``):
+    time, then at one instant a rolling label before a contract's own close, then the primary
+    key in binary order (``daily_closes.same_instant_order``), so ``curve_snapshot`` keeps the
+    close the VaR series keeps, on SQLite and PostgreSQL alike. Ordered by time alone, two
+    closes at one instant (a contract's own close and the month-ahead rolled onto it) came in
+    the database's order: SQLite's backward scan of the ``(observed_at_utc DESC, market_venue,
+    product)`` index put the product name sorting last first, and PostgreSQL its own order
+    (2026-12-13, 6-hub benchmark store: the month-ahead close priced all six Jan-27 points on
+    SQLite and three on PostgreSQL, where the VaR series held the own close).
     """
 
     from datetime import UTC, datetime, time, timedelta
 
     from sqlalchemy import func, or_
 
-    from eurogas_nexus.application.projections.daily_closes import _price_unit, per_mwh
+    from eurogas_nexus.application.projections.daily_closes import (
+        _price_unit,
+        per_mwh,
+        same_instant_order,
+    )
     from eurogas_nexus.application.projections.market_reads import filter_entitled_rows
     from eurogas_nexus.db.models import MarketObservationRecord
     from eurogas_nexus.db.session import get_session_factory
@@ -265,7 +287,10 @@ def curve_quotes(who: Any, date_from, date_to, *, left_out: list | None = None) 
             )
             .filter(MarketObservationRecord.observed_at_utc >= bound(date_from))
             .filter(MarketObservationRecord.observed_at_utc < bound(date_to + timedelta(days=1)))
-            .order_by(MarketObservationRecord.observed_at_utc),
+            .order_by(
+                MarketObservationRecord.observed_at_utc,
+                *same_instant_order(session.get_bind().dialect.name),
+            ),
             20_000,
             what="market observation",
         )

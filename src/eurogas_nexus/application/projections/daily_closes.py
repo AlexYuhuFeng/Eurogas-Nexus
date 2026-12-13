@@ -647,7 +647,9 @@ def _entitled_closes(
     the primary key in binary (code point) order, the same on SQLite and on PostgreSQL
     whatever the database's collation, never by physical order. Within one ``DISTINCT ON``
     group the close kept is the last in that same order, the one SQLite's readers keep.
-    ``position_inputs.tenor_series_of_closes`` applies the same preference itself.
+    ``position_inputs.tenor_series_of_closes`` applies the same preference itself; the curve
+    snapshot's own read (``position_inputs.curve_quotes``) orders by the same terms
+    (:func:`same_instant_order`) and its pick (``curve_snapshot``) applies the same preference.
     """
 
     from datetime import UTC, datetime, time, timedelta
@@ -795,12 +797,29 @@ def _entitled_closes(
         else:
             statement = statement.order_by(
                 MarketObservationRecord.observed_at_utc,
-                _rolling_label_first(),
-                # Binary order (SQLite's default; PostgreSQL's "C" above).
-                observation_id,
+                # Rolling labels first, then the key in binary order (PostgreSQL's "C" above).
+                *same_instant_order(session.get_bind().dialect.name),
             ).limit(MAX_OBSERVATION_ROWS + 1)
         read.records = _bounded(session.connection().execute(statement))
         yield read
+
+
+def same_instant_order(dialect_name: str) -> tuple[Any, Any]:
+    """The ORDER BY terms that follow ``observed_at_utc`` in a read of closes: at one instant a
+    rolling label first (:func:`_rolling_label_first`), then the primary key in binary order
+    (``COLLATE "C"`` on PostgreSQL, SQLite's default), so a reader that keeps the last close of
+    an instant keeps the contract's own close, and the same one on both databases.
+
+    The order of :func:`_entitled_closes` (its SQLite read; its PostgreSQL read orders the
+    ``DISTINCT ON`` subquery's columns the same way) and of the curve snapshot's own read
+    (``position_inputs.curve_quotes``): one definition, so the snapshot and the VaR series
+    agree on each contract's last close.
+    """
+
+    from eurogas_nexus.db.models import MarketObservationRecord
+
+    key = MarketObservationRecord.observation_id
+    return _rolling_label_first(), key.collate("C") if dialect_name == "postgresql" else key
 
 
 def _rolling_label_first() -> Any:
