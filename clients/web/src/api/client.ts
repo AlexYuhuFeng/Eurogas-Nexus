@@ -8,7 +8,11 @@ import type {
 } from "./comparablePrices";
 import type { EvaluationDTO, InterpretationDTO, SpreadBoardDTO, StrategySpecDTO } from "./spreads";
 import type { PromptMarketDTO } from "./promptMarket";
+import type { MarketAccessDTO } from "./marketAccess";
+import type { WholeBookBilateralRoomDTO, WholeBookReadDTO, WholeBookWhatIfBody, WholeBookWhatIfReadDTO } from "./wholeBook";
 import type {
+  AssignTradeInput,
+  AssignTradeResultDTO,
   CloseDayInput,
   CloseDayResultDTO,
   DealBlotterDTO,
@@ -17,11 +21,14 @@ import type {
   DealImportDTO,
   DealPnlDTO,
   DealRowDTO,
-  EodCheckDTO,
+  EtrmBookingsDTO,
+  EtrmBookingsImportDTO,
+  EtrmTicketDTO,
   ManualDealInput,
   ManualDealResultDTO,
   PackScheduleDTO,
   PackScheduleInput,
+  TakeBookingResultDTO,
 } from "./deals";
 import type {
   RegasCaseAnswerDTO,
@@ -72,8 +79,6 @@ import type {
   ContractPriceDTO,
   CredentialProviderDTO,
   CreditExposureRowDTO,
-  CreditLineDTO,
-  CreditLineInput,
   CurrentUserDTO,
   DailyBalanceDTO,
   DataScopeCatalogueDTO,
@@ -131,7 +136,6 @@ import type {
   LngTerminalTermsDTO,
   LngTerminalTermsInput,
   LocalLoginDTO,
-  MandateInput,
   MandateUsageRowDTO,
   MapSituationDTO,
   MarketContextProjectionDTO,
@@ -183,6 +187,7 @@ import type {
   PositionLadderDTO,
   PreferenceKey,
   PreferencesDTO,
+  WorkspacePreferencePatch,
   PriceConversionDTO,
   PublicationCalendarItemDTO,
   PublisherConsentDTO,
@@ -765,6 +770,15 @@ export async function downloadReport(
   URL.revokeObjectURL(link.href);
 }
 
+/** Save text the server answered as a file (an ETRM ticket) under the name it chose. */
+export function saveTextFile(content: string, fileName: string, mediaType = "text/csv;charset=utf-8"): void {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([content], { type: mediaType }));
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
 /** A stored market report's self-contained HTML, read with the caller's credentials. */
 export async function fetchReportHtml(reportId: string): Promise<string> {
   const response = await trackedFetch(apiUrl(`/reports/market/${encodeURIComponent(reportId)}/html`), requestInit());
@@ -919,6 +933,8 @@ async function postRead<T, M = ApiMeta>(path: string, body: unknown, options: Ap
 // --- Types ---
 
 export type {
+  AssignTradeInput,
+  AssignTradeResultDTO,
   CloseDayInput,
   CloseDayResultDTO,
   DealBlotterDTO,
@@ -927,11 +943,15 @@ export type {
   DealImportDTO,
   DealPnlDTO,
   DealRowDTO,
-  EodCheckDTO,
+  EtrmBookingsDTO,
+  EtrmBookingsImportDTO,
+  EtrmTicketDTO,
   ManualDealInput,
   ManualDealResultDTO,
+  OpenDifferenceDTO,
   PackScheduleDTO,
   PackScheduleInput,
+  TakeBookingResultDTO,
 } from "./deals";
 
 const SOURCE_CATEGORY_BY_SYSTEM: Record<string, string> = {
@@ -1632,6 +1652,14 @@ export const api = {
   /** Why the gas day's trades, confirmations and nominations disagree (SCHED-1; read only). */
   gasDayReconciliation: (gasDay: string, filters: GasDayReconciliationFilters = {}, options?: ApiRequestOptions) =>
     get<GasDayReconciliationDTO>(`/desk/gas-day/${encodeURIComponent(gasDay)}/reconciliation`, reconciliationParams(filters), options),
+  /** The whole-book plan in force (WB-2): the latest stored run's ranked options. A read. */
+  wholeBookPlan: (options?: ApiRequestOptions) => get<WholeBookReadDTO>("/desk/whole-book", undefined, options),
+  /** A what-if on the whole book (WB-10): read-only; an empty body returns what can be asked. */
+  wholeBookWhatIf: (body: WholeBookWhatIfBody | Record<string, never>, options?: ApiRequestOptions) =>
+    postRead<WholeBookWhatIfReadDTO>("/desk/whole-book/what-if", body, options),
+  /** Who a hub sale of the plan could be dealt with bilaterally, with the room on each credit line (WB-21; read only). */
+  wholeBookBilateralRoom: (amount: number, currency: string, options?: ApiRequestOptions) =>
+    get<WholeBookBilateralRoomDTO>("/desk/whole-book/bilateral-room", { amount: String(amount), currency }, options),
 
   /** Operations: every flow per hub and gas day from today's, with its recorded status (read only). */
   operationsTimeline: (days = 8, options?: ApiRequestOptions) =>
@@ -1844,16 +1872,9 @@ export const api = {
     return get<PositionLadderDTO>("/portfolio/position-ladder", params, options);
   },
   creditExposure: (options?: ApiRequestOptions) =>
-    get<{ rows: CreditExposureRowDTO[]; as_of: string; estimate_label?: string | null }>("/portfolio/credit-exposure", undefined, options),
+    get<{ rows: CreditExposureRowDTO[]; as_of: string; estimate_label?: string | null; last_import_at_utc?: string | null }>("/portfolio/credit-exposure", undefined, options),
   mandateUsage: (options?: ApiRequestOptions) =>
-    get<{ rows: MandateUsageRowDTO[]; as_of: string; estimate_label?: string | null }>("/portfolio/mandate-usage", undefined, options),
-  /** One stored credit line, every field, for the risk function's edit form (QA-R-01). */
-  creditLine: (counterpartyId: string) =>
-    get<CreditLineDTO>(`/portfolio/credit-lines/${encodeURIComponent(counterpartyId)}`),
-  saveCreditLine: (counterpartyId: string, body: CreditLineInput) =>
-    put<GovernedSaveDTO>(`/portfolio/credit-lines/${encodeURIComponent(counterpartyId)}`, body),
-  saveTraderMandate: (mandateId: string, body: MandateInput) =>
-    put<GovernedSaveDTO>(`/portfolio/trader-mandates/${encodeURIComponent(mandateId)}`, body),
+    get<{ rows: MandateUsageRowDTO[]; as_of: string; estimate_label?: string | null; last_import_at_utc?: string | null }>("/portfolio/mandate-usage", undefined, options),
   deliveryPerformance: (days = 90, contractId?: string, options?: ApiRequestOptions) =>
     get<DeliveryPerformanceDTO>(
       "/contracts/delivery-performance",
@@ -2056,6 +2077,8 @@ export const api = {
     ),
   updateSupportReport: (reportId: string, body: { status: string; assignee?: string | null; resolution?: string | null }) =>
     patch<SupportReportDTO>(`/support/reports/${encodeURIComponent(reportId)}`, body),
+  /** Where the organisation is registered to act (WB-12): the imported list, read only. */
+  marketAccess: (options?: ApiRequestOptions) => get<MarketAccessDTO>("/settings/market-access", undefined, options),
   notificationChannels: (options?: ApiRequestOptions) =>
     get<{ rows: NotificationChannelDTO[] }>("/settings/notification-channels", undefined, options),
   saveNotificationChannel: (channelId: string, body: NotificationChannelInput) =>
@@ -2111,7 +2134,7 @@ export const api = {
   sellDownPlan: (body: SellDownInput, options?: ApiRequestOptions) =>
     post<SellDownPlanDTO>("/portfolio/sell-down-plan", body, options),
   // Deal capture (SMALL_DESK_PLAN steps 1-2): the blotter, imports, the ETRM entry sheet,
-  // the end-of-day check and close, and the daily pack. Types in ./deals.ts.
+  // the ETRM's bookings, the open differences and the close, and the daily pack. Types in ./deals.ts.
   dealBlotter: (filters: DealBlotterFilters, options?: ApiRequestOptions) =>
     get<DealBlotterDTO>("/desk/deals", dealBlotterParams(filters), options),
   dealFormats: (options?: ApiRequestOptions) => get<DealFormatsDTO>("/desk/deals/formats", undefined, options),
@@ -2121,13 +2144,25 @@ export const api = {
   importDeals: (file: File, bookId: string, format?: string) =>
     postFile<DealImportDTO>("/desk/deals/import", file, { book_id: bookId, file_name: file.name, ...(format ? { format } : {}) }),
   enterManualDeal: (body: ManualDealInput) => post<ManualDealResultDTO>("/desk/deals/manual", body),
+  /** Make the pre-filled ETRM ticket (etrm.ticket.v1) for provisional phone trades; `again` for a trade ticketed before. */
+  makeEtrmTicket: (dealKeys: string[], again = false) =>
+    post<EtrmTicketDTO>("/desk/deals/etrm-ticket", { deal_keys: dealKeys, again }),
+  /** Assign a trade's trader and book, link or clear its decision, or keep look-alikes apart (audited). */
+  assignTrade: (body: AssignTradeInput) => post<AssignTradeResultDTO>("/desk/deals/assign", body),
   /** Count a captured deal as physical or financial by hand (null: the rule file decides). */
   setDealPositionKind: (dealKey: string, kind: "physical" | "financial" | null, note?: string) =>
     post<{ deal_key: string; kind: string | null; entered_by: string }>("/desk/deals/position-kind", { deal_key: dealKey, kind, note }),
   resolveDealProblem: (problemId: string, note: string) =>
     post<{ problem_id: string }>(`/desk/deals/problems/${encodeURIComponent(problemId)}/resolve`, { note }),
-  dealEodCheck: (file: File, day: string) =>
-    postFile<EodCheckDTO>("/desk/deals/eod-check", file, { day, file_name: file.name }),
+  /** The ETRM's bookings for a day: the last read and the open differences, nothing else. */
+  etrmBookings: (day: string, options?: ApiRequestOptions) =>
+    get<EtrmBookingsDTO>("/desk/deals/etrm-bookings", { day }, options),
+  /** Read the ETRM's bookings export (etrm.bookings.v1); each booking is stored by its id. */
+  readEtrmBookings: (file: File) =>
+    postFile<EtrmBookingsImportDTO>("/desk/deals/etrm-bookings", file, { file_name: file.name }),
+  /** Take the ETRM's booking for one open difference (governed, audited). */
+  takeEtrmBooking: (day: string, differenceId: string) =>
+    post<TakeBookingResultDTO>("/desk/deals/etrm-bookings/take", { day, difference_id: differenceId }),
   closeDealDay: (body: CloseDayInput) => post<CloseDayResultDTO>("/desk/deals/close", body),
   sendDailyPack: (body: { day: string; kinds: string[]; languages: string[] }) =>
     post<{ queued: { pack_id: string; kind: string; language: string; warnings: string[] }[] }>("/desk/deals/pack/send", body),
@@ -2167,7 +2202,7 @@ export const api = {
     ),
   myPreferences: (options?: ApiRequestOptions) => get<PreferencesDTO>("/me/preferences", undefined, options),
   /** Merge personal choices; `null` clears one back to the organisation default. */
-  saveMyPreferences: (patch: Partial<Record<PreferenceKey, string | null>>) =>
+  saveMyPreferences: (patch: Partial<Record<PreferenceKey, string | null>> | WorkspacePreferencePatch) =>
     put<PreferencesDTO>("/me/preferences", patch),
   organisationSettings: () => get<OrganisationSettingsDTO>("/settings/organisation"),
   saveOrganisationSettings: (settings: OrganisationSettingsDTO) =>

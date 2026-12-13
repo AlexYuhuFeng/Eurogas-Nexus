@@ -59,6 +59,7 @@ DESK_EVENT_TYPES = frozenset(
     {
         "contract.changed",
         "cargo.changed",
+        "book.changed",
         "mark.changed",
         "assumption.changed",
         "limit.changed",

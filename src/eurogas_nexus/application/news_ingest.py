@@ -21,7 +21,12 @@ class, so the opportunities that read that outage re-evaluate (``market_events``
 item's own outage event is published by change capture (M5), so its news event carries no key.
 
 What is kept follows the source's terms: the feed's summary only where ``store`` is
-``summary``. Nothing here signs in, registers, or sends anything.
+``summary``. A general feed is narrowed to the desk's subject first (the source's topics or
+words, ``domain/news/sources.entry_kept``); an entry left out is not stored. Nothing here
+signs in, registers, or sends anything.
+
+The data-ops scheduler calls :func:`poll_news_if_due` on every scan, so the desk's news needs
+no job of its own; ``scripts/ops/poll_news_sources.py`` is the same poll by hand.
 
 新闻采集：轮询登记的订阅源（遵守条款、robots 与间隔），并将已持有的 REMIT 消息转为新闻条目；
 新增或变更时发布 ``news.published`` 市场事件。
@@ -30,6 +35,7 @@ What is kept follows the source's terms: the feed's summary only where ``store``
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import urllib.robotparser
 from collections.abc import Callable, Iterable
@@ -39,10 +45,21 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from eurogas_nexus.domain.news.feeds import FeedError, parse_feed, plain_text
-from eurogas_nexus.domain.news.sources import NewsSource, news_source, poll_refusal
+from eurogas_nexus.domain.news.sources import (
+    NewsSource,
+    entry_kept,
+    news_source,
+    poll_refusal,
+)
 from eurogas_nexus.domain.news.tagging import Tags, tag_text, zone_hub
 
 USER_AGENT = "EurogasNexus-NewsPoller/1.0"
+#: Environment switch of the scheduler's news poll (:func:`poll_news_if_due`): "off" stops it.
+POLL_ENV = "EUROGAS_NEXUS_NEWS_POLL"
+#: How often the scheduler looks; each source still keeps its own interval.
+HOOK_EVERY = timedelta(minutes=5)
+#: When the hook last ran in this process (the scheduler holds one lock, so one process polls).
+_HOOK_STATE: dict[str, datetime] = {}
 #: Cargo statuses whose vessel names are matched in items.
 OPEN_CARGO_STATUSES = ("loading", "laden", "discharging")
 EVENT_SOURCE = "src-news"
@@ -73,6 +90,8 @@ class PollOutcome:
     new: int = 0
     changed: int = 0
     item_ids: list[str] = field(default_factory=list)
+    #: Entries the source's topic or word filter left out (never stored).
+    filtered: int = 0
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -82,6 +101,7 @@ class PollOutcome:
             "seen": self.seen,
             "new": self.new,
             "changed": self.changed,
+            "filtered": self.filtered,
             "item_ids": list(self.item_ids),
         }
 
@@ -97,6 +117,22 @@ def item_id_for(source_id: str, source_ref: str) -> str:
 
     digest = hashlib.sha256(f"{source_id}\n{source_ref}".encode()).hexdigest()
     return f"nw-{digest[:24]}"
+
+
+def entry_ref(source: NewsSource, entry) -> str:
+    """What identifies ``entry`` in its source: its guid (or link), or its link and day.
+
+    A feed that has no guid and one link for every release of a report (``link_and_day``)
+    would otherwise show each new release as a change to the last one; an entry of such a
+    feed without a date is not kept, because it cannot be told from the next release.
+    """
+
+    if source.entry_ref == "link_and_day":
+        published = _aware(entry.published_at_utc)
+        if not entry.url or published is None:
+            return ""
+        return f"{entry.url}#{published:%Y-%m-%d}"
+    return entry.guid or entry.url
 
 
 def content_sha256(*, title: str, summary: str, url: str | None,
@@ -324,8 +360,15 @@ def remit_text(row) -> tuple[str, str]:
 
 
 def _url_in(reference: str | None) -> str | None:
+    """The link stored in a message's source reference, else its platform's own page."""
+
     match = re.search(r"https://[^\s\]\)\"']+", reference or "")
-    return match.group(0) if match else None
+    if match:
+        return match.group(0)
+    from eurogas_nexus.domain.observations.remit_platforms import REMIT_PLATFORMS
+
+    platform = REMIT_PLATFORMS.get(str(reference or "").split(":", 1)[0])
+    return (platform.url or None) if platform is not None else None
 
 
 def sync_remit_items(
@@ -566,8 +609,13 @@ def poll_source(
     vessel_names = list(vessels) if vessels is not None else held_vessels(session)
     outcome = PollOutcome(source.source_id, "ok", why)
     for entry in entries:
-        ref = entry.guid or entry.url
+        ref = entry_ref(source, entry)
         if not ref or not entry.title:
+            continue
+        # A general feed is narrowed to the desk's subject before anything is stored.
+        if not entry_kept(source, title=entry.title, summary=entry.summary,
+                          categories=entry.categories):
+            outcome.filtered += 1
             continue
         tags = tag_text(f"{entry.title} {entry.summary}", vessels=vessel_names)
         link, _ = outage_link(session, tags, at=now)
@@ -612,18 +660,62 @@ def poll_all(session, *, fetch: Fetcher, now: datetime, force: bool = False
     return out
 
 
+def poll_news_if_due(session_factory, *, now_utc: datetime, fetch: Fetcher | None = None,
+                     environ=None) -> dict[str, Any]:
+    """The scheduler's hook: every registered source that is due, at most every
+    :data:`HOOK_EVERY`; never raises.
+
+    Each source is stored in its own transaction, so one publisher's outage or a malformed
+    feed costs that source's poll and nothing else; the failure is on the source's poll row.
+    """
+
+    env = os.environ if environ is None else environ
+    if str(env.get(POLL_ENV, "")).strip().lower() == "off":
+        return {"status": "off"}
+    last = _HOOK_STATE.get("last")
+    if last is not None and now_utc - last < HOOK_EVERY:
+        return {"status": "not_due"}
+    _HOOK_STATE["last"] = now_utc
+    from eurogas_nexus.domain.news.sources import NEWS_SOURCES
+
+    read = fetch or http_fetch
+    outcomes: dict[str, str] = {}
+    stored = 0
+    for source in NEWS_SOURCES:
+        try:
+            with session_factory() as session:
+                if source.kind == "remit_held":
+                    outcome = sync_remit_items(session, now=now_utc)
+                else:
+                    outcome = poll_source(session, source, fetch=read, now=now_utc)
+                session.commit()
+        except Exception as exc:  # noqa: BLE001 - the news poll never stops ingestion
+            outcomes[source.source_id] = f"failed:{exc.__class__.__name__}"
+            continue
+        stored += outcome.new + outcome.changed
+        if outcome.status not in {"skipped", "refused"}:
+            outcomes[source.source_id] = outcome.status
+    failed = [key for key, value in outcomes.items() if value.startswith("failed")]
+    return {"status": "failed" if failed and len(failed) == len(outcomes) else "ok",
+            "stored": stored, "outcomes": outcomes}
+
+
 __all__ = [
     "EVENT_SOURCE",
+    "HOOK_EVERY",
+    "POLL_ENV",
     "USER_AGENT",
     "FetchResult",
     "Fetcher",
     "PollOutcome",
     "content_sha256",
+    "entry_ref",
     "held_vessels",
     "http_fetch",
     "item_id_for",
     "outage_link",
     "poll_all",
+    "poll_news_if_due",
     "poll_source",
     "remit_text",
     "robots_allows",

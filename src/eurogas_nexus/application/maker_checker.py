@@ -150,8 +150,6 @@ def authority_refusal(identity: Any, kind: str) -> dict[str, str] | None:
 def _approval_refusal(
     identity: Any, change: Any, session: Any = None
 ) -> ChangeRequestError | None:
-    from eurogas_nexus.security.segregation import names_of
-
     if session is not None and not _is_own(identity, change):
         # An approver the proposer provisioned is not a second person (H7).
         from eurogas_nexus.application.sock_puppet import sock_puppet_refusal
@@ -175,21 +173,6 @@ def _approval_refusal(
     refusal = authority_refusal(identity, change.kind)
     if refusal is not None:
         return ChangeRequestError(refusal["code"], refusal["message"], status=403)
-    if change.kind == "trader_mandate":
-        traders = {
-            str(value).strip().casefold()
-            for value in (
-                (change.payload or {}).get("values", {}).get("trader"),
-                (change.before_json or {}).get("trader"),
-            )
-            if value
-        }
-        if traders & names_of(identity):
-            return ChangeRequestError(
-                "own_mandate",
-                "A trader's mandate is approved by someone else (four eyes).",
-                status=403,
-            )
     return None
 
 
@@ -211,8 +194,6 @@ class _Kind:
 
 
 _ROW_RECORDS = {
-    "credit_line": ("CreditLineRecord", "risk.limits"),
-    "trader_mandate": ("TraderMandateRecord", "risk.limits"),
     "hedge_approval": ("HedgeApprovalRecord", "risk.limits"),
     "lng_terminal_terms": ("LngTerminalTermsRecord", "desk.reference"),
 }
@@ -360,6 +341,32 @@ def _freight_kind() -> _Kind:
     return _Kind(route_snapshot, apply)
 
 
+def _methodology_kind() -> _Kind:
+    def snapshot(session: Any, series: str, names: list[str]) -> dict | None:
+        from eurogas_nexus.application.benchmark_methodology import methodology_snapshot
+
+        return methodology_snapshot(session, series, names)
+
+    def apply(session: Any, change: Any, approved_by: str, now: datetime) -> None:
+        from eurogas_nexus.application.benchmark_methodology import record_version
+
+        values = dict(change.payload["values"])
+        record_version(
+            session,
+            change.target_key,
+            values,
+            actor=change.proposed_by,
+            reason=change.reason,
+            notice_sha256=change.payload.get("notice_sha256"),
+            model_drafted=bool(change.payload.get("model_drafted")),
+            approved_by=approved_by,
+            change_id=change.change_id,
+            now=now,
+        )
+
+    return _Kind(snapshot, apply)
+
+
 def _kind(kind: str) -> _Kind:
     if kind in _ROW_RECORDS:
         return _row_kind(kind)
@@ -367,6 +374,8 @@ def _kind(kind: str) -> _Kind:
         return _firm_marks_kind()
     if kind == "freight_route":
         return _freight_kind()
+    if kind == "benchmark_methodology":
+        return _methodology_kind()
     raise KeyError(kind)
 
 

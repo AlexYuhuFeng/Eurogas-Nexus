@@ -7,9 +7,15 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
 
 - Decision support for European gas desks: not an ETRM, execution venue, order router, nomination
   or settlement system, and no legal advice (D11; AGENTS rule 8, 2026-11-27).
-- The product records the desk's deals, hedges and nominations it is told about and may pre-fill
-  an order in the firm's own execution tool; a trader confirms every order there and the product
-  never sends an order, nomination, tender or settlement itself (D29, AGENTS rule 8).
+- The product keeps a copy of the desk's deals, hedges and nominations it is told about (a deal
+  stays provisional until the ETRM books it, D44) and may pre-fill an order in the firm's own
+  execution tool; a trader confirms every order there and the product never sends an order,
+  nomination, tender or settlement itself (D29, AGENTS rule 8).
+- The ETRM is the sole record of trades: the product keeps provisional copies from the venues'
+  trade feeds and from a phone trade recorded once, pre-fills an ETRM ticket by file first and by
+  the ETRM's own import interface later, and the ETRM's bookings replace the provisional trades at
+  the close and win on any difference; it never edits or deletes an ETRM booking (D44, owner,
+  2026-12-04).
 - Material decisions stay with a person; no screen implies a submission.
 - AI never produces a number a decision rests on, explains only figures it was given, and never
   sits in the flow when a person commits a trade, nomination, limit, approval or access grant.
@@ -19,9 +25,167 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   not zero; margin, cash, NPV, collateral and realised P&L stay separate.
 - Optimisation lists ranked complete options with their consequences and full cost, never a single
   answer; a terminal's berth access rule is a hard constraint (D36, D37, 2026-11-25).
+- The whole book is planned as one network; the options are the complete plan at each level of
+  new commitment (what the book holds, plus hub trades, plus new capacity, plus both), ranked. A
+  firm delivery with no recorded penalty is served first and never priced (2026-12-10).
+- Every changed input of the book (a price, an outage, a contract, a cargo, capacity, a tariff, a
+  line of the gas days) re-plans the whole book, once per batch of changes, with no model call. A
+  new plan is kept and the trader told once; nothing is traded or booked (2026-12-10).
+- Storage the firm holds is a choice of every whole-book plan, not a new commitment: the run sets
+  its injections and withdrawals from the recorded stock level. Stock left at the end is worth the
+  hub's price for the first gas day after the plan; with no such price the stock is left as it is.
+  A facility with no stock level recorded is named and not planned (2026-12-10).
+- A tender's daily swing is a choice of every whole-book plan: the take moves between the least
+  and the most the contract allows, never below the share it obliges the firm to lift, and only
+  when moving it pays. Its cost is the contract's own formula plus entry cost; a day-ahead index
+  not published yet is read as the middle of that hub's bid and ask for the gas day, said so.
+  Other contracts' tolerances are operational and are not a choice (2026-12-10).
+- The whole book is planned over the two weeks of gas days ahead, the window the desk reads
+  outages over. Today and tomorrow have a schedule and a price of their own; a later gas day is
+  planned from what is recorded for it, at the month's price where it has none, said so, and its
+  hub trades are the ones the desk has still to make (2026-12-10).
+- Ending a contract early is valued beside the whole-book plan and never made a step of it: it
+  cannot be taken back and rests on prices beyond the plan. A contract states its notice and its
+  fee (a lump sum, an amount per MWh not taken); the run plans the book without it from the gas
+  day the notice runs out, adds the rest of the term at the hub's month prices and takes off the
+  fee. A contract with no such terms recorded, or with no end date to value to, is named and not
+  valued (2026-12-10).
+- A cargo at an LNG terminal is planned in the whole book only where its slot's terms are
+  recorded: it lands in the slot's tank on the gas day the cargo plan berths it, and when it is
+  sent out is the run's choice within the slot's daily send-out right and its storage right day
+  by day. Firm extra send-out and storage on offer there are steps of the plans that book
+  capacity; gas to borrow and interruptible capacity stay with the cargo's own options. Gas the
+  rights cannot take has no place at the terminal, said so. A slot with no terms recorded is
+  named and its send-out stays as the cargo plan has it (2026-12-10).
+- What the desk is told of a whole-book plan is the steps to take now: the plan's differences
+  from what the book holds or has scheduled on the gas days that have a schedule, and what it
+  books ahead. Each step says what leaving it out costs (the book planned once more without it)
+  and the limit of its own it stands at. A notice lists only the steps new or changed since the
+  last one and names those the plan dropped; later gas days are counted, and the whole plan
+  stays one step away on the screen (2026-12-10).
+- The whole-book plan is shown on Gas days, above the flows it changes, at every width: Gas
+  days replaced the Today page the plan was built on, and the plan's steps are what the desk
+  instructs from there (2026-12-13).
+- A what-if on the whole book is the live book planned twice by the same engine, without and
+  with what the desk names: a line cancelled or delayed, an outage on a line or a route, and
+  limits on what the plan may use (the hubs to trade at, the books planned, no new trade, no
+  new capacity, takes as nominated). With a change, both plans keep the limits; limits alone are
+  costed against the plan without them. The answer is the difference and the steps it adds,
+  changes or drops; a line with no price held is named, a cancellation's own fee is not counted,
+  and nothing is stored, told or sent. The caller must see every book in the plan (2026-12-10).
+- Capacity the whole-book plan holds between two market areas is what the imported bookings
+  cover on every leg of the crossing (exit, the pipeline's own capacity, entry): the least of
+  them each gas day, firm bookings only. A route record over the same crossing is the same
+  capacity and is not counted beside them; a crossing booked on part only is named. A booking
+  imported, changed or released runs the book again like a changed line (2026-12-10).
+- Where the organisation may act (TSOs, terminals, storage, hubs, platforms, onboarded
+  counterparties) is the ETRM's list; core holds a read copy by import and edits nothing. The
+  whole-book plan trades, books new capacity and takes terminal offers only where an access is
+  in force on the gas day. A kind with no row is not limited and the plan says so; what is
+  already held is never asked. A changed list runs the book again (2026-12-10).
+- A hub trade that delivers gas is a line of the whole-book plan; a paper hedge (a cash-settled
+  swap, a hedge recorded against a cargo) is set against it per hub and month over the plan's
+  gas days: what the plan trades at the hub plus its gas priced on a hub index not published
+  yet. The plan says what stays open and tells the desk only when a hedge loses the gas behind
+  it; it never trades a hedge or hedges to a target, which is the mandate's band and the desk's
+  decision. A paper hedge recorded or retired runs the book again (2026-12-10).
+- Gas the whole-book plan leaves out of balance is settled at cash-out, priced as Gas days
+  prices it: the operator's published cash-out where held, else the approved assumption set,
+  over the hub's price of the gas day. Only gas the book must take and firm gas with no recorded
+  penalty can be left to it; it is never better than the hub's quote, never made by taking or
+  selling gas the book need not, and is told with its price beside the plan, never as a step.
+  A recorded contract penalty stands. With no premium held the gas stays unvalued (2026-12-10).
+- A hub trade in the whole-book plan counts the fee to trade (exchange, clearing, broker), per
+  MWh on the purchase and on the sale, from the approved assumption set (`trading.fee`): the
+  set of the hub's own books first, then the organisation's. A trade that does not pay its fees
+  is not planned. A step still shows the hub's quote; the fee is its own part of the plan's
+  money. A hub with no fee held is traded at its quote and named; no fee is estimated
+  (2026-12-10).
+- A cargo still to berth is costed in the whole-book plan where a cargo contract names it: the
+  contract's price on the energy it is paid on (unloaded for DES, loaded for FOB) and the
+  terminal's regas charge, so a what-if on the cargo counts the cost saved. The cost changes
+  no choice of the plan. The contract's own daily line is the cargo's gas and is not counted
+  beside its send-out. A cargo with no contract, no readable price or a berth behind it is
+  named and not costed; an FOB voyage's own costs are not counted (2026-12-10).
+- The whole-book plan reads the clock from the cut-offs Gas days shows: the windows the firm
+  declares for a market area, else the network code's defaults, an assumption. A take
+  nominated the day before stands once that deadline has passed; today's take moves only for
+  the hours a re-nomination still changes (from two hours after the next full hour); no hub
+  trade is planned for a gas day past its last re-nomination. A step carries the cut-off it is
+  handed in by, and a cut-off that passes re-plans the book. Capacity auction times and
+  storage and terminal operators' own times are not read (2026-12-10).
+- Today's route flows, send-out and hub storage moves keep the part of their schedule that
+  has already flowed (a schedule is taken as flat over the gas day) and move only for the
+  hours a re-nomination still changes; capacity and send-out on offer today are planned for
+  those hours. What has flowed is kept unless an outage's cap for the gas day is below it; an
+  outage assumed in a what-if takes today's hours left only. A plan that differs from the one
+  last told only because hours have gone, with no step asking for more, is kept and not told
+  again: the book planned for the hours left then must give that plan (2026-12-10).
+- The whole-book plan keeps to the traders' mandates the system of record sent: a hub trade is
+  planned on a gas day only where a mandate in force allows physical gas there, and what every
+  plan buys and sells at a hub over a delivery month stays inside the room the mandates'
+  monthly size leaves, on the Limits screen's own measure and counted as if the whole plan
+  were dealt now. Mandates over separate books add up; mandates that share a book count once.
+  A mandate's hedge band is not held: the plan deals no paper, and a gas day's hub sale is how
+  a hedge settled on that day's price is meant to end. A mandate speaks for its own books: a
+  hub where a book under no mandate has lines is not held, and the book is named; with no
+  mandate on record nothing is held, and the plan says so. Credit lines do not cap the plan:
+  the entry on a sale dealt bilaterally says why (2026-12-10).
+- The share of its daily quantity a tender obliges the firm to lift is held over the plan's
+  gas days together, not as each gas day's least: a take may dip where that pays and be made
+  up on another gas day. The plan keeps the firm on a straight line to what the period
+  obliges: each gas day owes the share, and what the period's gas days before the plan lifted
+  less or more than it (the delivery record, allocated else nominated) is spread evenly over
+  the rest of the period. Leaving more for later, or catching up sooner, would be a bet on
+  prices the plan does not hold. A record with a gas day missing is not guessed at: the share
+  is then counted from the plan's first gas day, and said. An outage at the source relieves
+  the share where the terms excuse a field outage. No charge for a shortfall is recorded, so
+  none is priced: the share is kept as far as the gas days can carry it, and the rest is said.
+  Where a move is worth the same on several gas days the later ones move. A storage's
+  ratchets are not planned: no record holds a facility's ratchet table (2026-12-10).
+- A credit line does not cap the whole-book plan. A sell step names a hub, a gas day and a
+  quantity, never a buyer; over an exchange the sale uses no line, and no record says
+  beforehand whether a sale will be dealt bilaterally. So the step names no counterparty, and
+  one press away from a sell step the desk reads who it could deal with bilaterally: the
+  counterparties on the access list in force today that hold a credit line not expired, each
+  with the Limits screen's own room and the room left once the sale's worth (its quantity at
+  the plan's price, owed from delivery until paid) is taken off it. While the access list
+  names no counterparty every line is given, and the answer says so. A sale that cannot be
+  put in a line's currency is not judged. Read on request, outside the run; nothing deals or
+  picks a counterparty (2026-12-10).
+- The whole-book plan counts what money costs over the wait for a payment. What a gas day
+  settles is taken as paid on the 20th of the month after it, the payment date the valuation
+  discounts to; no payment terms are recorded per contract. Where the plan's gas days, or the
+  stock it leaves at the end, fall in two delivery months, the later month's money counts for
+  less by the organisation's approved financing rate (`financing.rate`), simple interest over
+  the days between the two payment dates, so gas bought for one month and kept for the next
+  has to earn the wait. A step still shows the quote; the wait is its own part of the plan's
+  money. With no rate approved the money counts in full and the plan says so; a benchmark is
+  never put in its place. A plan inside one delivery month is not touched (2026-12-10).
+- The whole-book plan counts the CO2 cost a floating terminal passes on for a cargo. Where the
+  terminal's published price sheet gives the factor (tonnes of CO2 per GJ of fuel), the fuel
+  is the gas the terminal keeps in kind, as the cargo study takes it, priced at the
+  organisation's approved carbon price (`carbon.eua_price`, EUR a tonne). The cost is part of
+  the cargo's cost, so a what-if on the cargo counts it. With no carbon price approved it is
+  not counted and the tonnes are named; no standard figure stands in. The price book holds
+  energy prices only, so an allowance settlement the organisation holds is not read. The EU
+  ETS cost of an FOB cargo's voyage stays with the voyage's other costs, not counted and said
+  (2026-12-10).
+- The whole-book plan uses a right the desk could keep for later only above a minimum gain.
+  Held storage, a contract's swing and its take-or-pay room are moved only where a MWh earns
+  more than the organisation's approved figure (`flexibility.minimum_gain`, per MWh), counted
+  once on a MWh that goes into storage and comes out again, or moves from one gas day to
+  another under a contract. What it comes to is counted against the plan, so the plan's value
+  and a step's worth are what is left after it; no payment is recorded for it. Gas that has
+  already flowed counts nothing. Storage on offer and a cargo's send-out from the terminal's
+  tank are not held to it. With no figure approved nothing is counted and the plan says so; no
+  standard figure stands in. The plan holds no view of what flexibility is worth from price
+  swings (2026-12-13).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
-- Limits and reference data change by proposal and four-eyes approval in one table (D32).
+- Limits and reference data change by proposal and four-eyes approval in one table (D32); credit
+  lines and mandates left that table on 2026-12-04 (next line).
+- Risk keeps limits, credit lines and mandates in the ETRM; they reach the product by ETRM import only and nobody edits them here (owner, 2026-12-04).
 
 ## Architecture
 
@@ -48,6 +212,12 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
 - ECMWF weather feeds regional gas demand (D17); settings have organisation and personal tiers (D23).
 - HiGHS for LP/MILP (D42); DuckDB and the Rust kernel are optional extras with a NumPy fallback
   (D43, 2026-12-02).
+- A computation too large for a request runs as a functional run (queue, idempotency key,
+  deadline, worker recovery), never a new job service; storage extrinsic runs there above the
+  live route's 4,096 solves, up to 15,104 (2026-12-04).
+- Optimisation money is labelled, never renamed or converted: `*_gbp` fields mean money in the
+  run's currency, which each result states as `currency` (stated, else the registry currency of
+  the hubs it names, else none, with a note) (2026-12-04).
 - One UK-hosted installation for the UK, Canada and Singapore offices and a separate one in
   mainland China, sharing no database (D22); region labels are not a residency claim.
 - The ontology is the typed reference-data backbone, not a runtime graph (D25); several
@@ -67,6 +237,10 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   pinned to crate and checksum (D16).
 - The product ships no basemap; the operator brings one. ENTSOG and GIE are authoritative
   for topology, not pipeline geometry; an inferred corridor is never drawn as surveyed pipe.
+- A trade over several gas days is spread by the hours of each gas day when its quantity is a
+  rate per hour (MW, kWh/h, or a total at a hub that trades MW) and equally per day for a daily
+  quantity (MWh/d, th/d, or a total at NBP); exact to 1 Wh, the parts summing to the total, in
+  one module, `domain/market/delivery_split` (2026-12-04).
 - ENTSOG rates stay in native units; no calorific value is assumed (D19). Energy and volume are
   never mixed without a stated calorific value.
 - EEX publishes no zone for "Timestamp Let"; such rows stay pending and the machine zone is never
@@ -79,7 +253,9 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
 ## Presentation
 
 - Screens follow the user's task, not backend capability; a new capability goes into an existing
-  workspace and a new page needs a recorded reason (AGENTS rule 9).
+  workspace and a new page needs a job and workflow no existing page serves (AGENTS rule 9, D44,
+  2026-12-04).
+- Each job has a default start page and workspace, and each person can change their own (owner, 2026-12-04).
 - Counterparty guarantees are shown beside exposure, not subtracted, until risk says otherwise.
 - The interface is complete in English and Chinese (`scripts/uat/check_i18n_parity.py`). For the
   first small desk, traders work in English and Chinese serves the managers' emailed reports

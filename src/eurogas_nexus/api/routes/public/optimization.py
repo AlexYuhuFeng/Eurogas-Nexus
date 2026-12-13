@@ -15,8 +15,8 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
 
 from eurogas_nexus.api.manual_inputs import states_manual_inputs
 from eurogas_nexus.domain.market.gas_day import (
@@ -46,6 +46,27 @@ from eurogas_nexus.optimization import (
     SaleOption,
     SupplyResource,
 )
+from eurogas_nexus.optimization.run_currency import (
+    CurrencyLabel,
+    RunCurrency,
+    label_run_currency,
+    runtime_currency_label,
+)
+
+# Moved to the optimization package so the run system can import them without the API layer;
+# re-exported here under their old names.
+from eurogas_nexus.optimization.storage_extrinsic_request import (
+    StorageExtrinsicRequest,
+    StorageExtrinsicRunInputs,
+    StorageFacilityRequest,
+    StoragePeriodRequest,
+)
+from eurogas_nexus.optimization.storage_extrinsic_request import (
+    StorageRatchetSegmentRequest as StorageRatchetSegmentRequest,
+)
+from eurogas_nexus.optimization.storage_extrinsic_request import (
+    TwoFactorCurveParamsRequest as TwoFactorCurveParamsRequest,
+)
 
 router = APIRouter(prefix="/api/optimization", tags=["optimization"])
 
@@ -58,7 +79,8 @@ class SupplyResourceRequest(BaseModel):
     Attributes:
         resource_id: Stable resource id.
         available_mwh: Available volume, MWh.
-        unit_cost_gbp_mwh: Unit cost, GBP/MWh.
+        unit_cost_gbp_mwh: Unit cost per MWh, in the request's ``currency`` (the ``_gbp``
+            suffix is historical; see ``optimization/run_currency.py``).
         minimum_take_mwh: Minimum take, MWh.
         maximum_take_mwh: Maximum take, or None (unbounded).
         source_node: Source node, or None.
@@ -93,9 +115,9 @@ class SaleOptionRequest(BaseModel):
     Attributes:
         option_id: Stable option id.
         destination_node: Destination node.
-        sale_price_gbp_mwh: Sale price, GBP/MWh.
+        sale_price_gbp_mwh: Sale price per MWh, in the request's ``currency``.
         capacity_mwh: Sale capacity, MWh.
-        variable_cost_gbp_mwh: Variable cost, GBP/MWh.
+        variable_cost_gbp_mwh: Variable cost per MWh, in the request's ``currency``.
         required_tso_access: TSO access codes required.
     """
 
@@ -126,7 +148,7 @@ class NetworkEdgeRequest(BaseModel):
         edge_id: Stable edge id.
         source: Source node.
         target: Target node.
-        tariff_gbp_mwh: Per-MWh tariff.
+        tariff_gbp_mwh: Per-MWh tariff, in the request's ``currency``.
         available_capacity_mwh: Edge capacity, MWh.
         tso: Operating TSO, or None.
         enabled: Whether the edge participates.
@@ -152,8 +174,8 @@ class CapacityProductRequest(BaseModel):
     Attributes:
         product_id: Stable product id.
         capacity_mwh: Product capacity, MWh.
-        fixed_cost_gbp: Fixed cost, GBP.
-        variable_cost_gbp_mwh: Variable cost, GBP/MWh.
+        fixed_cost_gbp: Fixed cost, in the request's ``currency``.
+        variable_cost_gbp_mwh: Variable cost per MWh, in the request's ``currency``.
         firmness: ``firm`` or ``interruptible``.
     """
 
@@ -185,6 +207,8 @@ class RouteOptimizationRequest(BaseModel):
         accessible_tsos: Company's accessible TSOs, or None.
         edges: Candidate network edges.
         decision_context: SANDBOX_SCENARIO or RUNTIME_DECISION.
+        currency: ISO 4217 currency of the tariffs, or None (``optimization/run_currency.py``:
+            the result states it, or the single hub currency of the nodes, or None).
     """
 
     source: str = Field(min_length=1, max_length=128)
@@ -193,6 +217,7 @@ class RouteOptimizationRequest(BaseModel):
     accessible_tsos: list[str] | None = None
     edges: list[NetworkEdgeRequest]
     decision_context: DecisionContext = "SANDBOX_SCENARIO"
+    currency: RunCurrency | None = None
 
 
 class ResourcePoolOptimizationRequest(BaseModel):
@@ -207,6 +232,8 @@ class ResourcePoolOptimizationRequest(BaseModel):
             costing, or None. It is not accepted for SANDBOX_SCENARIO, whose
             inputs are already explicit.
         decision_context: SANDBOX_SCENARIO or RUNTIME_DECISION.
+        currency: ISO 4217 currency of the prices, or None. RUNTIME_DECISION is priced in
+            GBP by its composition and refuses another currency.
     """
 
     portfolio_id: str | None = Field(default=None, max_length=128)
@@ -215,6 +242,7 @@ class ResourcePoolOptimizationRequest(BaseModel):
     accessible_tsos: list[str] | None = None
     gas_day: date | None = None
     decision_context: DecisionContext = "SANDBOX_SCENARIO"
+    currency: RunCurrency | None = None
 
 
 class CapacityOptimizationRequest(BaseModel):
@@ -226,8 +254,10 @@ class CapacityOptimizationRequest(BaseModel):
         expected_throughput_mwh: Expected throughput, or None.
         allow_interruptible: Whether interruptible products may be chosen.
         held_capacity_mwh: Capacity the firm already holds (TAR-2), covered first.
-        held_cost_gbp: Its contracted cost, or None when not recorded.
+        held_cost_gbp: Its contracted cost, in the request's ``currency``, or None when not
+            recorded.
         decision_context: SANDBOX_SCENARIO or RUNTIME_DECISION.
+        currency: ISO 4217 currency of the costs, or None.
     """
 
     products: list[CapacityProductRequest]
@@ -237,6 +267,7 @@ class CapacityOptimizationRequest(BaseModel):
     held_capacity_mwh: float = Field(default=0.0, ge=0)
     held_cost_gbp: float | None = Field(default=None, ge=0)
     decision_context: DecisionContext = "SANDBOX_SCENARIO"
+    currency: RunCurrency | None = None
 
 
 class ContractOptimizationRequest(BaseModel):
@@ -244,51 +275,17 @@ class ContractOptimizationRequest(BaseModel):
 
     Attributes:
         resources: Supply resources.
-        market_price_gbp_mwh: Market price, GBP/MWh.
+        market_price_gbp_mwh: Market price per MWh, in the request's ``currency``.
         demand_limit_mwh: Demand cap, MWh.
         decision_context: SANDBOX_SCENARIO or RUNTIME_DECISION.
+        currency: ISO 4217 currency of the prices, or None.
     """
 
     resources: list[SupplyResourceRequest]
     market_price_gbp_mwh: float
     demand_limit_mwh: float = Field(ge=0)
     decision_context: DecisionContext = "SANDBOX_SCENARIO"
-
-
-class StoragePeriodRequest(BaseModel):
-    """One storage dispatch period with a market price.
-
-    Attributes:
-        period_id: Stable period id.
-        market_price_gbp_mwh: Market price for the period, GBP/MWh.
-    """
-
-    period_id: str = Field(min_length=1, max_length=128)
-    market_price_gbp_mwh: float
-
-
-class StorageRatchetSegmentRequest(BaseModel):
-    """One breakpoint on an inventory-dependent injection/withdrawal ratchet curve."""
-
-    inventory_mwh: float = Field(ge=0)
-    max_injection_mwh: float = Field(ge=0)
-    max_withdrawal_mwh: float = Field(ge=0)
-
-
-class StorageFacilityRequest(BaseModel):
-    """Storage facility parameters for multi-period dispatch assessment."""
-
-    initial_inventory_mwh: float = Field(ge=0)
-    minimum_inventory_mwh: float = Field(ge=0)
-    maximum_inventory_mwh: float = Field(ge=0)
-    maximum_injection_mwh: float = Field(ge=0)
-    maximum_withdrawal_mwh: float = Field(ge=0)
-    injection_efficiency: float = Field(default=1.0, gt=0, le=1)
-    withdrawal_efficiency: float = Field(default=1.0, gt=0, le=1)
-    injection_cost_gbp_mwh: float = Field(default=0, ge=0)
-    withdrawal_cost_gbp_mwh: float = Field(default=0, ge=0)
-    terminal_inventory_mwh: float | None = Field(default=None, ge=0)
-    ratchet_segments: list[StorageRatchetSegmentRequest] = Field(default_factory=list)
+    currency: RunCurrency | None = None
 
 
 class StorageDispatchOptimizationRequest(BaseModel):
@@ -296,7 +293,9 @@ class StorageDispatchOptimizationRequest(BaseModel):
 
     SANDBOX_SCENARIO accepts explicit facility/period inputs. RUNTIME_DECISION
     composes facility, inventory, market prices, and FX from PostgreSQL and
-    rejects client-supplied facility/period facts.
+    rejects client-supplied facility/period facts. ``currency`` is the ISO 4217
+    currency of the sandbox prices (``optimization/run_currency.py``);
+    RUNTIME_DECISION is priced in GBP by its composition and refuses another.
     """
 
     facility: StorageFacilityRequest | None = None
@@ -309,6 +308,7 @@ class StorageDispatchOptimizationRequest(BaseModel):
     gas_day: date | None = None
     max_periods: int = Field(default=5, ge=1, le=24)
     decision_context: DecisionContext = "SANDBOX_SCENARIO"
+    currency: RunCurrency | None = None
 
 
 class NominationWindowRequest(BaseModel):
@@ -389,6 +389,10 @@ def optimize_route(body: RouteOptimizationRequest) -> dict:
         result.status,
         asdict(result),
         result.warnings,
+        label=label_run_currency(
+            body.currency,
+            [body.source, body.target, *(n for e in body.edges for n in (e.source, e.target))],
+        ),
     )
 
 
@@ -440,6 +444,13 @@ def optimize_resource_pool(body: ResourcePoolOptimizationRequest) -> dict:
         result.status,
         asdict(result),
         result.warnings,
+        label=label_run_currency(
+            body.currency,
+            [
+                *(resource.source_node for resource in body.resources),
+                *(option.destination_node for option in body.sale_options),
+            ],
+        ),
     )
 
 
@@ -465,6 +476,7 @@ def optimize_capacity(body: CapacityOptimizationRequest) -> dict:
         result.status,
         asdict(result),
         result.warnings,
+        label=label_run_currency(body.currency),
     )
 
 
@@ -487,6 +499,7 @@ def optimize_contracts(body: ContractOptimizationRequest) -> dict:
         result.status,
         asdict(result),
         result.warnings,
+        label=label_run_currency(body.currency),
     )
 
 
@@ -563,53 +576,8 @@ def optimize_storage_dispatch(
         result.status,
         asdict(result),
         result.warnings,
+        label=label_run_currency(body.currency),
     )
-
-
-class TwoFactorCurveParamsRequest(BaseModel):
-    """Two-factor seasonal forward curve volatility parameters."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    short_vol: float = Field(default=0.55, ge=0.0, le=3.0)
-    long_vol: float = Field(default=0.22, ge=0.0, le=2.0)
-    mean_reversion: float = Field(default=3.5, ge=0.0, le=50.0)
-    correlation: float = Field(default=0.45, ge=-1.0, le=1.0)
-    dt_years: float = Field(default=1.0 / 12.0, gt=0.0, le=1.0)
-    discount_rate: float = Field(default=0.0, ge=-0.1, le=0.5)
-
-
-class StorageExtrinsicRequest(BaseModel):
-    """Advisory storage extrinsic valuation request (Rolling Intrinsic + LSMC)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    facility: StorageFacilityRequest
-    periods: list[StoragePeriodRequest] = Field(min_length=2, max_length=60)
-    curve_params: TwoFactorCurveParamsRequest = Field(
-        default_factory=TwoFactorCurveParamsRequest
-    )
-    lsmc_paths: int = Field(default=512, ge=16, le=4096)
-    rolling_intrinsic_paths: int = Field(default=64, ge=2, le=256)
-    inventory_grid_points: int = Field(default=15, ge=5, le=51)
-    seed: int = Field(default=42, ge=0, le=2_147_483_647)
-    decision_context: DecisionContext = "SANDBOX_SCENARIO"
-
-    @model_validator(mode="after")
-    def _bound_rolling_intrinsic_work(self) -> StorageExtrinsicRequest:
-        from eurogas_nexus.optimization.storage_extrinsic import (
-            MAX_ROLLING_INTRINSIC_SOLVES,
-            rolling_intrinsic_solves,
-        )
-
-        solves = rolling_intrinsic_solves(len(self.periods), self.rolling_intrinsic_paths)
-        if solves > MAX_ROLLING_INTRINSIC_SOLVES:
-            raise ValueError(
-                f"rolling_intrinsic_paths x (periods - 1) is {solves} dispatch solves; at most "
-                f"{MAX_ROLLING_INTRINSIC_SOLVES} are run in one request. Use fewer paths or "
-                "fewer periods"
-            )
-        return self
 
 
 @router.post("/storage-extrinsic")
@@ -622,31 +590,15 @@ def optimize_storage_extrinsic(body: StorageExtrinsicRequest, request: Request) 
 
     _require_scheduling_optimize(request)
     _reject_runtime_decision(body.decision_context, "storage-extrinsic")
-    from eurogas_nexus.optimization.storage import (
-        StorageFacility,
-        StoragePeriod,
-        StorageRatchetSegment,
-    )
-    from eurogas_nexus.optimization.storage_extrinsic import (
-        StorageSolveNotOptimal,
-        TwoFactorCurveParams,
-        value_storage_extrinsic,
+    from eurogas_nexus.optimization.storage_extrinsic import StorageSolveNotOptimal
+    from eurogas_nexus.optimization.storage_extrinsic_request import (
+        storage_extrinsic_result_dict,
+        storage_extrinsic_warnings,
+        value_storage_extrinsic_request,
     )
 
-    facility_payload = body.facility.model_dump()
-    facility_payload["ratchet_segments"] = tuple(
-        StorageRatchetSegment(**seg) for seg in facility_payload.get("ratchet_segments") or ()
-    )
     try:
-        result = value_storage_extrinsic(
-            StorageFacility(**facility_payload),
-            [StoragePeriod(**period.model_dump()) for period in body.periods],
-            curve_params=TwoFactorCurveParams(**body.curve_params.model_dump()),
-            lsmc_paths=body.lsmc_paths,
-            rolling_intrinsic_paths=body.rolling_intrinsic_paths,
-            inventory_grid_points=body.inventory_grid_points,
-            seed=body.seed,
-        )
+        result = value_storage_extrinsic_request(body)
     except StorageSolveNotOptimal as exc:
         # A dispatch the solver did not finish or could not meet: named, never a 500.
         raise HTTPException(
@@ -660,12 +612,74 @@ def optimize_storage_extrinsic(body: StorageExtrinsicRequest, request: Request) 
         ) from exc
     except ValueError as exc:
         raise _invalid_input(exc) from exc
-    warnings: list[str] = []
-    if not result.lsmc_converged:
-        # The LSMC cross-check did not settle within its tolerance: its leg is not a value to
-        # read (the headline is rolling intrinsic either way), and the response says so.
-        warnings.append("LSMC_NOT_CONVERGED")
-    return _envelope(result.as_dict(), warnings=tuple(warnings))
+    data = storage_extrinsic_result_dict(body, result)
+    return _envelope(data, warnings=storage_extrinsic_warnings(data))
+
+
+class StorageExtrinsicRunSubmission(StorageExtrinsicRunInputs):
+    """A storage extrinsic valuation to run in the background (a functional run).
+
+    The live request's fields, names and limits, with the background work budget
+    (``optimization.storage_extrinsic.MAX_BACKGROUND_ROLLING_INTRINSIC_SOLVES``), plus the
+    functional run's idempotency key and deadline.
+    """
+
+    idempotency_key: str = Field(min_length=1, max_length=80)
+    deadline_seconds: int = Field(default=60, ge=1, le=120)
+
+
+def _storage_extrinsic_run_envelope(session, row) -> dict:
+    from eurogas_nexus.api.routes.public import functional
+    from eurogas_nexus.optimization.storage_extrinsic_request import storage_extrinsic_warnings
+
+    data = functional.payload(session, row)
+    return functional.envelope(data, warnings=storage_extrinsic_warnings(data["result"]))
+
+
+@router.post("/storage-extrinsic/runs", status_code=202)
+@states_manual_inputs(include=("facility", "periods", "curve_params"))
+def queue_storage_extrinsic_run(
+    body: StorageExtrinsicRunSubmission, request: Request, background: BackgroundTasks
+) -> dict:
+    """Queue a storage extrinsic valuation larger than the live route takes.
+
+    The same request and engine as ``POST /api/optimization/storage-extrinsic``, run by the
+    functional run system (kind ``STORAGE_EXTRINSIC``): idempotent on ``idempotency_key``,
+    stopped at ``deadline_seconds``, read back with
+    ``GET /api/optimization/storage-extrinsic/runs/{run_id}``. Advisory valuation only: never
+    executes a hedge, booking or storage nomination.
+    """
+
+    _require_scheduling_optimize(request)
+    from eurogas_nexus.api.routes.public import functional
+    from eurogas_nexus.application.functional_contracts import SubmitRun
+
+    submitted = SubmitRun(
+        kind="STORAGE_EXTRINSIC",
+        inputs=body.model_dump(mode="json", exclude={"idempotency_key", "deadline_seconds"}),
+        idempotency_key=body.idempotency_key,
+        deadline_seconds=body.deadline_seconds,
+    )
+    return functional.submit_functional_run(submitted, request, background)
+
+
+@router.get("/storage-extrinsic/runs/{run_id}")
+def get_storage_extrinsic_run(run_id: str, request: Request) -> dict:
+    """Read a storage extrinsic run: its status, and its result once it has succeeded.
+
+    ``data.result`` is the live route's ``data`` for the same input; ``meta.warnings`` carries
+    ``LSMC_NOT_CONVERGED`` as the live route does. A failed run says why in
+    ``data.error_code`` and ``data.error_message``.
+    """
+
+    _require_scheduling_optimize(request)
+    from eurogas_nexus.api.routes.public import functional
+
+    with functional.factory()() as session:
+        row = functional.load_owned(session, run_id, request)
+        if row.kind != "STORAGE_EXTRINSIC":
+            raise HTTPException(404, detail={"code": "functional_run_not_found"})
+        return _storage_extrinsic_run_envelope(session, row)
 
 
 @router.post("/nomination-window")
@@ -719,6 +733,7 @@ def optimize_nomination_window(
         result.status,
         asdict(result),
         result.warnings,
+        label=None,
     )
 
 
@@ -848,6 +863,8 @@ def optimize_portfolio_network(body: PortfolioNetworkOptimizationRequest) -> dic
         result = optimize_composed_portfolio_network(composition)
     except ValueError as exc:
         raise _invalid_input(exc) from exc
+    # The composition prices contracts, market prices and tariffs in GBP (as-of FX).
+    label = runtime_currency_label(None)
 
     input_snapshot = _portfolio_input_snapshot(
         body=body,
@@ -860,12 +877,12 @@ def optimize_portfolio_network(body: PortfolioNetworkOptimizationRequest) -> dic
         decision_context="RUNTIME_DECISION",
         status=_status_kind(result.status),
         input_snapshot=input_snapshot,
-        output_snapshot=asdict(result),
+        output_snapshot={**asdict(result), **label.as_dict()},
         warnings=list(result.warnings),
         source_refs=list(composition.source_refs),
     )
     return {
-        "data": asdict(result),
+        "data": {**asdict(result), **label.as_dict()},
         "meta": {
             "research_only": True,
             "human_review_required": True,
@@ -1175,6 +1192,8 @@ def get_optimization_run(run_id: str) -> dict:
 
         with get_session_factory()() as session:
             run = _get(session, run_id)
+            if run is not None and not _whole_book_run_visible(session, run):
+                run = None
     except _sqlalchemy_error_type() as exc:
         raise _db_unavailable(exc) from exc
     if run is None:
@@ -1194,6 +1213,32 @@ def get_optimization_run(run_id: str) -> dict:
             "warnings": [],
         },
     }
+
+
+def _runtime_label(currency: str | None) -> CurrencyLabel:
+    """The GBP label of a RUNTIME_DECISION run; 422 when the request states another currency."""
+
+    try:
+        return runtime_currency_label(currency)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "runtime_decision_currency_mismatch",
+                "message": str(exc),
+                "research_only": True,
+                "human_review_required": True,
+            },
+        ) from exc
+
+
+def _whole_book_run_visible(session, run) -> bool:
+    """A whole-book run (WB-1) holds the lines of every book in it: it is read only by a
+    caller who may see each of those books (anyone else gets "not found")."""
+
+    from eurogas_nexus.application.whole_book_view import run_visible
+
+    return run_visible(session, run)
 
 
 def _reject_runtime_decision(decision_context: str, endpoint: str) -> None:
@@ -1218,6 +1263,7 @@ def _reject_runtime_decision(decision_context: str, endpoint: str) -> None:
 def _runtime_storage_dispatch(body: StorageDispatchOptimizationRequest) -> dict:
     """Compose storage dispatch inputs from PostgreSQL masters/observations."""
 
+    label = _runtime_label(body.currency)
     if body.facility is not None or body.periods:
         raise HTTPException(
             status_code=422,
@@ -1311,12 +1357,12 @@ def _runtime_storage_dispatch(body: StorageDispatchOptimizationRequest) -> dict:
             "source_refs": list(composed.source_refs),
             "blockers": [],
         },
-        output_snapshot=asdict(result),
+        output_snapshot={**asdict(result), **label.as_dict()},
         warnings=list(result.warnings),
         source_refs=list(composed.source_refs),
     )
     return {
-        "data": asdict(result),
+        "data": {**asdict(result), **label.as_dict()},
         "meta": {
             "research_only": True,
             "human_review_required": True,
@@ -1452,6 +1498,7 @@ def _runtime_resource_pool(body: ResourcePoolOptimizationRequest) -> dict:
     returned so the decision can be reconstructed later.
     """
 
+    label = _runtime_label(body.currency)
     if body.resources or body.sale_options:
         raise HTTPException(
             status_code=422,
@@ -1614,7 +1661,7 @@ def _runtime_resource_pool(body: ResourcePoolOptimizationRequest) -> dict:
         decision_context="RUNTIME_DECISION",
         status=_status_kind(result.status),
         input_snapshot=input_snapshot,
-        output_snapshot=asdict(result),
+        output_snapshot={**asdict(result), **label.as_dict()},
         warnings=list(result.warnings),
     )
     meta = {
@@ -1628,7 +1675,7 @@ def _runtime_resource_pool(body: ResourcePoolOptimizationRequest) -> dict:
     }
     if body.gas_day is not None:
         meta["gas_day"] = body.gas_day.isoformat()
-    return {"data": asdict(result), "meta": meta}
+    return {"data": {**asdict(result), **label.as_dict()}, "meta": meta}
 
 
 def _envelope_run(
@@ -1637,8 +1684,18 @@ def _envelope_run(
     solver_status: str,
     output: object,
     warnings: tuple[str, ...],
+    *,
+    label: CurrencyLabel | None,
 ) -> dict:
+    """Persist and envelope a sandbox run; ``label`` adds ``currency``/``currency_note``.
+
+    ``label`` is None only for a run that carries no money (nomination windows).
+    """
+
     from eurogas_nexus.application.calculation_manifest import calculation_manifest
+
+    if label is not None:
+        output = {**output, **label.as_dict()}
 
     manifest = calculation_manifest(
         optimization_type, f"optimization-{optimization_type}/1", body.model_dump(mode="json")

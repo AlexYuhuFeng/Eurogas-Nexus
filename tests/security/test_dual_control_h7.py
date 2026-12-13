@@ -100,7 +100,7 @@ def test_switching_four_eyes_off_is_itself_four_eyed_and_break_glass_is_loud(
     tmp_path, monkeypatch
 ):
     engine, client, headers, _ids = _setup(tmp_path, monkeypatch)
-    body = {"four_eyes": {"risk.credit_line.update": False}}
+    body = {"four_eyes": {"risk.hedge_approval.update": False}}
     pending = client.put("/api/settings/organisation", json=body, headers=headers["admin-a"])
     assert pending.status_code == 409
     short = client.put("/api/settings/organisation", json=body,
@@ -118,7 +118,7 @@ def test_switching_four_eyes_off_is_itself_four_eyed_and_break_glass_is_loud(
     # Turning a control back on needs nobody else.
     back = client.put(
         "/api/settings/organisation",
-        json={"four_eyes": {"risk.credit_line.update": True}},
+        json={"four_eyes": {"risk.hedge_approval.update": True}},
         headers=headers["admin-a"],
     )
     assert back.status_code == 200
@@ -151,8 +151,11 @@ def test_break_glass_is_disabled_by_default_in_release_and_requires_explicit_opt
     # End-to-end HTTP proof: in release with EUROGAS_NEXUS_BREAK_GLASS unset, break-glass is 403.
     monkeypatch.delenv("EUROGAS_NEXUS_BREAK_GLASS", raising=False)
     monkeypatch.setenv("EUROGAS_NEXUS_ENV", "release")
+    # A release server needs a deliberate way to sign in (security review H6); without it
+    # this test passed only when an earlier test had left settings that allowed one.
+    monkeypatch.setenv("EUROGAS_NEXUS_LOCAL_ACCOUNTS", "on")
     _engine, client, headers, _ids = _setup(tmp_path, monkeypatch)
-    body = {"four_eyes": {"risk.credit_line.update": False}}
+    body = {"four_eyes": {"risk.hedge_approval.update": False}}
     refused = client.put(
         "/api/settings/organisation",
         json=body,

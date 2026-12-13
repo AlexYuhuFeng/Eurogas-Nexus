@@ -707,7 +707,7 @@ const MARKET_QUOTE = {
 /** One normalized observation, as the projection's `normalized_quotes` slice returns it. */
 const MARKET_OBSERVATION = {
   observation_id: "sim-trayport-psv-dayahead-20260927T040000",
-  hub: "PSV",
+  hub: "PVB",
   tenor: "day-ahead",
   is_gas_price: true,
   price: 32.4,
@@ -722,7 +722,7 @@ const MARKET_AS_OF = "2026-09-27T04:51:52.988900+00:00";
 const MARKET_AS_OF_LABEL = "2026-09-27 04:51:52 UTC";
 
 /** The hub scope the sweep declares, which `MAJOR_MARKET_HUBS` owns in the client. */
-const MARKET_HUB_SCOPE = ["TTF", "NBP", "THE", "PEG", "ZTP", "PSV"];
+const MARKET_HUB_SCOPE = ["NBP", "TTF", "ZTP", "THE", "PVB"];
 
 function marketProjection(slices: Record<string, unknown>) {
   return { data: { as_of_utc: MARKET_AS_OF, slices }, meta: { source: "runtime-postgresql" } };
@@ -785,7 +785,7 @@ const MARKET_CARDS = [
   marketCard({
     recordId: MARKET_OBSERVATION.observation_id,
     slice: "normalized_quotes",
-    hub: "PSV",
+    hub: "PVB",
     priceText: "32.40 EUR/MWh",
     metaText: "Day ahead · Quote age n/a",
     sourceText: "Trayport_Sim",
@@ -801,7 +801,7 @@ test("the hub board is held to the rows it priced, one card per declared hub", (
   const result = compareMarket(MARKET_BODY, marketBoard(MARKET_CARDS));
 
   assert.deepEqual(result.failures, []);
-  assert.match(result.observations.join(" | "), /the board priced 2 of its 6 declared hub\(s\)/);
+  assert.match(result.observations.join(" | "), /the board priced 2 of its 5 declared hub\(s\)/);
   assert.match(result.observations.join(" | "), /the surface states the projection's as-of/);
 });
 
@@ -853,12 +853,12 @@ test("a card that prices another tenor, hub or row than it declares fails", () =
 });
 
 test("a served pair the board does not price is a missing row, and an unpriced pair is honest", () => {
-  // The read served TTF day-ahead and PSV day-ahead; the board prices only TTF.
+  // The read served TTF day-ahead and PVB day-ahead; the board prices only TTF.
   const missing = compareMarket(MARKET_BODY, marketBoard([MARKET_CARDS[0]]));
   assert.equal(missing.failures.length, 1);
   assert.match(
     missing.failures[0],
-    /the read served 1 row\(s\) for PSV day-ahead \(200\) and the price board renders no card/,
+    /the read served 1 row\(s\) for PVB day-ahead \(200\) and the price board renders no card/,
   );
 
   // The board renders the card but prices nothing on it, while the read served that pair a row.
@@ -867,7 +867,7 @@ test("a served pair the board does not price is a missing row, and an unpriced p
     marketBoard([MARKET_CARDS[0], { ...MARKET_CARDS[1], recordId: "", slice: "" }]),
   );
   assert.equal(unpriced.failures.length, 1);
-  assert.match(unpriced.failures[0], /hub card PSV: the read served 1 row\(s\) for PSV day-ahead/);
+  assert.match(unpriced.failures[0], /hub card PVB: the read served 1 row\(s\) for PVB day-ahead/);
   assert.match(unpriced.failures[0], /the card prices none of them/);
 
   // A hub the read did not serve has nothing to price: "not served" is not a measured zero and the
@@ -1007,7 +1007,7 @@ test("a hidden card is not evidence, and its pair is then unpriced", () => {
       stubMarketCard({
         recordId: MARKET_OBSERVATION.observation_id,
         slice: "normalized_quotes",
-        hub: "PSV",
+        hub: "PVB",
         hidden: true,
       }),
     ],
@@ -1019,7 +1019,7 @@ test("a hidden card is not evidence, and its pair is then unpriced", () => {
 
   const result = compareMarket(MARKET_BODY, evidence);
   assert.equal(result.failures.length, 1);
-  assert.match(result.failures[0], /the read served 1 row\(s\) for PSV day-ahead/);
+  assert.match(result.failures[0], /the read served 1 row\(s\) for PVB day-ahead/);
 });
 
 test("the quoted-value mirrors follow the client's own unit and instant rules", () => {

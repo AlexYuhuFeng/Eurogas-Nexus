@@ -16,14 +16,14 @@ import { PositionLadderPanel } from "@/components/PositionLadderPanel";
 import { TradingBooksPanel } from "@/components/TradingBooksPanel";
 import { RiskLimitsPanel } from "@/components/RiskLimitsPanel";
 import { PendingChangesPanel } from "@/components/PendingChangesPanel";
-import { DealBlotterPanel } from "@/components/DealBlotterPanel";
+import { TradesPanel } from "@/components/TradesPanel";
 import { EndOfDayPanel } from "@/components/EndOfDayPanel";
 import { DeliveryPerformancePanel } from "@/components/DeliveryPerformancePanel";
 import { DailyBalancePanel } from "@/components/DailyBalancePanel";
 import { DealHedgeApprovalsPanel } from "@/components/DealHedgeApprovalsPanel";
 import { SellDownPanel } from "@/components/SellDownPanel";
 import { PortfolioContextStrip } from "@/components/PortfolioContextStrip";
-import { TodayFreshness } from "@/components/TodayScreen";
+import { FigureFreshness, openFigureHome } from "@/components/FigureFreshness";
 import { useDeskToday } from "@/app/hooks/useDeskToday";
 import type { WorkspaceController } from "@/app/hooks/useWorkspaceModels";
 import { CommercialWarningList } from "@/components/CommercialWarningList";
@@ -277,7 +277,7 @@ export function PortfolioWorkspace({ controller }: { controller: WorkspaceContro
           // that change nothing).
           controls={task === "overview" ? tradingContextControlsFor(controller.traderContext, t, { summary: true }) : undefined}
           // A simulated desk's static store is not counted stale.
-          freshness={deskToday.today?.simulated ? <TodayFreshness today={deskToday.today} t={t} nowMs={Date.parse(deskToday.today.as_of)} /> : undefined}
+          freshness={deskToday.today?.simulated ? <FigureFreshness today={deskToday.today} t={t} nowMs={Date.parse(deskToday.today.as_of)} onOpenFigure={(key) => openFigureHome(controller.navigation.openWorkspace, key)} /> : undefined}
         />
         {/* One number, one place: Position owns the ladder, its totals and the exposure by tenor;
             Limits & P&L owns limits, mandates, credit and P&L and links here for the ladder. */}
@@ -330,16 +330,18 @@ export function PortfolioWorkspace({ controller }: { controller: WorkspaceContro
         )}
         {/* Book → Delivery (WF-05): what was delivered against what was nominated, the day's
             balance and the sell-down plan, apart from the contract terms they used to sit under. */}
-        {/* Book → Blotter (SMALL_DESK_PLAN step 1): the day's captured deals, the ETRM entry
-            sheet, the end-of-day check against the ETRM and the daily pack. */}
-        {task === "deals" && <DealBlotterPanel t={t} canWrite={canWriteDeals} />}
-        {task === "deals" && <EndOfDayPanel t={t} canWrite={canWriteDeals} canReadLimits={canReadLimits} />}
+        {/* Book → Trades (D44): every trade as it is done with its ETRM state, the
+            phone trade recorded once and its ticket, trader, book and decision. Book → Close the
+            business day: the ETRM's bookings, the open differences, the close and the daily pack;
+            it links to Trades instead of repeating the trades (rule 9: one home). */}
+        {task === "trades" && <TradesPanel t={t} canWrite={canWriteDeals} onOpenClose={() => openTask("deals")} />}
+        {task === "deals" && <EndOfDayPanel t={t} canWrite={canWriteDeals} canReadLimits={canReadLimits} onOpenTrades={() => openTask("trades")} />}
         {task === "delivery" && <DeliveryPerformancePanel t={t} />}
         {task === "delivery" && <DailyBalancePanel t={t} />}
         {task === "delivery" && <SellDownPanel t={t} />}
         {/* P-17: changes to limits and reference data waiting for a second person. */}
         {task === "exposure" && currentUser && <PendingChangesPanel t={t} />}
-        {task === "exposure" && <RiskLimitsPanel t={t} canMaintainRisk={canMaintainRisk} />}
+        {task === "exposure" && <RiskLimitsPanel t={t} />}
         {task === "exposure" && <DealHedgeApprovalsPanel t={t} canMaintainRisk={canMaintainRisk} />}
         {task === "exposure" && <TradingBooksPanel t={t} />}
         {task === "exposure" && (

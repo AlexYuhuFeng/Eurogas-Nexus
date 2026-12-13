@@ -15,6 +15,8 @@
  *   lines; the trader copies, downloads or e-mails it through the agent's own channel, then
  *   records, after a review of the lines, what was sent and what the agent confirmed.
  * - **Capacity**: the capacity the firm holds against the flows through each facility.
+ * - **Whole-book plan** (`WholeBookPanel`, its own read): the steps to take now, each as the
+ *   difference from what the book holds, above the flows they change.
  *
  * Nothing here nominates, books capacity or sends anything (AGENTS.md rule 8). Reads:
  * `/api/desk/operations/timeline` (flows, balances, cut-offs, statuses, paired capacity) and,
@@ -82,6 +84,7 @@ import i18n from "i18next";
 import { formatMeasure } from "@/app/time/valueFormat";
 import { clockText, countdown, zonedClock, UK_TIME_ZONE, type CountdownWords } from "@/components/ui/countdownModel";
 import { Button, CopyExcelButton, Icon, Drawer, NoSource, Segmented, Skeleton, StepSequence, useCountdownWords, showToast } from "@/components/ui";
+import { WholeBookPanel } from "@/components/operations/WholeBookPanel";
 import { SimulatedScope, simulatedScopeOf, useSimulatedPills } from "@/components/ui/SimulatedScope";
 import { MARKET_TIME_ZONE } from "@/app/time/timeFormat";
 import { useApiStore } from "@/stores/api";
@@ -428,6 +431,8 @@ export function OperationsScreen({ t, nowMs, permissions, compact = false, onOpe
   );
 
   const readOnly = !canRecord ? <p className="nx-read-only ops-read-only" data-ops-read-only="">{t("ops.read_only")}</p> : null;
+  // The plan has its own read and its own states: what to do now, above the flows it changes.
+  const planPanel = <WholeBookPanel t={t} language={i18n.language} nowMs={nowMs} />;
 
   return (
     <div className="ops-screen" data-ops-screen="" data-layout={layout} data-state={state} data-density={compact ? "compact" : undefined} data-drawer={drawer ? drawer.kind : undefined}>
@@ -437,17 +442,20 @@ export function OperationsScreen({ t, nowMs, permissions, compact = false, onOpe
       {layout === "phone" ? (
         <>
           {stillToSell}
+          {planPanel}
           {deadlinesPanel}
         </>
       ) : layout === "tablet" ? (
         <>
           {stillToSell}
           {deadlinesPanel}
+          {planPanel}
           {sheetPanel}
         </>
       ) : (
         <>
           <div className="ops-main">
+            {planPanel}
             {flowsPanel}
             {capacityPanel}
           </div>

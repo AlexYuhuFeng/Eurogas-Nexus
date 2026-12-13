@@ -24,6 +24,7 @@ from eurogas_nexus.application.dataops_runtime import (
     execute_claimed_runs,
     scan_scheduler,
 )
+from eurogas_nexus.application.news_ingest import poll_news_if_due
 from eurogas_nexus.application.publication_watch import watch_publications_if_due
 from eurogas_nexus.application.retention import run_retention_if_due
 from eurogas_nexus.application.scheduled_source_keys import (
@@ -120,6 +121,14 @@ _SCRIPT_COMMANDS = {
     # ENTSOG transmission UMMs: the whole dataset is read (about 100 versions); seven days
     # of publications plus every event still running.
     "src-entsog-umm": ("ingest_remit_entsog.py", "--commit", "--json", "--days", "7"),
+    # Gassco UMMs (Norwegian fields, plants and export pipelines) from its web feed, which
+    # lists recent publications only: one small request a run.
+    "src-gassco-umm": (
+        "ingest_remit_web_feed.py", "--platform", "GASSCO_UMM", "--commit", "--json",
+    ),
+    # Gassco's aggregated exit nominations for the current gas day: one small request a run,
+    # a row only when a figure changes.
+    "src-gassco-nominations": ("ingest_gassco_nominations.py", "--commit", "--json"),
     "src-boe": ("ingest_interest_rates.py", "--json", "--benchmark", "SONIA", "--days", "10"),
     "src-ecb-estr": ("ingest_interest_rates.py", "--json", "--benchmark", "ESTR", "--days", "10"),
     "src-eia": ("ingest_eia.py", "--json", "--days", "14"),
@@ -144,7 +153,6 @@ _SCRIPT_COMMANDS = {
 # Supplemental / optional public feed runners invoked when explicitly scheduled or triggered
 # outside the baseline customer-image scheduled source registry.
 _SUPPLEMENTAL_SCRIPT_COMMANDS = {
-    "src-gassco": ("ingest_gassco.py", "--commit", "--json"),
     "src-ecmwf": ("ingest_ecmwf_forecasts.py", "--commit", "--json"),
     "src-gie-facilities": ("ingest_gie_facilities.py", "--commit", "--json"),
     "src-lng-tariffs": ("refresh_lng_terminal_tariffs.py", "--commit", "--json"),
@@ -880,6 +888,10 @@ def _iteration(
         execution["opportunity_evaluation"] = evaluate_opportunities_if_due(
             session_factory, execution.get("outcomes", []), now_utc=now_utc
         )
+        # NEWS-1: the registered news feeds, each on its own interval and within its terms
+        # (application/news_ingest). Before the outbox, so an item that touches the book is
+        # routed in this scan. Never raises; EUROGAS_NEXUS_NEWS_POLL=off stops it.
+        execution["news"] = poll_news_if_due(session_factory, now_utc=now_utc)
         # M4: the market event outbox (lineage, staleness, targeted re-evaluation).
         execution["market_events"] = deliver_market_events(
             session_factory, execution.get("outcomes", []), now_utc=now_utc

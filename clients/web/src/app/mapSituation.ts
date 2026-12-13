@@ -9,7 +9,8 @@ import type {
 } from "@/api/client";
 import { cargoHeading } from "./mapCargo.ts";
 import { seaRoute } from "./seaLanes.ts";
-import { situationColours } from "./mapPalette.ts";
+import { situationColours, type MapTheme } from "./mapPalette.ts";
+import { PNL_COLOR_CONVENTIONS, type PnlColorConvention } from "./model/pnlColor.ts";
 
 /**
  * The live map's situation layers as GeoJSON, built from `/api/portfolio/map-situation`.
@@ -57,10 +58,24 @@ export interface Collection<F> {
 
 const collection = <F>(features: F[]): Collection<F> => ({ type: "FeatureCollection", features });
 
-/** The overlay's colours by token role (app/mapPalette.ts; tests/mapPalette.test.ts holds them to
- * tokens.css). An opportunity's path on the book view (CP-21) is the positive role, apart from
+/** The overlay's colours by token role and P&L convention (app/mapPalette.ts; tests/mapPalette.test.ts
+ * holds them to tokens.css). An opportunity's path on the book view (CP-21) is green, apart from
  * our own blue. */
-export const SITUATION_COLOURS = { light: situationColours("light"), dark: situationColours("dark") } as const;
+const SITUATION_TABLE = Object.fromEntries(
+  PNL_COLOR_CONVENTIONS.map((convention) => [
+    convention,
+    { light: situationColours("light", convention), dark: situationColours("dark", convention) },
+  ]),
+) as Record<PnlColorConvention, Record<MapTheme, ReturnType<typeof situationColours>>>;
+
+/** The overlay's colours under a P&L convention: outages and opportunities follow it. */
+export function situationPalette(theme: MapTheme, convention: PnlColorConvention): ReturnType<typeof situationColours> {
+  return SITUATION_TABLE[convention][theme];
+}
+
+/** The overlay's colours under the default convention: use only for the roles no convention
+ * moves (own, market, flow, facility, halo); outages and opportunities go through situationPalette. */
+export const SITUATION_COLOURS = SITUATION_TABLE.green_up;
 
 function point(project: Project, lon: number, lat: number, properties: Props): PointFeature {
   return { type: "Feature", properties, geometry: { type: "Point", coordinates: project(lon, lat) } };

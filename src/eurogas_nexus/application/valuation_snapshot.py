@@ -974,7 +974,8 @@ def hedge_cover_rows(caller: Caller, today: date) -> list[dict]:
 
     def volume(leg) -> VolumeLeg:
         return VolumeLeg(leg.reference, leg.first_gas_day, leg.last_gas_day, leg.mwh_per_day,
-                         floating=getattr(leg, "index_hub", None) is not None)
+                         floating=getattr(leg, "index_hub", None) is not None,
+                         delivery=getattr(leg, "delivery", None))
 
     rows: list[dict] = []
     for approval in approvals:

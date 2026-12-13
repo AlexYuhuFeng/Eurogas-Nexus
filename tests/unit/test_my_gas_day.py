@@ -254,7 +254,8 @@ def test_an_older_volume_gets_the_gas_day_on_its_next_roll_forward(desk):
         session.commit()
         counts = _seed_module().ensure_demo_fixtures(session, NOW + timedelta(days=1))
         session.commit()
-        assert counts["fixture_gas_day_lines"] == 10
+        # Six schedule lines (DEMO_GAS_DAY_SCHEDULE) for today and for tomorrow.
+        assert counts["fixture_gas_day_lines"] == 12
         assert counts["fixture_gas_day_splits"] == 1
         again = _seed_module().seed_demo_gas_day(session, NOW + timedelta(days=1))
         assert sum(again.values()) == 0

@@ -53,6 +53,8 @@ BUILTIN_MODULES: tuple[str, ...] = (
     "nyfed",
     "remit_umm",
     "entsog_umm",
+    "gassco_umm",
+    "gassco_nominations",
     "ecmwf_open_data",
     "deepseek",
     "wmr",

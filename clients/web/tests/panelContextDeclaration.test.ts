@@ -67,8 +67,6 @@ test("the fields each task's header prints: the audit of what each page shows it
     "opportunities/all": none,
     // Gas days: its own rolling days and a row per hub; no product.
     "operations/gasday": none,
-    // Today: the headline's gas day; "my hubs", no product.
-    "operations/today": none,
     "operations/delivery": none,
     "operations/nominations": none,
     "operations/storage": none,
@@ -76,6 +74,8 @@ test("the fields each task's header prints: the audit of what each page shows it
     "operations/cargoes": ["gasDay"],
     "book/position": none,
     "book/limits": none,
+    // Trades lists the live trades with their ETRM state and reads no trading context.
+    "book/trades": none,
     // Deals and Contracts read the context and show none of it: the header carries all three.
     "book/close": all,
     "book/review": none,

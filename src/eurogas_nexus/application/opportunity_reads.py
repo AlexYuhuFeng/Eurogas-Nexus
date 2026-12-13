@@ -69,7 +69,7 @@ class BookReads:
                 if days <= 0:
                     continue
                 key = (leg.book_id or "", leg.hub, f"{first:%Y-%m}")
-                totals[key][leg.kind] += leg.mwh_per_day * days
+                totals[key][leg.kind] += leg.mwh_between(start, stop)
         return [
             {
                 "book_id": book or None,

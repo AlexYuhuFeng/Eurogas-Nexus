@@ -47,6 +47,7 @@ from eurogas_nexus.security.identity import (
     Role,
     legacy_public_token_principal,
 )
+from eurogas_nexus.security.workspace import workspace_for
 
 PUBLIC_TOKEN = "test-public-api-token"
 
@@ -317,7 +318,9 @@ def test_declared_job_functions_win_but_never_exceed_the_role() -> None:
     # ...one it cannot support is reported, not granted.
     assert profile.unsatisfied_job_functions == (FunctionalAssignment.PLATFORM_ADMINISTRATOR,)
     assert FunctionalAssignment.PLATFORM_ADMINISTRATOR not in profile.functional_assignments
-    assert profile.home == ("contracts", "exposure")
+    # The start page comes from the workspace (security/workspace.py, the one landing table).
+    assert workspace_for(analyst, {}).start_place == "book.limits"
+    assert profile.home is None
     assert profile.office == "SG" and profile.office_time_zone == "Asia/Singapore"
     assert profile_stays_within_role_permissions(analyst, profile)
     assert parse_job_functions(["trader", "TRADER"]) == (FunctionalAssignment.TRADER,)
@@ -340,6 +343,9 @@ def test_a_declared_function_the_role_cannot_support_is_unsatisfied() -> None:
     assert profile.functional_assignments == ()
     assert profile.unsatisfied_job_functions == (FunctionalAssignment.RISK_MANAGER,)
     assert profile.home is None
+    # Nothing declared that the role supports: the Board, the global fallback.
+    effective = workspace_for(analyst, {})
+    assert (effective.start_place, effective.source) == ("opportunities.board", "global")
 
 
 def test_originator_and_operations_are_composition_only() -> None:
@@ -360,7 +366,7 @@ def test_originator_and_operations_are_composition_only() -> None:
 
     # The originator prices deals (scenario design), so the role must already hold it.
     analyst = replace(_principal("ANALYST", scopes=("EEX",)), job_functions=("ORIGINATOR",))
-    assert build_experience_profile(analyst).home == ("scenario", "scenario")
+    assert workspace_for(analyst, {}).start_place == "opportunities.all"
     viewer = replace(_principal("VIEWER", scopes=("EEX",)), job_functions=("ORIGINATOR",))
     assert build_experience_profile(viewer).unsatisfied_job_functions == (
         FunctionalAssignment.ORIGINATOR,
@@ -369,7 +375,7 @@ def test_originator_and_operations_are_composition_only() -> None:
     ops = replace(_principal("VIEWER", scopes=("EEX",)), job_functions=("OPERATIONS",))
     profile = build_experience_profile(ops)
     assert profile.functional_assignments == (FunctionalAssignment.OPERATIONS,)
-    assert profile.home == ("contracts", "delivery")
+    assert workspace_for(ops, {}).start_place == "operations.gasday"
     # A platform administrator without a commercial role cannot hold either.
     admin = replace(_principal("ADMIN"), job_functions=("ORIGINATOR", "OPERATIONS"))
     assert build_experience_profile(admin).functional_assignments == ()

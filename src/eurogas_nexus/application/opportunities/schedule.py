@@ -64,7 +64,7 @@ CATEGORY_INPUT_CLASS = {
     "tariff": "tariffs",
 }
 #: Infrastructure sources: outage messages, else capacity and flows.
-OUTAGE_SOURCES = frozenset({"src-remit-umm", "src-entsog-umm"})
+OUTAGE_SOURCES = frozenset({"src-remit-umm", "src-entsog-umm", "src-gassco-umm"})
 
 #: Who a scheduled evaluation is recorded as.
 SCHEDULE_PRINCIPAL = "dataops-worker"

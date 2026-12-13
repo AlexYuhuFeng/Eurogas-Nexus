@@ -145,7 +145,8 @@ export function plainText(value: string | number | null | undefined, decimals: n
 
 /* ------------------------------------------------------------------ due elsewhere */
 
-export type DueWhere = "operations" | "book" | "map" | "opportunities";
+/** Where a line is worked on; "news" opens the item's detail in Board's own drawer. */
+export type DueWhere = "operations" | "book" | "map" | "opportunities" | "news";
 
 export interface DueLine {
   key: string;
@@ -162,6 +163,8 @@ export interface DueLine {
   simulated: boolean;
   item?: TodayNeedsMeItemDTO;
   event?: BoardEvent;
+  /** A news item's id: its line opens the item's detail (source, exposures, note for my book). */
+  newsItemId?: string;
 }
 
 const NEED_WHERE: Readonly<Record<TodayNeedsMeItemDTO["kind"], DueWhere | null>> = {
@@ -176,8 +179,9 @@ const NEED_WHERE: Readonly<Record<TodayNeedsMeItemDTO["kind"], DueWhere | null>>
 
 /**
  * What another area is waiting for, and what just happened: the server's "needs me" items (not
- * the opportunities, which are the list) and the outages of the last day that touch the book.
- * Soonest due first, then the latest that happened.
+ * the opportunities, which are the list), and the unplanned outages and news items of the last
+ * day that touch the book (news that does not touch it stays off Board). Soonest due first, then
+ * the latest that happened.
  */
 /** How long a passed item stays in its "passed" group before it drops (review round 3, B3). */
 export const PASSED_KEEP_MS = 2 * 3_600_000;
@@ -203,9 +207,13 @@ export function dueElsewhere(needs: readonly TodayNeedsMeItemDTO[], events: read
     });
   }
   for (const event of events) {
-    if (event.kind !== "unplanned" || !event.touchesBook) continue;
+    if ((event.kind !== "unplanned" && event.kind !== "news") || !event.touchesBook) continue;
     const at = parseMs(event.at);
     if (at === null || nowMs - at > 86_400_000 || at > nowMs) continue;
+    if (event.kind === "news") {
+      lines.push({ key: event.key, atMs: at, text: event.what, where: "news", happened: true, timeZone: deskTimeZone(event.hubs), simulated: false, event, newsItemId: event.key.replace(/^news:/, "") });
+      continue;
+    }
     if (seenOutages.has(event.key.replace(/^outage:/, ""))) continue;
     lines.push({ key: event.key, atMs: at, text: event.what, where: "map", happened: true, timeZone: deskTimeZone(event.hubs), simulated: event.simulated, event });
   }

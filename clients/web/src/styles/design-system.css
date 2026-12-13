@@ -36,9 +36,8 @@
 /* The slim header row of a panel window (?window=panel). */
 @import url("../components/PanelWindowHeader.css");
 @import url("../components/ui/nx.css");
-/* Today (UX-05): the first screen, tokens only. */
-@import url("../components/today.css");
-@import url("../components/today/gasDay.css");
+/* The desk's freshness line and its list of figures not current (FRESH-02). */
+@import url("../components/figureFreshness.css");
 /* Desk → Network: the page frame, the map panel and the information panel beside it. */
 @import url("../components/network-desk.css");
 /* Deals → Opportunities (CP-14): lanes, folded groups, the detail beside the list. */
@@ -46,6 +45,7 @@
 @import url("../components/opportunities/opportunities-screen.css");
 /* Operations (stage 2): one rolling timeline of every physical flow. */
 @import url("../components/operations/operations.css");
+@import url("../components/operations/whole-book.css");
 /* Desk → Cargoes (LNG-2): who a cargo change is for, and what its ETA rests on. */
 @import url("../components/cargo-roles.css");
 /* Desk → Cargoes (LNG-3): a disrupted cargo's options, the frontier and the recorded choice. */
@@ -58,7 +58,7 @@
 @import url("../components/regas-auction.css");
 /* Book → Exposure (P-17): changes awaiting a second person, and who set and approved a figure. */
 @import url("../components/pending-changes.css");
-@import url("../components/news-panel.css");
+@import url("../components/news-item.css");
 /* The map scene (MAP-1): site points, flow lines and the map's key. */
 @import url("../components/mapScene/map-scene.css");
 @import url("../components/map-calm.css");
@@ -2480,8 +2480,8 @@
     background: var(--ds-text-3);
   }
 
-  .situation-dot.outage-active { background: var(--ds-negative); }
-  .situation-dot.outage-scheduled { background: var(--ds-status-watch); }
+  .situation-dot.outage-active { background: var(--ds-map-outage-active); }
+  .situation-dot.outage-scheduled { background: var(--ds-map-outage-scheduled); }
   .situation-dot.own { background: var(--ds-accent); }
   .situation-dot.own.ring {
     background: transparent;
@@ -2547,8 +2547,8 @@
     color: var(--ds-text-1);
   }
 
-  .map-layer-chip.layer-outages::before { background: var(--ds-negative); }
-  .map-layer-chip.layer-flows::before { background: var(--ds-positive); }
+  .map-layer-chip.layer-outages::before { background: var(--ds-map-outage-active); }
+  .map-layer-chip.layer-flows::before { background: var(--ds-series-2); }
   .map-layer-chip.layer-positions::before { background: var(--ds-accent); }
   /* Market LNG vessels: the neutral market colour, as their markers on the map. */
   .map-layer-chip.layer-vessels::before,

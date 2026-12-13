@@ -292,12 +292,38 @@ def _hh_label(row, pricing_month: str | None = None) -> tuple[InputClass, str]:
     return klass, f"{text}, spot proxy for {pricing_month}" if pricing_month else text
 
 
+#: Decimal places of a snapshot price (``valuation_snapshot._dec``): a forward put back into
+#: USD/MMBtu is stated to the same precision as the per-MWh figure it came from.
+_SNAPSHOT_PLACES = Decimal("1e-10")
+
+
+def _hh_forward(forward) -> Valued:
+    """A held Henry Hub forward in its native quote, USD/MMBtu, as the chain reads it.
+
+    The snapshot states every price per MWh in its currency (``reader.price``, P-08), and the
+    chain prices an FOB cargo as ``slope x HH + fee`` in USD/MMBtu, so the per-MWh figure is put
+    back into USD/MMBtu through the unit authority (``domain.market.units``), exactly. A forward
+    held in another currency is not converted (no FX is invented for an index the formula reads
+    in USD): it is missing, with the reason.
+    """
+
+    from eurogas_nexus.domain.market.units import price_per_mwh_factor, price_unit_key
+
+    currency, per_mwh_factor = price_per_mwh_factor("USD/MMBtu")
+    if price_unit_key(forward.unit) != f"{currency}/MWh":
+        return missing(
+            f"Henry Hub forward held in {forward.unit}, not {currency}: no FX is applied"
+        )
+    value = (Decimal(str(forward.value)) / per_mwh_factor).quantize(_SNAPSHOT_PLACES)
+    return Valued(value, forward.input_class, forward.label or forward.source_ref)
+
+
 def _hh(session, reader, pricing_month: str, entered: float | None) -> Valued:
     if entered is not None:
         return Valued(Decimal(str(entered)), InputClass.ASSUMPTION, "entered: Henry Hub")
     forward = reader.price("HH", _month(pricing_month))
     if forward.held:
-        return _valued(forward)
+        return _hh_forward(forward)
     rows = _hh_spot_rows(
         session,
         demo_desk=reader.demo_desk,

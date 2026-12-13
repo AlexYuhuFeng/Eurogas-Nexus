@@ -24,7 +24,7 @@ from typing import Any
 SIDES = ("buy", "sell")
 INSTRUMENTS = ("future", "forward", "spot", "swap", "option")
 STATUSES = ("live", "cancelled")
-ORIGINS = ("file", "manual")
+ORIGINS = ("file", "manual", "phone", "etrm")
 
 #: The canonical fields, in the order a person reads a deal; the format files map to these.
 FIELDS: tuple[str, ...] = (

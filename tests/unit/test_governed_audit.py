@@ -81,7 +81,7 @@ def test_the_change_and_its_audit_row_commit_together(tmp_path) -> None:
             session,
             event_type="risk.limits",
             principal="risk",
-            action="risk.credit_line.update",
+            action="risk.credit_line.import",
             resource="credit_line:C1",
         )
         session.commit()
@@ -98,11 +98,11 @@ def test_a_missing_audit_row_refuses_the_change(tmp_path, monkeypatch) -> None:
                 session,
                 event_type="risk.limits",
                 principal="risk",
-                action="risk.credit_line.update",
+                action="risk.credit_line.import",
                 resource="credit_line:C1",
             )
         session.rollback()
-    assert raised.value.action == "risk.credit_line.update"
+    assert raised.value.action == "risk.credit_line.import"
     assert raised.value.code == "audit_unavailable"
     assert raised.value.cause_type == "RuntimeError"
     with Session(engine) as session:
@@ -121,7 +121,7 @@ def test_a_fault_in_the_change_itself_is_not_reported_as_an_audit_failure(tmp_pa
                 session,
                 event_type="risk.limits",
                 principal="risk",
-                action="risk.credit_line.update",
+                action="risk.credit_line.import",
                 resource="credit_line:C1",
             )
 

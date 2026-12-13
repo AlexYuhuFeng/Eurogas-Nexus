@@ -177,7 +177,7 @@ test("the busy ring turns only when motion is allowed, from the duration tokens"
 test("primitives are adopted at real call sites", () => {
   const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
   const uses: Array<[string, RegExp]> = [
-    ["components/TodayScreen.tsx", /<Button variant="quiet"/],
+    ["components/ReportsWorkspace.tsx", /<Button variant="quiet"/],
     ["components/DealHedgeApprovalsPanel.tsx", /<Button variant="secondary"/],
     ["components/DeskBriefDialog.tsx", /<Dialog\s/],
     ["components/DeskBriefDialog.tsx", /<Segmented\s/],
@@ -194,15 +194,13 @@ test("primitives are adopted at real call sites", () => {
     ["components/PositionLadderPanel.tsx", /<DataGrid\s/],
     ["components/RiskLimitsPanel.tsx", /<DataGrid\s/],
     ["components/NweBalancePanel.tsx", /<DataGrid\s/],
-    ["components/TodayScreen.tsx", /<DataGrid\s/],
     ["components/ReportProblemDialog.tsx", /<Dialog\s/],
     ["components/AlertCenter.tsx", /<IconButton label=/],
     ["components/MarketTerminal.tsx", /<StatusBadge tone="simulated"/],
     ["components/PositionLadderPanel.tsx", /<KeyFigure label=\{t\("position\.physical"\)\}/],
-    ["components/TodayScreen.tsx", /<KeyFigure\s/],
     ["components/ui/MetricStrip.tsx", /<KeyFigure /],
-    ["components/TodayScreen.tsx", /<StatusBadge tone=\{tone\}>/],
-    ["components/TodayScreen.tsx", /<EmptyState compact id=\{id\}/],
+    ["components/opportunities/OpportunityDetail.tsx", /<StatusBadge tone=\{tone\}>/],
+    ["components/WatchedPublicationsPanel.tsx", /<EmptyState compact/],
     ["components/PositionLadderPanel.tsx", /<EmptyState reason=\{t\("position\.empty"\)\}/],
     ["components/PositionLadderPanel.tsx", /<Skeleton label=\{t\("position\.loading"\)\}/],
   ];

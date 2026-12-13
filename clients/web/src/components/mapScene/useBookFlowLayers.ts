@@ -1,8 +1,9 @@
 import { useEffect, useRef, type RefObject } from "react";
+import type { PnlColorConvention } from "@/app/model/pnlColor";
 import { Marker, type Map as MapLibreMap } from "maplibre-gl";
 import { periodFraction, splitAtFraction } from "@/app/mapBookRelevance";
 import type { BookFlowLine } from "@/app/mapLineGeometry";
-import { SITUATION_COLOURS } from "@/app/mapSituation";
+import { SITUATION_COLOURS, situationPalette } from "@/app/mapSituation";
 import { upsertSource } from "./mapGeoJsonSource";
 
 export interface BookReachableLine {
@@ -35,6 +36,8 @@ interface BookFlowLayersOptions {
   view: "network" | "book";
   activeLayers: string[];
   effectiveTheme: "light" | "dark";
+  /** The P&L colour convention: outages and opportunities follow it. */
+  pnlConvention: PnlColorConvention;
   bookReachable: BookReachableLine[];
   bookOpportunities: BookOpportunityLine[];
   bookFlows: BookFlowLine[];
@@ -56,6 +59,7 @@ export function useBookFlowLayers({
   view,
   activeLayers,
   effectiveTheme,
+  pnlConvention,
   bookReachable,
   bookOpportunities,
   bookFlows,
@@ -102,7 +106,7 @@ export function useBookFlowLayers({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    const colour = SITUATION_COLOURS[effectiveTheme].opportunity;
+    const colour = situationPalette(effectiveTheme, pnlConvention).opportunity;
     const data = {
       type: "FeatureCollection" as const,
       features: bookOpportunities.map((line) => ({
@@ -151,7 +155,7 @@ export function useBookFlowLayers({
     map.setLayoutProperty("book-opportunity-lines", "visibility", visible);
     map.setLayoutProperty("book-opportunity-hit", "visibility", visible);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bookOpportunities, effectiveTheme, mapReady, view]);
+  }, [bookOpportunities, effectiveTheme, mapReady, pnlConvention, view]);
 
   // Allocated contract flow lines (delivered solid, remaining dashed) and directional arrowheads.
   const bookFlowMarkersRef = useRef<Marker[]>([]);

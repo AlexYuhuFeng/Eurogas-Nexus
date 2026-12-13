@@ -139,13 +139,23 @@ SPECS: tuple[DatasetSpec, ...] = (
                 "gas_day", ("provider_item_id", "series_key", "applicable_at_raw"),
                 ("value_text",), 1440, "src-national-gas-demand",
                 received="ingested_at_utc", check_coverage=False),
+    DatasetSpec("Exit nominations (Gassco)", "GASSCO", "gassco_exit_nominations",
+                # A row each time a point's figure for a gas day changes.
+                "gas_day", ("exit_point", "published_at_utc"), ("nomination",), 1440,
+                "src-gassco-nominations", received="ingested_at_utc", check_coverage=False),
     DatasetSpec("Outages (REMIT UMM)", "REMIT", "remit_umm_messages", "published_at_utc",
                 ("message_id", "version"), ("unavailable_capacity",), 0, "src-remit-umm",
-                where="source_system <> 'ENTSOG_UMM'", received="ingested_at_utc"),
-    # Transmission UMMs from ENTSOG share the table; each collector has its own freshness.
+                where="source_system NOT IN ('ENTSOG_UMM', 'GASSCO_UMM')",
+                received="ingested_at_utc"),
+    # Transmission UMMs from ENTSOG and Norwegian UMMs from Gassco share the table; each
+    # collector has its own freshness.
     DatasetSpec("Outages (ENTSOG UMM)", "ENTSOG_UMM", "remit_umm_messages",
                 "published_at_utc", ("message_id", "version"), ("unavailable_capacity",), 0,
                 "src-entsog-umm", where="source_system = 'ENTSOG_UMM'",
+                received="ingested_at_utc"),
+    DatasetSpec("Outages (Gassco UMM)", "GASSCO_UMM", "remit_umm_messages",
+                "published_at_utc", ("message_id", "version"), ("unavailable_capacity",), 0,
+                "src-gassco-umm", where="source_system = 'GASSCO_UMM'",
                 received="ingested_at_utc"),
 )
 

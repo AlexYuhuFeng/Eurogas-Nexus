@@ -262,15 +262,12 @@ test("the market surface renders the coherent context and its vocabulary is bili
   const strip = readWebSource("components/MarketContextStrip.tsx");
 
   assert.match(cockpit, /import \{ MarketContextStrip \} from "@\/components\/MarketContextStrip"/);
-  // No filter strip on Today (design basis 2, E.1). On Today the strip is the page's one quiet
-  // header line (the gas-day headline and the page actions); the other tasks keep the controls,
-  // and on Prices the board's tenor selector is the product choice and its hub picker the hub
-  // choice, so no second ones here.
+  // The tasks with a strip keep the controls; on Prices the board's tenor selector is the
+  // product choice and its hub picker the hub choice, so no second ones here.
   // The projection is the cockpit's own selector; the root controller does not carry it.
   assert.match(cockpit, /useApiStore\(\(state\) => state\.marketContext\)/);
-  assert.match(cockpit, /<MarketContextStrip\s+projection=\{marketContext\}\s+t=\{t\}[\s\S]*?task === "overview"\s*\?\s*<TodayHeadline[\s\S]*?tradingContextControlsFor\(traderContext, t, \{ product: task !== "curves", hub: task !== "curves" \}\)/);
-  assert.match(cockpit, /variant=\{task === "overview" \? "line" : "strip"\}/);
-  assert.match(cockpit, /<TodayHeadActions/);
+  assert.match(cockpit, /<MarketContextStrip\s+projection=\{marketContext\}\s+t=\{t\}[\s\S]*?tradingContextControlsFor\(traderContext, t, \{ product: task !== "curves", hub: task !== "curves" \}\)/);
+  assert.match(cockpit, /variant="strip"/);
 
   // The strip renders the backend's reading; it does not fetch or recompute.
   assert.match(strip, /sliceReadings\(projection\)/);

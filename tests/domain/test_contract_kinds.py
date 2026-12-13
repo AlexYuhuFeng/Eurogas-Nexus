@@ -18,8 +18,8 @@ from eurogas_nexus.domain.route_cost.contract_revision import (
 TODAY = date(2026, 11, 19)
 
 
-def test_vocabulary_names_every_kind_and_all_nine_are_authorable() -> None:
-    assert len(kinds.CONTRACT_KINDS) == 9
+def test_vocabulary_names_every_kind_and_all_ten_are_authorable() -> None:
+    assert len(kinds.CONTRACT_KINDS) == 10
     assert kinds.AUTHORABLE_KINDS == set(kinds.CONTRACT_KINDS)
     assert kinds.validate_kind("lng_mspa") == "LNG_MSPA"
     with pytest.raises(kinds.ContractKindError) as refused:
@@ -66,6 +66,50 @@ def test_tender_golden_case_derives_the_base_columns() -> None:
 def test_tender_refusals_say_what_is_wrong(change: dict, message: str) -> None:
     with pytest.raises(kinds.ContractKindError) as refused:
         kinds.parse_terms("UPSTREAM_TENDER", {**tender_terms(TODAY), **change})
+    assert refused.value.code == "contract_kind_terms_invalid"
+    assert message in refused.value.detail
+
+
+def test_terms_for_ending_a_contract_early_are_optional_and_whole() -> None:
+    # None recorded: the contract cannot be valued as ended.
+    plain = kinds.parse_terms("UPSTREAM_TENDER", tender_terms(TODAY))
+    assert kinds.ending_of(plain) is None
+    assert not any(key.startswith("ending_") for key in tender_terms(TODAY))
+    # A tender's fees are in its price unit's currency (p/th is pounds).
+    tender = kinds.parse_terms(
+        "UPSTREAM_TENDER",
+        {**tender_terms(TODAY), "ending_notice_days": 30, "ending_fee_per_mwh": 0.25},
+    )
+    assert kinds.ending_of(tender) == kinds.Ending(
+        notice_days=30, fee=0.0, fee_per_mwh=0.25, currency="GBP"
+    )
+    assert kinds.canonical_terms(tender)["ending_notice_days"] == 30
+    # A supply agreement's are in the contract's own currency; without one they are not read.
+    supply = kinds.parse_terms(
+        "SUPPLY_GSA", {"schema": "supply-gsa/v1", "ending_notice_days": 0, "ending_fee": 0}
+    )
+    assert kinds.ending_of(supply, currency="eur") == kinds.Ending(
+        notice_days=0, fee=0.0, fee_per_mwh=0.0, currency="EUR"
+    )
+    assert kinds.ending_of(supply) is None
+    assert kinds.ending_of(None, currency="EUR") is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "change", "message"),
+    [
+        ("UPSTREAM_TENDER", {"ending_fee": 1000}, "needs its notice in days"),
+        ("UPSTREAM_TENDER", {"ending_notice_days": 30}, "states its fee (0 for none)"),
+        ("UPSTREAM_TENDER", {"ending_notice_days": -1, "ending_fee": 0}, "ending_notice_days"),
+        ("SUPPLY_GSA", {"ending_fee_per_mwh": 0.5}, "needs its notice in days"),
+        ("SUPPLY_GSA", {"ending_notice_days": 30}, "states its fee (0 for none)"),
+        ("SUPPLY_GSA", {"ending_notice_days": 3, "ending_fee": -1}, "ending_fee"),
+    ],
+)
+def test_half_stated_ending_terms_are_refused(kind: str, change: dict, message: str) -> None:
+    base = tender_terms(TODAY) if kind == "UPSTREAM_TENDER" else {"schema": "supply-gsa/v1"}
+    with pytest.raises(kinds.ContractKindError) as refused:
+        kinds.parse_terms(kind, {**base, **change})
     assert refused.value.code == "contract_kind_terms_invalid"
     assert message in refused.value.detail
 

@@ -91,7 +91,12 @@ def test_volumes_are_exact_by_hours_for_mw_and_by_days_for_daily_quantities():
     daily = Deal(hub="NBP", volume_unit="th/d", delivery_start=date(2027, 1, 1),
                  delivery_end=date(2027, 3, 31), total_mwh=Decimal("5275.279263"))
     january = delivered_mwh(daily, date(2027, 1, 1), date(2027, 1, 31))
-    assert january == Decimal("5275.279263") * 31 / 90
+    # 31/90 of the total, to the 1 Wh the shared split rounds to (``delivery_split``); the
+    # months add up to the total exactly.
+    assert january == (Decimal("5275.279263") * 31 / 90).quantize(Decimal("0.000001"))
+    assert january == Decimal("1817.040635")
+    rest = delivered_mwh(daily, date(2027, 2, 1), date(2027, 3, 31))
+    assert january + rest == Decimal("5275.279263")
     assert in_desk_unit("NBP", january, date(2027, 1, 1), date(2027, 1, 31)) == Decimal(2000)
     assert delivered_mwh(daily, date(2027, 4, 1), date(2027, 4, 30)) == 0
 

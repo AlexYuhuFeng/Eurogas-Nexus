@@ -246,6 +246,7 @@ def _credit_inputs(caller: Caller, today: date) -> CreditInputs:
                     mwh_per_day=leg.mwh_per_day,
                     price=leg.price,
                     open_ended=leg.open_ended,
+                    delivery=leg.delivery,
                 )
             )
         line = CreditLine(
@@ -380,6 +381,7 @@ def mandate_legs(inputs, today: date) -> list:
             if leg.open_ended
             else leg.last_gas_day,
             mwh_per_day=leg.mwh_per_day,
+            delivery=leg.delivery,
             index_hub=leg.index_hub,
             instrument="physical"
             if leg.kind == "physical"

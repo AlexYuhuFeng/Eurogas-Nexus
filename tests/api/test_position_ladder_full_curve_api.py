@@ -187,14 +187,23 @@ def test_the_curve_read_is_bounded_to_the_months_held(tmp_path, monkeypatch, mon
 
     client = _client(tmp_path, monkeypatch, tenor_history=True)
     seen: list[tuple] = []
-    original = daily_closes._daily_rows
+    # The curve read is the shared close read in its narrow row shape (``curve_close_rows``);
+    # ``_daily_rows`` is the dict shape every other read takes.
+    original, original_dicts = daily_closes._curve_close_rows, daily_closes._daily_rows
+    start = daily_closes.CURVE_CLOSE_FIELDS.index("period_start_utc")
 
-    def spy(who, date_from=None, date_to=None, tenors=None, delivery_months=None):
-        rows = original(who, date_from, date_to, tenors, delivery_months=delivery_months)
+    def spy(who, date_from, date_to, delivery_months):
+        rows = original(who, date_from, date_to, delivery_months)
+        seen.append((delivery_months, {row[start].month for row in rows}, len(rows)))
+        return rows
+
+    def dict_spy(who, date_from=None, date_to=None, tenors=None, delivery_months=None):
+        rows = original_dicts(who, date_from, date_to, tenors, delivery_months=delivery_months)
         seen.append((delivery_months, {row["period_start_utc"].month for row in rows}, len(rows)))
         return rows
 
-    monkeypatch.setattr(daily_closes, "_daily_rows", spy)
+    monkeypatch.setattr(daily_closes, "_curve_close_rows", spy)
+    monkeypatch.setattr(daily_closes, "_daily_rows", dict_spy)
     response = client.get(f"/api/portfolio/position-ladder?months={months}")
     assert response.status_code == 200, response.text
     curve_reads = [item for item in seen if item[0]]

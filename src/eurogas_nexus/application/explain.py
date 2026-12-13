@@ -389,11 +389,7 @@ def _desk_line(caller: Caller, zone: str | None, now: datetime) -> str | None:
         inputs = ladder_inputs(caller, today, today, today)
     except Exception:  # noqa: BLE001 - the explanation stands without the position line
         return None
-    net = sum(
-        leg.mwh_per_day
-        for leg in inputs.legs
-        if leg.hub == hub and leg.first_gas_day <= today <= leg.last_gas_day
-    )
+    net = sum(leg.mwh_on(today) for leg in inputs.legs if leg.hub == hub)
     if not net:
         return (f"交易台今日在{hub}没有未平仓头寸。" if language_is_zh()
                 else f"The desk has no open position at {hub} today.")

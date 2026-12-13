@@ -29,6 +29,8 @@ import { OrganisationDefaultsPanel, PersonalPreferencesPanel } from "@/component
 import { PanelHelp } from "@/components/ui/PanelHelp";
 import { PersonalApiKeysPanel } from "@/components/PersonalApiKeysPanel";
 import { AiSettingsPanel } from "@/components/AiSettingsPanel";
+import { JobWorkspaceDefaultsPanel, MyWorkspacePanel } from "@/components/WorkspaceSettings";
+import { MarketAccessPanel } from "@/components/MarketAccessPanel";
 
 type Translate = (key: string) => string;
 
@@ -169,11 +171,19 @@ export function SettingsCenter({
       >
         {group === "personal" && <PersonalPreferencesPanel t={t} principalId={principalId} group="personal" />}
 
-        {group === "workspace" && <PersonalPreferencesPanel t={t} principalId={principalId} group="workspace" />}
+        {group === "workspace" && (
+          <>
+            {/* The start page and the pages in the workspace (owner, 2026-12-04), then the board and the strip. */}
+            <MyWorkspacePanel t={t} />
+            <PersonalPreferencesPanel t={t} principalId={principalId} group="workspace" />
+          </>
+        )}
 
         {group === "organisation" && (
           <>
             <OrganisationDefaultsPanel t={t} canManage={canManageOrganisation} principalId={principalId} />
+            {canManageOrganisation && <JobWorkspaceDefaultsPanel t={t} />}
+            <MarketAccessPanel t={t} />
             {canManageOrganisation && <AiSettingsPanel t={t} />}
             {canManageOrganisation && (
               <div className="workspace-panel">

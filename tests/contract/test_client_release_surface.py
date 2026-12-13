@@ -574,7 +574,6 @@ def test_web_client_market_page_is_trader_terminal_surface() -> None:
     assert "<MarketTerminal" in market_cockpit
     # The board reads the market's observations, as-of stamp and refresh from the store by
     # selector (the cockpit frame holds no per-tick state); the data is still the store's.
-    assert "refreshMarketData" in market_cockpit
     assert "useApiStore((state) => state.marketLastUpdatedAtUtc)" in market_terminal
     assert "useApiStore((state) => state.normalizedMarkets)" in market_terminal
     assert "useApiStore((state) => state.refreshMarketData)" in market_terminal

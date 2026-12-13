@@ -74,6 +74,8 @@ COPY scripts/ops/approve_public_source.py \
      scripts/ops/ingest_power_gb.py \
      scripts/ops/ingest_remit_entsog.py \
      scripts/ops/ingest_remit_iip.py \
+     scripts/ops/ingest_remit_web_feed.py \
+     scripts/ops/ingest_gassco_nominations.py \
      scripts/ops/ingest_public_sources.py \
      scripts/ops/market_events.py \
      scripts/ops/materialize_reference_edges.py \

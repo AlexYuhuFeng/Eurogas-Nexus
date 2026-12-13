@@ -99,7 +99,7 @@ test("the multi-monitor layout is the market board with the network map, not a n
   assert.deepEqual(
     profile.windows.map((window) => [window.role, window.page, window.task]),
     [
-      ["primary", "market", "overview"],
+      ["primary", "market", "board"],
       ["supporting", "market", "network"],
     ],
   );

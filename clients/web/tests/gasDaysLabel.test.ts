@@ -29,5 +29,6 @@ test("no copy still calls the page Flows by day", () => {
 
 test("the sibling labels that read alike stay what they are", () => {
   assert.equal(en["balance.days"], "Gas days", "the Delivery balance's days field is untouched");
-  assert.equal(en["today.row.gas_day"], "My gas day", "Today's row is another page's");
+  // Today ('My gas day') was retired on main: Gas days is the one page of that name.
+  assert.equal(en["today.row.gas_day"], undefined);
 });

@@ -1757,6 +1757,82 @@
    "workflow_ready": false
   },
   {
+   "category": "infrastructure",
+   "category_label": "Infrastructure",
+   "certification_allows_live": false,
+   "certification_stage": "unverified",
+   "connectivity_status": "registered",
+   "credential_last_test_status": null,
+   "credential_last_tested_at_utc": null,
+   "credential_provider_id": null,
+   "credential_requirements": [],
+   "credential_state": "not_required",
+   "credential_status": null,
+   "datasets": [
+    "norwegian-umm-outages"
+   ],
+   "description": "Gassco urgent market messages: planned and unplanned unavailability of Norwegian fields, processing plants and export pipelines, read from Gassco's web feed in ACER's format (scripts/ops/ingest_remit_web_feed.py) and stored with the REMIT outages. Free, no key; reuse confirmed by the desk with Gassco.",
+   "diagnostics": [],
+   "effective_last_success_at_utc": null,
+   "effective_record_count": 0,
+   "effective_source_system": "GASSCO_UMM",
+   "entitlement_scope": "public",
+   "export_restrictions": [],
+   "freshness_expectation_minutes": 15,
+   "integration": "api",
+   "last_failure_at_utc": null,
+   "last_ingestion_message": null,
+   "last_ingestion_status": null,
+   "last_success_at_utc": null,
+   "live_record_count": 0,
+   "operational_status": "registered",
+   "preview_substitute_record_count": 0,
+   "preview_substitute_source_system": null,
+   "preview_substitute_status": null,
+   "source_id": "src-gassco-umm",
+   "source_system": "GASSCO_UMM",
+   "status": "registered",
+   "workflow_ready": false
+  },
+  {
+   "category": "infrastructure",
+   "category_label": "Infrastructure",
+   "certification_allows_live": false,
+   "certification_stage": "unverified",
+   "connectivity_status": "registered",
+   "credential_last_test_status": null,
+   "credential_last_tested_at_utc": null,
+   "credential_provider_id": null,
+   "credential_requirements": [],
+   "credential_state": "not_required",
+   "credential_status": null,
+   "datasets": [
+    "norwegian-exit-nominations"
+   ],
+   "description": "Gassco aggregated exit nominations: the volume nominated for the current gas day at each exit point of the Norwegian shelf (Dornum, Emden, Zeebrugge, Dunkerque, Easington, St Fergus, Nybro and others) and Gassco's own total, in MSm3, read from Gassco's web feed (scripts/ops/ingest_gassco_nominations.py). A figure is stored when it changes. Free, no key; reuse confirmed by the desk with Gassco.",
+   "diagnostics": [],
+   "effective_last_success_at_utc": null,
+   "effective_record_count": 0,
+   "effective_source_system": "GASSCO",
+   "entitlement_scope": "public",
+   "export_restrictions": [],
+   "freshness_expectation_minutes": 15,
+   "integration": "api",
+   "last_failure_at_utc": null,
+   "last_ingestion_message": null,
+   "last_ingestion_status": null,
+   "last_success_at_utc": null,
+   "live_record_count": 0,
+   "operational_status": "registered",
+   "preview_substitute_record_count": 0,
+   "preview_substitute_source_system": null,
+   "preview_substitute_status": null,
+   "source_id": "src-gassco-nominations",
+   "source_system": "GASSCO",
+   "status": "registered",
+   "workflow_ready": false
+  },
+  {
    "category": "weather",
    "category_label": "Weather",
    "certification_allows_live": false,
@@ -4367,6 +4443,122 @@
    },
    "source_class": "public",
    "source_id": "src-entsog-umm"
+  },
+  {
+   "access_mode": "public_http",
+   "adapter_version": "gassco-umm-web-feed-v1",
+   "calendar": "gas_market",
+   "certification_required": false,
+   "circuit_policy": {
+    "degraded_after_failures": 3,
+    "open_after_failures": 6,
+    "recovery_probe_after_seconds": 900
+   },
+   "credential_fields": [],
+   "dataset": "norwegian-umm-outages",
+   "datasets": [
+    "norwegian-umm-outages"
+   ],
+   "description": "Gassco urgent market messages: planned and unplanned unavailability of Norwegian fields, processing plants and export pipelines, read from Gassco's web feed in ACER's format (scripts/ops/ingest_remit_web_feed.py) and stored with the REMIT outages. Free, no key; reuse confirmed by the desk with Gassco.",
+   "enabled_default": true,
+   "entitlement_scope": "public",
+   "freshness_policy": {
+    "basis": "observed_at_utc",
+    "late_after_minutes": 60,
+    "normal_max_age_minutes": 15,
+    "stale_after_minutes": 240
+   },
+   "integration": "api",
+   "licensed_data": {
+    "api_exposure_allowed": false,
+    "export_allowed": false,
+    "llm_allowed": false,
+    "logging_allowed": false,
+    "raw_retention_allowed": false,
+    "retention_note": ""
+   },
+   "provider": "GASSCO_UMM",
+   "rate_limit_policy": {
+    "interval_seconds": 3600.0,
+    "max_concurrency": 1,
+    "max_requests_per_interval": 6,
+    "min_spacing_seconds": 10.0
+   },
+   "retry_policy": {
+    "backoff_seconds": 60.0,
+    "jitter": true,
+    "max_delay_seconds": 900.0,
+    "retry_max": 3
+   },
+   "schedulable": true,
+   "schedule": {
+    "daily_at": null,
+    "interval_seconds": 900,
+    "market_relative_offset_seconds": null,
+    "missed_policy": "CATCH_UP_LIMITED",
+    "schedule_type": "INTERVAL",
+    "timezone": "UTC"
+   },
+   "source_class": "public",
+   "source_id": "src-gassco-umm"
+  },
+  {
+   "access_mode": "public_http",
+   "adapter_version": "gassco-nominations-web-feed-v1",
+   "calendar": "gas_market",
+   "certification_required": false,
+   "circuit_policy": {
+    "degraded_after_failures": 3,
+    "open_after_failures": 6,
+    "recovery_probe_after_seconds": 900
+   },
+   "credential_fields": [],
+   "dataset": "norwegian-exit-nominations",
+   "datasets": [
+    "norwegian-exit-nominations"
+   ],
+   "description": "Gassco aggregated exit nominations: the volume nominated for the current gas day at each exit point of the Norwegian shelf (Dornum, Emden, Zeebrugge, Dunkerque, Easington, St Fergus, Nybro and others) and Gassco's own total, in MSm3, read from Gassco's web feed (scripts/ops/ingest_gassco_nominations.py). A figure is stored when it changes. Free, no key; reuse confirmed by the desk with Gassco.",
+   "enabled_default": true,
+   "entitlement_scope": "public",
+   "freshness_policy": {
+    "basis": "observed_at_utc",
+    "late_after_minutes": 60,
+    "normal_max_age_minutes": 15,
+    "stale_after_minutes": 240
+   },
+   "integration": "api",
+   "licensed_data": {
+    "api_exposure_allowed": false,
+    "export_allowed": false,
+    "llm_allowed": false,
+    "logging_allowed": false,
+    "raw_retention_allowed": false,
+    "retention_note": ""
+   },
+   "provider": "GASSCO",
+   "rate_limit_policy": {
+    "interval_seconds": 3600.0,
+    "max_concurrency": 1,
+    "max_requests_per_interval": 6,
+    "min_spacing_seconds": 10.0
+   },
+   "retry_policy": {
+    "backoff_seconds": 60.0,
+    "jitter": true,
+    "max_delay_seconds": 900.0,
+    "retry_max": 3
+   },
+   "schedulable": true,
+   "schedule": {
+    "daily_at": null,
+    "interval_seconds": 900,
+    "market_relative_offset_seconds": null,
+    "missed_policy": "CATCH_UP_LIMITED",
+    "schedule_type": "INTERVAL",
+    "timezone": "UTC"
+   },
+   "source_class": "public",
+   "source_id": "src-gassco-nominations"
   },
   {
    "access_mode": "none",

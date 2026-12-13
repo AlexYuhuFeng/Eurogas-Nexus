@@ -12,6 +12,9 @@ form never asks for a column the kind does not have and there is one authority f
 - ``UPSTREAM_TENDER``: producer gas sold by tender; DCQ with a min/max swing, index ± diff.
 - ``LNG_MSPA``: an LNG master agreement; no volume or price of its own, so it feeds no book.
 - ``LNG_CARGO``: a Confirmation Notice under an MSPA: one cargo, FOB or DES, in a window.
+- ``BEACH_SUPPLY``: producer gas taken at a beach terminal's entry point, the desk as shipper:
+  a DCQ, a fixed or benchmark price, a staged entry capacity plan and the costs passed back
+  to the seller (``domain/beach/terms.py``).
 
 Other kinds are named (so the vocabulary is complete) but not authorable yet.
 """
@@ -19,11 +22,13 @@ Other kinds are named (so the vocabulary is complete) but not authorable yet.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import date
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from eurogas_nexus.domain.beach.terms import BeachSupplyTerms
 from eurogas_nexus.domain.contracts.price_terms import PriceTerms, index_from_label
 from eurogas_nexus.domain.ontology.quantity import convert, convert_price
 
@@ -31,6 +36,7 @@ SUPPLY_GSA = "SUPPLY_GSA"
 UPSTREAM_TENDER = "UPSTREAM_TENDER"
 LNG_MSPA = "LNG_MSPA"
 LNG_CARGO = "LNG_CARGO"
+BEACH_SUPPLY = "BEACH_SUPPLY"
 LNG_TERM_SPA = "LNG_TERM_SPA"
 HUB_TRADE = "HUB_TRADE"
 TRANSPORT_CAPACITY = "TRANSPORT_CAPACITY"
@@ -48,8 +54,9 @@ CONTRACT_KINDS = (
     TRANSPORT_CAPACITY,
     LNG_TERMINAL_CAPACITY,
     STORAGE_CAPACITY,
+    BEACH_SUPPLY,
 )
-#: Kinds a person may create or edit in this release (all 9 institutional kinds unlocked).
+#: Kinds a person may create or edit in this release (all institutional kinds unlocked).
 AUTHORABLE_KINDS = frozenset(CONTRACT_KINDS)
 #: Kinds whose base columns are derived from typed terms.
 TYPED_KINDS = frozenset(
@@ -62,6 +69,7 @@ TYPED_KINDS = frozenset(
         TRANSPORT_CAPACITY,
         LNG_TERMINAL_CAPACITY,
         STORAGE_CAPACITY,
+        BEACH_SUPPLY,
     }
 )
 #: Kinds that frame other contracts and are never a position themselves.
@@ -93,6 +101,33 @@ ShortText = Annotated[str, Field(min_length=1, max_length=128)]
 
 class _Terms(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, frozen=True)
+
+
+# What the firm pays to end a contract before its term is over (optional, on a tender and a
+# supply agreement). A contract that states none of these cannot be valued as ended. One that
+# states its notice states its fee too, 0 for none: a lump sum, an amount per MWh of the
+# contract's quantity not taken after the end, or both, in the contract's currency.
+EndingNoticeDays = Annotated[int | None, Field(ge=0, le=3_660)]
+EndingFee = Annotated[float | None, Field(ge=0, le=10_000_000_000)]
+EndingFeePerMwh = Annotated[float | None, Field(ge=0, le=10_000)]
+
+
+def _ending_consistent(terms: Any) -> None:
+    fees = (terms.ending_fee, terms.ending_fee_per_mwh)
+    if terms.ending_notice_days is None and any(fee is not None for fee in fees):
+        raise ValueError("a fee for ending the contract needs its notice in days")
+    if terms.ending_notice_days is not None and all(fee is None for fee in fees):
+        raise ValueError("a contract that can be ended states its fee (0 for none)")
+
+
+@dataclass(frozen=True, slots=True)
+class Ending:
+    """A contract's recorded terms for ending it early, fees in ``currency``."""
+
+    notice_days: int
+    fee: float
+    fee_per_mwh: float
+    currency: str
 
 
 #: Daily quantity units a contract may be written in: MWh/d (continental), th/d (NBP), kWh/h.
@@ -146,6 +181,10 @@ class UpstreamTenderTerms(_Terms):
 
     #: The price as a formula (``price-terms/v1``); when absent, read from the fields above.
     price_terms: PriceTerms | None = None
+    # Ending the contract early (fees in the price unit's currency)
+    ending_notice_days: EndingNoticeDays = None
+    ending_fee: EndingFee = None
+    ending_fee_per_mwh: EndingFeePerMwh = None
 
     @model_validator(mode="before")
     @classmethod
@@ -184,6 +223,7 @@ class UpstreamTenderTerms(_Terms):
             raise ValueError("an index-priced tender names its index")
         if self.price_type == "fixed" and self.fixed_price is None:
             raise ValueError("a fixed-price tender states its price")
+        _ending_consistent(self)
         return self
 
 
@@ -305,16 +345,26 @@ class LngCargoTerms(_Terms):
 
 class SupplyGsaTerms(_Terms):
     """A supply agreement's terms beyond the editor's columns (optional): the quantity as
-    written (an NBP contract in th/d) and the price as a formula. When present, the quantity
-    and the fixed price or premium they state replace the editor's own columns."""
+    written (an NBP contract in th/d), the price as a formula and what ending it costs. When
+    present, the quantity and the fixed price or premium they state replace the editor's own
+    columns."""
 
     schema_: Literal["supply-gsa/v1"] = Field("supply-gsa/v1", alias="schema")
     quantity: float | None = Field(default=None, gt=0, le=100_000_000)
     quantity_unit: QuantityUnit = "MWh/d"
     price_terms: PriceTerms | None = None
+    # Ending the contract early (fees in the contract's own currency)
+    ending_notice_days: EndingNoticeDays = None
+    ending_fee: EndingFee = None
+    ending_fee_per_mwh: EndingFeePerMwh = None
 
     def dcq_mwh(self) -> float | None:
         return None if self.quantity is None else mwh_per_day(self.quantity, self.quantity_unit)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> SupplyGsaTerms:
+        _ending_consistent(self)
+        return self
 
 
 class StorageCapacityTerms(_Terms):
@@ -493,6 +543,7 @@ _TERMS_MODEL: dict[str, type[_Terms]] = {
     TRANSPORT_CAPACITY: TransportCapacityTerms,
     LNG_TERMINAL_CAPACITY: LngTerminalCapacityTerms,
     STORAGE_CAPACITY: StorageCapacityTerms,
+    BEACH_SUPPLY: BeachSupplyTerms,
 }
 
 
@@ -552,6 +603,29 @@ def terms_of(kind: str | None, stored: object) -> _Terms | None:
         return _TERMS_MODEL[kind].model_validate(stored)
     except ValidationError:
         return None
+
+
+def ending_of(terms: _Terms | None, *, currency: str | None = None) -> Ending | None:
+    """The recorded terms for ending a contract early, or ``None`` when it records none.
+
+    A tender's fees are in its price unit's currency; a supply agreement's in ``currency``
+    (the contract's own), and without one its ending terms cannot be read.
+    """
+
+    if not isinstance(terms, (UpstreamTenderTerms, SupplyGsaTerms)):
+        return None
+    if terms.ending_notice_days is None:
+        return None
+    if isinstance(terms, UpstreamTenderTerms):
+        currency = _UNIT_CURRENCY[terms.price_unit]
+    if not currency:
+        return None
+    return Ending(
+        notice_days=terms.ending_notice_days,
+        fee=float(terms.ending_fee or 0.0),
+        fee_per_mwh=float(terms.ending_fee_per_mwh or 0.0),
+        currency=str(currency).upper(),
+    )
 
 
 # ------------------------------------------------------------------ prices and base columns
@@ -782,6 +856,38 @@ def derive_base_fields(
                 "counterparty": terms.seller_name,
                 "index_basis": terms.index if basis["basis"] == "index" else "fixed",
                 "price_basis": basis["basis"],
+            },
+        }
+    if isinstance(terms, BeachSupplyTerms):
+        basis = price_basis(kind, terms)
+        dcq = mwh_per_day(float(terms.dcq), terms.quantity_unit)
+        tolerance = float(terms.tolerance_pct)
+        price = basis.get("price_mwh", basis.get("differential_mwh", 0.0))
+        return {
+            # The gas day reads this as producer gas landed at a beach terminal.
+            "resource_type": "BEACH_DELIVERY",
+            # Placed at the hub it enters (the boundary check and the gas day resolve it);
+            # the entry point itself is in the terms and the notes.
+            "delivery_point_name": terms.hub,
+            "gas_year": period_label(terms.period_start, terms.period_end),
+            "delivery_quantity_mwh_per_day": round(dcq, 6),
+            "contract_price_gbp_mwh": round(price, 6),
+            "contract_price_currency": basis["currency"],
+            "settlement_frequency": "monthly",
+            "upstream_payment_lag_days": terms.payment_lag_days,
+            "screen_sale_cash_lag_days": 1,
+            "delivery_tolerance_pct": tolerance,
+            "nomination_tolerance_pct": tolerance,
+            "annual_financing_rate_pct": float(terms.financing_rate_pct),
+            "allowed_exit_points": [terms.hub],
+            "eligible_sale_modes": ["LOCAL_MARKET_SALE"],
+            "notes_fields": {
+                "counterparty": terms.seller_name,
+                "index_basis": (
+                    terms.price_terms.index.words() if basis["basis"] == "index" else "fixed"
+                ),
+                "price_basis": basis["basis"],
+                "entry_point": f"{terms.entry_point.name} ({terms.entry_point.key})",
             },
         }
     if isinstance(terms, LngMspaTerms):
@@ -1026,6 +1132,7 @@ def position_window(
             LngTerminalCapacityTerms,
             LngTermSpaTerms,
             HubTradeTerms,
+            BeachSupplyTerms,
         ),
     ):
         return terms.period_start, terms.period_end
@@ -1040,7 +1147,7 @@ def position_hub_text(kind: str | None, terms: _Terms | None, delivery_point: st
     if isinstance(terms, (LngCargoTerms, LngTermSpaTerms, LngTerminalCapacityTerms)):
         if terms.terminal_hub:
             return terms.terminal_hub
-    if isinstance(terms, (StorageCapacityTerms, HubTradeTerms)):
+    if isinstance(terms, (StorageCapacityTerms, HubTradeTerms, BeachSupplyTerms)):
         return terms.hub
     return delivery_point
 
@@ -1104,6 +1211,15 @@ def headline(kind: str | None, terms: _Terms | None) -> dict[str, Any] | None:
         }
     if isinstance(terms, SupplyGsaTerms) and terms.quantity is not None:
         return {"key": "dcq", "value": terms.quantity, "unit": terms.quantity_unit}
+    if isinstance(terms, BeachSupplyTerms):
+        return {
+            "key": "dcq",
+            "value": float(terms.dcq),
+            "min": float(terms.min_dcq()),
+            "max": float(terms.max_dcq()),
+            "unit": terms.quantity_unit,
+            "entry_point": terms.entry_point.name,
+        }
     if isinstance(terms, LngCargoTerms):
         first, last = terms.delivery_days()
         return {

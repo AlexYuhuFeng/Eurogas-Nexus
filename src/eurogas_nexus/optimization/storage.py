@@ -8,7 +8,10 @@ multi-period linear program in HiGHS (``highspy``, MIT, ADR Decision 42):
 * supports optional inventory-dependent piecewise-linear **ratchet curves**
   (:class:`StorageRatchetSegment`) capping injection as the cavern fills and withdrawal as
   cushion gas is approached;
-* returns per-period marginal inventory shadow prices (GBP/MWh) from the LP duals.
+* returns per-period marginal inventory shadow prices (per MWh) from the LP duals.
+
+Money (``*_gbp``, ``*_gbp_mwh``) is in the currency of the prices supplied; the suffix is
+historical and the API states the currency beside the result (``optimization/run_currency.py``).
 
 A bounded pure-Python grid dynamic-programming fallback (``solver="dp"``) is retained for
 environments without ``highspy`` or explicit legacy comparisons.
