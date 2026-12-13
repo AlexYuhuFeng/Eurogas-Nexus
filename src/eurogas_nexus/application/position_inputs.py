@@ -23,6 +23,7 @@ from eurogas_nexus.application.caller import caller_of
 from eurogas_nexus.core.config import demo_marks_allowed
 from eurogas_nexus.domain.ontology.identity import resolve_hub
 from eurogas_nexus.domain.ontology.markets import european_gas_hubs, quote_currency
+from eurogas_nexus.domain.ontology.provenance import is_simulated
 
 _SHARED_POSITION_SNAPSHOT: ContextVar[dict[Any, Any] | None] = ContextVar(
     "shared_position_snapshot", default=None
@@ -219,6 +220,7 @@ def curve_snapshot(rows: list[dict]) -> tuple[list, list[str]]:
             CurveQuote(
                 hub, first, end, row["price"], label=row["label"],
                 reference=row["source_system"], as_of=row["day"],
+                simulated=bool(row.get("simulated")),
             )
             for (first, end), row in sorted(chosen.items())
         )
@@ -322,6 +324,8 @@ def curve_quotes(who: Any, date_from, date_to, *, left_out: list | None = None) 
                 "settlement": bool(metadata.get("settlement"))
                 or str(metadata.get("price_type") or "").lower() == "settlement",
                 "price_type": metadata.get("price_type") or metadata.get("side"),
+                "simulated": bool(metadata.get("simulated"))
+                or is_simulated(record.source_system),
             }
         )
     entitled = filter_entitled_rows(caller_of(who).principal, rows, source_key="source_system")
@@ -674,7 +678,6 @@ class LadderInputs:
     closes: dict
     curve: object
     eur_rates: dict[str, float]
-    flat_months: int
     simulated_skipped: int
     #: Per (hub, month) the resolved price behind the mark (``price_resolver.price_payload``).
     resolved: dict = field(default_factory=dict)
@@ -1030,8 +1033,8 @@ def ladder_inputs(
 
     ``who`` is the API request or an explicit :class:`Caller` (a worker running firm-wide).
     Each month's mark is the one price every screen reads for that hub and month
-    (``price_resolver``, P-08): the forward curve's month, a flat fill or a curve-derived
-    month enter as ``derived`` candidates beside the held ticks, closes and firm marks.
+    (``price_resolver``, P-08): the forward curve's month or a curve-derived
+    month enters as a ``derived`` candidate beside the held ticks, closes and firm marks.
     ``price_book`` (or the book a composed read shares) is used when given; ``now`` is the
     instant (default: now, or the end of ``today`` for a past day).
 
@@ -1361,7 +1364,7 @@ def ladder_inputs(
         return LadderInputs(
             captured=captured, legs=legs, warnings=warnings, books=books, contracts=contracts,
             orders=orders, marks={}, mark_method={}, closes={}, curve=None,
-            eur_rates=eur_rates, flat_months=0, simulated_skipped=0,
+            eur_rates=eur_rates, simulated_skipped=0,
         )
     simulated_skipped = 0
     demo_marks_used = demo_marks_allowed()
@@ -1430,7 +1433,6 @@ def ladder_inputs(
         now=now,
         price_book=price_book,
     )
-    flat_months = sum(1 for method in mark_method.values() if method == "flat")
     demo_marks_used = demo_marks_used or demo_resolved
     if demo_marks_used:
         warnings.append(
@@ -1463,7 +1465,6 @@ def ladder_inputs(
         close_series={hub: series.describe() for hub, series in series_by_hub.items()},
         curve=curve,
         eur_rates=eur_rates,
-        flat_months=flat_months,
         simulated_skipped=simulated_skipped,
         resolved=resolved,
     )
@@ -1487,7 +1488,7 @@ def _resolve_marks(
 ) -> tuple[dict, bool]:
     """Replace each month's mark by the one price for it (P-08); returns the payloads.
 
-    The curve month, flat fill or curve-derived month already in ``marks`` enters as a
+    The curve month or curve-derived month already in ``marks`` enters as a
     ``derived`` candidate (as of the hub's newest close) beside the held ticks, closes and
     firm marks, so a month's own price wins when it is in date and the old mark stands where
     nothing else is held. ``marks`` and ``mark_method`` are updated in place.
