@@ -19,7 +19,7 @@ export const PHONE_ROUTES = [
   // Desk → Cargoes → Netback & pricing and Regas auctions.
   "?workspace=market&task=netback",
   "?workspace=market&task=auctions",
-  ...["overview", "resources", "exposure", "delivery", "deals"].map((task) => `?workspace=contracts&task=${task}`),
+  ...["overview", "resources", "exposure", "delivery", "trades", "deals"].map((task) => `?workspace=contracts&task=${task}`),
   ...["review", "nomination", "dispatch"].map((task) => `?workspace=scenario&task=${task}`),
   "?workspace=research&task=reports",
   "?workspace=research&task=spreads",
@@ -149,7 +149,7 @@ export const PURPOSE_ROUTES = new Set([
   ...["board", "operations", "overview", "curves", "network"].map((task) => `?workspace=market&task=${task}`),
   "?workspace=market&task=netback",
   "?workspace=market&task=auctions",
-  ...["overview", "resources", "exposure", "delivery", "deals"].map((task) => `?workspace=contracts&task=${task}`),
+  ...["overview", "resources", "exposure", "delivery", "trades", "deals"].map((task) => `?workspace=contracts&task=${task}`),
   ...["review", "nomination", "dispatch"].map((task) => `?workspace=scenario&task=${task}`),
   "?workspace=research&task=reports",
   "?workspace=research&task=spreads",

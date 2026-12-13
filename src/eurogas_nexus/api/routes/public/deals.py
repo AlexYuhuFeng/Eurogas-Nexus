@@ -1,8 +1,11 @@
-"""Deal capture over HTTP: import exchange exports, the blotter, the ETRM entry sheet, the
-end-of-day check and close, and the daily pack (SMALL_DESK_PLAN section 4, steps 1-2).
+"""Deal capture over HTTP: import exchange exports, the blotter, phone trades and their ETRM
+ticket, the ETRM entry sheet, the ETRM's bookings and the open differences, the close, and the
+daily pack (SMALL_DESK_PLAN section 4, steps 1-2; D44: trades are provisional until the ETRM
+books them).
 
 Reads need ``portfolio.read`` and show only the caller's books (the ORM applies book scope);
-writes (an import, a manual deal, a close, sending a pack, the pack schedule) need
+writes (an import, a manual or phone deal, an ETRM ticket, assigning a trade's trader, book or
+decision, a close, sending a pack, the pack schedule) need
 ``portfolio.write`` and are audited. The risk pack needs ``risk.limits.read`` as well. Nothing
 here places, sends or pre-fills an order, nominates, settles or books (AGENTS.md rule 8).
 
@@ -36,6 +39,14 @@ def _require(request: Request, permission_name: str) -> Any:
         raise HTTPException(status_code=403, detail={"code": "permission_denied",
                                                      "permission": permission.value})
     return principal
+
+
+def _entitled(principal):
+    """The caller's commercial entitlement per source family (for linking an opportunity)."""
+
+    from eurogas_nexus.application.projections.market_reads import row_allowed
+
+    return lambda family: row_allowed(principal, family)
 
 
 def _session_factory():
@@ -129,30 +140,43 @@ def get_deals(
     book_id: str | None = Query(default=None, max_length=64),
     format: str = Query(default="json", pattern="^(json|csv)$"),
 ):
-    """The day's deal blotter: each deal with where it came from, unread rows, totals.
+    """The day's trades (the Trades page): each with where it came from, its ETRM state, the
+    decision linked and any look-alike (``same_as``: possibly the same trade twice), the unread
+    rows, totals, the decisions a trade may be linked to (``choices.decisions``) and how trades
+    reach the desk (``feeds``).
 
-    当日交易记录簿：每笔交易的来源（文件与行号或手工录入）、无法读取的行、按枢纽与交割期汇总。
+    当日交易：来源、ETRM 状态、关联决策、疑似重复、无法读取的行、汇总、
+    可关联的决策与交易数据源状态。
     """
 
     from eurogas_nexus.application.deal_capture import blotter, books_choice
+    from eurogas_nexus.application.trade_assignment import with_trades_page
 
-    _require(request, "portfolio.read")
+    principal = _require(request, "portfolio.read")
     when = day or _today()
+    entitled = _entitled(principal)
 
     def work(session):
         data = blotter(session, day=when, trader=trader, hub=hub, venue=venue, book_id=book_id)
         data["books"] = books_choice(session)
-        return data
+        return with_trades_page(session, data, day=when, entitled=entitled)
 
     data = _run(work)
     if format == "csv":
         from eurogas_nexus.api.csv_export import csv_response
 
-        rows = [{**{k: v for k, v in row.items() if k != "source"},
-                 "source": (f"{row['source'].get('file_name')} line {row['source'].get('line')}"
-                            if row["source"]["kind"] == "file" else
-                            f"entered by hand by {row['source'].get('entered_by')}")}
-                for row in data["deals"]]
+        def flat(row: dict) -> dict:
+            decision = row.get("decision") or {}
+            out = {k: v for k, v in row.items()
+                   if k not in ("source", "decision", "kept_beside", "same_as", "assigned")}
+            out["source"] = (f"{row['source'].get('file_name')} line {row['source'].get('line')}"
+                             if row["source"]["kind"] == "file" else
+                             f"entered by hand by {row['source'].get('entered_by')}")
+            out["decision"] = (f"{decision.get('kind')} {decision.get('ref')}"
+                               if decision else "")
+            return out
+
+        rows = [flat(row) for row in data["deals"]]
         return csv_response(rows, report=f"deal-blotter-{when.isoformat()}")
     warnings = [] if not data["unreadable"] else [
         f"{len(data['unreadable'])} row(s) of the day's files could not be read"]
@@ -194,7 +218,7 @@ def get_etrm_sheet(
 @router.get("/api/desk/deals/pnl")
 # Measured 0.6-0.9 s on every read of the demo desk (2026-12-03); a captured deal makes the
 # view unservable (``follows_deals``), so no read shows P&L from before a deal.
-@warm_view(ViewSpec("desk.deal_pnl", max_age_seconds=60, follows_deals=True))
+@warm_view(ViewSpec("desk.deal_pnl", max_age_seconds=60, shared_by_scope=True, follows_deals=True))
 def get_deal_pnl(request: Request, day: date | None = Query(default=None)) -> dict:
     """Day, month and year to date P&L of captured deals by trader and hub (desk estimate).
 
@@ -212,9 +236,37 @@ def get_deal_pnl(request: Request, day: date | None = Query(default=None)) -> di
         public = {key: pnl[key] for key in ("business_date", "by_trader_hub", "totals",
                                             "not_valued", "simulated_marks", "method")}
         public["status"] = day_status(session, when)
+        # Beach gas bought at a benchmark plus a premium, month to date, at the same marks:
+        # against the benchmark alone and against benchmark + premium, always together.
+        from eurogas_nexus.application.beach_delivery import pnl_block
+
+        beach = pnl_block(session, caller_of(request), day=when, marks=pnl["marks"],
+                          simulated=bool(pnl["simulated_marks"]), now=datetime.now(UTC))
+        if beach is not None:
+            public["beach"] = beach
         return public, pnl["warnings"]
 
     data, warnings = _run(work)
+    return _env(data, request, _SOURCE, warnings)
+
+
+@router.get("/api/desk/deals/etrm-bookings")
+def get_etrm_bookings(request: Request, day: date | None = Query(default=None)) -> dict:
+    """The day's ETRM bookings read and the open differences: only what does not match.
+
+    A trade the ETRM booked as captured is not listed. A difference is a field that differs
+    (``field_differs``), a trade the ETRM has not booked (``not_booked``, still provisional)
+    or a booking with no trade here (``etrm_only``).
+
+    当日 ETRM 预订读取情况与未结差异（仅不一致项）。
+    """
+
+    from eurogas_nexus.application.etrm_bookings import open_differences
+
+    _require(request, "portfolio.read")
+    when = day or _today()
+    data = _run(lambda session: open_differences(session, when))
+    warnings = [] if data["read"] else ["the ETRM's bookings of this day have not been read"]
     return _env(data, request, _SOURCE, warnings)
 
 
@@ -341,20 +393,33 @@ class ManualDeal(BaseModel):
     fee_currency: str | None = Field(default=None, pattern="^[A-Z]{3}$")
     status: str | None = Field(default=None, pattern="^(live|cancelled)$")
     book: str = Field(min_length=1, max_length=64)
+    #: ``phone``: a phone trade recorded once (D44); default ``hand``.
+    source: str | None = Field(default=None, pattern="^(hand|phone)$")
+    #: A phone trade's call reference (free text: a recorder id, a line and time).
+    call_reference: str | None = Field(default=None, max_length=200)
+    #: Keep the trade beside a possible duplicate the answer named (``possible_duplicate_trade``).
+    keep_both: bool = False
 
 
 @router.post("/api/desk/deals/manual")
 def post_manual_deal(body: ManualDeal, request: Request) -> dict:
-    """Enter a broker or bilateral deal by hand, or correct or cancel one entered by hand.
+    """Enter a broker or bilateral deal by hand, record a phone trade once (``source``
+    ``phone``: the ETRM's fields and the call reference), or correct or cancel either.
 
-    手工录入经纪或双边交易，或更正、取消手工交易（标注为手工录入并审计）。
+    A new phone trade that looks like a live trade of the same day (same counterparty, side,
+    hub, period, volume and price) answers ``409 possible_duplicate_trade`` with those trades;
+    sent again with ``keep_both`` it is kept beside them. Audited.
+
+    手工录入经纪或双边交易，或一次性录入电话交易（ETRM 字段与通话参考），
+    或更正、取消（标注来源并审计）；疑似重复时提示，确认后保留两笔。
     """
 
     from eurogas_nexus.application.caller import caller_of
     from eurogas_nexus.application.deal_capture import enter_manual_deal
 
     _require(request, "portfolio.write")
-    values = body.model_dump(exclude_none=True)
+    values = body.model_dump(exclude_none=True,
+                             exclude={"source", "call_reference", "keep_both"})
     for name in ("cleared", "physical"):
         if name in values:
             values[name] = "yes" if values[name] else "no"
@@ -367,9 +432,95 @@ def post_manual_deal(body: ManualDeal, request: Request) -> dict:
             moment = moment.replace(tzinfo=UTC)
         values["trade_time"] = moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S")
     caller = caller_of(request)
-    data = _run(lambda session: enter_manual_deal(session, caller, values), commit=True)
+    data = _run(lambda session: enter_manual_deal(
+        session, caller, values, source=body.source or "hand",
+        call_reference=body.call_reference, keep_both=body.keep_both), commit=True)
     _deals_changed()
-    return _env(data, request, _SOURCE, [])
+    warnings = [] if not data.get("kept_beside") else [
+        f"kept beside a possible duplicate: {', '.join(data['kept_beside'])}"]
+    return _env(data, request, _SOURCE, warnings)
+
+
+class EtrmTicket(BaseModel):
+    """Make the ETRM ticket (``etrm.ticket.v1``) for provisional phone trades."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    deal_keys: list[str] = Field(min_length=1, max_length=200)
+    #: Make it again for a trade ticketed before (the file says ``resent YES``; recorded).
+    again: bool = False
+
+
+@router.post("/api/desk/deals/etrm-ticket")
+def post_etrm_ticket(body: EtrmTicket, request: Request) -> dict:
+    """Make the pre-filled ETRM ticket for provisional phone trades not yet ticketed.
+
+    The answer carries the ticket file (``content``, ``file_name``, ``media_type``; our trade
+    id in the ``external_reference`` column). Each trade records the ticket (when, by whom, the
+    file's name), audited. A trade ticketed before needs ``again`` (``409
+    ticket_already_made``); a trade that is not a live, provisional phone trade is refused
+    (``409 ticket_trade_not_eligible``). Nothing is written to the ETRM: its own controls book
+    the ticket.
+
+    为临时电话交易生成 ETRM 预填单（etrm.ticket.v1），在每笔交易上记录并审计；不写入 ETRM。
+    """
+
+    from eurogas_nexus.application.caller import caller_of
+    from eurogas_nexus.application.etrm_ticket import make_ticket
+
+    _require(request, "portfolio.write")
+    caller = caller_of(request)
+    data = _run(lambda session: make_ticket(session, caller, body.deal_keys, again=body.again),
+                commit=True)
+    _deals_changed()
+    warnings = [] if not data["again"] else [
+        "made again: the ETRM may already hold a ticket for these trades (resent YES)"]
+    return _env(data, request, _SOURCE, warnings)
+
+
+class AssignTrade(BaseModel):
+    """Give a trade its trader and book, link the decision behind it, or keep look-alikes
+    apart (each optional; at least one)."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    deal_key: str = Field(min_length=3, max_length=200)
+    trader: str | None = Field(default=None, max_length=128)
+    book: str | None = Field(default=None, max_length=64)
+    #: ``opportunity`` (an opportunity's id) or ``hedge_band`` (the contract's id).
+    decision_kind: str | None = Field(default=None, pattern="^(opportunity|hedge_band)$")
+    decision_ref: str | None = Field(default=None, max_length=128)
+    #: Remove the decision linked.
+    clear_decision: bool = False
+    #: Trades of the same day that look the same and are different trades (kept both).
+    keep_apart_from: list[str] | None = Field(default=None, max_length=20)
+
+
+@router.post("/api/desk/deals/assign")
+def post_assign_trade(body: AssignTrade, request: Request) -> dict:
+    """Assign a live trade's trader and book (only before the ETRM books it: ``409
+    trade_booked_in_etrm``; a new version, kept by later exports), link or clear the decision
+    behind it (an opportunity or a hedge band of the caller's: ``404 decision_not_found``), or
+    record that a look-alike trade of the day is a different trade. Audited. Nothing is
+    written to the ETRM.
+
+    指定交易的交易员与账簿（ETRM 预订前）、关联或取消关联决策、
+    或确认相似交易为不同交易；有审计，不写入 ETRM。
+    """
+
+    from eurogas_nexus.application.caller import caller_of
+    from eurogas_nexus.application.trade_assignment import assign_trade
+
+    principal = _require(request, "portfolio.write")
+    caller = caller_of(request)
+    entitled = _entitled(principal)
+    data = _run(lambda session: assign_trade(
+        session, caller, body.deal_key, trader=body.trader, book=body.book,
+        decision_kind=body.decision_kind, decision_ref=body.decision_ref,
+        clear_decision=body.clear_decision, keep_apart_from=body.keep_apart_from,
+        entitled=entitled), commit=True)
+    _deals_changed()
+    warnings = [] if not data["ticket_made_before"] else [
+        "the ETRM ticket was made with the earlier trader or book: make it again"]
+    return _env(data, request, _SOURCE, warnings)
 
 
 class ResolveProblem(BaseModel):
@@ -393,6 +544,7 @@ def post_resolve_problem(problem_id: str, body: ResolveProblem, request: Request
 
 @router.post(
     "/api/desk/deals/eod-check",
+    deprecated=True,
     openapi_extra={"requestBody": {"required": True, "content": {
         "text/csv": {"schema": {"type": "string"}}},
         "description": "The ETRM's trade export for the day (import_etrm_trades columns)"}},
@@ -402,9 +554,12 @@ async def post_eod_check(
     day: date | None = Query(default=None),
     file_name: str = Query(default="etrm-export.csv", min_length=1, max_length=256),
 ) -> dict:
-    """Compare the day's captured deals with the ETRM export; every difference listed.
+    """Deprecated: compare the day's captured deals with an ETRM export file (stores nothing).
 
-    日终核对：当日捕获交易与 ETRM 导出逐项比对，全部差异列出（不写入）。
+    The ETRM's bookings are read once through ``POST /api/desk/deals/etrm-bookings`` and the
+    open differences are ``GET /api/desk/deals/etrm-bookings``.
+
+    已弃用：ETRM 预订记录改由 etrm-bookings 读取并保存。
     """
 
     from eurogas_nexus.application.deal_capture import eod_check
@@ -419,7 +574,14 @@ async def post_eod_check(
     data = await run_in_threadpool(
         lambda: _run(lambda session: eod_check(session, day=when, etrm_text=text,
                                                etrm_file_name=file_name)))
-    return _env(data, request, _SOURCE, [])
+    return _env(data, request, _SOURCE, [_EOD_CHECK_DEPRECATED])
+
+
+_EOD_CHECK_DEPRECATED = (
+    "DEPRECATED: POST /api/desk/deals/eod-check is replaced by POST /api/desk/deals/etrm-bookings "
+    "(read and store the ETRM's bookings) and GET /api/desk/deals/etrm-bookings (the open "
+    "differences); removal planned 2027-03-31"
+)
 
 
 class PositionKind(BaseModel):
@@ -452,32 +614,104 @@ def post_position_kind(body: PositionKind, request: Request) -> dict:
     return _env(data, request, _SOURCE, [])
 
 
+@router.post(
+    "/api/desk/deals/etrm-bookings",
+    openapi_extra={"requestBody": {"required": True, "content": {
+        "text/csv": {"schema": {"type": "string"}},
+        "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+        "description": "The ETRM's bookings export (etrm.bookings.v1 columns)"}},
+)
+async def post_etrm_bookings(
+    request: Request,
+    file_name: str = Query(default="etrm-bookings.csv", min_length=1, max_length=256),
+) -> dict:
+    """Read the ETRM's bookings and store each one (``etrm.bookings.v1``); audited.
+
+    Rows in books that are not yours are not read and are listed with the reason. The trades
+    of the days the file covers are matched again: booked, or still provisional.
+
+    读取并逐条保存 ETRM 预订记录（etrm.bookings.v1），重新匹配相关交易日的交易；有审计。
+    """
+
+    from eurogas_nexus.application.caller import caller_of
+    from eurogas_nexus.application.etrm_bookings import import_bookings
+
+    _require(request, "portfolio.write")
+    body = await _body(request)
+    caller = caller_of(request)
+    data = await run_in_threadpool(lambda: _run(
+        lambda session: import_bookings(session, caller, body, file_name=file_name),
+        commit=True))
+    _deals_changed()
+    refused = data["import"]["refused"]
+    warnings = [] if not refused else [f"{len(refused)} row(s) of the file were not read"]
+    return _env(data, request, _SOURCE, warnings)
+
+
+class TakeBooking(BaseModel):
+    """Take the ETRM's booking for one open difference (the ETRM wins)."""
+
+    model_config = ConfigDict(extra="forbid")
+    day: date
+    difference_id: str = Field(min_length=8, max_length=32, pattern="^[0-9a-f]+$")
+
+
+@router.post("/api/desk/deals/etrm-bookings/take")
+def post_take_etrm_booking(body: TakeBooking, request: Request) -> dict:
+    """Take the ETRM's booking for an open difference: the trade takes the ETRM's values (a
+    new version; the earlier one is kept), or a booking with no trade is added as booked.
+    Taking the same difference twice answers 404 ``difference_not_open``. Audited.
+
+    采用 ETRM 预订：交易按 ETRM 记录更新（保留旧版本），或将仅 ETRM 有的预订加入；有审计。
+    """
+
+    from eurogas_nexus.application.caller import caller_of
+    from eurogas_nexus.application.etrm_bookings import take_booking
+
+    _require(request, "portfolio.write")
+    caller = caller_of(request)
+    data = _run(lambda session: take_booking(session, caller, day=body.day,
+                                             difference_id=body.difference_id), commit=True)
+    _deals_changed()
+    return _env(data, request, _SOURCE, [])
+
+
 class CloseDay(BaseModel):
     model_config = ConfigDict(extra="forbid")
     day: date
-    etrm_file_name: str = Field(min_length=1, max_length=256)
-    etrm_csv: str = Field(min_length=1, max_length=MAX_UPLOAD_BYTES)
-    #: Per difference id, the person's note on it (every difference needs one).
-    acknowledgements: dict[str, str] = Field(default_factory=dict, max_length=5000)
+    #: Refused when not empty: the close reads the stored ETRM bookings
+    #: (``POST /api/desk/deals/etrm-bookings``), not a file sent with it.
+    etrm_file_name: str | None = Field(default=None, max_length=256)
+    etrm_csv: str | None = Field(default=None, max_length=MAX_UPLOAD_BYTES)
+    #: Refused when not empty: a pair that agrees needs no note; one note covers the close.
+    acknowledgements: dict[str, str] | None = Field(default=None, max_length=5000)
+    #: Required when open differences remain; recorded with each of them.
     note: str | None = Field(default=None, max_length=500)
 
 
 @router.post("/api/desk/deals/close")
 def post_close_day(body: CloseDay, request: Request) -> dict:
-    """Close the day once every difference is acknowledged by the signed-in person; audited.
+    """Close the day against the ETRM's stored bookings; with open differences left, a note
+    is needed and recorded with each. Trades still provisional are named. Audited.
 
-    日结：每项差异均由当前登录人员确认后关闭当日，并记录在审计轨迹中。
+    日结：依据已保存的 ETRM 预订；仍有未结差异时须填写说明；仍为临时的交易逐一列明；有审计。
     """
 
     from eurogas_nexus.application.caller import caller_of
     from eurogas_nexus.application.deal_capture import close_day
 
     _require(request, "portfolio.write")
+    refused = [name for name in ("etrm_file_name", "etrm_csv", "acknowledgements")
+               if getattr(body, name)]
+    if refused:
+        raise HTTPException(status_code=422, detail={
+            "code": "close_takes_no_etrm_file",
+            "message": "the close reads the ETRM's stored bookings; read the export with POST "
+                       "/api/desk/deals/etrm-bookings and send only the day and a note",
+            "fields": refused})
     caller = caller_of(request)
-    data = _run(lambda session: close_day(
-        session, caller, day=body.day, etrm_text=body.etrm_csv,
-        etrm_file_name=body.etrm_file_name, acknowledgements=body.acknowledgements,
-        note=body.note), commit=True)
+    data = _run(lambda session: close_day(session, caller, day=body.day, note=body.note),
+                commit=True)
     _deals_changed()
     return _env(data, request, _SOURCE, [])
 

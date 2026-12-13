@@ -88,7 +88,7 @@ export type OppTarget =
   | { kind: "opportunity"; opportunityId: string }
   | { kind: "all" }
   | { kind: "operations" }
-  | { kind: "book"; task?: "position" | "limits" | "close" }
+  | { kind: "book"; task?: "position" | "limits" | "trades" | "close" }
   | { kind: "analysis"; task?: "fundamentals" | "spreads" }
   | { kind: "prices" }
   | { kind: "contracts" }
@@ -1013,7 +1013,7 @@ function OppEmpty({ t, administers, onOpen }: { t: Translate; administers: boole
           ? step(t("opp.empty.feed"), t("opp.empty.feed_detail"), t("opp.empty.feed_who"), t("opp.empty.feed_link"), { kind: "sources" })
           : step(t("opp.empty.feed"), t("opp.empty.feed_ask_admin"), t("opp.empty.feed_who"), null, null)}
         {step(t("opp.empty.contracts"), t("opp.empty.contracts_detail"), t("nav.area.contracts"), t("nav.area.contracts"), { kind: "contracts" })}
-        {step(t("opp.empty.deals"), t("opp.empty.deals_detail"), t("nav.area.book"), t("opp.empty.deals_link"), { kind: "book", task: "close" })}
+        {step(t("opp.empty.deals"), t("opp.empty.deals_detail"), t("nav.area.book"), t("opp.empty.deals_link"), { kind: "book", task: "trades" })}
       </ul>
     </div>
   );

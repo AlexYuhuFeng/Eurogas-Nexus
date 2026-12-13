@@ -127,7 +127,7 @@ export function MarketCockpit({ controller }: { controller: AppController }) {
         navigation.openMode("operations");
         return;
       case "book":
-        navigation.openWorkspace("contracts", target.task === "limits" ? "exposure" : target.task === "close" ? "deals" : "overview");
+        navigation.openWorkspace("contracts", target.task === "limits" ? "exposure" : target.task === "close" ? "deals" : target.task === "trades" ? "trades" : "overview");
         return;
       case "analysis":
         navigation.openWorkspace("research", target.task ?? "fundamentals");

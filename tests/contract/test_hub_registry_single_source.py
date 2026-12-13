@@ -55,6 +55,8 @@ ALLOWED: dict[tuple[str, str], str] = {
         "physical delivery points to their hub's zone; the registry holds no delivery points",
     ("domain/research/strategy_text.py", "HUB_WORDS"):
         "a vocabulary of desk words (countries, Chinese names) to hub codes",
+    ("domain/risk/margin_stress.py", "DEFAULT_IM_SCAN_PCT_BY_HUB"):
+        "cleared exchange CCP IM scanning percentages for major gas benchmarks (incl. JKM/HH)",
     ("application/lng_cargo_netback.py", "_KNOWN_HUB_CODES"): _IN_FLIGHT,
 }
 

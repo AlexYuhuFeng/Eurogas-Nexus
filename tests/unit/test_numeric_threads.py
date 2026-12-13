@@ -169,9 +169,13 @@ def test_a_highs_model_started_without_the_option_does_not_break_capped_models()
     # LNG MILP, which passes it, report "no optimal solution".
     report = _run(
         """
-import json, highspy
+import json, os, highspy
 h = highspy.Highs()
 h.setOptionValue("output_flag", False)
+# Explicitly start a 2-thread scheduler when >=2 cores exist (HiGHS 1.16 defaults to 1
+# thread on 2-core runners, which matches our cap and would not trigger a mismatch).
+if (os.cpu_count() or 1) > 1:
+    h.setOptionValue("threads", 2)
 h.addCols(1, [1.0], [0.0], [1.0], 0, [], [], [])
 h.run()
 

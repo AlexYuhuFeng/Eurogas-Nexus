@@ -85,25 +85,43 @@ def upsert_power_observations(
 
     stamp = _utc(now) or datetime.now(UTC)
     counts = {"inserted": 0, "updated": 0, "unchanged": 0, "revised": 0}
-    for item in observations:
-        row = session.get(PowerObservationRecord, item.observation_id)
+    items = list(observations)
+    if not items:
+        return counts
+
+    # Batch pre-fetch existing rows in 500-key chunks instead of issuing one
+    # ``session.get()`` round-trip per observation (14,000+ round-trips on ENTSO-E).
+    unique_ids = list(dict.fromkeys(item.observation_id for item in items))
+    existing_by_id: dict[str, PowerObservationRecord] = {}
+    for start in range(0, len(unique_ids), 500):
+        chunk = unique_ids[start : start + 500]
+        for stored in (
+            session.query(PowerObservationRecord)
+            .filter(PowerObservationRecord.observation_id.in_(chunk))
+            .all()
+        ):
+            existing_by_id[stored.observation_id] = stored
+
+    new_records: list[PowerObservationRecord] = []
+    for item in items:
+        row = existing_by_id.get(item.observation_id)
         if row is None:
-            session.add(
-                PowerObservationRecord(
-                    observation_id=item.observation_id,
-                    zone=item.zone,
-                    metric=item.metric,
-                    process_type=item.process_type,
-                    period_start_utc=item.period_start_utc,
-                    period_end_utc=item.period_end_utc,
-                    value=item.value,
-                    unit=item.unit,
-                    source_system=source_system,
-                    source_reference=item.source_reference[:160],
-                    published_at_utc=item.published_at_utc,
-                    ingested_at_utc=stamp,
-                )
+            record = PowerObservationRecord(
+                observation_id=item.observation_id,
+                zone=item.zone,
+                metric=item.metric,
+                process_type=item.process_type,
+                period_start_utc=item.period_start_utc,
+                period_end_utc=item.period_end_utc,
+                value=item.value,
+                unit=item.unit,
+                source_system=source_system,
+                source_reference=item.source_reference[:160],
+                published_at_utc=item.published_at_utc,
+                ingested_at_utc=stamp,
             )
+            existing_by_id[item.observation_id] = record
+            new_records.append(record)
             counts["inserted"] += 1
             continue
         incoming = {
@@ -151,4 +169,6 @@ def upsert_power_observations(
         row.revised_at_utc = stamp
         counts["updated"] += 1
         counts["revised"] += 1
+    if new_records:
+        session.add_all(new_records)
     return counts

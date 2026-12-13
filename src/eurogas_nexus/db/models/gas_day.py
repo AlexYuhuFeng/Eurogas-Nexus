@@ -116,3 +116,6 @@ class GasDayNominationEventRecord(Base):
     counterparty_shipper_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     #: The counterparty's own nominated quantity as the TSO's matching reports it.
     counterparty_quantity_mwh: Mapped[float | None] = mapped_column(Float, nullable=True)
+    #: Migration 0103: when the step was actually sent, as stated (the person or the import);
+    #: NULL: not stated. Kept apart from ``recorded_at_utc``; deadlines are read against it.
+    sent_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

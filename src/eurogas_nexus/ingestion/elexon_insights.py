@@ -21,11 +21,16 @@ database right". See ``docs/legal/``.
 
 from __future__ import annotations
 
+import http.client
 import json
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 from eurogas_nexus.ingestion.entsoe_transparency import PowerObservation
@@ -164,11 +169,57 @@ PARSERS = {
 }
 
 
-def fetch_json(url: str, *, timeout: float = 45.0) -> Any:
-    """Fetch one public Elexon response (no credential is sent)."""
+_RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+_MAX_FETCH_ATTEMPTS = 3
+_RETRY_BACKOFF_SECONDS = 1.0
+_MAX_RETRY_DELAY_SECONDS = 30.0
+
+
+def _retry_delay_seconds(headers: Any, attempt: int, backoff_seconds: float) -> float:
+    raw = (headers.get("Retry-After") or "").strip() if headers is not None else ""
+    if raw.isdigit():
+        return min(float(raw), _MAX_RETRY_DELAY_SECONDS)
+    if raw:
+        try:
+            target = parsedate_to_datetime(raw)
+        except (TypeError, ValueError, IndexError):
+            target = None
+        if target is not None:
+            if target.tzinfo is None:
+                target = target.replace(tzinfo=UTC)
+            delta = (target - datetime.now(UTC)).total_seconds()
+            if delta > 0:
+                return min(delta, _MAX_RETRY_DELAY_SECONDS)
+    return min(backoff_seconds * (2 ** (attempt - 1)), _MAX_RETRY_DELAY_SECONDS)
+
+
+def fetch_json(
+    url: str,
+    *,
+    timeout: float = 45.0,
+    max_attempts: int = _MAX_FETCH_ATTEMPTS,
+    backoff_seconds: float = _RETRY_BACKOFF_SECONDS,
+    sleep: Callable[[float], None] = time.sleep,
+    opener: Callable[..., Any] = urllib.request.urlopen,
+) -> Any:
+    """Fetch one public Elexon response with bounded retry on transient failures."""
 
     request = urllib.request.Request(  # noqa: S310 - fixed https host above
         url, headers={"Accept": "application/json", "User-Agent": "EurogasNexus elexon"}
     )
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
-        return json.loads(response.read())
+    attempts = max(1, max_attempts)
+    for attempt in range(1, attempts + 1):
+        try:
+            with opener(request, timeout=timeout) as response:
+                return json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            if exc.code in _RETRYABLE_STATUS_CODES and attempt < attempts:
+                sleep(_retry_delay_seconds(exc.headers, attempt, backoff_seconds))
+                continue
+            raise
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException):
+            if attempt < attempts:
+                sleep(_retry_delay_seconds(None, attempt, backoff_seconds))
+                continue
+            raise
+    raise RuntimeError("unreachable")

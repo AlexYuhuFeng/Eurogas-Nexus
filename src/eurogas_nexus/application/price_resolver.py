@@ -564,6 +564,20 @@ class PriceBook:
         return self.resolve(hub, first, end, **kwargs)
 
 
+_CANDIDATES_CACHE_TTL_SECONDS = 15.0
+_CANDIDATES_CACHE_GUARD = __import__("threading").Lock()
+_CANDIDATES_CACHE: dict[tuple[Any, ...], tuple[float, list[PriceCandidate]]] = {}
+_CANDIDATES_CACHE_LOCKS: dict[tuple[Any, ...], Any] = {}
+
+
+def clear_price_book_cache() -> None:
+    """Clear the process-local PostgreSQL price-candidate single-flight cache."""
+
+    with _CANDIDATES_CACHE_GUARD:
+        _CANDIDATES_CACHE.clear()
+        _CANDIDATES_CACHE_LOCKS.clear()
+
+
 def open_price_book(
     session=None,
     who: Any = None,
@@ -589,7 +603,11 @@ def open_price_book(
     ``book.versions`` without changing any answer. Neither is used by any existing screen.
     """
 
+    import threading
+    import time as _time
+
     from eurogas_nexus.application.caller import caller_of
+    from eurogas_nexus.db.session import get_session_factory, resolve_database_url
 
     known = _aware(known_at)
     moment = known or _aware(now) or datetime.now(UTC)
@@ -607,16 +625,61 @@ def open_price_book(
             *firm_mark_candidates(active, now=moment, hubs=hub_list),
         ]
 
-    if session is not None:
-        candidates = load(session)
-    else:
-        from eurogas_nexus.db.session import get_session_factory, resolve_database_url
-
+    def load_fresh() -> list[PriceCandidate]:
+        if session is not None:
+            return load(session)
         if resolve_database_url() is None:
-            candidates = []
-        else:
-            with get_session_factory()() as active:
-                candidates = load(active)
+            return []
+        with get_session_factory()() as active:
+            return load(active)
+
+    dialect = (
+        session.get_bind().dialect.name
+        if session is not None
+        else ("postgresql" if (resolve_database_url() or "").startswith("postgresql") else "sqlite")
+    )
+    use_cache = dialect == "postgresql" and known is None and not with_versions
+    if not use_cache:
+        candidates = load_fresh()
+    else:
+        db_url = (
+            str(session.get_bind().url) if session is not None else (resolve_database_url() or "")
+        )
+        cache_key = (
+            db_url,
+            tuple(hub_list) if hub_list is not None else None,
+            tuple(starts) if starts is not None else None,
+            int(lookback_days),
+            moment.date(),
+        )
+        now_mono = _time.monotonic()
+        with _CANDIDATES_CACHE_GUARD:
+            cached = _CANDIDATES_CACHE.get(cache_key)
+            if cached is not None and (now_mono - cached[0]) < _CANDIDATES_CACHE_TTL_SECONDS:
+                candidates = list(cached[1])
+                slot_lock = None
+            else:
+                candidates = None
+                slot_lock = _CANDIDATES_CACHE_LOCKS.setdefault(cache_key, threading.Lock())
+        if slot_lock is not None:
+            with slot_lock:
+                now_mono = _time.monotonic()
+                with _CANDIDATES_CACHE_GUARD:
+                    cached = _CANDIDATES_CACHE.get(cache_key)
+                    if (
+                        cached is not None
+                        and (now_mono - cached[0]) < _CANDIDATES_CACHE_TTL_SECONDS
+                    ):
+                        candidates = list(cached[1])
+                if candidates is None:
+                    candidates = load_fresh()
+                    with _CANDIDATES_CACHE_GUARD:
+                        _CANDIDATES_CACHE[cache_key] = (_time.monotonic(), list(candidates))
+                        if len(_CANDIDATES_CACHE) > 24:
+                            evicted = next(iter(_CANDIDATES_CACHE))
+                            _CANDIDATES_CACHE.pop(evicted, None)
+                            if evicted != cache_key:
+                                _CANDIDATES_CACHE_LOCKS.pop(evicted, None)
     return PriceBook(
         now=moment,
         candidates=candidates,

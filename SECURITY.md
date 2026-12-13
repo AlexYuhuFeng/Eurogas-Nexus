@@ -66,11 +66,13 @@ CLI, React Web workspace, Tauri desktop shells, public-source ingestion, and
 decision-support research workflows.
 
 Trade execution, sending or routing an order (an order may be pre-filled in the firm's own
-execution tool, where a trader confirms it), nomination submission, settlement, legal advice, official trading recommendations, auto-trading, ETRM replacement
-behavior, live commercial provider connectors, multi-tenant SaaS, public signup, and SCIM
-are out of scope. Interactive enterprise OIDC login is delivered for single-organization
-deployments; live enterprise IdP acceptance and external penetration testing (G15) remain
-deployment-specific gates.
+execution tool, where a trader confirms it), nomination submission, settlement, legal advice,
+official trading recommendations, auto-trading, ETRM replacement behavior (the ETRM is the sole
+record of trades), multi-tenant SaaS, public signup, and SCIM are out of scope. A provisional copy
+of the desk's trades that the ETRM's bookings replace, a pre-filled ETRM ticket, and live
+connectors through the customer's own entitlement are in scope (D44). Interactive enterprise OIDC
+login is delivered for single-organization deployments; live enterprise IdP acceptance and
+external penetration testing (G15) remain deployment-specific gates.
 
 ## Supply Chain
 

@@ -54,13 +54,13 @@ def test_sources_are_grouped_for_source_center(client: TestClient) -> None:
     for source in data:
         by_category.setdefault(source["category"], set()).add(source["source_system"])
 
-    assert {"Platts", "ICIS", "EEX", "ICE_OCM", "Trayport", "Kpler", "Argus"}.issubset(
+    assert {"Platts", "ICIS", "EEX", "ICE_OCM", "Trayport", "Argus"}.issubset(
         by_category["price"]
     )
     # ECB reference rates by API; WM/Reuters and BFIX by licensed file import (#33); the
     # firm's own bank by file or by hand (TAR-2, no live feed).
     assert by_category["fx"] == {"ECB", "WMR", "BFIX", "BANK", "BANK:SOCGEN"}
-    assert {"ENTSOG", "GIE"}.issubset(by_category["infrastructure"])
+    assert {"ENTSOG", "GIE", "Kpler"}.issubset(by_category["infrastructure"])
     assert {
         "NationalGasNTS",
         "BBL",
@@ -318,7 +318,7 @@ def test_sources_response_meta_includes_category_posture_summary(
     assert categories["price"]["missing_credentials"] >= 5
     assert categories["price"]["next_action"] == "configure_live_credentials"
     assert categories["infrastructure"]["active_sources"] == 1
-    assert categories["infrastructure"]["missing_credentials"] == 1
+    assert categories["infrastructure"]["missing_credentials"] == 2
     assert categories["infrastructure"]["runtime_records"] == 152
     assert categories["tariff"]["runtime_records"] == 1315
     assert categories["tariff"]["active_sources"] == 0

@@ -8,11 +8,12 @@ Generated from the source of `eurogas_nexus_sdk`. Each function takes the server
 
 Field-level descriptions are in each model's docstring: `help(eurogas_nexus_sdk.market.MarketQuote)`.
 
-Surface: 32 modules, 122 public functions, 128 public models. 5 functions have no docstring and 4 have no type annotations.
+Surface: 33 modules, 124 public functions, 134 public models. 5 functions have no docstring and 4 have no type annotations.
 
 | Module | Functions | Models | Purpose |
 |---|---|---|---|
 | [`analysis`](#analysis) | 4 | 3 | SDK client for governed analysis, reporting, and glossary context APIs. |
+| [`beach`](#beach) | 2 | 6 | SDK client for beach-delivered gas: ``GET /api/desk/beach/operations``. |
 | [`capacity_billing`](#capacity_billing) | 0 | 3 | Typed SDK carriers for ``POST /api/research/capacity-billing``. |
 | [`client`](#client) | 0 | 2 | Unified synchronous and asynchronous Eurogas Nexus API clients (Wave 13). |
 | [`contracts`](#contracts) | 2 | 2 | SDK client for /api/contracts. |
@@ -72,6 +73,33 @@ Models:
 - `ReportSection` (5 fields). One titled section of a generated report.
 - `AnalysisResult` (14 fields). Structured answer from a governed analysis provider.
 - `GlossaryContext` (21 fields). Context enrichment for one glossary term.
+
+## beach
+
+SDK client for beach-delivered gas: ``GET /api/desk/beach/operations``.
+
+`from eurogas_nexus_sdk.beach import ...`
+
+| Function | Calls | Returns | Purpose |
+|---|---|---|---|
+| `fetch_beach_operations` | `GET /api/desk/beach/operations` | `BeachOperations` | Fetch the beach Operations read, returning only the payload data. |
+| `fetch_beach_operations_result` | `GET /api/desk/beach/operations` | `SdkResult[BeachOperations]` | Fetch the beach Operations read together with backend response metadata. |
+
+Signatures:
+
+```python
+fetch_beach_operations(base_url: str) -> BeachOperations
+fetch_beach_operations_result(base_url: str) -> SdkResult[BeachOperations]
+```
+
+Models:
+
+- `BeachFigure` (4 fields). One quantity with its unit, where it came from and when.
+- `BeachCapacityStage` (14 fields). One stage of the entry-capacity plan for the gas day.
+- `BeachCapacity` (8 fields). Capacity held against need for the gas day.
+- `BeachOperationsRow` (12 fields). One beach contract on one gas day.
+- `BeachOperationsDay` (3 fields). One gas day of the Operations read.
+- `BeachOperations` (3 fields). The beach Operations read: today and tomorrow.
 
 ## capacity_billing
 

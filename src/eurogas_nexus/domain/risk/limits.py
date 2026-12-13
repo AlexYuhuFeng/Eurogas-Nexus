@@ -62,6 +62,12 @@ MANDATE_BEYOND_TENOR = declare(
     "MANDATE_BEYOND_TENOR", "delivery to {month} is beyond {months} months ({ref})"
 )
 MANDATE_NET_OVER = declare("MANDATE_NET_OVER", "net {net} MWh in {at} is over {limit} MWh")
+MANDATE_VAR_OVER = declare(
+    "MANDATE_VAR_OVER", "1d VaR 95% {var} is over mandate limit {limit}"
+)
+MANDATE_DAILY_LOSS_OVER = declare(
+    "MANDATE_DAILY_LOSS_OVER", "daily P&L {pnl} breaches stop-loss limit -{limit}"
+)
 MANDATE_HEDGED_ABOVE = declare("MANDATE_HEDGED_ABOVE", "{at} hedged {pct}%, above {limit}%")
 MANDATE_HEDGED_BELOW = declare("MANDATE_HEDGED_BELOW", "{at} hedged {pct}%, below {limit}%")
 APPROVAL_HEDGED_OVER = declare(
@@ -313,6 +319,10 @@ class Mandate:
     min_hedge_ratio_pct: float | None = None
     max_hedge_ratio_pct: float | None = None
     instruments: Sequence[str] = ()
+    #: Optional institutional risk limits (reporting currency): 1-day 95% VaR cap and
+    #: maximum single-day stop-loss threshold (positive number; e.g. 250_000 -> -250_000 P&L).
+    max_var_95_1d: float | None = None
+    max_daily_loss: float | None = None
 
 
 @dataclass
@@ -329,15 +339,25 @@ class MandateUsage:
     lowest_hedge_pct: float | None = None
     highest_hedge_pct: float | None = None
     hedge_room_mwh: float | None = None
+    var_95_1d: float | None = None
+    daily_pnl: float | None = None
 
     @property
     def utilisation(self) -> float | None:
         limit = self.mandate.max_net_mwh_per_month
         return None if not limit else abs(self.largest_net_mwh) / limit
 
+    @property
+    def var_utilisation(self) -> float | None:
+        limit = self.mandate.max_var_95_1d
+        if not limit or self.var_95_1d is None:
+            return None
+        return max(0.0, self.var_95_1d) / limit
+
     def as_row(self) -> dict[str, object]:
         used = self.utilisation
-        return {
+        var_used = self.var_utilisation
+        row: dict[str, object] = {
             "mandate_id": self.mandate.mandate_id,
             "trader": self.mandate.trader,
             "name": self.mandate.display_name,
@@ -365,6 +385,16 @@ class MandateUsage:
             else None,
             "status": self.status,
         }
+        if self.mandate.max_var_95_1d is not None or self.var_95_1d is not None:
+            row["max_var_95_1d"] = self.mandate.max_var_95_1d
+            row["var_95_1d"] = None if self.var_95_1d is None else round(self.var_95_1d, 2)
+            row["var_utilisation_pct"] = (
+                None if var_used is None else round(100 * var_used, 1)
+            )
+        if self.mandate.max_daily_loss is not None or self.daily_pnl is not None:
+            row["max_daily_loss"] = self.mandate.max_daily_loss
+            row["daily_pnl"] = None if self.daily_pnl is None else round(self.daily_pnl, 2)
+        return row
 
 
 def _policy_text(mandate: Mandate) -> str:
@@ -389,6 +419,8 @@ def mandate_usage(
     *,
     today: date,
     books_elsewhere: frozenset[str] = frozenset(),
+    var_95_1d: float | None = None,
+    daily_pnl: float | None = None,
 ) -> MandateUsage:
     """How much of one mandate the trader's open legs use, and any rule they break.
 
@@ -483,8 +515,42 @@ def mandate_usage(
             ),
         )
     _check_hedge_policy(mandate, usage, physical, financial, breach)
+    usage.var_95_1d = var_95_1d
+    usage.daily_pnl = daily_pnl
+    if (
+        mandate.max_var_95_1d is not None
+        and mandate.max_var_95_1d > 0
+        and var_95_1d is not None
+        and var_95_1d > mandate.max_var_95_1d
+    ):
+        breach(
+            "var",
+            note(
+                MANDATE_VAR_OVER,
+                var=f"{var_95_1d:,.0f}",
+                limit=f"{mandate.max_var_95_1d:,.0f}",
+            ),
+        )
+    if (
+        mandate.max_daily_loss is not None
+        and mandate.max_daily_loss > 0
+        and daily_pnl is not None
+        and daily_pnl < -mandate.max_daily_loss
+    ):
+        breach(
+            "daily_loss",
+            note(
+                MANDATE_DAILY_LOSS_OVER,
+                pnl=f"{daily_pnl:,.0f}",
+                limit=f"{mandate.max_daily_loss:,.0f}",
+            ),
+        )
     expired = mandate.valid_until is not None and mandate.valid_until < today
-    usage.status = _status(usage.utilisation, expired=expired, breached=bool(usage.breaches))
+    effective_util = max(
+        (u for u in (usage.utilisation, usage.var_utilisation) if u is not None),
+        default=None,
+    )
+    usage.status = _status(effective_util, expired=expired, breached=bool(usage.breaches))
     return usage
 
 

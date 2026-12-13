@@ -5,19 +5,21 @@ import type {
   RouteRecommendationResultDTO,
 } from "@/api/client";
 
-export type PortfolioTask = "overview" | "resources" | "exposure" | "delivery" | "deals";
+//: `trades` is Book → Trades (every trade with its ETRM state); `deals` is Book → Close the business
+//: day (its task id predates the split and is kept for deep links).
+export type PortfolioTask = "overview" | "resources" | "exposure" | "delivery" | "trades" | "deals";
 //: The Decision workspace's tasks: Deals → Opportunities (CP-14), Book → Planning
 //: (`nomination` and `dispatch` behind one switch, register C14/D8) and Deals → Review.
 //: Scenario and Optimise left with CP-00; their links land on Opportunities.
 export type DecisionTask = "opportunities" | "nomination" | "dispatch" | "review";
 
-export const PORTFOLIO_TASKS: PortfolioTask[] = ["overview", "resources", "exposure", "delivery", "deals"];
+export const PORTFOLIO_TASKS: PortfolioTask[] = ["overview", "resources", "exposure", "delivery", "trades", "deals"];
 export const DECISION_TASKS: DecisionTask[] = ["opportunities", "nomination", "dispatch", "review"];
 
 export function portfolioTaskFromLocation(search: string): PortfolioTask {
   const params = new URLSearchParams(search);
   const value = params.get("task");
-  if (value === "resources" || value === "exposure" || value === "delivery" || value === "deals") return value;
+  if (value === "resources" || value === "exposure" || value === "delivery" || value === "trades" || value === "deals") return value;
   // Conflicting register C10: the legacy `orders` page id is kept for deep-link
   // compatibility, and it names the market-positioning view. A bare link to it opens that
   // view rather than the overview, so the page and the surface it names agree.

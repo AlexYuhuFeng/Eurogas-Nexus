@@ -86,6 +86,7 @@ PLACES: tuple[Place, ...] = (
     _task("operations", "cargoes", "market", "cargoes", "market.read", "portfolio.read"),
     _task("book", "position", "contracts", "overview", "portfolio.read"),
     _task("book", "limits", "contracts", "exposure", "portfolio.read"),
+    _task("book", "trades", "contracts", "trades", "portfolio.read"),
     _task("book", "close", "contracts", "deals", "portfolio.read"),
     _task("book", "review", "scenario", "review", "review.read", "review.record"),
     _task("contracts", "contracts", "contracts", "resources", "portfolio.read"),
@@ -135,10 +136,12 @@ def _layout(start: str, *places: str) -> WorkspaceLayout:
 #: copy in ``roleComposition.ts``; both are gone.
 JOB_WORKSPACE_DEFAULTS: dict[FunctionalAssignment, WorkspaceLayout] = {
     # The small desk's trader starts on the Board, the one screen beside the trading screen
-    # (SMALL_DESK_PLAN step 4). Where the desk runs its own operations, the administrator sets
-    # the trader's start page to Operations -> Gas day in Organisation.
+    # (SMALL_DESK_PLAN step 4); Trades next, where every trade lands as it is done (D44). Where
+    # the desk runs its own operations, the administrator sets the trader's start page to
+    # Operations -> Gas day in Organisation.
     FunctionalAssignment.TRADER: _layout(
-        "opportunities.board", "operations.gasday", "book.position", "book.limits", "book.close"
+        "opportunities.board", "book.trades", "operations.gasday", "book.position", "book.limits",
+        "book.close",
     ),
     # The analyst starts from the physical picture (owner, 2026-11-19).
     FunctionalAssignment.HQ_BUSINESS_ANALYST: _layout(

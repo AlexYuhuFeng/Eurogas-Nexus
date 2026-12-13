@@ -57,7 +57,10 @@ def list_sites(request: Request) -> dict:
         HTTPException: 503 ``runtime_db_unavailable`` on DB read failure.
     """
 
-    observations = _db_storage_observations()
+    if _db_storage_observations is _read_storage_observations:
+        observations = _db_latest_storage_sites()
+    else:
+        observations = _db_storage_observations()
     if observations is None:
         return _env([], request)
     from eurogas_nexus.api.dependencies.row_entitlement import filter_rows
@@ -143,12 +146,15 @@ def target_trajectory(
             for the code answer 200 with ``data: null`` and a warning.
     """
 
-    observations = _db_storage_observations()
+    wanted = code.strip().upper()
+    if _db_storage_observations is _read_storage_observations:
+        observations = _db_storage_observations_for_facility(wanted)
+    else:
+        observations = _db_storage_observations()
     if observations is None:
         return _env(None, request)
     from eurogas_nexus.api.dependencies.row_entitlement import filter_rows
 
-    wanted = code.strip().upper()
     series = []
     for row in filter_rows(request, observations):
         if str(row["facility_id"]).upper() != wanted:
@@ -192,7 +198,7 @@ def target_trajectory(
     return _runtime_env(trajectory.as_dict())
 
 
-def _db_storage_observations(
+def _read_storage_observations(
     days: int | None = None, window: dict | None = None
 ) -> list[dict] | None:
     if not _db_is_configured():
@@ -219,6 +225,86 @@ def _db_storage_observations(
                 StorageObservationRecord.period_start_utc.desc(),
             )
             return [_storage_row(row) for row in rows.all()]
+    except sqlalchemy_error as exc:
+        raise _db_unavailable(exc) from exc
+
+
+_db_storage_observations = _read_storage_observations
+
+
+def _db_latest_storage_sites() -> list[dict] | None:
+    """Return only the newest observation per ``facility_id`` using SQL pushdown."""
+
+    if not _db_is_configured():
+        return None
+
+    sqlalchemy_error = _sqlalchemy_error_type()
+    try:
+        from sqlalchemy import func
+
+        from eurogas_nexus.application.identity_resolution import identity_clause
+        from eurogas_nexus.db.models import StorageObservationRecord as Storage
+        from eurogas_nexus.db.session import get_session_factory
+
+        with get_session_factory()() as session:
+            if session.get_bind().dialect.name == "postgresql":
+                rows = (
+                    session.query(Storage)
+                    .filter(identity_clause(session, Storage))
+                    .distinct(Storage.facility_id)
+                    .order_by(Storage.facility_id, Storage.period_start_utc.desc())
+                    .all()
+                )
+                rows.sort(key=lambda row: str(row.facility_name or ""))
+                return [_storage_row(row) for row in rows]
+            latest = (
+                session.query(
+                    Storage.facility_id.label("facility_id"),
+                    func.max(Storage.period_start_utc).label("max_period"),
+                )
+                .filter(identity_clause(session, Storage))
+                .group_by(Storage.facility_id)
+                .subquery()
+            )
+            rows = (
+                session.query(Storage)
+                .join(
+                    latest,
+                    (Storage.facility_id == latest.c.facility_id)
+                    & (Storage.period_start_utc == latest.c.max_period),
+                )
+                .filter(identity_clause(session, Storage))
+                .order_by(Storage.facility_name, Storage.period_start_utc.desc())
+                .all()
+            )
+            return [_storage_row(row) for row in rows]
+    except sqlalchemy_error as exc:
+        raise _db_unavailable(exc) from exc
+
+
+def _db_storage_observations_for_facility(facility_code: str) -> list[dict] | None:
+    """Return storage observations filtered in SQL to one upper-cased ``facility_id``."""
+
+    if not _db_is_configured():
+        return None
+
+    sqlalchemy_error = _sqlalchemy_error_type()
+    try:
+        from sqlalchemy import func
+
+        from eurogas_nexus.application.identity_resolution import identity_clause
+        from eurogas_nexus.db.models import StorageObservationRecord as Storage
+        from eurogas_nexus.db.session import get_session_factory
+
+        with get_session_factory()() as session:
+            rows = (
+                session.query(Storage)
+                .filter(identity_clause(session, Storage))
+                .filter(func.upper(Storage.facility_id) == facility_code.upper())
+                .order_by(Storage.period_start_utc.desc())
+                .all()
+            )
+            return [_storage_row(row) for row in rows]
     except sqlalchemy_error as exc:
         raise _db_unavailable(exc) from exc
 
