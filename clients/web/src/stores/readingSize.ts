@@ -3,8 +3,10 @@ import { create } from "zustand";
 import { isPanelWindowSearch } from "../workspaceNavigation";
 import {
   applyReadingSize,
+  clearStoredReadingSize,
   readStoredReadingSize,
   resolveReadingSize,
+  takeFreshReadingSize,
   writeStoredReadingSize,
   type ReadingSize,
   type WindowKind,
@@ -25,8 +27,32 @@ function initialKind(): WindowKind {
   return isPanelWindowSearch(search) ? "panel" : "full";
 }
 
+/**
+ * This window's own explicit choice. A pop-out is opened with a fresh mark in its URL: the
+ * opener's `sessionStorage` copy (some browsers make one) is not this window's choice, so it is
+ * dropped and the mark consumed, as the link channel does (`app/host/multiWindow.ts`).
+ */
+function initialChoice(): ReadingSize | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const taken = takeFreshReadingSize(window.location?.search ?? "");
+    if (taken.fresh) {
+      clearStoredReadingSize();
+      window.history?.replaceState?.(
+        window.history.state,
+        "",
+        `${window.location.pathname}${taken.search ? `?${taken.search}` : ""}${window.location.hash ?? ""}`,
+      );
+      return null;
+    }
+  } catch {
+    // An unreadable address: fall through to the stored choice.
+  }
+  return readStoredReadingSize();
+}
+
 export const useReadingSizeStore = create<ReadingSizeState>((set) => ({
-  size: resolveReadingSize(typeof window === "undefined" ? null : readStoredReadingSize(), initialKind()),
+  size: resolveReadingSize(initialChoice(), initialKind()),
   setSize: (size) => {
     writeStoredReadingSize(size);
     set({ size: applyReadingSize(size) });

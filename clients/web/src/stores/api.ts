@@ -1961,7 +1961,7 @@ export const useApiStore = create<ApiState>((set, get) => ({
     } finally {
       refresh.release();
       // After the lane is free: a gap that arrived meanwhile is answered by ONE more read.
-      quoteJoin.end();
+      quoteJoin.end(joinMark);
     }
   },
 

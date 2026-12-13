@@ -33,6 +33,7 @@ import {
   type SupportedHubId,
 } from "../context/traderContext.ts";
 import { panelWindowSearch, workspaceTaskSearch, type WorkspacePageId } from "../../workspaceNavigation.ts";
+import { withFreshReadingSize } from "../model/readingSize.ts";
 import { workstationProfile, type WorkstationProfileId } from "./workstation.ts";
 
 // v2: messages carry `channelId`. A v1 tab left open (no channelId) listens on the old names and
@@ -546,7 +547,8 @@ function openAt(
   // an unlinked opener opens an unlinked window). The child consumes it on load.
   const linked = new URLSearchParams(panelSearch);
   linked.set(WINDOW_CHANNEL_PARAM, getWindowChannel());
-  const search = linked.toString();
+  // The same for the reading size: a panel starts on its own default, not the opener's choice.
+  const search = withFreshReadingSize(linked.toString());
   const url = `${window.location.pathname}${search ? `?${search}` : ""}`;
   const features = [
     "popup=yes",

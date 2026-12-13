@@ -11,12 +11,15 @@ import test from "node:test";
 import {
   READING_SIZE_SESSION_KEY,
   applyReadingSize,
+  clearStoredReadingSize,
   defaultReadingSize,
   gridRowPx,
   isReadingSize,
   pxFromToken,
   readStoredReadingSize,
   resolveReadingSize,
+  takeFreshReadingSize,
+  withFreshReadingSize,
   writeStoredReadingSize,
 } from "../src/app/model/readingSize.ts";
 
@@ -175,4 +178,20 @@ test("a panel window opens Large at start-up, and the switch and the palette pai
     assert.notEqual(en[key], zh[key], key);
     assert.match(zh[key], /[一-鿿]/, key);
   }
+});
+
+test("a pop-out does not inherit the opener's copied sessionStorage choice", () => {
+  const opened = withFreshReadingSize("window=panel&workspace=market");
+  assert.deepEqual(takeFreshReadingSize(opened), { fresh: true, search: "window=panel&workspace=market" });
+  assert.deepEqual(takeFreshReadingSize("window=panel"), { fresh: false, search: "window=panel" });
+
+  // The browser copied the opener's explicit Standard into the child; the mark drops it.
+  const copied = { ...memoryStorage({ [READING_SIZE_SESSION_KEY]: "standard" }), removeItem(key: string) { this.data.delete(key); } };
+  assert.equal(readStoredReadingSize(copied), "standard");
+  clearStoredReadingSize(copied);
+  assert.equal(readStoredReadingSize(copied), null);
+  assert.equal(resolveReadingSize(readStoredReadingSize(copied), "panel"), "large");
+
+  assert.match(code(read("stores/readingSize.ts")), /takeFreshReadingSize\(/);
+  assert.match(code(read("app/host/multiWindow.ts")), /withFreshReadingSize\(linked\.toString\(\)\)/);
 });
