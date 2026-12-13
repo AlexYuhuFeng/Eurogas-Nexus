@@ -448,7 +448,7 @@ export function WorkspaceTopBar({
             t={t}
           />
           {!compact ? <TopBarClocks t={t} /> : null}
-          {currentUser ? <WindowLinkControls activeWorkspace={activeWorkspace} t={t} /> : null}
+          {currentUser ? <WindowLinkControls activeWorkspace={activeWorkspace} t={t} compact={compact} /> : null}
           {gasDayText && !compact ? (
             <span className="topbar-gas-day" data-gas-day={gasDay ?? undefined}>
               {t("topbar.gas_day", { day: gasDayText })}

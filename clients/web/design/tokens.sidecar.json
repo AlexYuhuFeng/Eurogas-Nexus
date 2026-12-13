@@ -84,11 +84,11 @@
       "id": "lang-zh",
       "name": "Chinese line heights"
     },
-    ":root[data-reading=\"large\"]": {
+    ":root[data-reading-size=\"large\"]": {
       "id": "reading-large",
       "name": "Large reading size"
     },
-    ":root[data-reading=\"large\"]:lang(zh), :root[data-reading=\"large\"]:lang(zh-CN)": {
+    ":root[data-reading-size=\"large\"]:lang(zh), :root[data-reading-size=\"large\"]:lang(zh-CN)": {
       "id": "reading-large-lang-zh",
       "name": "Large reading size, Chinese line heights"
     }

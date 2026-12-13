@@ -1,5 +1,5 @@
 /**
- * Reading size (app/model/readingSize.ts, tokens.css `data-reading="large"`): panel windows read
+ * Reading size (app/model/readingSize.ts, tokens.css `data-reading-size="large"`): panel windows read
  * Large by default and the full workspace Standard, the choice is per window, the Large values are
  * tokens, Large wins over row density, and the one place that needs a row height in pixels
  * (DataGrid windowing) follows the tokens.
@@ -67,16 +67,19 @@ test("the choice is per window: this tab's sessionStorage, and only an explicit 
   assert.match(store, /followWindowKind: \(kind\) => \{\s*set\(\{ size: applyReadingSize\(resolveReadingSize\(readStoredReadingSize\(\), kind\)\) \}\);/);
 });
 
-test("applying sets data-reading on the document root", () => {
+test("applying sets data-reading-size on the document root", () => {
   const root = { dataset: {} as DOMStringMap };
   assert.equal(applyReadingSize("large", root), "large");
-  assert.equal(root.dataset.reading, "large");
+  assert.equal(root.dataset.readingSize, "large");
   applyReadingSize("standard", root);
-  assert.equal(root.dataset.reading, "standard");
+  assert.equal(root.dataset.readingSize, "standard");
+  // `data-reading` already means "this figure is still being read" (the trader board; the first-use
+  // hints and the acceptance sweep wait while one is on screen). The root must never carry it.
+  assert.equal("reading" in root.dataset, false, "the root never carries data-reading");
 });
 
 test("Large is tokens: the owner's sizes, scoped by attribute like density", () => {
-  const large = block(':root[data-reading="large"]');
+  const large = block(':root[data-reading-size="large"]');
   assert.equal(large["--ds-text-base"], "16px", "body and controls");
   assert.equal(large["--ds-text-table"], "16px", "table cells");
   assert.equal(large["--ds-text-md"], "18px", "panel titles");
@@ -87,7 +90,7 @@ test("Large is tokens: the owner's sizes, scoped by attribute like density", () 
   assert.equal(large["--ds-text-sm"], "14px");
   assert.equal(large["--ds-row"], "36px", "rows");
   // Every Large line height holds its text, and Chinese adds 2 px at every step.
-  const zhStart = css.indexOf(':root[data-reading="large"]:lang(zh),');
+  const zhStart = css.indexOf(':root[data-reading-size="large"]:lang(zh),');
   assert.ok(zhStart >= 0, "the Chinese Large block");
   const zhBody = css.slice(css.indexOf("{", zhStart) + 1, css.indexOf("}", zhStart));
   const zh = Object.fromEntries([...zhBody.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
@@ -108,20 +111,20 @@ test("Large is tokens: the owner's sizes, scoped by attribute like density", () 
 
 test("with row density, Large wins: its block is after density's and as specific, so rows are 36 in both", () => {
   const density = css.indexOf(':root[data-density="compact"] {');
-  const large = css.indexOf(':root[data-reading="large"] {');
+  const large = css.indexOf(':root[data-reading-size="large"] {');
   assert.ok(density >= 0 && large > density, "the Large block follows the density block");
   assert.equal(block(':root[data-density="compact"]')["--ds-row"], "28px");
   // Same attribute-selector shape, so equal specificity and the later rule wins; and Large sets
   // each token compact density sets, or the compact value would leak through.
   for (const name of Object.keys(block(':root[data-density="compact"]'))) {
-    assert.ok(name in block(':root[data-reading="large"]'), `Large sets ${name}`);
+    assert.ok(name in block(':root[data-reading-size="large"]'), `Large sets ${name}`);
   }
 });
 
 test("the grid's pixel row heights equal the tokens in every reading size and density", () => {
   const standard = block(":root");
   const compact = block(':root[data-density="compact"]');
-  const large = block(':root[data-reading="large"]');
+  const large = block(':root[data-reading-size="large"]');
   const px = (value: string) => Number.parseInt(value, 10);
   assert.equal(gridRowPx("regular", "comfortable", "standard"), px(standard["--ds-row"]));
   assert.equal(gridRowPx("compact", "comfortable", "standard"), px(standard["--ds-row-header"]));

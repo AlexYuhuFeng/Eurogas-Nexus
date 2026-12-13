@@ -694,6 +694,123 @@ def _cargo_identity_problem(
     )
 
 
+_NO_THIRD_PARTY_MARKER = "no third-party packages resolved from lock input"
+_DEPENDENCY_TABLES = (
+    "dependencies",
+    "dev-dependencies",
+    "build-dependencies",
+    "dev_dependencies",
+    "build_dependencies",
+)
+
+
+def _manifest_declares_dependencies(data: dict[str, object]) -> bool:
+    """True when a parsed ``Cargo.toml`` declares any dependency at all.
+
+    Looks at the top-level, ``[target.*]`` and ``[workspace]`` dependency tables, so a
+    manifest that declares crates can never be waved through on the strength of a stale or
+    hand-emptied ``Cargo.lock``.
+    """
+
+    scopes: list[object] = [data, data.get("workspace")]
+    target = data.get("target")
+    if isinstance(target, dict):
+        scopes.extend(target.values())
+    for scope in scopes:
+        if not isinstance(scope, dict):
+            continue
+        for table in _DEPENDENCY_TABLES:
+            if scope.get(table):
+                return True
+    return False
+
+
+def _local_only_cargo_lock(lock_path: Path, root_identity: tuple[str, str]) -> list[str]:
+    """Return the reasons a lock is NOT a verified "only the root, no crates" lock.
+
+    An empty list means: the lock is valid TOML with a non-empty ``package`` array, every
+    entry is a table without ``source`` or ``checksum`` (so no registry, git or
+    alternate-registry crate), and the only entry is the audited root package from the
+    sibling ``Cargo.toml``. Anything else is a problem and the caller keeps failing closed.
+    """
+
+    try:
+        data = tomllib.loads(lock_path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        return [
+            f"{lock_path}: lock could not be re-read for the local-only check "
+            f"({type(error).__name__})"
+        ]
+    entries = data.get("package")
+    if not isinstance(entries, list) or not entries:
+        return [
+            f"{lock_path}: Cargo.lock resolved no packages at all; refusing to treat it as "
+            "empty-by-design"
+        ]
+    problems: list[str] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            problems.append(f"{lock_path}: a Cargo.lock package entry is not a table")
+        elif entry.get("source") is not None or entry.get("checksum") is not None:
+            problems.append(
+                f"{lock_path}: Cargo.lock package {entry.get('name')!r} carries a source/checksum "
+                "and is third-party, but the shared inventory reader did not inventory it"
+            )
+    if problems:
+        return problems
+    identities = [(entry.get("name"), entry.get("version")) for entry in entries]
+    if identities != [root_identity]:
+        return [
+            f"{lock_path}: Cargo.lock must contain exactly the audited root package "
+            f"{root_identity[0]} {root_identity[1]} and nothing else, found {identities!r}"
+        ]
+    return []
+
+
+def _audit_local_only_cargo_lock(lock_path: Path) -> int:
+    """Decide the "shared reader resolved no third-party crates" outcome of a Cargo.lock.
+
+    The shared reader refuses an inventory without third-party entries, which is right for
+    the SBOM but not for a repository whose only crate has no dependencies. This passes only
+    when all of these are verified structurally: the lock parses, its only package is the
+    sibling manifest's own root package with no ``source``/``checksum``, and that manifest
+    declares no dependencies (so the lock is not a stale or emptied one). It never calls
+    ``cargo`` -- there is nothing third-party to match -- so it behaves the same with or
+    without a cargo toolchain, and a lock that does list a third-party crate never reaches
+    it (the reader inventories that and the full ``cargo metadata`` gate runs). Everything
+    else fails closed.
+    """
+
+    manifest_path = lock_path.parent / "Cargo.toml"
+    root_identity, problems = _cargo_root_identity(manifest_path)
+    if root_identity is not None:
+        problems = _local_only_cargo_lock(lock_path, root_identity)
+        if not problems:
+            try:
+                manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, tomllib.TOMLDecodeError):  # pragma: no cover - read just before
+                manifest = {}
+            if _manifest_declares_dependencies(manifest):
+                problems = [
+                    f"{manifest_path} declares dependencies but {lock_path} resolves none: the "
+                    "lock is stale or incomplete; refresh it with cargo"
+                ]
+    print(f"Cargo lock inventory: {lock_path}")
+    if problems or root_identity is None:
+        print("CARGO GATE PROBLEMS (fail-closed; the crate graph was not audited):")
+        print("  " + "\n  ".join(sorted(problems)))
+        return 1
+    print(
+        f"no third-party crates: nothing to audit ({root_identity[0]} {root_identity[1]} is the "
+        "only package in Cargo.lock, has no source, and its Cargo.toml declares no dependencies)"
+    )
+    print(
+        "cargo declared-license policy: OK (no third-party crates; cargo metadata was not "
+        "needed and was not run; not a legal determination)"
+    )
+    return 0
+
+
 def audit_cargo_lock(lock_path: Path, *, timeout: float | None = None) -> int:
     """Audit the Rust crate graph's declared licenses against the policy.
 
@@ -730,6 +847,8 @@ def audit_cargo_lock(lock_path: Path, *, timeout: float | None = None) -> int:
     try:
         inventory = sboms.rust_packages(lock_path)
     except sboms.SbomInputError as error:
+        if any(_NO_THIRD_PARTY_MARKER in message for message in error.errors):
+            return _audit_local_only_cargo_lock(lock_path)
         print(f"Cargo lock inventory: {lock_path}")
         print("CARGO GATE PROBLEMS (fail-closed; the crate graph was not audited):")
         print("  " + "\n  ".join(sorted(error.errors)))

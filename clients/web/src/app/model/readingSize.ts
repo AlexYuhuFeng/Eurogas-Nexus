@@ -3,7 +3,9 @@
  * `standard` is the six-size type scale; `large` is for a screen read at a glance: body and table
  * cells 16 px, panel titles 18, page title 22, key figures 28 on a 32 px line, rows 36, captions 14.
  *
- * - The values are tokens: `:root[data-reading="large"]` in styles/tokens.css re-points the
+ * - The attribute is `data-reading-size`, never `data-reading`: that one already marks a figure
+ *   that is still being read (the trader board), and the first-use hints wait while any is on screen.
+ * - The values are tokens: `:root[data-reading-size="large"]` in styles/tokens.css re-points the
  *   `--ds-text-*`, `--ds-line-*`, `--ds-row*` and `--ds-text-table` tokens, so components pick it
  *   up without per-component CSS. This file only decides which size a window is in.
  * - A panel window (`?window=panel`) reads Large unless its user chose otherwise; the full
@@ -39,7 +41,7 @@ export function resolveReadingSize(choice: unknown, kind: WindowKind): ReadingSi
 
 export function applyReadingSize(size: ReadingSize, root?: { dataset: DOMStringMap }): ReadingSize {
   const target = root ?? (typeof document !== "undefined" ? document.documentElement : undefined);
-  if (target) target.dataset.reading = size;
+  if (target) target.dataset.readingSize = size;
   return size;
 }
 

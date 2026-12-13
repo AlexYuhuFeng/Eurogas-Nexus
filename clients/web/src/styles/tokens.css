@@ -359,7 +359,7 @@
    figures 28 on a 32 line, captions 14, rows 36. It comes after the density block on purpose:
    at the same specificity the later rule wins, so Large rows are 36 px (header 32) in both
    densities and table numerals are 16 px. Controls, spacing and radii do not change. */
-:root[data-reading="large"] {
+:root[data-reading-size="large"] {
   --ds-text-xs: 14px;
   --ds-text-sm: 14px;
   --ds-text-base: 16px;
@@ -389,8 +389,8 @@
 }
 
 /* Chinese at Large: the same 2 px more line height, after both rules above so it wins over each. */
-:root[data-reading="large"]:lang(zh),
-:root[data-reading="large"]:lang(zh-CN) {
+:root[data-reading-size="large"]:lang(zh),
+:root[data-reading-size="large"]:lang(zh-CN) {
   --ds-line-xs: 22px;
   --ds-line-sm: 22px;
   --ds-line-base: 26px;

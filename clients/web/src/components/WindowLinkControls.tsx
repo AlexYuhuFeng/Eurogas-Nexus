@@ -21,6 +21,8 @@ type Translate = (key: string, options?: Record<string, unknown>) => string;
 interface WindowLinkControlsProps {
   activeWorkspace: WorkspacePageId;
   t: Translate;
+  /** Phone-width bar: no Pop out button (a second window is not a phone's idea of a workspace). */
+  compact?: boolean;
 }
 
 function sayNotice(t: Translate, notice: ActionNotice | null) {
@@ -108,26 +110,31 @@ export function WindowChannelChip({ t }: { t: Translate }) {
  * Pop-out button and the link chip for the top bar. Additive and quiet. The chip shows in a
  * pop-out window and in any window that is not on the default channel; the same actions are in
  * the command palette. A panel window shows the chip in its own header, never this group.
+ * At compact (phone) width the Pop out button is left out so the bar fits 390 px; a window that
+ * is already linked or popped out keeps its chip, and the command palette keeps the action.
  */
-export function WindowLinkControls({ activeWorkspace, t }: WindowLinkControlsProps) {
+export function WindowLinkControls({ activeWorkspace, t, compact = false }: WindowLinkControlsProps) {
   const channel = useWindowChannel();
   const capabilities = hostCapabilities();
   if (!capabilities.multiWindow) return null;
   const showState = channel !== DEFAULT_CONTEXT_CHANNEL || isPopOutWindow();
+  if (compact && !showState) return null;
   return (
     <span className="window-link-controls" data-window-link-controls>
       {showState ? <WindowChannelChip t={t} /> : null}
-      <button
-        type="button"
-        className="window-link-button"
-        title={t("topbar.pop_out_title")}
-        data-window-pop-out
-        onClick={() => {
-          void popOutWorkspace(activeWorkspace).then((notice) => sayNotice(t, notice));
-        }}
-      >
-        {t("topbar.pop_out")}
-      </button>
+      {compact ? null : (
+        <button
+          type="button"
+          className="window-link-button"
+          title={t("topbar.pop_out_title")}
+          data-window-pop-out
+          onClick={() => {
+            void popOutWorkspace(activeWorkspace).then((notice) => sayNotice(t, notice));
+          }}
+        >
+          {t("topbar.pop_out")}
+        </button>
+      )}
     </span>
   );
 }
