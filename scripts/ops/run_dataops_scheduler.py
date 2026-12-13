@@ -126,6 +126,9 @@ _SCRIPT_COMMANDS = {
     "src-gassco-umm": (
         "ingest_remit_web_feed.py", "--platform", "GASSCO_UMM", "--commit", "--json",
     ),
+    # Gassco's aggregated exit nominations for the current gas day: one small request a run,
+    # a row only when a figure changes.
+    "src-gassco-nominations": ("ingest_gassco_nominations.py", "--commit", "--json"),
     "src-boe": ("ingest_interest_rates.py", "--json", "--benchmark", "SONIA", "--days", "10"),
     "src-ecb-estr": ("ingest_interest_rates.py", "--json", "--benchmark", "ESTR", "--days", "10"),
     "src-eia": ("ingest_eia.py", "--json", "--days", "14"),
@@ -150,7 +153,6 @@ _SCRIPT_COMMANDS = {
 # Supplemental / optional public feed runners invoked when explicitly scheduled or triggered
 # outside the baseline customer-image scheduled source registry.
 _SUPPLEMENTAL_SCRIPT_COMMANDS = {
-    "src-gassco": ("ingest_gassco.py", "--commit", "--json"),
     "src-ecmwf": ("ingest_ecmwf_forecasts.py", "--commit", "--json"),
     "src-gie-facilities": ("ingest_gie_facilities.py", "--commit", "--json"),
     "src-lng-tariffs": ("refresh_lng_terminal_tariffs.py", "--commit", "--json"),

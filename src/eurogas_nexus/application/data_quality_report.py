@@ -139,6 +139,10 @@ SPECS: tuple[DatasetSpec, ...] = (
                 "gas_day", ("provider_item_id", "series_key", "applicable_at_raw"),
                 ("value_text",), 1440, "src-national-gas-demand",
                 received="ingested_at_utc", check_coverage=False),
+    DatasetSpec("Exit nominations (Gassco)", "GASSCO", "gassco_exit_nominations",
+                # A row each time a point's figure for a gas day changes.
+                "gas_day", ("exit_point", "published_at_utc"), ("nomination",), 1440,
+                "src-gassco-nominations", received="ingested_at_utc", check_coverage=False),
     DatasetSpec("Outages (REMIT UMM)", "REMIT", "remit_umm_messages", "published_at_utc",
                 ("message_id", "version"), ("unavailable_capacity",), 0, "src-remit-umm",
                 where="source_system NOT IN ('ENTSOG_UMM', 'GASSCO_UMM')",

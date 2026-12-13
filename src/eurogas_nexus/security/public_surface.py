@@ -253,6 +253,7 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/optimization/route",
         "/api/optimization/runs/{run_id}",
         "/api/physical/capacity",
+        "/api/physical/exit-nominations",
         "/api/physical/flows",
         "/api/physical/outages",
         "/api/portfolio/live-summary",
