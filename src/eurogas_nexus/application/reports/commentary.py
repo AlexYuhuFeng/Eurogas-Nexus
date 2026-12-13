@@ -11,6 +11,7 @@ checks, this text stands.
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from eurogas_nexus.application.reports.lang import T, zh
@@ -122,12 +123,7 @@ def prices(rows: list[dict[str, Any]], *, period_label: str | None) -> dict[str,
     moved = [r for r in rows if (r.get("period_change") if period_label else r.get("day_change"))
              is not None]
     if len(moved) > 1:
-        key = "period_change" if period_label else "day_change"
-        biggest = max(moved, key=lambda r: abs(r[key]))
-        bullets.append(
-            f"The largest move was {biggest['hub']}, {move(biggest[key], biggest['unit'])}"
-            f"{' over ' + period_label if period_label else ' on the day'}."
-        )
+        bullets.append(_largest_move(moved, period_label))
     ranged = [r for r in rows if r.get("high") is not None and r.get("low") is not None]
     if period_label and ranged:
         r = ranged[0]
@@ -154,6 +150,47 @@ def prices(rows: list[dict[str, Any]], *, period_label: str | None) -> dict[str,
     bullets.append(_state_note([(f"{r['hub']} close ({day(r['close_day'])})", r["state"])
                                 for r in rows]))
     return _out(headline, bullets)
+
+
+def _relative_change(row: dict[str, Any], key: str) -> Decimal | None:
+    """The move as a fraction of the close it started from, exact on the shown figures:
+    ``|change| / (close - change)``. ``None`` when that close is not positive (no ratio)."""
+
+    if row.get("close") is None:
+        return None
+    change = Decimal(str(row[key]))
+    base = Decimal(str(row["close"])) - change
+    return abs(change) / base if base > 0 else None
+
+
+def _largest_move(moved: list[dict[str, Any]], period_label: str | None) -> str | None:
+    """``The largest move was NBP, ...``: one hub's move named against the others.
+
+    Hubs quoted in one unit are ranked by the size of the move in that unit, as before.
+    Hubs quoted in different units (EUR/MWh, GBp/th, USD/MMBtu) are never ranked by the raw
+    numbers, which are not comparable (owner, 2026-12-09: a reader that compares hubs does so
+    on a stated common basis and never mixes units unconverted). They are ranked by the move
+    relative to the close it started from, which needs no FX rate and no energy factor; the
+    sentence names that basis and keeps the move in the hub's own unit. When a starting close
+    is not positive there is no such ratio, so no hub is named."""
+
+    key = "period_change" if period_label else "day_change"
+    when = f" over {period_label}" if period_label else " on the day"
+    if len({r["unit"] for r in moved}) == 1:
+        biggest = max(moved, key=lambda r: abs(r[key]))
+        return f"The largest move was {biggest['hub']}, {move(biggest[key], biggest['unit'])}" \
+               f"{when}."
+    ranked = [(ratio, r) for r in moved if (ratio := _relative_change(r, key)) is not None]
+    if len(ranked) < len(moved):
+        return None
+    # Ties keep the table's order (TTF, NBP, then the rest), as the raw ranking did.
+    best, biggest = max(ranked, key=lambda pair: pair[0])
+    share = best * 100
+    basis = f"the close before {period_label}" if period_label else "the previous close"
+    return (
+        f"The largest move relative to {basis} was {biggest['hub']}, "
+        f"{move(biggest[key], biggest['unit'])} ({number(float(share), '%', 2)}){when}."
+    )
 
 
 # ------------------------------------------------------------------------------- supply
