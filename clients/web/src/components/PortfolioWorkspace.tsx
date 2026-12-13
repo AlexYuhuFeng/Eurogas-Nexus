@@ -25,7 +25,7 @@ import { SellDownPanel } from "@/components/SellDownPanel";
 import { PortfolioContextStrip } from "@/components/PortfolioContextStrip";
 import { FigureFreshness, openFigureHome } from "@/components/FigureFreshness";
 import { useDeskToday } from "@/app/hooks/useDeskToday";
-import type { AppController } from "@/app/hooks/useAppController";
+import type { WorkspaceController } from "@/app/hooks/useWorkspaceModels";
 import { CommercialWarningList } from "@/components/CommercialWarningList";
 import {
   contractSaveState,
@@ -43,7 +43,7 @@ function money(value: number | null | undefined, suffix = ""): string {
   return `GBP ${Math.round(value).toLocaleString()}${suffix}`;
 }
 
-function PortfolioOverview({ controller }: { controller: AppController }) {
+function PortfolioOverview({ controller }: { controller: WorkspaceController }) {
   const { api, portfolio, selection, navigation, t } = controller;
   const [allocationOpen, setAllocationOpen] = useState<boolean | null>(null);
   const resources = portfolio.portfolioResources;
@@ -153,7 +153,7 @@ function PortfolioOverview({ controller }: { controller: AppController }) {
   );
 }
 
-export function PortfolioWorkspace({ controller }: { controller: AppController }) {
+export function PortfolioWorkspace({ controller }: { controller: WorkspaceController }) {
   const { t, api, portfolio, selection, navigation, contractEditor } = controller;
   const currentUser = api.currentUser;
   const canMaintainRisk = currentUser?.role === "REVIEWER"

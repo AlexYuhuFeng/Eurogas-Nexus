@@ -97,9 +97,24 @@ export function setReadCacheScope(principalId: string | null | undefined): void 
   });
 }
 
-/** Mark every kept answer stale (after a write): the next view reads again, showing it meanwhile. */
-export function invalidateReads(): void {
-  for (const entry of entries.values()) entry.stale = true;
+/** Mark kept answers stale (optionally scoped by key prefix) so the next view reads again. */
+export function invalidateReads(prefix?: string): void {
+  if (!prefix) {
+    for (const entry of entries.values()) entry.stale = true;
+    return;
+  }
+  const scopedPrefix = scoped(prefix);
+  for (const [fullKey, entry] of entries) {
+    if (fullKey.startsWith(scopedPrefix)) entry.stale = true;
+  }
+}
+
+function isBenignAbort(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as { name?: unknown; code?: unknown; message?: unknown };
+  if (err.name === "AbortError" || err.code === "ABORT_ERR") return true;
+  if (typeof err.message === "string" && err.message.toLowerCase().includes("aborted")) return true;
+  return false;
 }
 
 function sameAnswer(shown: unknown, next: unknown): boolean {
@@ -148,6 +163,11 @@ export function loadRead<T>(
     })
     .catch((error: unknown) => {
       if (entry.generation !== mine) return;
+      // Route transitions cancel in-flight fetches cleanly; never surface benign AbortError banners.
+      if (isBenignAbort(error)) {
+        entry.snapshot = { ...entry.snapshot, loading: false, updating: false };
+        return;
+      }
       // The last good answer stays; the failure is reported beside it.
       entry.snapshot = { ...entry.snapshot, error, loading: false, updating: false };
     })

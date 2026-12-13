@@ -1,5 +1,4 @@
 import { useEffect } from "react";
-import { notifyDesktopClientReady } from "@/api/client";
 import {
   IDENTITY_SIGNAL_NAME,
   identitySignalPayload,
@@ -31,10 +30,5 @@ export function useIdentitySignal(authState: AuthState, principalId: string | nu
     const payload = identitySignalPayload(authState, principalId, new Date().toISOString());
     window.__EUROGAS_IDENTITY__ = payload;
     window.dispatchEvent(new CustomEvent(IDENTITY_SIGNAL_NAME, { detail: payload }));
-    if (authState !== "unknown") {
-      // Once resolution is known the desktop shell may reveal its window. The
-      // call is idempotent, so a later sign-in or sign-out is harmless.
-      void notifyDesktopClientReady();
-    }
   }, [authState, principalId]);
 }

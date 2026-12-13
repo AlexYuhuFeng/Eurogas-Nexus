@@ -10,10 +10,13 @@ import { aiActionContract, aiActionIsAvailable } from "@/app/experience/aiAction
 import { describeFailure, presentError } from "@/app/experience/errorPresentation";
 import {
   alertCounts,
+  alertTotals,
+  alertWords,
   applyReaderAction,
   categoryKey,
   groupAlerts,
   memberIds,
+  totalText,
   type AlertGroup,
   type AlertReaderAction,
   type AlertReaderMarks,
@@ -29,7 +32,7 @@ type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 interface AlertCenterProps {
   alerts: MonitoringAlertDTO[];
-  /** Kept for callers; the counts on the bar come from the same list the drawer shows. */
+  /** The backend's aggregate: the true open and critical totals behind the (bounded) list. */
   summary?: MonitoringSummaryDTO;
   analysisByAlert: Record<string, MonitoringAnalysisDTO>;
   busyAlertId: string | null;
@@ -75,6 +78,7 @@ const ALERT_ASK_ACTION = "ask" as const;
  */
 export function AlertCenter({
   alerts,
+  summary,
   analysisByAlert,
   busyAlertId,
   language,
@@ -101,6 +105,7 @@ export function AlertCenter({
 
   const groups = useMemo(() => groupAlerts(alerts, marks), [alerts, marks]);
   const counts = useMemo(() => alertCounts(groups), [groups]);
+  const totals = useMemo(() => alertTotals(alerts, summary), [alerts, summary]);
   const shown = useMemo(
     () =>
       groups.filter((group) => {
@@ -252,7 +257,7 @@ export function AlertCenter({
   const triggerClass = [
     "alert-trigger",
     unreadBadge > 0 ? "active" : "",
-    marksLoaded && counts.unreadCritical > 0 ? "critical" : "",
+    (marksLoaded && counts.unreadCritical > 0) || totals.hiddenCritical > 0 ? "critical" : "",
   ].filter(Boolean).join(" ");
 
   return (
@@ -262,13 +267,23 @@ export function AlertCenter({
         className={triggerClass}
         type="button"
         aria-expanded={open}
-        aria-label={t("alerts.trigger_label", { count: unreadBadge })}
+        aria-label={
+          totals.critical > 0
+            ? t("alerts.trigger_label_critical", { count: unreadBadge, total: totalText(totals.open, totals.openIsLowerBound), critical: totals.critical })
+            : t("alerts.trigger_label", { count: unreadBadge })
+        }
         onClick={() => setOpen((current) => !current)}
       >
         <span className="alert-trigger-mark" aria-hidden="true" />
         <Icon name="alerts" className="alert-trigger-icon" />
         <span>{t("alerts.title")}</span>
-        {unreadBadge > 0 && <strong>{unreadBadge}</strong>}
+        {unreadBadge > 0 && <strong>{totalText(unreadBadge, totals.capped)}</strong>}
+        {/* Critical is never folded into the unread number: the desk's true open critical count. */}
+        {totals.critical > 0 && (
+          <strong className="alert-trigger-critical" title={t("alerts.critical_open", { count: totals.critical })}>
+            {totals.critical}
+          </strong>
+        )}
         <JobActivityIndicator t={t} />
       </button>
 
@@ -297,7 +312,7 @@ export function AlertCenter({
               aria-pressed={summaryFilter === "critical"}
               onClick={() => toggleSummaryFilter("critical")}
             >
-              <strong>{counts.critical}</strong>
+              <strong>{totals.critical}</strong>
               <span>{t("alerts.count.critical")}</span>
             </button>
             <button
@@ -348,6 +363,13 @@ export function AlertCenter({
               )}
             </div>
           </div>
+          {totals.capped && (
+            <p className="alert-capped-note" role="note">
+              {totals.hiddenCritical > 0
+                ? t("alerts.capped_critical", { shown: totals.loadedOpen, total: totalText(totals.open, totals.openIsLowerBound), hidden: totals.hiddenCritical })
+                : t("alerts.capped", { shown: totals.loadedOpen, total: totalText(totals.open, totals.openIsLowerBound) })}
+            </p>
+          )}
           </>)}
           {failure && (
             <div className="alert-reader-error" role="alert">
@@ -364,8 +386,7 @@ export function AlertCenter({
               const expanded = expandedKey === group.key;
               const analysis = analysisByAlert[alert.alert_id];
               const discussing = activeAlertId === alert.alert_id;
-              const title = isChinese ? alert.title_zh_cn : alert.title_en;
-              const message = isChinese ? alert.message_zh_cn : alert.message_en;
+              const { title, message } = alertWords(alert, isChinese, t);
               const llmSummary = isChinese ? alert.llm_summary_zh_cn : alert.llm_summary_en;
               const ids = group.members.map((member) => member.alert_id);
               const anyOpen = group.members.some((member) => member.status === "open");

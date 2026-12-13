@@ -6,17 +6,16 @@
 
 ## Before you start
 
-Obtain the workspace URL or approved desktop installer, your sign-in instructions and the
+Obtain the workspace URL, your sign-in instructions and the
 name of your firm's support contact. Ask the desk owner which book, hub and delivery period
 to use for the first check. Administrators configure the sources your desk needs.
 
 ## Sign in
 
-1. Open the workspace in your browser, or launch the installed desktop client.
+1. Open the workspace in your browser (or from the app your browser installed for it).
 2. Use the sign-in method provided by IT. A company SSO account and a dedicated test
    account are different sign-in arrangements; use the one assigned to this installation.
-3. On a managed desktop, confirm the preconfigured service address. If IT asks you to
-   enter it, use the supplied HTTPS API address ending in `/api`.
+3. If IT asks you to enter a service address, use the supplied HTTPS API address ending in `/api`.
 4. Open **Help & Settings → Settings**. Set your language, appearance and preferred market display.
 
 **Check the result:** your name appears in the account menu and you can open the workspaces

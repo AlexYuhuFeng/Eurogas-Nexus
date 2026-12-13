@@ -1,6 +1,6 @@
 /** Market quotes, forward curves, reference indices, news, outages, and weather forecast DTOs. */
 
-import type { ProjectionSliceDTO } from "./core";
+import type { ApiMeta, ProjectionSliceDTO } from "./core";
 import type { MarginalRouteCostDTO, NativeRateDTO } from "./network";
 import type { IntradayOpportunityDTO, TodayEmptyDTO, TodayFigureDTO } from "./portfolio";
 import type { MonitoringAlertDTO, NewsSourceDTO, SourceSystemDTO } from "./sources";
@@ -131,6 +131,42 @@ export interface MarketQuoteDTO {
   /** The one price every screen shows for this hub and delivery window now (P-08). */
   resolved_price?: ResolvedPriceDTO | null;
 }
+
+/**
+ * One hourly bar of `GET /api/market/quotes/bars` (a row of `data`; application/market_bars.py).
+ * The bars carry no currency or unit: they aggregate whatever the quotes stored, so a reader
+ * takes the unit from the quote it compares against.
+ */
+export interface MarketQuoteBarDTO {
+  bucket_utc: string;
+  hub: string;
+  product: string;
+  source_system: string;
+  low_price: number | null;
+  high_price: number | null;
+  avg_price: number | null;
+  tick_count: number;
+}
+
+/** `meta` of the bars read: the envelope's, plus how the bars were computed. */
+export type MarketQuoteBarsMeta = ApiMeta & {
+  backend?: "timescaledb_cagg" | "sql_fallback" | string;
+};
+
+/** `meta.continuation` of a paged read (core/keyset_paging.py). */
+export interface PageContinuationDTO {
+  anchor_utc: string | null;
+  limit: number;
+  returned: number;
+  has_more: boolean;
+  cursor: string | null;
+}
+
+/** `meta` of `GET /api/market/quotes`. `latest_per_series` is present only on that read. */
+export type MarketQuotesMeta = ApiMeta & {
+  continuation?: PageContinuationDTO;
+  latest_per_series?: { series_key: string[]; window_from_utc: string | null };
+};
 
 export interface ScreenOrderObservationDTO {
   order_observation_id: string; provider_id: string; venue: string;

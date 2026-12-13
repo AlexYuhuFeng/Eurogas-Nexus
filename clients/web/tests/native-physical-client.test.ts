@@ -143,16 +143,7 @@ function clientHarness() {
     "eurogas.settings.operator_principal": "reviewer@example.test",
   };
 
-  const hostStub = [
-    'const HOST_COMMANDS = { readDeploymentConfig: "read", notifyClientReady: "ready", clearSessionData: "clear" };',
-    'const resolveHostKind = () => "browser";',
-    'const tryHostCommand = async () => null;',
-  ].join("\n");
-
-  const withoutAliasImport = CLIENT_SOURCE.replace(
-    /^import \{ HOST_COMMANDS, resolveHostKind, tryHostCommand \} from "@\/app\/host\/hostCapabilities";$/m,
-    hostStub,
-  ).replace("import.meta.env.VITE_EUROGAS_API_BASE_URL", "undefined");
+  const withoutAliasImport = CLIENT_SOURCE.replace("import.meta.env.VITE_EUROGAS_API_BASE_URL", "undefined");
 
   const executable = stripTypeScriptTypes(withoutAliasImport)
     .replace(/^export\s+/gm, "");
@@ -183,7 +174,7 @@ function clientHarness() {
   };
 
   vm.runInNewContext(
-    `${executable}\nglobalThis.__nativePhysicalClient = { fetchNativeFlows, fetchNativeCapacity, setDesktopSessionToken, ApiError };`,
+    `${executable}\nglobalThis.__nativePhysicalClient = { fetchNativeFlows, fetchNativeCapacity, setCsrfToken, ApiError };`,
     sandbox,
     { filename: "client.ts" },
   );
@@ -199,7 +190,7 @@ function clientHarness() {
         data: Array<typeof SAMPLE_CAPACITY>;
         meta: typeof SAMPLE_META;
       }>;
-      setDesktopSessionToken: (token: string, csrfToken?: string) => void;
+      setCsrfToken: (csrfToken: string) => void;
       ApiError: new (...args: never[]) => Error & {
         status: number;
         detail: unknown;
@@ -217,7 +208,7 @@ test("fetchNativeFlows sends the canonical native query, shared headers and exac
   const envelope = { data: [SAMPLE_FLOW], meta: SAMPLE_META };
   harness.respondWith(jsonResponse(envelope));
   const controller = new AbortController();
-  harness.client.setDesktopSessionToken("desktop-session-token", "csrf-token");
+  harness.client.setCsrfToken("csrf-token");
 
   const result = await harness.client.fetchNativeFlows({
     pointId: "  point-1  ",
@@ -239,9 +230,9 @@ test("fetchNativeFlows sends the canonical native query, shared headers and exac
   assert.equal(init?.credentials, "include");
 
   const headers = (init?.headers ?? {}) as Record<string, string>;
-  // A desktop session travels in its own header, never as the deployment bearer token.
-  assert.equal(headers["X-Eurogas-Session"], "desktop-session-token");
-  assert.equal(headers.Authorization, undefined);
+  // The browser session is the HttpOnly cookie: no session header; the configured token is the bearer.
+  assert.equal(headers["X-Eurogas-Session"], undefined);
+  assert.equal(headers.Authorization, "Bearer stored-token");
   assert.equal(headers["X-Eurogas-Principal"], "reviewer@example.test");
   assert.equal(headers["X-Eurogas-CSRF"], "csrf-token");
 

@@ -120,7 +120,7 @@ mystery.
 
 The server also accepts an OIDC access token in `X-Eurogas-Oidc-Access-Token` (RS256, issued
 by your identity provider; see [OIDC access token](../operations/OIDC_ACCESS_TOKEN.md)) and a
-browser or desktop session. **The SDK sends neither.** If your firm issues OIDC tokens to
+browser session (or, for scripts, a header session). **The SDK sends neither.** If your firm issues OIDC tokens to
 service accounts instead of identity keys, call the REST API with `httpx` and send the two
 headers yourself, or ask for an identity key. This path was not tested with a real identity
 provider while this guide was written.

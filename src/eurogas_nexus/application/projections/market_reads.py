@@ -420,9 +420,12 @@ def market_quotes(
     source_system: str | None = None,
     limit: int = 500,
     page: Any = None,
+    latest_per_series: bool = False,
+    since_utc: Any = None,
 ) -> Any:
     """Return normalized L1 quotes newest first (repository filter semantics); with ``page``
-    a keyset page and its ``meta.continuation``."""
+    a keyset page and its ``meta.continuation``; with ``latest_per_series`` only the newest
+    quote of each series (hub, product, delivery window, source) inside the window."""
 
     from eurogas_nexus.db.repositories.market_intelligence import list_market_quotes
 
@@ -433,8 +436,14 @@ def market_quotes(
         source_system=source_system,
         limit=limit,
         page=page,
+        latest_per_series=latest_per_series,
+        since_utc=since_utc,
     )
 
+
+#: How far back the newest quote of a series is looked for (the board's staleness horizon: a
+#: series quiet for longer is not a price to show; a published daily price is added apart).
+LATEST_QUOTE_LOOKBACK_DAYS = 7
 
 #: How far back a quote's previous close is looked for: a weekend and a holiday or two.
 QUOTE_CLOSE_LOOKBACK_DAYS = 10

@@ -44,7 +44,7 @@ session, or the check measures a refusal. The harnesses refuse to run rather tha
 | Container image | release workflow builds and publishes to GHCR; verify the exact digest and provenance of the selected release |
 | SBOM (SPDX 2.3) | generated per release |
 | Release notes and checksums/manifest | generated per release |
-| Desktop bundles and installers | release workflow defines Windows x64 and Linux x64/ARM64 builds; availability, signature and install acceptance must be verified for the exact release; a developer-machine toolchain limitation is not a product delivery statement |
+| Desktop bundles and installers | none: the desktop client is retired (owner, 2026-12-09); the web workspace is installable as a PWA |
 | Binaries signing / notarisation | **not done**: recorded as unsigned/pending-external in the release evidence |
 
 ## 3. What only you can close
@@ -66,9 +66,9 @@ security-acceptance script prints as `External review: BLOCKED`.
 
 - **No production evidence.** Every database, browser and load figure the repository records
   comes from a local container, a local dev server or CI - never from a customer deployment.
-- **No current customer desktop acceptance.** A build artifact is not evidence of
-  window management, notifications, tray, protocol registration, upgrade or
-  recovery behavior. Require platform-specific acceptance for the delivered version.
+- **No installed-client acceptance.** The web workspace is the client; a browser or PWA
+  install is not evidence of window management, notifications or upgrade behavior beyond
+  what the browser provides.
 - **No real provider calls.** Provider paths are exercised against stubs and recorded fixtures; a
   live provider needs credentials this environment does not hold.
 - **No unstated guarantees about your data.** Entitlement, data-scope and commercial-boundary

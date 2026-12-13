@@ -39,10 +39,15 @@ def test_app_controller_uses_shared_context_and_no_longer_duplicates_gas_day() -
     cockpit = _read("app", "hooks", "useCockpitControls.ts")
     assert "useTraderContext()" in controller
     assert "useSelectionContext()" in controller
-    assert "trader.gasDay" in controller
-    assert "trader.deliveryProduct" in controller
-    assert "trader.hubId" in controller
-    assert "selectedResourceId: selection.resourceId" in controller
+    # The portfolio model is built at the workspace boundary (it reads the wider store), from
+    # the same shared context the controller resolved: one context, no second copy.
+    assert "traderContext: trader" in controller
+    models = _read("app", "hooks", "useWorkspaceModels.ts")
+    assert "trader.gasDay" in models
+    assert "trader.deliveryProduct" in models
+    assert "trader.hubId" in models
+    assert "selectedResourceId: selection.resourceId" in models
+    assert "gasDay" not in controller
     assert "gasDay" not in cockpit
     assert "deliveryProduct" not in cockpit
 

@@ -58,8 +58,6 @@ ROUTE_PERMISSIONS: tuple[tuple[str, Permission], ...] = (
     ("/api/auth/mfa/verify", Permission.PUBLIC),
     ("/api/auth/oidc/login", Permission.PUBLIC),
     ("/api/auth/oidc/callback", Permission.PUBLIC),
-    ("/api/auth/oidc/desktop/login", Permission.PUBLIC),
-    ("/api/auth/oidc/desktop/token", Permission.PUBLIC),
     ("/api/auth/logout", Permission.READ),
     ("/api/me", Permission.READ),
     ("/api/me/groups", Permission.READ),

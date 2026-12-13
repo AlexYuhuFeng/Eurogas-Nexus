@@ -354,6 +354,30 @@
   --ds-text-table: 13px;
 }
 
+/* Reading size (app/model/readingSize.ts), per window: Large is for a screen read at a glance and
+   is on by default in panel windows. Body and table cells 16, panel titles 18, page title 22, key
+   figures 28 on a 32 line, captions 14, rows 36. It comes after the density block on purpose:
+   at the same specificity the later rule wins, so Large rows are 36 px (header 32) in both
+   densities and table numerals are 16 px. Controls, spacing and radii do not change. */
+:root[data-reading-size="large"] {
+  --ds-text-xs: 14px;
+  --ds-text-sm: 14px;
+  --ds-text-base: 16px;
+  --ds-text-md: 18px;
+  --ds-text-xl: 22px;
+  --ds-text-num: 28px;
+  --ds-line-xs: 20px;
+  --ds-line-sm: 20px;
+  --ds-line-base: 24px;
+  --ds-line-md: 26px;
+  --ds-line-xl: 28px;
+  --ds-line-num: 32px;
+  --ds-row: 36px;
+  --ds-row-header: 32px;
+  --ds-row-board: 36px;
+  --ds-text-table: 16px;
+}
+
 :root:lang(zh),
 :root:lang(zh-CN) {
   --ds-line-xs: 18px;
@@ -362,4 +386,15 @@
   --ds-line-md: 24px;
   --ds-line-xl: 26px;
   --ds-line-num: 26px;
+}
+
+/* Chinese at Large: the same 2 px more line height, after both rules above so it wins over each. */
+:root[data-reading-size="large"]:lang(zh),
+:root[data-reading-size="large"]:lang(zh-CN) {
+  --ds-line-xs: 22px;
+  --ds-line-sm: 22px;
+  --ds-line-base: 26px;
+  --ds-line-md: 28px;
+  --ds-line-xl: 30px;
+  --ds-line-num: 34px;
 }

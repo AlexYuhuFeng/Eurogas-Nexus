@@ -215,6 +215,20 @@ export function useNow(stepMs = 5_000): number {
   );
 }
 
+/**
+ * A summary of the time-dependent state of a screen, as a string, judged on the same clock as
+ * {@link useNow}. The component re-renders only when the string changes, not on every step: a
+ * board of quotes that is judged by age (stale or not) asks for "which rows are stale", and a
+ * five-second step that changes no answer does not touch the board. The text of an age ("12s")
+ * belongs to a leaf that calls `useNow` itself.
+ *
+ * `read` is called on every clock step and on every render; keep it cheap and pure.
+ */
+export function useNowKey(stepMs: number, read: (nowMs: number) => string): string {
+  const snapshot = () => read(Math.floor(Date.now() / stepMs) * stepMs);
+  return useSyncExternalStore(subscribeTick, snapshot, snapshot);
+}
+
 let started = false;
 
 /** Listen to the browser's online state, the live stream and time passing (once per tab). */

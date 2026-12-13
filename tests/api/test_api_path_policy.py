@@ -1,5 +1,6 @@
 """API path normalization policy tests."""
 
+import pytest
 from fastapi.testclient import TestClient
 
 from eurogas_nexus.api.app import create_app
@@ -40,18 +41,22 @@ def test_bootstrap_health_alias_is_not_exposed() -> None:
     assert response.status_code == 404
 
 
-def test_local_desktop_cors_preflight_for_api_post() -> None:
+@pytest.mark.parametrize("origin", ["http://tauri.localhost", "tauri://localhost"])
+def test_retired_desktop_origins_are_refused_by_cors(origin: str, monkeypatch) -> None:
+    """The Tauri desktop client is retired: its webview origins are no CORS origins at all."""
+
+    monkeypatch.delenv("EUROGAS_NEXUS_CORS_ORIGINS", raising=False)
+    monkeypatch.delenv("EUROGAS_NEXUS_DESKTOP_CLIENTS", raising=False)
     client = TestClient(create_app(Settings(api_profile="release")))
 
     response = client.options(
         "/api/route-cost/recommend",
         headers={
-            "Origin": "http://tauri.localhost",
+            "Origin": origin,
             "Access-Control-Request-Method": "POST",
             "Access-Control-Request-Headers": "content-type",
         },
     )
 
-    assert response.status_code == 200
-    assert response.headers["access-control-allow-origin"] == "http://tauri.localhost"
-    assert "POST" in response.headers["access-control-allow-methods"]
+    assert "access-control-allow-origin" not in response.headers
+    assert response.status_code == 400  # Starlette refuses a preflight from a foreign origin

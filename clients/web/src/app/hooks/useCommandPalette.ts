@@ -32,7 +32,6 @@ import {
   isPaletteShortcut,
   bareShortcutCommand,
   workspaceShortcutCommand,
-  currentCommandId,
   GO_TO_WINDOW_MS,
   shortcutsSuspended,
   paletteCommandAvailable,
@@ -44,8 +43,6 @@ import type { InspectorSubjectKind } from "@/app/experience/vocabulary";
 import { HUBS } from "@/app/answer/intent";
 import { copilotEvidenceRefs, type CopilotEvidenceRef } from "@/app/model/copilotModel";
 import type { WorkspacePageId } from "@/workspaceNavigation";
-
-import { listenDesktopCommands } from "@/app/host/desktopCommands";
 
 const GROUP_ORDER = ["navigate", "glossary", "inspect", "ai", "utility"] as const;
 
@@ -259,21 +256,8 @@ export function useCommandPalette(options: CommandPaletteOptions): CommandPalett
         runCommand(command);
       }
     }
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-    void listenDesktopCommands((id) => {
-      if (id === "palette.toggle") { setOpen(true); return; }
-      const { open: isOpen, commands: list, run: runCommand } = latest.current;
-      if (isOpen || editing()) return;
-      const wanted = currentCommandId(id);
-      const command = list.find((item) => item.id === wanted);
-      if (command) runCommand(command);
-    }).then((cleanup) => { if (disposed) cleanup(); else unlisten = cleanup; })
-      .catch(() => { /* Older hosts still support the keyboard and on-screen entry. */ });
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      disposed = true;
-      unlisten?.();
       if (clearG !== undefined) clearTimeout(clearG);
       window.removeEventListener("keydown", onKeyDown);
     };

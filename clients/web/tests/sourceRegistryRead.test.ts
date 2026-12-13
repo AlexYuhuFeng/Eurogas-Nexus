@@ -391,9 +391,13 @@ test("the surface renders the state it was given, and its retry is the store's o
   // The controller derives the state from the store's own facts through the model.
   assert.match(controller, /sourceRegistryReadSurface\(/);
   assert.match(controller, /retryRegistryRead: \(\) => \{\s*void retryFailedWorkspaceEndpoints\(\);/);
-  assert.match(appController, /error: api\.endpointErrors\.sources/);
-  assert.match(appController, /retryBusy: api\.endpointRetryBusy/);
-  assert.match(appController, /retryFailedWorkspaceEndpoints: api\.retryFailedWorkspaceEndpoints/);
+  // The source centre's controller is built at the workspace boundary (it reads the wider store);
+  // the root controller no longer carries it.
+  const workspaceModels = readWebSource("app/hooks/useWorkspaceModels.ts");
+  assert.equal(appController.includes("useSourceCenterController"), false);
+  assert.match(workspaceModels, /error: api\.endpointErrors\.sources/);
+  assert.match(workspaceModels, /retryBusy: api\.endpointRetryBusy/);
+  assert.match(workspaceModels, /retryFailedWorkspaceEndpoints: api\.retryFailedWorkspaceEndpoints/);
   assert.match(renderer, /registryRead=\{sources\.registryRead\}/);
   assert.match(renderer, /onRegistryRetry=\{sources\.retryRegistryRead\}/);
 });

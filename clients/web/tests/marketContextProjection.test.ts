@@ -226,7 +226,11 @@ test("the market lane reads the projection instead of joining five endpoints", (
     store,
     /const intradayOpportunities = usable\s*\? contextOpportunities\(projection\)/,
   );
-  assert.match(lane, /\.\.\.applyMarketContext\(state, projection, fxRates\)/);
+  // The written rows are the projection's, with the deltas that arrived while it was in flight
+  // replayed over them (app/data/quoteSequence.ts: newest wins per series).
+  assert.match(lane, /const applied = applyMarketContext\(state, projection, fxRates\);/);
+  assert.match(lane, /quoteJoin\.replay\(applied\.marketQuotes, joinMark\)/);
+  assert.match(lane, /\.\.\.applied,/);
   assert.match(lane, /\{ key: "marketContext", outcome: contextResult \}/);
   // The answer is written only while it still owns the lane: newest request, same context
   // generation, same identity.
@@ -260,7 +264,9 @@ test("the market surface renders the coherent context and its vocabulary is bili
   assert.match(cockpit, /import \{ MarketContextStrip \} from "@\/components\/MarketContextStrip"/);
   // The tasks with a strip keep the controls; on Prices the board's tenor selector is the
   // product choice and its hub picker the hub choice, so no second ones here.
-  assert.match(cockpit, /<MarketContextStrip\s+projection=\{api\.marketContext\}\s+t=\{t\}[\s\S]*?tradingContextControlsFor\(traderContext, t, \{ product: task !== "curves", hub: task !== "curves" \}\)/);
+  // The projection is the cockpit's own selector; the root controller does not carry it.
+  assert.match(cockpit, /useApiStore\(\(state\) => state\.marketContext\)/);
+  assert.match(cockpit, /<MarketContextStrip\s+projection=\{marketContext\}\s+t=\{t\}[\s\S]*?tradingContextControlsFor\(traderContext, t, \{ product: task !== "curves", hub: task !== "curves" \}\)/);
   assert.match(cockpit, /variant="strip"/);
 
   // The strip renders the backend's reading; it does not fetch or recompute.

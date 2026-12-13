@@ -1,0 +1,77 @@
+/**
+ * The Desk tasks that show the live board, each reading the store by selector.
+ *
+ * `MarketCockpit` (the frame: header, context strip, task switch) used to hand these screens the
+ * whole store's quotes and a five-second clock, so every quote flush and every clock step
+ * re-rendered the frame and everything beside the active task. The quotes, the markets and the
+ * clock are read here instead, at the screen that draws them, and the frame subscribes to none
+ * of them (app/hooks/apiSlices.ts states the layering).
+ */
+import { useApiStore } from "@/stores/api";
+import { useNow } from "@/app/data/connection";
+import { readStoredDensity } from "@/app/model/density";
+import { OpportunitiesScreen, type OppTarget } from "@/components/opportunities/OpportunitiesScreen";
+import { OperationsScreen, type OpsTarget } from "@/components/operations/OperationsScreen";
+
+type Translate = (key: string, options?: Record<string, unknown>) => string;
+
+/** Desk -> Board: the trader's one screen. The quotes, loading state and clock are its own. */
+export function OpportunitiesBoardTask({
+  t,
+  canSeeBook,
+  administers,
+  onOpen,
+}: {
+  t: Translate;
+  canSeeBook: boolean;
+  administers: boolean;
+  onOpen: (target: OppTarget) => void;
+}) {
+  // The board ages each quote against its source's cadence: a five-second clock.
+  const nowMs = useNow(5_000);
+  const quotes = useApiStore((state) => state.marketQuotes);
+  const markets = useApiStore((state) => state.normalizedMarkets);
+  // Until the first workspace read has answered, an empty board is "reading", not "no source".
+  const quotesLoading = useApiStore(
+    (state) => state.marketQuotes.length === 0 && (state.workspaceLoading || state.workspaceLoadsCommitted === 0),
+  );
+  // The quotes' own read failed (review item 16), not another panel's.
+  const quotesFailed = useApiStore(
+    (state) => state.marketQuotes.length === 0 && Boolean(state.endpointErrors?.marketQuotes || state.endpointErrors?.marketContext),
+  );
+  return (
+    <OpportunitiesScreen
+      quotes={quotes}
+      markets={markets}
+      quotesLoading={quotesLoading}
+      quotesFailed={quotesFailed}
+      nowMs={nowMs}
+      t={t}
+      canSeeBook={canSeeBook}
+      compact={readStoredDensity() === "compact"}
+      administers={administers}
+      onOpen={onOpen}
+    />
+  );
+}
+
+/** Operations -> My gas day: the screen's own five-second clock; it reads no quotes itself. */
+export function OperationsBoardTask({
+  t,
+  onOpen,
+}: {
+  t: Translate;
+  onOpen: (target: OpsTarget) => void;
+}) {
+  const nowMs = useNow(5_000);
+  const permissions = useApiStore((state) => state.currentUser?.permissions);
+  return (
+    <OperationsScreen
+      t={t}
+      nowMs={nowMs}
+      permissions={permissions}
+      compact={readStoredDensity() === "compact"}
+      onOpen={onOpen}
+    />
+  );
+}

@@ -44,6 +44,8 @@ class KeysetPosition:
     anchor: datetime
     last_ts: datetime
     last_id: str
+    #: Oldest timestamp a windowed read ranks in, fixed on page one (None: not carried).
+    since: datetime | None = None
 
 
 def _utc(value: datetime) -> datetime:
@@ -76,7 +78,12 @@ def parse_bound(value: str | None, name: str) -> datetime | None:
 
 
 def encode_cursor(
-    *, anchor: datetime, last_ts: datetime, last_id: str, filters: Mapping[str, Any]
+    *,
+    anchor: datetime,
+    last_ts: datetime,
+    last_id: str,
+    filters: Mapping[str, Any],
+    since: datetime | None = None,
 ) -> str:
     payload = {
         "v": CURSOR_VERSION,
@@ -85,6 +92,8 @@ def encode_cursor(
         "i": last_id,
         "f": filters_digest(filters),
     }
+    if since is not None:
+        payload["s"] = _utc(since).isoformat()
     raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
@@ -99,6 +108,7 @@ def decode_cursor(cursor: str, filters: Mapping[str, Any]) -> KeysetPosition:
             anchor=_utc(datetime.fromisoformat(payload["a"])),
             last_ts=_utc(datetime.fromisoformat(payload["t"])),
             last_id=str(payload["i"]),
+            since=_utc(datetime.fromisoformat(payload["s"])) if payload.get("s") else None,
         )
         digest = str(payload["f"])
     except (ValueError, KeyError, TypeError) as exc:
@@ -156,14 +166,18 @@ def continuation(
     has_more: bool,
     last: tuple[datetime, str] | None,
     first: datetime | None = None,
+    since: datetime | None = None,
 ) -> dict[str, Any]:
-    """``meta.continuation`` for a page (``first``: the page's newest timestamp)."""
+    """``meta.continuation`` for a page (``first``: the page's newest timestamp).
+
+    ``since``: a window floor the cursor carries so every page of one walk reads the same one.
+    """
 
     anchor = request.anchor or (_utc(first) if first is not None else None)
     cursor = (
         encode_cursor(
             anchor=anchor or _utc(last[0]), last_ts=last[0], last_id=last[1],
-            filters=request.filters,
+            filters=request.filters, since=since,
         )
         if has_more and last is not None
         else None

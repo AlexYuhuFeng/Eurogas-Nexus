@@ -1,8 +1,9 @@
 /**
  * No Fullscreen API anywhere in the client (owner, 2026-11-26). On macOS, Safari and WebKit full
- * screen block keyboard input, so the map's finder
+ * screen (and any embedded WebView in native full screen) block keyboard input, so the map's finder
  * could not be typed into and dragging the map misbehaved. The map expands within the app window
- * by CSS instead (app/hooks/useExpandedView.ts).
+ * by CSS instead (app/hooks/useExpandedView.ts). Pop-out windows (app/host/multiWindow.ts) are
+ * ordinary browser windows placed by size and position, never made full screen.
  */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";

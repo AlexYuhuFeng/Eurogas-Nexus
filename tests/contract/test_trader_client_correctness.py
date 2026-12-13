@@ -71,8 +71,11 @@ def test_market_prices_consume_backend_normalized_market_view() -> None:
     assert "1 / rate" not in client_sources
 
     assert "api.normalizedMarkets.filter(" in app
-    market_cockpit = _read(WEB / "components" / "MarketCockpit.tsx")
-    assert "api.fxRates" in market_cockpit
+    # FX rates are the store's (server-held) rates; the board reads them by selector and never
+    # derives one. (They were read by the cockpit and passed down before the board owned its
+    # subscriptions.)
+    assert "state.fxRates" in market_terminal
+    assert "useApiStore((state) => state.fxRates)" in market_terminal
 
 
 def test_review_workspace_records_persisted_decisions_with_the_identity_as_actor() -> None:
@@ -219,7 +222,12 @@ def test_frontend_runtime_business_data_is_api_owned() -> None:
     store = _read(WEB / "stores" / "api.ts")
     network = _read(WEB / "components" / "NetworkWorkspace.tsx")
 
-    assert "useApiStore()" in app
+    # Business data is read from the API store, never held or invented by the client. The
+    # application layer reads it through the two sliced hooks (shell slice, workspace slice);
+    # an unselected whole-store subscription would put every live tick back on the root.
+    assert "useShellApi()" in app
+    assert "useWorkspaceApi()" in app
+    assert "useApiStore()" not in app
     assert "resourcePoolOptions?.sale_options ?? []" in app
     assert "resourcePoolOptions?.portfolio_resources ?? []" in app
     trading_context = _read(WEB / "app" / "tradingContext.ts")

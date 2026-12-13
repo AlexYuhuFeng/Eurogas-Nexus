@@ -78,7 +78,22 @@ export interface PaletteCommand {
     readonly modeTask?: string;
     readonly aiAction?: AiActionKind;
     readonly inspector?: InspectorSubjectKind;
-    readonly utility?: "access-identity" | "sign-out" | "brief-morning" | "brief-eod" | "report-problem" | "help";
+    readonly utility?:
+      | "access-identity"
+      | "sign-out"
+      | "brief-morning"
+      | "brief-eod"
+      | "report-problem"
+      | "help"
+      | "pop-out"
+      | "multi-monitor-layout"
+      | "link-channel-1"
+      | "link-channel-2"
+      | "link-channel-3"
+      | "link-channel-4"
+      | "unlink-window"
+      | "reading-large"
+      | "reading-standard";
     /** A cargo to open on Desk · Cargoes (QA-L-05). */
     readonly cargo?: string;
     /** A board contract to open in Opportunities' contract drawer ("M1:TTF"; hub optional). */
@@ -382,6 +397,82 @@ export function utilityCommands(): PaletteCommand[] {
       consequence: "read",
       placement: actionPlacement("utility"),
       target: { utility: "help" },
+    },
+    {
+      // Workstation windows (pure Web / PWA): the command runs from the Enter key or a click, a
+      // user gesture, so the browser lets the new window open (app/host/workstationActions.ts).
+      id: "utility.pop-out",
+      group: "utility",
+      labelKey: "palette.pop_out_workspace",
+      aliasKeys: ["topbar.pop_out"],
+      consequence: "utility",
+      placement: actionPlacement("utility"),
+      target: { utility: "pop-out" },
+    },
+    {
+      id: "utility.multi-monitor-layout",
+      group: "utility",
+      labelKey: "palette.multi_monitor_layout",
+      consequence: "utility",
+      placement: actionPlacement("utility"),
+      target: { utility: "multi-monitor-layout" },
+    },
+    {
+      id: "utility.link-channel-1",
+      group: "utility",
+      labelKey: "palette.link_channel_1",
+      consequence: "utility",
+      placement: actionPlacement("utility"),
+      target: { utility: "link-channel-1" },
+    },
+    {
+      id: "utility.link-channel-2",
+      group: "utility",
+      labelKey: "palette.link_channel_2",
+      consequence: "utility",
+      placement: actionPlacement("utility"),
+      target: { utility: "link-channel-2" },
+    },
+    {
+      id: "utility.link-channel-3",
+      group: "utility",
+      labelKey: "palette.link_channel_3",
+      consequence: "utility",
+      placement: actionPlacement("utility"),
+      target: { utility: "link-channel-3" },
+    },
+    {
+      id: "utility.link-channel-4",
+      group: "utility",
+      labelKey: "palette.link_channel_4",
+      consequence: "utility",
+      placement: actionPlacement("utility"),
+      target: { utility: "link-channel-4" },
+    },
+    {
+      id: "utility.unlink-window",
+      group: "utility",
+      labelKey: "palette.unlink_window",
+      consequence: "utility",
+      placement: actionPlacement("utility"),
+      target: { utility: "unlink-window" },
+    },
+    {
+      // Reading size is per window (app/model/readingSize.ts): Large for a screen read at a glance.
+      id: "utility.reading-large",
+      group: "utility",
+      labelKey: "palette.reading_large",
+      consequence: "utility",
+      placement: actionPlacement("utility"),
+      target: { utility: "reading-large" },
+    },
+    {
+      id: "utility.reading-standard",
+      group: "utility",
+      labelKey: "palette.reading_standard",
+      consequence: "utility",
+      placement: actionPlacement("utility"),
+      target: { utility: "reading-standard" },
     },
     {
       id: "utility.report-problem",

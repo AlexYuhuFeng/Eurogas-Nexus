@@ -63,6 +63,7 @@ import {
   rankedItems,
   regasRoom,
   screenLayout,
+  screenStacks,
   screenState,
   signedText,
   plainText,
@@ -123,15 +124,15 @@ type DrawerState =
   | null;
 
 /** The layout follows the window's width (1920, 1440, 1024, 390 are the design's boards). */
-function useScreenLayout(): ScreenLayout {
-  const read = () => (typeof window === "undefined" ? "wide" : screenLayout(window.innerWidth));
-  const [layout, setLayout] = useState<ScreenLayout>(read);
+function useScreenLayout(): { layout: ScreenLayout; stacked: boolean } {
+  const read = () => (typeof window === "undefined" ? 1920 : window.innerWidth);
+  const [width, setWidth] = useState<number>(read);
   useEffect(() => {
-    const onResize = () => setLayout(read());
+    const onResize = () => setWidth(read());
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
-  return layout;
+  return { layout: screenLayout(width), stacked: screenStacks(width) };
 }
 
 /**
@@ -164,7 +165,7 @@ function useChartHeight(fallback: number, min = 140) {
     observer.observe(body);
     window.addEventListener("resize", reset);
     return () => { observer.disconnect(); window.removeEventListener("resize", reset); };
-  });
+  }, [min]);
   return [ref, height] as const;
 }
 
@@ -175,7 +176,7 @@ function cellPrice(value: number | null, hub: string): string {
 /* ------------------------------------------------------------------ the screen */
 
 export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = false, quotesFailed = false, nowMs, t, canSeeBook, compact = false, administers = false, onOpen }: OpportunitiesScreenProps) {
-  const layout = useScreenLayout();
+  const { layout, stacked } = useScreenLayout();
   const words = useCountdownWords();
   const [selection, setSelection] = useState<BoardSelection>(DEFAULT_SELECTION);
   const [drawer, setDrawer] = useState<DrawerState>(null);
@@ -507,10 +508,10 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
   );
 
   // At 1920 and 1440 the screen is one screen: it fills the window and never scrolls the page.
-  const fitRef = useFitHeight(layout === "ultra" || layout === "wide" || layout === "desk");
+  const fitRef = useFitHeight(layout === "ultra" || layout === "wide" || (layout === "desk" && !stacked));
 
   return (
-    <div ref={fitRef} className="trader-screen opp-screen" data-trader-screen="" data-opp-screen="" data-layout={layout} data-state={state} data-density={compact ? "compact" : undefined} data-drawer={drawer ? drawer.kind : undefined}>
+    <div ref={fitRef} className="trader-screen opp-screen" data-trader-screen="" data-opp-screen="" data-layout={layout} data-stacked={stacked ? "" : undefined} data-state={state} data-density={compact ? "compact" : undefined} data-drawer={drawer ? drawer.kind : undefined}>
       {state === "error" ? <ErrLine text={t("opp.error.all", { time: formatTime(new Date(nowMs).toISOString()) })} t={t} onRetry={retry} /> : null}
       {layout === "phone" ? (
         <>

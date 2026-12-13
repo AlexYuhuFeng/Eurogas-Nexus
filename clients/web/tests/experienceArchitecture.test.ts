@@ -66,18 +66,7 @@ import {
   workModes,
   workspaceCompositions,
 } from "../src/app/experience/index.ts";
-import {
-  HOST_COMMANDS,
-  HOST_COMMAND_CAPABILITIES,
-  DESKTOP_CAPABILITY_REQUIREMENTS,
-  hostCapabilities,
-  hostCommandCapability,
-  hostSupportsCommand,
-  isHostCommand,
-  resolveHostKind,
-  requireHostCommand,
-  tryHostCommand,
-} from "../src/app/host/hostCapabilities.ts";
+import { hostCapabilities, hostSupports, resolveHostKind } from "../src/app/host/hostCapabilities.ts";
 import { workspacePageIds } from "../src/workspaceNavigation.ts";
 import {
   primaryWorkspaces,
@@ -477,7 +466,23 @@ test("the command palette is derived from the navigation, AI and utility registr
   );
   assert.deepEqual(
     utilityCommands().map((command) => command.id),
-    ["utility.access-identity", "utility.brief-morning", "utility.brief-eod", "utility.help", "utility.report-problem", "utility.sign-out"],
+    [
+      "utility.access-identity",
+      "utility.brief-morning",
+      "utility.brief-eod",
+      "utility.help",
+      "utility.pop-out",
+      "utility.multi-monitor-layout",
+      "utility.link-channel-1",
+      "utility.link-channel-2",
+      "utility.link-channel-3",
+      "utility.link-channel-4",
+      "utility.unlink-window",
+      "utility.reading-large",
+      "utility.reading-standard",
+      "utility.report-problem",
+      "utility.sign-out",
+    ],
   );
 
   const en = readJson("i18n/en.json");
@@ -519,90 +524,61 @@ test("the command palette is derived from the navigation, AI and utility registr
   assert.equal(isPaletteDismissKey({ key: "Enter" }), false);
 });
 
-test("HostCapabilities is the single owner of the native boundary", () => {
+test("HostCapabilities is the single owner of the host boundary (pure Web / PWA)", () => {
+  // An empty scope (server render, a test) is a plain browser with nothing to rely on.
   assert.equal(resolveHostKind({}), "browser");
-  assert.equal(resolveHostKind({ protocol: "https:", hostname: "nexus.example" }), "browser");
-  assert.equal(resolveHostKind({ hasTauriInternals: true }), "desktop");
-  assert.equal(resolveHostKind({ protocol: "tauri:" }), "desktop");
-  assert.equal(resolveHostKind({ hostname: "tauri.localhost" }), "desktop");
+  assert.equal(resolveHostKind({ standalone: false }), "browser");
+  assert.equal(resolveHostKind({ standalone: true }), "pwa");
+  assert.deepEqual(hostCapabilities({}), {
+    kind: "browser",
+    notifications: false,
+    multiWindow: false,
+    windowManagement: false,
+    broadcastChannel: false,
+    pwaStandalone: false,
+  });
 
-  const browser = hostCapabilities("browser");
-  const desktop = hostCapabilities("desktop");
-  assert.equal(browser.kind, "browser");
-  assert.equal(desktop.kind, "desktop");
-  // A plugin-backed capability is true on the desktop only once its plugin ships (UX R6).
-  // The rest the desktop host kind declares.
-  const pluginBacked = new Set<string>(Object.keys(DESKTOP_CAPABILITY_REQUIREMENTS));
-  for (const capability of Object.keys(browser) as Array<keyof typeof browser>) {
-    if (capability === "kind") continue;
-    assert.equal(browser[capability], false, String(capability));
-    if (!pluginBacked.has(capability)) assert.equal(desktop[capability], true, String(capability));
-  }
+  const installed = hostCapabilities({
+    standalone: true,
+    hasNotification: true,
+    hasWindowOpen: true,
+    hasScreenDetails: true,
+    hasBroadcastChannel: true,
+  });
+  assert.deepEqual(installed, {
+    kind: "pwa",
+    notifications: true,
+    multiWindow: true,
+    windowManagement: true,
+    broadcastChannel: true,
+    pwaStandalone: true,
+  });
+  // Each capability reads its own probe, so a browser without the Window Management API still
+  // pops windows out and syncs context.
+  const tab = hostCapabilities({ hasWindowOpen: true, hasBroadcastChannel: true });
+  assert.equal(tab.kind, "browser");
+  assert.equal(tab.multiWindow, true);
+  assert.equal(tab.broadcastChannel, true);
+  assert.equal(tab.windowManagement, false);
+  assert.equal(hostSupports("windowManagement", { hasScreenDetails: true }), true);
+  assert.equal(hostSupports("windowManagement", {}), false);
 
-  // Only allowlisted commands may cross the boundary, and the client must not name
-  // a native command that is not allowlisted.
-  assert.equal(isHostCommand("notify_client_ready"), true);
-  assert.equal(isHostCommand("rm -rf"), false);
-  assert.equal(isHostCommand("eval"), false);
-
-  // Every command carries a declared capability class, and a browser exposes none of
-  // them: a bounded command list is not the same as "commands stay within
-  // HostCapabilities" until each command is classified (W0-03 gap FF6-G1).
-  const commands = Object.values(HOST_COMMANDS);
-  assert.deepEqual(
-    Object.keys(HOST_COMMAND_CAPABILITIES).sort(),
-    [...commands].sort(),
-    "every allowlisted host command must declare its capability class",
-  );
-  for (const command of commands) {
-    const capability = hostCommandCapability(command);
-    assert.ok(capability in browser, `${command} declares unknown capability ${capability}`);
-    assert.notEqual(capability, "kind");
-    assert.equal(hostSupportsCommand(command, "browser"), false, command);
-    assert.equal(hostSupportsCommand(command, "desktop"), true, command);
-  }
-
-  const clients = sourceFiles()
-    .filter((file) => file !== "app/host/hostCapabilities.ts")
-    .filter((file) => file !== "vite-env.d.ts");
-  const offenders = clients.filter((file) => {
+  // The Tauri shell is retired for good: no marker, command bridge or invoke call may return to
+  // the client, and the native bridge file is gone.
+  const offenders = sourceFiles().filter((file) => {
     const source = readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
     return (
       source.includes("__TAURI_INTERNALS__") ||
       source.includes("tauri.localhost") ||
-      source.includes("@tauri-apps/api/core") ||
+      source.includes("@tauri-apps") ||
       source.includes('protocol === "tauri:"') ||
       /invoke(<[^>]*>)?\(\s*"/.test(source)
     );
   });
-  assert.deepEqual(offenders, [], "native detection/invocation must stay inside hostCapabilities.ts");
-
-  const client = readWebSource("api/client.ts");
-  const store = readWebSource("stores/api.ts");
-  assert.match(client, /const isDesktopShell = resolveHostKind\(\) === "desktop";/);
-  assert.match(client, /tryHostCommand\(HOST_COMMANDS\.notifyClientReady\)/);
-  assert.match(client, /tryHostCommand\(HOST_COMMANDS\.clearSessionData\)/);
-  assert.match(client, /tryHostCommand<DesktopDeploymentConfig>/);
-  assert.match(store, /const isDesktop = isDesktopHost\(\);/);
-  assert.match(store, /requireHostCommand<string>\(HOST_COMMANDS\.startLoopbackAuth\)/);
-  assert.match(store, /requireHostCommand<string>\(HOST_COMMANDS\.openBrowserLoginAndWait/);
-  assert.equal(store.includes("__TAURI_INTERNALS__"), false);
-  for (const command of Object.values(HOST_COMMANDS)) {
-    assert.equal(client.includes(`invoke("${command}")`), false, command);
-  }
-});
-
-test("the host bridge fails soft in a browser and throws only when required", async () => {
-  assert.equal(await tryHostCommand(HOST_COMMANDS.notifyClientReady, undefined, "browser"), null);
-  await assert.rejects(
-    () => requireHostCommand(HOST_COMMANDS.startLoopbackAuth, undefined, "browser"),
-    /requires the desktop shell/,
-  );
-  // A non-allowlisted command never reaches the shell, even if the caller is native.
-  await assert.rejects(
-    () => requireHostCommand("not_a_command" as never, undefined, "desktop"),
-    /requires the desktop shell/,
-  );
+  assert.deepEqual(offenders, [], "Tauri detection/invocation must not return to the client");
+  assert.equal(existsSync(new URL("../src/app/host/desktopCommands.ts", import.meta.url)), false);
+  const hostSource = readWebSource("app/host/hostCapabilities.ts");
+  assert.equal(/invokeNative|tryHostCommand|requireHostCommand|HOST_COMMANDS/.test(hostSource), false);
 });
 
 test("the shell primitive exposes exactly the shell vocabulary", () => {

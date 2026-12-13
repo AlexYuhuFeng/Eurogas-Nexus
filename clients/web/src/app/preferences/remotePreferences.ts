@@ -1,6 +1,6 @@
 import { api, hasCsrfToken, type PreferenceKey, type PreferencesDTO } from "@/api/client";
 import { changeAppLanguage } from "@/i18n";
-import { LANGUAGE_STORAGE_KEY, normalizeLanguage } from "@/i18n/language";
+import { readChosenLanguage } from "@/i18n/language";
 import { useThemeStore, type ThemeMode } from "@/stores/theme";
 import {
   normalizeMarketViewPreference,
@@ -75,7 +75,8 @@ export async function applyEffectivePreferences(
   effective: PreferencesDTO["effective"],
   principalId: string | null,
 ): Promise<void> {
-  await changeAppLanguage(effective.language);
+  // The effective language is applied, not "chosen": only a person's own pick is remembered as one.
+  await changeAppLanguage(effective.language, { explicit: false });
   useThemeStore.getState().setMode(effective.theme as ThemeMode);
   writeMarketViewPreference(principalId, normalizeMarketViewPreference(effective.market_view));
   writeBoardLayout(effective.market_board_layout);
@@ -95,8 +96,8 @@ export async function applyEffectivePreferences(
 function locallyChosen(principalId: string): Partial<Record<PreferenceKey, string>> {
   const chosen: Partial<Record<PreferenceKey, string>> = {};
   try {
-    const language = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    if (language) chosen.language = normalizeLanguage(language);
+    const language = readChosenLanguage(window.localStorage);
+    if (language) chosen.language = language;
     const theme = window.localStorage.getItem("theme");
     if (theme === "system" || theme === "light" || theme === "dark") chosen.theme = theme;
     const layout = window.localStorage.getItem(BOARD_LAYOUT_STORAGE_KEY);
@@ -136,6 +137,23 @@ export async function loadRemotePreferences(
     return response.data;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Re-read what applies to this person and put it on screen: used after an organisation default
+ * changes, so the running interface follows it unless the person has a choice of their own.
+ */
+export async function refreshEffectivePreferences(principalId: string | null): Promise<void> {
+  try {
+    const response = await api.myPreferences();
+    // The server's effective values already put a saved personal choice above the organisation
+    // default; only a language picked on this device but not yet saved needs the local copy.
+    const language = readChosenLanguage(typeof window === "undefined" ? null : window.localStorage);
+    const { effective } = resolveSignInPreferences(response.data, language ? { language } : {});
+    await applyEffectivePreferences(effective, principalId);
+  } catch {
+    // The saved default is on the server; the next sign-in applies it.
   }
 }
 

@@ -689,6 +689,13 @@
     white-space: nowrap;
   }
 
+  /* An ISO gas day (2026-12-06) stays on one line, in tabular figures, so 500 rows stay dense. */
+  .network-panel .ds-grid td[data-col="day"],
+  .network-panel .ds-grid th[data-col="day"] {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
   .network-panel-title-line {
     display: flex;
     flex-wrap: wrap;

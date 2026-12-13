@@ -958,9 +958,92 @@ def test_cargo_audit_fails_closed_when_the_lock_cannot_be_inventoried(
     assert audit_cargo_lock(malformed) == 1
     assert "invalid TOML" in capsys.readouterr().out
 
+    # No packages at all (an empty lock) is still an unreadable inventory, not "no crates".
+    empty = fixture_tree(tmp_path / "empty", [])
+    assert audit_cargo_lock(empty) == 1
+    assert "CARGO GATE PROBLEMS" in capsys.readouterr().out
+
+
+def test_cargo_audit_passes_a_lock_with_only_the_local_root_package(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The shipped state: one crate, no dependencies. Nothing third-party to audit, so cargo
+    # is not needed (and not run): the result is the same with or without a toolchain.
+    monkeypatch.setattr(audit_dependencies.subprocess, "run", _unexpected_run)
     root_only = fixture_tree(tmp_path / "root-only", [project_entry()])
-    assert audit_cargo_lock(root_only) == 1
-    assert "no third-party packages" in capsys.readouterr().out
+    assert audit_cargo_lock(root_only) == 0
+    output = capsys.readouterr().out
+    assert "no third-party crates: nothing to audit" in output
+    assert "CARGO GATE PROBLEMS" not in output
+    assert main([CARGO_LOCK_FLAG, str(root_only)]) == 0
+    capsys.readouterr()
+
+    # The repository's real lock is exactly this case.
+    assert audit_cargo_lock(ROOT / "crates" / "eurogas-compute" / "Cargo.lock") == 0
+    assert "no third-party crates" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        "foreign-local-package",
+        "version-mismatch",
+        "root-with-registry-source",
+        "manifest-declares-dependencies",
+        "manifest-declares-target-dependencies",
+        "manifest-missing",
+        "invalid-lock",
+    ],
+)
+def test_cargo_audit_keeps_failing_closed_for_a_suspicious_local_only_lock(
+    mutate: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(audit_dependencies.subprocess, "run", _unexpected_run)
+    entries = [project_entry()]
+    if mutate == "foreign-local-package":
+        entries = [project_entry(), {"name": "eurogas-nexus", "version": "0.5.0"}]
+    elif mutate == "version-mismatch":
+        entries = [project_entry("9.9.9")]
+    elif mutate == "root-with-registry-source":
+        entries = [{**project_entry(), "source": INDEX, "checksum": "a" * 64}]
+    lock = fixture_tree(tmp_path, entries)
+    manifest = lock.parent / "Cargo.toml"
+    if mutate == "manifest-declares-dependencies":
+        manifest.write_text(
+            manifest.read_text(encoding="utf-8") + '\n[dependencies]\nserde = "1"\n',
+            encoding="utf-8",
+        )
+    elif mutate == "manifest-declares-target-dependencies":
+        manifest.write_text(
+            manifest.read_text(encoding="utf-8")
+            + '\n[target.\'cfg(unix)\'.dependencies]\nlibc = "0.2"\n',
+            encoding="utf-8",
+        )
+    elif mutate == "manifest-missing":
+        manifest.unlink()
+    elif mutate == "invalid-lock":
+        lock.write_text("[[package]\nname = ", encoding="utf-8")
+
+    assert audit_cargo_lock(lock) == 1
+    output = capsys.readouterr().out
+    assert "CARGO GATE PROBLEMS" in output
+    assert "no third-party crates: nothing to audit" not in output
+
+
+def test_cargo_audit_with_a_third_party_crate_still_runs_the_cargo_gate(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The local-only shortcut never applies once a lock carries a registry crate: cargo
+    # metadata is required, and without it the gate fails closed.
+    lock = fixture_tree(tmp_path, [project_entry(), registry_entry("serde")])
+    install(monkeypatch, FakeCargo(error=FileNotFoundError("cargo")))
+    assert audit_cargo_lock(lock) == 1
+    output = capsys.readouterr().out
+    assert "cargo executable not found" in output
+    assert "no third-party crates" not in output
 
 
 def test_main_cargo_mode_and_mode_exclusivity(

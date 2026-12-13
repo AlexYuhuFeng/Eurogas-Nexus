@@ -26,7 +26,6 @@ from sqlalchemy.orm import Session
 
 from eurogas_nexus.api.app import create_app
 from eurogas_nexus.api.csv_export import csv_response, file_response, report_response
-from eurogas_nexus.application.enterprise_auth import start_desktop_login
 from eurogas_nexus.application.news_ingest import FetchResult, http_fetch
 from eurogas_nexus.application.projections.market_reads import (
     filter_entitled_opportunities,
@@ -53,7 +52,6 @@ from eurogas_nexus.security.identity import (
     AuthenticatedPrincipal,
     legacy_public_token_principal,
 )
-from eurogas_nexus.security.oidc import OidcValidationError
 from tests.fixtures import consented_seed as seed
 from tests.fixtures.news_seed import store
 from tests.fixtures.publication_seed import PublicationFetcher
@@ -454,10 +452,16 @@ def test_m1_delivery_performance_rejects_injected_contract_id(tmp_path, monkeypa
     assert bad.status_code == 422
 
 
-# --------------------------------------------------------------- M2: Desktop OIDC loopback redirect
+# ------------------------------------------- M2: the desktop OIDC loopback endpoints are retired
 
 
-def test_m2_desktop_oidc_rejects_non_loopback_redirect_uris(tmp_path, monkeypatch) -> None:
+def test_m2_desktop_oidc_endpoints_are_gone(tmp_path, monkeypatch) -> None:
+    """The Tauri desktop client is retired: its loopback PKCE endpoints no longer exist.
+
+    They were the only caller-supplied ``redirect_uri`` entry points, so the browser flow's
+    server-configured redirect is now the only one (the loopback validation went with them).
+    """
+
     db_path = tmp_path / "m2.sqlite"
     url = f"sqlite+pysqlite:///{db_path.as_posix()}"
     engine = create_engine(url, future=True)
@@ -468,41 +472,17 @@ def test_m2_desktop_oidc_rejects_non_loopback_redirect_uris(tmp_path, monkeypatc
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.delenv("EUROGAS_NEXUS_DB_DSN", raising=False)
 
-    verifier = "desktop-verifier-desktop-verifier-desktop-verifier-123"
-    challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
-    bad_uris = [
-        "https://evil.example/callback",
-        "http://evil.example:4242/callback",
-        "http://127.0.0.1/callback",  # missing port
-        "https://127.0.0.1:4242/callback",  # must be http
-        "http://user@127.0.0.1:4242/callback",  # userinfo
-        "http://127.0.0.1:4242/callback#frag",  # fragment
-        "http://169.254.169.254:80/latest",
-    ]
-    with Session(engine) as session:
-        for bad in bad_uris:
-            with pytest.raises(OidcValidationError) as exc_info:
-                start_desktop_login(
-                    session,
-                    code_challenge=challenge,
-                    code_verifier=verifier,
-                    redirect_uri=bad,
-                )
-            assert exc_info.value.code == "oidc_redirect_invalid"
-            assert exc_info.value.status_code == 422
-
-    # Also verify HTTP route returns 422 via FastAPI TestClient.
     client = TestClient(create_app(Settings(api_profile="release")))
-    res = client.post(
-        "/api/auth/oidc/desktop/login",
-        json={
-            "code_challenge": challenge,
-            "code_verifier": verifier,
-            "redirect_uri": "https://attacker.example/cb",
-        },
-    )
-    assert res.status_code == 422
-    assert res.json()["detail"]["code"] == "oidc_redirect_invalid"
+    for path in ("/api/auth/oidc/desktop/login", "/api/auth/oidc/desktop/token"):
+        res = client.post(
+            path,
+            json={
+                "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+                "code_verifier": "desktop-verifier-desktop-verifier-desktop-verifier-123",
+                "redirect_uri": "http://127.0.0.1:4242/callback",
+            },
+        )
+        assert res.status_code == 404, (path, res.status_code)
 
 
 # ---------------------------------------------------------- L1: Malformed Content-Length on intake

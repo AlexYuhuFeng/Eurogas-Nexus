@@ -21,7 +21,7 @@ The live workflow is absolute:
    fingerprint.
 4. A new, returned, or severity-escalated alert may be enriched by the live
    DeepSeek API.
-5. Web and desktop clients poll the monitoring API every 10 seconds and display
+5. The web client polls the monitoring API every 10 seconds and display
    the persisted alert in the top-bar Alert Center.
 6. A user can acknowledge an alert or ask DeepSeek a follow-up question. The
    question is sent only when the user presses **Send**.

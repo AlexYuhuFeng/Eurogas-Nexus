@@ -407,6 +407,20 @@
   text-align: center;
 }
 
+.alert-trigger strong.alert-trigger-critical {
+  background: var(--ds-status-breach-soft);
+  color: var(--ds-negative);
+}
+
+.alert-capped-note {
+  margin: 0;
+  border-bottom: 1px solid var(--ds-border);
+  background: var(--ds-bg);
+  color: var(--ds-text-2);
+  font-size: var(--ds-text-xs);
+  padding: var(--ds-space-2) var(--ds-space-3);
+}
+
 .alert-drawer {
   position: fixed;
   z-index: 80;

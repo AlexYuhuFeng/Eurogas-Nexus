@@ -59,6 +59,8 @@ const OUTPUT_DIR =
   process.env.EUROGAS_UAT_OUTPUT_DIR ||
   path.resolve("artifacts", "uat-browser");
 const LANGUAGE_STORAGE_KEY = "eurogas.language.v1";
+// Set only when a person picks a language on the device (clients/web/src/i18n/language.ts).
+const LANGUAGE_CHOSEN_KEY = "eurogas.language.chosen.v1";
 const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
@@ -712,10 +714,16 @@ async function ensureAuthenticated(page) {
   await page.locator("main").waitFor({ state: "visible", timeout: 20_000 });
 }
 
+/**
+ * Pick a language the way a person does on this device: the last-shown copy and the "chosen on this
+ * device" marker. The marker is what makes the choice beat the organisation default at sign-in
+ * (`resolveEffectiveLanguage`); the last-shown key alone is only what was displayed, and the
+ * organisation's English default would replace it on the next load.
+ */
 async function setLanguage(page, language) {
   await page.evaluate(
-    ([key, value]) => window.localStorage.setItem(key, value),
-    [LANGUAGE_STORAGE_KEY, language],
+    ([keys, value]) => keys.forEach((key) => window.localStorage.setItem(key, value)),
+    [[LANGUAGE_STORAGE_KEY, LANGUAGE_CHOSEN_KEY], language],
   );
 }
 

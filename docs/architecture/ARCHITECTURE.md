@@ -6,8 +6,8 @@ this shape are listed in [DECISIONS.md](../DECISIONS.md);
 the multi-office topology is in [GLOBAL_DEPLOYMENT.md](GLOBAL_DEPLOYMENT.md).
 
 ```
- Web (React)   Desktop (Tauri: Windows, Linux)   Python SDK / CLI   MCP tools
-        \               |                              |              /
+ Web (React, installable PWA)   Excel add-in   Python SDK / CLI   MCP tools
+        \                          |               |              /
          └──────────────┴────────── HTTPS /api ────────┴─────────────┘
                                      │
                        FastAPI application (apps/api)
@@ -48,13 +48,13 @@ reference-data backbone), `ingestion` (parsers and transports, no analysis), `db
 - `web`: React and TypeScript. `app/model` holds pure, tested logic; `components` render it;
   `api/client.ts` is the only HTTP entry point; `i18n` holds the locale registry and
   translations.
-- `desktop`: Tauri 2 shell around the same web build, `core:default` permissions only.
+- `excel`: the Excel add-in, a thin client of the same `/api`.
 - `packages/python-sdk`: typed client for analysts and quants.
 
 ## Quality gates
 
 `scripts/ci/pre_push_check.sh` runs the fast gates locally. CI adds PostgreSQL migrations
 and integration tests, whole-product browser acceptance in English and Chinese with
-accessibility checks, native desktop builds, SDK wheel acceptance, numerical acceptance
+accessibility checks, SDK wheel acceptance, numerical acceptance
 for the weather model, and licence and vulnerability audits. See
 [CI_AND_BRANCH_PROTECTION.md](../engineering/CI_AND_BRANCH_PROTECTION.md).
