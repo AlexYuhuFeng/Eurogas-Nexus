@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import threading
 import time as _time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date
@@ -22,7 +22,7 @@ from eurogas_nexus.domain.ontology.identity import resolve_hub
 # (/api/desk/today, /api/research/spreads/board) do not run 16 simultaneous 150k-row
 # scans over the single CPython GIL on cold boot. Bypassed on SQLite (unit tests).
 _DAILY_ROWS_TTL_SECONDS = 15.0
-_DAILY_ROWS_CACHE: dict[tuple[Any, ...], tuple[float, list[dict[str, Any]]]] = {}
+_DAILY_ROWS_CACHE: dict[tuple[Any, ...], tuple[float, list[Any]]] = {}
 _DAILY_ROWS_LOCKS: dict[tuple[Any, ...], threading.Lock] = {}
 _DAILY_ROWS_GUARD = threading.Lock()
 
@@ -179,7 +179,8 @@ def daily_rows(
     month's last day, for a feed that states the end inclusively), so a gas-day offset in the
     stored UTC instants (05:00 or 06:00) still matches. It bounds the full-curve risk read to
     the months a book can hold (the ladder horizon) instead of every stored tenor; the caller
-    checks the window exactly (``position_inputs.delivery_month``).
+    checks the window exactly (``position_inputs.delivery_month``). That risk read takes these
+    rows in a narrow shape, tuples instead of dicts (:func:`curve_close_rows`).
     """
 
 
@@ -251,6 +252,16 @@ def _daily_rows_shared(
         tuple(sorted(t.lower() for t in (tenors or ()))),
         extra.get("delivery_months"),
     )
+    return _single_flight(
+        cache_key, lambda: _daily_rows(who, date_from, date_to, tenors, entitle=False, **extra)
+    )
+
+
+def _single_flight(cache_key: tuple[Any, ...], load: Callable[[], list[Any]]) -> list[Any]:
+    """``load()`` once per ``cache_key`` for :data:`_DAILY_ROWS_TTL_SECONDS`: concurrent
+    callers of one key wait for the first read and share its rows (PostgreSQL only; the
+    callers bypass it on SQLite). :func:`daily_rows` and :func:`curve_close_rows` use it."""
+
     now_mono = _time.monotonic()
     with _DAILY_ROWS_GUARD:
         cached = _DAILY_ROWS_CACHE.get(cache_key)
@@ -264,7 +275,7 @@ def _daily_rows_shared(
             cached = _DAILY_ROWS_CACHE.get(cache_key)
             if cached is not None and (now_mono - cached[0]) < _DAILY_ROWS_TTL_SECONDS:
                 return list(cached[1])
-        rows = _daily_rows(who, date_from, date_to, tenors, entitle=False, **extra)
+        rows = load()
         with _DAILY_ROWS_GUARD:
             _DAILY_ROWS_CACHE[cache_key] = (_time.monotonic(), list(rows))
             if len(_DAILY_ROWS_CACHE) > 24:
@@ -301,48 +312,326 @@ def _daily_rows(
         SQLAlchemyError: when the runtime store is unavailable.
     """
 
-    import json
-    from datetime import UTC, datetime, time, timedelta
+    rows: list[dict[str, Any]] = []
+    with _entitled_closes(who, date_from, date_to, tenors, delivery_months) as read:
+        about, scale_of = _Described(), _UnitScales()
+        for product, price, unit_text, currency, observed, source, text, start, end in read.records:
+            hub, hub_resolved, tenor, settlement, simulated = about(text, product)
+            unit = _price_unit(currency, unit_text)
+            scale = scale_of(unit)
+            if scale is None:
+                continue  # not a price per unit of energy this read can use
+            raw_price = float(price)
+            rows.append(
+                {
+                    "hub": hub,
+                    "hub_resolved": hub_resolved,
+                    "tenor": tenor,
+                    "source_system": source,
+                    "currency": currency,
+                    "unit": unit,
+                    "day": observed.date(),
+                    "observed_at_utc": observed,
+                    "period_start_utc": start,
+                    "period_end_utc": end,
+                    "settlement": settlement,
+                    "price": raw_price,
+                    "price_mwh": raw_price * scale[0],
+                    "unit_mwh": scale[1],
+                    "simulated": simulated or _simulated_source(source),
+                }
+            )
+    if not read.filter_rows or not entitle:
+        return rows
+    return filter_entitled_rows(read.principal, rows, source_key="source_system")
 
-    from sqlalchemy import Text, and_, cast, func, or_
 
-    from eurogas_nexus.application.projections.market_reads import _entitled_observation_sources
-    from eurogas_nexus.db.models import MarketObservationRecord
-    from eurogas_nexus.db.session import get_session_factory, resolve_database_url
-    from eurogas_nexus.domain.market.units import (
-        PRICE_UNITS,
-        UnitConversionError,
-        canonical_price_unit,
-        convert_price,
+#: The fields of a :func:`curve_close_rows` row, in order. ``day`` is the trade date of
+#: ``observed_at_utc``; ``price_mwh`` is the close in its currency per MWh, as in
+#: :func:`daily_rows`; ``simulated`` as there (a flagged row or a ``*_Sim`` source).
+CURVE_CLOSE_FIELDS = (
+    "hub",
+    "hub_resolved",
+    "source_system",
+    "day",
+    "observed_at_utc",
+    "period_start_utc",
+    "period_end_utc",
+    "price_mwh",
+    "simulated",
+)
+
+#: Marks a :func:`curve_close_rows` read among the composed reads :func:`shared_daily_rows`
+#: answers once, so it never answers a :func:`daily_rows` read of the same window.
+_CURVE_READ = object()
+_UNSEEN = object()
+
+
+def curve_close_rows(
+    who: Any,
+    date_from: date | None,
+    date_to: date | None,
+    *,
+    delivery_months: tuple[date, ...],
+) -> list[tuple]:
+    """The full-curve risk read: the closes of the contracts delivering ``delivery_months``,
+    as tuples of :data:`CURVE_CLOSE_FIELDS` instead of :func:`daily_rows` dicts.
+
+    The same read as ``daily_rows(who, date_from, date_to, delivery_months=...)``: the same
+    statement (entitlement pushed into SQL, the same delivery windows, time order and row
+    bound), the same hub resolution, unit scale and simulated flag, and the same row-level
+    licensing check for the deployment token; the rows are those, field for field, cut to
+    what ``position_inputs.tenor_close_series`` needs. A heavy book reads some 57 000 closes
+    here, and building a 15-key dict per row through the ORM was most of the position
+    ladder's time (2026-12-04: 620 of 1 010 ms on a 6-hub, 36-month fixture). On PostgreSQL
+    it goes through the same single-flight cache as :func:`daily_rows` (its own key).
+    """
+
+    months = tuple(delivery_months)
+    if not months:
+        return []
+    shared = _SHARED_READS.get()
+    principal = caller_of(who).principal
+    if shared is None:
+        return _curve_close_rows_cached(who, principal, date_from, date_to, months)
+    key = (
+        _CURVE_READ,
+        getattr(principal, "principal_id", None),
+        tuple(getattr(principal, "data_scopes", ()) or ()),
+        date_from,
+        date_to,
+        months,
+    )
+    if key not in shared:
+        shared[key] = _curve_close_rows_cached(who, principal, date_from, date_to, months)
+    return list(shared[key])
+
+
+def _curve_close_rows_cached(
+    who: Any,
+    principal: Any,
+    date_from: date | None,
+    date_to: date | None,
+    delivery_months: tuple[date, ...],
+) -> list[tuple]:
+    """:func:`curve_close_rows` through the PostgreSQL single-flight cache that
+    :func:`daily_rows` uses (:func:`_single_flight`), under its own key, with the same
+    caller and window parts as a ``daily_rows(delivery_months=...)`` read."""
+
+    from eurogas_nexus.db.session import resolve_database_url
+
+    db_url = resolve_database_url()
+    if db_url is None or db_url.startswith("sqlite"):
+        return _curve_close_rows(who, date_from, date_to, delivery_months)
+    rows = _curve_close_rows_shared(db_url, who, principal, date_from, date_to, delivery_months)
+    if getattr(principal, "auth_method", None) == "legacy_public_token":
+        return _token_checked_curve_rows(principal, rows)
+    return rows
+
+
+def _curve_close_rows_shared(
+    db_url: str,
+    who: Any,
+    principal: Any,
+    date_from: date | None,
+    date_to: date | None,
+    delivery_months: tuple[date, ...],
+) -> list[tuple]:
+    """The single-flight read behind :func:`_curve_close_rows_cached`, before the token's row
+    check, which runs on every call as for :func:`daily_rows` (see :func:`_daily_rows_cached`)."""
+
+    cache_key = (
+        _CURVE_READ,
+        db_url,
+        getattr(principal, "auth_method", None),
+        tuple(sorted(str(s) for s in (getattr(principal, "data_scopes", ()) or ()))),
+        date_from,
+        date_to,
+        delivery_months,
+    )
+    return _single_flight(
+        cache_key,
+        lambda: _curve_close_rows(who, date_from, date_to, delivery_months, entitle=False),
     )
 
-    if resolve_database_url() is None:
-        return []
-    principal = caller_of(who).principal
-    unit_scale_cache: dict[str, tuple[float, str] | None] = {}
 
-    def _unit_scale(unit: str) -> tuple[float, str] | None:
-        if unit in unit_scale_cache:
-            return unit_scale_cache[unit]
+def _curve_close_rows(
+    who: Any,
+    date_from: date | None,
+    date_to: date | None,
+    delivery_months: tuple[date, ...],
+    *,
+    entitle: bool = True,
+) -> list[tuple]:
+    """:func:`curve_close_rows` without the composed-read sharing; ``entitle=False`` leaves out
+    the deployment token's row check, for the shared cache only."""
+
+    rows: list[tuple] = []
+    append = rows.append
+    with _entitled_closes(who, date_from, date_to, None, delivery_months) as read:
+        about, scale_of = _Described(), _UnitScales()
+        # Per (unit, currency): the per-MWh factor, or None for a unit this read skips.
+        factors: dict[tuple[str, str], float | None] = {}
+        for product, price, unit_text, currency, observed, source, text, start, end in read.records:
+            factor = factors.get((unit_text, currency), _UNSEEN)
+            if factor is _UNSEEN:
+                scale = scale_of(_price_unit(currency, unit_text))
+                factor = factors[(unit_text, currency)] = None if scale is None else scale[0]
+            if factor is None:
+                continue  # not a price per unit of energy this read can use
+            hub, hub_resolved, _tenor, _settlement, simulated = about(text, product)
+            append(
+                (
+                    hub,
+                    hub_resolved,
+                    source,
+                    observed.date(),
+                    observed,
+                    start,
+                    end,
+                    float(price) * factor,
+                    simulated or _simulated_source(source),
+                )
+            )
+    if not read.filter_rows or not entitle:
+        return rows
+    return _token_checked_curve_rows(read.principal, rows)
+
+
+def _token_checked_curve_rows(principal: Any, rows: list[tuple]) -> list[tuple]:
+    """The deployment token's row check on :func:`curve_close_rows` tuples:
+    ``filter_entitled_rows``' own per-row decision (and licensed-read note) for each row."""
+
+    from eurogas_nexus.application.projections.market_reads import row_allowed
+
+    return [row for row in rows if row_allowed(principal, row[2])]
+
+
+def _simulated_source(source: str) -> bool:
+    """A ``*_Sim`` source: the one test both close shapes apply, as before (case kept)."""
+
+    return source.endswith("_Sim")
+
+
+class _Described:
+    """Per (metadata text, product): the row's hub, whether it resolved, tenor, settlement
+    and simulated flags. A contract's rows repeat one metadata text, so each is decoded and
+    resolved once (see :func:`_entitled_closes`)."""
+
+    def __init__(self) -> None:
+        self._described: dict[tuple[str | None, str], tuple[str, bool, str, bool, bool]] = {}
+        self._resolved: dict[str, Any] = {}
+
+    def __call__(self, text: str | None, product: str) -> tuple[str, bool, str, bool, bool]:
+        about = self._described.get((text, product))
+        if about is not None:
+            return about
+        import json
+
+        metadata = (json.loads(text) if text else None) or {}
+        stated = metadata.get("hub") or product
+        resolution = self._resolved.get(stated)
+        if resolution is None:
+            resolution = self._resolved[stated] = resolve_hub(stated)
+        # An unresolved product keeps its stated text as its series name (the spread lab
+        # lists it) and is marked unresolved, so nothing values a hub with it. No first word
+        # is taken as a hub (ONT-02).
+        about = self._described[(text, product)] = (
+            resolution.hub or str(stated).strip().upper(),
+            resolution.resolved,
+            str(metadata.get("tenor") or product).lower(),
+            bool(metadata.get("settlement")),
+            bool(metadata.get("simulated")),
+        )
+        return about
+
+
+class _UnitScales:
+    """Per stored unit: (factor to its currency per MWh, that unit), or ``None`` for a unit
+    the read cannot use; the unit authority is asked once per distinct unit."""
+
+    def __init__(self) -> None:
+        self._cache: dict[str, tuple[float, str] | None] = {}
+
+    def __call__(self, unit: str) -> tuple[float, str] | None:
+        if unit in self._cache:
+            return self._cache[unit]
+        from eurogas_nexus.domain.market.units import (
+            PRICE_UNITS,
+            UnitConversionError,
+            canonical_price_unit,
+            convert_price,
+        )
+
         try:
             canonical = canonical_price_unit(unit)
         except UnitConversionError:
             res = (1.0, unit) if "MWH" in unit.upper() else None
-            unit_scale_cache[unit] = res
+            self._cache[unit] = res
             return res
         currency = PRICE_UNITS[canonical][0]
         target = f"{currency}/MWh"
         factor = 1.0 if canonical == target else convert_price(1.0, canonical, target)
         res = (factor, target)
-        unit_scale_cache[unit] = res
+        self._cache[unit] = res
         return res
 
+
+class _Read:
+    """One entitled close read in progress (:func:`_entitled_closes`)."""
+
+    def __init__(self, principal: Any) -> None:
+        self.principal = principal
+        #: Selected rows: product, price, unit, currency, observed_at_utc, source_system,
+        #: metadata text, period_start_utc, period_end_utc; time-ordered.
+        self.records: Any = ()
+        #: True when no entitlement was pushed into SQL (the deployment token): the caller
+        #: applies the row-level licensing check (``market_reads.filter_entitled_rows``).
+        self.filter_rows = False
+
+
+@contextmanager
+def _entitled_closes(
+    who: Any,
+    date_from: date | None,
+    date_to: date | None,
+    tenors: tuple[str, ...] | None,
+    delivery_months: tuple[date, ...] | None,
+) -> Iterator[_Read]:
+    """The one close statement :func:`daily_rows` and :func:`curve_close_rows` share.
+
+    Prices per unit of energy (MWh, therm), the caller's entitled sources pushed into SQL as
+    an ``IN`` (PR #80; the deployment token keeps its row-level check, see :class:`_Read`),
+    the trade-date window, the stated tenors and the delivery windows (see
+    :func:`daily_rows`), in time order, bounded at :data:`MAX_OBSERVATION_ROWS`. Units are
+    matched as an ``IN`` list, which the ``(source_system, unit, observed_at_utc)`` index
+    serves (migration 0103). On PostgreSQL the read keeps one close per source, product,
+    delivery window and UTC day (the last, ``DISTINCT ON``) and is put in time order after
+    the fetch by a stable sort; on SQLite every close comes in time order and is streamed.
+    Rows come from a Core statement: the ORM's per-row entities cost more than the SQL
+    itself on a 57 000-row read.
+    """
+
+    from datetime import UTC, datetime, time, timedelta
+
+    from sqlalchemy import Text, and_, cast, func, or_, select
+
+    from eurogas_nexus.application.projections.market_reads import _entitled_observation_sources
+    from eurogas_nexus.db.models import MarketObservationRecord
+    from eurogas_nexus.db.session import get_session_factory, resolve_database_url
+
+    read = _Read(caller_of(who).principal)
+    if resolve_database_url() is None:
+        yield read
+        return
+    principal = read.principal
     with get_session_factory()() as session:
         allowed_sources: set[str] | None = None
         if principal.auth_method != "legacy_public_token":
             allowed_sources = _entitled_observation_sources(session, principal)
             if not allowed_sources:
-                return []
+                yield read
+                return
 
         _energy_units = (
             "EUR/MWh",
@@ -366,22 +655,25 @@ def _daily_rows(
             "EUR/MWh/d",
             "GBP/MWh/d",
         )
-        query = session.query(
+        statement = select(
             MarketObservationRecord.product,
             MarketObservationRecord.price,
             MarketObservationRecord.unit,
             MarketObservationRecord.currency,
             MarketObservationRecord.observed_at_utc,
             MarketObservationRecord.source_system,
-            # The stored JSON text, decoded below once per distinct text: a contract's rows
-            # repeat one metadata text (hub, tenor, settlement), and the driver's per-row JSON
-            # decoding was half of a 57 000-row curve read (2026-12-03, about 240 of 480 ms).
+            # The stored JSON text, decoded once per distinct text (``_Described``): a
+            # contract's rows repeat one metadata text (hub, tenor, settlement), and the
+            # driver's per-row JSON decoding was half of a 57 000-row curve read (2026-12-03,
+            # about 240 of 480 ms).
             cast(MarketObservationRecord.metadata_json, Text).label("metadata_text"),
             MarketObservationRecord.period_start_utc,
             MarketObservationRecord.period_end_utc,
-        ).filter(MarketObservationRecord.unit.in_(_energy_units))
+        ).where(MarketObservationRecord.unit.in_(_energy_units))
         if allowed_sources is not None:
-            query = query.filter(MarketObservationRecord.source_system.in_(allowed_sources))
+            statement = statement.where(MarketObservationRecord.source_system.in_(allowed_sources))
+        else:
+            read.filter_rows = True
         # SQLite stores these timestamps without an offset; compare like with like.
         naive = session.get_bind().dialect.name == "sqlite"
 
@@ -390,14 +682,14 @@ def _daily_rows(
             return moment.replace(tzinfo=None) if naive else moment
 
         if date_from:
-            query = query.filter(MarketObservationRecord.observed_at_utc >= bound(date_from))
+            statement = statement.where(MarketObservationRecord.observed_at_utc >= bound(date_from))
         if date_to:
-            query = query.filter(
+            statement = statement.where(
                 MarketObservationRecord.observed_at_utc < bound(date_to + timedelta(days=1))
             )
         if tenors:
             stated = MarketObservationRecord.metadata_json["tenor"].as_string()
-            query = query.filter(
+            statement = statement.where(
                 or_(
                     stated.is_(None),
                     func.lower(stated).in_([tenor.lower() for tenor in tenors]),
@@ -420,7 +712,7 @@ def _daily_rows(
                         < bound(after + timedelta(days=1)),
                     )
                 )
-            query = query.filter(or_(*windows))
+            statement = statement.where(or_(*windows))
         if session.get_bind().dialect.name == "postgresql":
             from sqlalchemy import literal_column
 
@@ -429,8 +721,8 @@ def _daily_rows(
             utc_day = func.date(
                 func.timezone(literal_column("'UTC'"), MarketObservationRecord.observed_at_utc)
             )
-            records = (
-                query.distinct(
+            statement = (
+                statement.distinct(
                     MarketObservationRecord.source_system,
                     MarketObservationRecord.product,
                     MarketObservationRecord.period_start_utc,
@@ -446,67 +738,25 @@ def _daily_rows(
                     MarketObservationRecord.observed_at_utc.desc(),
                 )
                 .limit(MAX_OBSERVATION_ROWS + 1)
-                .all()
             )
-            records.sort(key=lambda r: r.observed_at_utc)
+            records = list(_bounded(session.connection().execute(statement)))
+            # Time order; a stable sort, so rows at the same instant keep the order above.
+            records.sort(key=lambda record: record.observed_at_utc)
+            read.records = records
         else:
-            records = (
-                query.order_by(MarketObservationRecord.observed_at_utc)
-                .limit(MAX_OBSERVATION_ROWS + 1)
-                .all()
+            statement = statement.order_by(MarketObservationRecord.observed_at_utc).limit(
+                MAX_OBSERVATION_ROWS + 1
             )
-        if len(records) > MAX_OBSERVATION_ROWS:
-            raise ObservationWindowTooLarge(MAX_OBSERVATION_ROWS)
-        rows = []
-        resolved: dict[str, Any] = {}
-        # Per (metadata text, product): the row's hub, tenor and flags. A contract's rows
-        # repeat one metadata text, so each is decoded and resolved once (see the query).
-        described: dict[tuple[str | None, str], tuple[str, bool, str, bool, bool]] = {}
-        for record in records:
-            text = record.metadata_text
-            about = described.get((text, record.product))
-            if about is None:
-                metadata = (json.loads(text) if text else None) or {}
-                stated = metadata.get("hub") or record.product
-                resolution = resolved.get(stated)
-                if resolution is None:
-                    resolution = resolved[stated] = resolve_hub(stated)
-                # An unresolved product keeps its stated text as its series name (the spread
-                # lab lists it) and is marked unresolved, so nothing values a hub with it. No
-                # first word is taken as a hub (ONT-02).
-                about = described[(text, record.product)] = (
-                    resolution.hub or str(stated).strip().upper(),
-                    resolution.resolved,
-                    str(metadata.get("tenor") or record.product).lower(),
-                    bool(metadata.get("settlement")),
-                    bool(metadata.get("simulated")),
-                )
-            hub, hub_resolved, tenor, settlement, simulated = about
-            unit = _price_unit(record.currency, record.unit)
-            scale = _unit_scale(unit)
-            if scale is None:
-                continue  # not a price per unit of energy this read can use
-            raw_price = float(record.price)
-            rows.append(
-                {
-                    "hub": hub,
-                    "hub_resolved": hub_resolved,
-                    "tenor": tenor,
-                    "source_system": record.source_system,
-                    "currency": record.currency,
-                    "unit": unit,
-                    "day": record.observed_at_utc.date(),
-                    "observed_at_utc": record.observed_at_utc,
-                    "period_start_utc": record.period_start_utc,
-                    "period_end_utc": record.period_end_utc,
-                    "settlement": settlement,
-                    "price": raw_price,
-                    "price_mwh": raw_price * scale[0],
-                    "unit_mwh": scale[1],
-                    "simulated": simulated or record.source_system.endswith("_Sim"),
-                }
-            )
+            read.records = _bounded(session.connection().execute(statement))
+        yield read
 
-    if allowed_sources is not None or not entitle:
-        return rows
-    return filter_entitled_rows(principal, rows, source_key="source_system")
+
+def _bounded(records: Iterable[Any]) -> Iterator[Any]:
+    """``records`` one by one, refusing the read past :data:`MAX_OBSERVATION_ROWS`."""
+
+    count = 0
+    for record in records:
+        count += 1
+        if count > MAX_OBSERVATION_ROWS:
+            raise ObservationWindowTooLarge(MAX_OBSERVATION_ROWS)
+        yield record

@@ -846,26 +846,46 @@ def tenor_close_series(rows) -> dict[tuple[str, str], HubCloseSeries]:
     holding the most closes, then the newest close, then the name; two sources never mix.
     """
 
+    return tenor_series_of_closes(
+        (
+            row["hub"],
+            row.get("hub_resolved", True),
+            row["source_system"],
+            row["day"],
+            row["observed_at_utc"],
+            row.get("period_start_utc"),
+            row.get("period_end_utc"),
+            row["price_mwh"],
+            row.get("simulated"),
+        )
+        for row in rows
+    )
+
+
+def tenor_series_of_closes(closes) -> dict[tuple[str, str], HubCloseSeries]:
+    """:func:`tenor_close_series` on ``daily_closes.curve_close_rows`` tuples (fields in
+    ``daily_closes.CURVE_CLOSE_FIELDS`` order), the shape the ladder's curve read takes."""
+
     from collections import defaultdict
 
     grouped: dict[tuple[str, str, str], HubCloseSeries] = {}
     # One contract's closes share one delivery window: classify each window once.
     months: dict[tuple, str | None] = {}
-    for row in rows:
-        window = (row.get("period_start_utc"), row.get("period_end_utc"))
+    for hub, _resolved, source, day, observed, start, end, price_mwh, simulated in closes:
+        window = (start, end)
         month = months.get(window, "")
         if month == "":
-            month = months[window] = delivery_month(*window)
+            month = months[window] = delivery_month(start, end)
         if month is None:
             continue
-        key = (row["hub"], month, row["source_system"])
+        key = (hub, month, source)
         series = grouped.get(key)
         if series is None:
-            series = grouped[key] = HubCloseSeries(tenor=month, source_system=key[2])
-        series.closes[row["day"]] = row["price_mwh"]  # time-ordered: the day's last wins
-        series.simulated = series.simulated or bool(row.get("simulated"))
-        if series.as_of is None or row["observed_at_utc"] >= series.as_of:
-            series.as_of = row["observed_at_utc"]
+            series = grouped[key] = HubCloseSeries(tenor=month, source_system=source)
+        series.closes[day] = price_mwh  # time-ordered: the day's last wins
+        series.simulated = series.simulated or bool(simulated)
+        if series.as_of is None or observed >= series.as_of:
+            series.as_of = observed
     by_month: dict[tuple[str, str], list[HubCloseSeries]] = defaultdict(list)
     for (hub, month, _source), series in grouped.items():
         by_month[(hub, month)].append(series)
@@ -902,13 +922,15 @@ def tenor_close_history(caller, today, horizon_start, horizon_end, legs=None) ->
     The read is bounded in SQL by delivery window (``daily_rows(delivery_months=...)``):
     only the contracts delivering a month the book holds, never every stored tenor (the
     reason the hub-series read is bounded by tenor, PR #80). Nothing held, nothing read.
+    It is the same read in the narrow row shape (``daily_closes.curve_close_rows``): tuples
+    of the fields the series needs instead of a 15-key dict per close.
     Simulated prices follow the hub series' policy: left out unless the operator runs a demo
     with demo marks.
     """
 
     from datetime import date, timedelta
 
-    from eurogas_nexus.application.projections.daily_closes import daily_rows
+    from eurogas_nexus.application.projections.daily_closes import curve_close_rows
 
     held = None if legs is None else held_hub_months(legs, horizon_start, horizon_end)
     if held is None:
@@ -918,12 +940,15 @@ def tenor_close_history(caller, today, horizon_start, horizon_end, legs=None) ->
     if not months:
         return {}
     allow_simulated = demo_marks_allowed()
-    rows = [
+    # Fields in ``CURVE_CLOSE_FIELDS`` order: [1] hub_resolved, [8] simulated.
+    closes = [
         row
-        for row in daily_rows(caller, today - timedelta(days=400), today, delivery_months=months)
-        if row.get("hub_resolved", True) and (allow_simulated or not row["simulated"])
+        for row in curve_close_rows(
+            caller, today - timedelta(days=400), today, delivery_months=months
+        )
+        if row[1] and (allow_simulated or not row[8])
     ]
-    series = tenor_close_series(rows)
+    series = tenor_series_of_closes(closes)
     return series if held is None else {key: s for key, s in series.items() if key in held}
 
 
