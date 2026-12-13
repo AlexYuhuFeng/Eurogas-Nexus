@@ -11,9 +11,10 @@ import type { WorkspacePageId } from "../../workspaceNavigation.ts";
  * Per-user market view preference.
  *
  * The market primary owns two separate inspection task views: the numeric
- * terminal (`curves`) and the map/network view (`network`). The fused
- * `overview` dashboard stays reachable as an explicit opt-in task, but it is
- * never the implicit landing view and it is not a persistable preference.
+ * terminal (`curves`) and the map/network view (`network`); with nothing chosen
+ * it opens on Board (`board`). The retired Today view (`overview`), still in the
+ * server's vocabulary and its built-in default, reads as Board here
+ * (`LEGACY_MARKET_VIEW_PREFERENCES`).
  *
  * Persistence is browser-local and scoped by principal so two operators on the
  * same workstation do not overwrite each other's landing view. Precedence when
@@ -21,16 +22,22 @@ import type { WorkspacePageId } from "../../workspaceNavigation.ts";
  */
 export const MARKET_VIEW_PREFERENCE_STORAGE_KEY = "eurogas.marketView.v1";
 
-export type MarketViewPreferenceId = "overview" | "curves" | "network";
+export type MarketViewPreferenceId = "board" | "curves" | "network";
 
 export const MARKET_VIEW_PREFERENCE_IDS: MarketViewPreferenceId[] = [
-  "overview",
+  "board",
   "curves",
   "network",
 ];
 
-/** Decision D1: with nothing chosen, Desk opens on Today. */
-export const DEFAULT_MARKET_VIEW_PREFERENCE: MarketViewPreferenceId = "overview";
+/** With nothing chosen, the market opens on Board (Today was retired, owner 2026-12-04). */
+export const DEFAULT_MARKET_VIEW_PREFERENCE: MarketViewPreferenceId = "board";
+
+/**
+ * Stored values of retired views and the view each now reads as: Today (`overview`), the
+ * server's built-in default, is Board. A stored legacy value keeps working, never rejected.
+ */
+export const LEGACY_MARKET_VIEW_PREFERENCES: Readonly<Record<string, MarketViewPreferenceId>> = { overview: "board" };
 
 /** Principal key used when identity is unknown; never a shared user identity. */
 export const MARKET_VIEW_PREFERENCE_ANONYMOUS_PRINCIPAL = "anonymous";
@@ -91,11 +98,18 @@ export function isMarketViewPreferenceId(
   return MARKET_VIEW_PREFERENCE_IDS.includes(value as MarketViewPreferenceId);
 }
 
+/** A supported view, or the view a retired one reads as (`overview` → `board`), or null. */
+function knownMarketViewPreference(value: unknown): MarketViewPreferenceId | null {
+  if (typeof value !== "string") return null;
+  if (isMarketViewPreferenceId(value)) return value;
+  return Object.prototype.hasOwnProperty.call(LEGACY_MARKET_VIEW_PREFERENCES, value) ? LEGACY_MARKET_VIEW_PREFERENCES[value] : null;
+}
+
 export function normalizeMarketViewPreference(
   value: string | null | undefined,
   fallback: MarketViewPreferenceId = DEFAULT_MARKET_VIEW_PREFERENCE,
 ): MarketViewPreferenceId {
-  return isMarketViewPreferenceId(value) ? value : fallback;
+  return knownMarketViewPreference(value) ?? fallback;
 }
 
 /** Stable storage key for one principal; unknown identity is its own scope. */
@@ -106,7 +120,7 @@ export function marketViewPreferencePrincipalKey(
   return normalized ? normalized : MARKET_VIEW_PREFERENCE_ANONYMOUS_PRINCIPAL;
 }
 
-/** The two separate task views are persistable; `overview`/`capacity` are not. */
+/** The two separate task views are persistable; Board, the default, and `capacity` are not. */
 export function marketViewPreferenceForTask(
   task: MarketTask,
 ): MarketViewPreferenceId | null {
@@ -121,13 +135,13 @@ function storedPreferenceForPrincipal(
 ): MarketViewPreferenceId | null {
   const entry = record[principalKey];
   if (typeof entry === "string") {
-    return isMarketViewPreferenceId(entry) ? entry : null;
+    return knownMarketViewPreference(entry);
   }
   // Tolerate an earlier object-shaped entry without trusting it.
   if (entry && typeof entry === "object") {
     const view = (entry as { view?: unknown; task?: unknown }).view ??
       (entry as { view?: unknown; task?: unknown }).task;
-    return typeof view === "string" && isMarketViewPreferenceId(view) ? view : null;
+    return knownMarketViewPreference(view);
   }
   return null;
 }
@@ -156,8 +170,8 @@ export function readMarketViewPreference(
     return null;
   }
   if (typeof parsed === "string") {
-    // Legacy single-value shape; only a supported view is accepted.
-    return isMarketViewPreferenceId(parsed) ? parsed : null;
+    // Legacy single-value shape; only a supported (or retired, mapped) view is accepted.
+    return knownMarketViewPreference(parsed);
   }
   if (!parsed || typeof parsed !== "object") return null;
   return storedPreferenceForPrincipal(
@@ -198,9 +212,10 @@ export function writeMarketViewPreference(
 /**
  * Resolve the landing task for the market primary.
  *
- * URL/workspace-derived tasks (including the `?workspace=network` deep link and
- * explicit `?task=overview`) always win over the stored preference so deep
- * links, history navigation and explicit opt-ins stay authoritative.
+ * URL/workspace-derived tasks (including the `?workspace=network` deep link and a
+ * retired `?task=overview`, which opens Operations → Gas days) always win over the
+ * stored preference so deep links, history navigation and explicit opt-ins stay
+ * authoritative.
  */
 export function resolveMarketViewTask(input: {
   search: string;

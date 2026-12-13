@@ -125,11 +125,10 @@ test("a workspace mounts the Copilot with the same rule the palette applies", ()
   assert.match(review, /import type \{ AiActionKind \} from "@\/app\/experience\/vocabulary"/);
   assert.equal(review.includes("api.analysisQuery"), false, "the Copilot host owns the transport");
 
-  // Today (UX-05) carries no Copilot panel: a rail of withheld actions said "Withheld" on the
+  // The market pages carry no Copilot panel: a rail of withheld actions said "Withheld" on the
   // first screen (review E1). The actions stay one keystroke away in the palette.
   const cockpit = readWebSource("components/MarketCockpit.tsx");
-  const today = readWebSource("components/TodayScreen.tsx");
-  for (const source of [cockpit, today]) {
+  for (const source of [cockpit]) {
     assert.equal(source.includes("copilotOffers"), false);
     assert.equal(source.includes("CopilotHost"), false);
   }

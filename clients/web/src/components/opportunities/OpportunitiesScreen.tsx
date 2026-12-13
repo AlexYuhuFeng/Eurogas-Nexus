@@ -9,8 +9,10 @@
  *   quote cases in one list, by the time left. A case says its room at the entered level, or
  *   that it is not viable at that level with its break-even, in neutral words.
  * - **Spreads net of transport**, the chart that follows the last choice, **Fundamentals**, and
- *   on the side **Due elsewhere** (what Operations and Book are waiting for, what just happened)
- *   and **Deadlines**.
+ *   on the side **Due elsewhere** (what Operations and Book are waiting for, what just happened:
+ *   an unplanned outage or a news item that touches the book) and **Deadlines**. A news item opens
+ *   its detail in a drawer: source and terms, what it touches in the book, related items and the
+ *   note on what it means for the book.
  *
  * Nothing on this screen bids, orders or nominates (AGENTS rule 8): a case opens its calculation;
  * a trader acts in the execution tool or on the terminal's platform. Every value comes from the
@@ -75,6 +77,7 @@ import { TraderDetail } from "@/components/TraderDetail";
 import { useFitHeight } from "@/components/TraderScreen";
 import { DESK_NETWORK_KEPT } from "@/components/DeskNetworkTask";
 import { KeptSlot } from "@/app/data/keepAlive";
+import { NewsItemDetail } from "@/components/NewsItemDetail";
 import { FLOW_POINTS, fundamentalSections, type Translate } from "@/components/traderBoard/fundamentalSections";
 import { useBatchedBoard } from "@/components/traderBoard/useBatchedBoard";
 import { Book, Fundamentals, PriceBoard, Spreads } from "@/components/traderBoard/TraderBoardPanels";
@@ -116,6 +119,7 @@ type DrawerState =
   | { kind: "fundamental"; selection: Extract<BoardSelection, { kind: "storage" | "flow" }> }
   | { kind: "position" }
   | { kind: "map" }
+  | { kind: "news"; itemId: string; title: string }
   | null;
 
 /** The layout follows the window's width (1920, 1440, 1024, 390 are the design's boards). */
@@ -452,7 +456,8 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
           named apart from its panel (axe landmark-unique). */}
       <div className="nx-pb" tabIndex={0} role="region" aria-label={t("opp.due.list_label")}>
         <DueList lines={due} t={t} nowMs={nowMs} words={words} loading={desk.loading && !desk.today} failed={Boolean(desk.error) && !desk.today} onRetry={desk.refresh} onOpen={(line) => {
-          if (line.where === "map") setDrawer({ kind: "map" });
+          if (line.where === "news" && line.newsItemId) setDrawer({ kind: "news", itemId: line.newsItemId, title: line.text });
+          else if (line.where === "map") setDrawer({ kind: "map" });
           else if (line.where === "book") onOpen({ kind: "book", task: "limits" });
           else onOpen({ kind: "operations" });
         }} />
@@ -614,6 +619,9 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
       <Drawer open={drawer?.kind === "map"} title={t("nav.area.opportunities.map")} meta={t("opp.map.meta")} size="lg" onClose={() => setDrawer(null)} testId="opp-drawer-map">
         {drawer?.kind === "map" ? <div className="opp-map-slot"><KeptSlot id={DESK_NETWORK_KEPT} /></div> : null}
       </Drawer>
+      <Drawer open={drawer?.kind === "news"} title={drawerTitle(drawer, contracts, t)} onClose={() => setDrawer(null)} testId="opp-drawer-news">
+        {drawer?.kind === "news" ? <NewsItemDetail key={drawer.itemId} itemId={drawer.itemId} t={t} /> : null}
+      </Drawer>
     </div>
   );
 }
@@ -625,6 +633,7 @@ function drawerTitle(drawer: DrawerState, contracts: readonly BoardContract[], t
     if (sel.kind === "price") return `${sel.hub} ${contracts.find((item) => item.key === sel.contract)?.label ?? sel.contract}`;
     if (sel.kind === "curve") return t("opp.drawer.curve_title", { hub: sel.hub });
   }
+  if (drawer.kind === "news") return drawer.title;
   if (drawer.kind === "spread") return `${drawer.selection.pair.replace("–", "−")} ${drawer.selection.tenor === "DA" ? t("board.spread.da") : t("board.spread.ma")}`;
   if (drawer.kind === "fundamental") {
     const sel = drawer.selection;

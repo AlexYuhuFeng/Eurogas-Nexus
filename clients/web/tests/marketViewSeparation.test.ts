@@ -142,7 +142,7 @@ test("the map note and view labels are bilingual, explicit and placeholder-free"
   assert.equal(noteZh.includes("地图为上下文视图"), false);
 });
 
-test("an explicit URL wins; a stored view still resolves to the board's page; the declared defaults stand", () => {
+test("an explicit URL wins; then the person's start page; a stored market view never decides the landing", () => {
   const navigation = readWebSource("app/hooks/useWorkspaceNavigation.ts");
   const product = readWebSource("app/navigation/productNavigation.ts");
 
@@ -154,10 +154,12 @@ test("an explicit URL wins; a stored view still resolves to the board's page; th
   assert.match(navigation, /coerceWorkspacePageId\(requestedWorkspace, DEFAULT_WORKSPACE_PAGE_ID\)/);
   assert.match(navigation, /defaultWorkspacePageForPrimary\(primary\)/);
 
-  // An explicit URL wins; otherwise the persisted view; otherwise the default.
+  // An explicit URL wins; otherwise the person's start page (their choice, their job's default
+  // or the Board, resolved on the server); otherwise the default. The market view remembered
+  // inside the market workspace (written on every sign-in) no longer shadows the landing.
   assert.match(navigation, /requestedWorkspace === null/);
-  assert.match(navigation, /marketViewLandingPageCandidate\(/);
-  assert.match(navigation, /readMarketViewPreference\(marketViewPreferencePrincipalId\(\)\)/);
+  assert.match(navigation, /startPlaceAddress\(useApiStore\.getState\(\)\.currentUser\)/);
+  assert.doesNotMatch(navigation, /marketViewLandingPageCandidate|readMarketViewPreference/);
 });
 
 test("Settings no longer offers a default view the landing would ignore (review item 14)", () => {

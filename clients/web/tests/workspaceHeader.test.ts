@@ -33,10 +33,10 @@ test("consolidated headers expose the mode and actual task labels (WF-05)", () =
 });
 
 test("initial, deep-link, and history task locations resolve the labels used by headers", () => {
-  // The market primary lands on the Opportunities board; Today needs `?task=overview`.
+  // The market primary lands on the Opportunities board; the retired Today opens Gas days.
   assert.equal(marketTaskFromLocation("", "market"), "board");
   assert.equal(marketTaskFromLocation("?workspace=market", "market"), "board");
-  assert.equal(marketTaskFromLocation("?workspace=market&task=overview", "market"), "overview");
+  assert.equal(marketTaskFromLocation("?workspace=market&task=overview", "market"), "operations");
   assert.equal(marketTaskFromLocation("?workspace=market&task=network", "market"), "network");
   assert.equal(marketTaskFromLocation("?workspace=network", "network"), "network");
   assert.equal(portfolioTaskFromLocation(""), "overview");

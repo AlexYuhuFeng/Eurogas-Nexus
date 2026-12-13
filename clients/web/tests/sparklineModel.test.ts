@@ -87,7 +87,7 @@ test("the sparkline is an inline SVG with a readout, keys and a polite live regi
   // Simulated stays marked in the readout.
   assert.match(sparkline, /today\.simulated_short/);
   // Every use passes its unit, a translator and where its full chart is.
-  for (const file of ["components/TodayScreen.tsx", "components/MarketTerminal.tsx"]) {
+  for (const file of ["components/MarketTerminal.tsx"]) {
     const use = readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
     for (const block of use.split("<Sparkline").slice(1)) {
       const props = block.slice(0, block.indexOf("/>"));

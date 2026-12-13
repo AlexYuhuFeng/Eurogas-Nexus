@@ -3,8 +3,16 @@
 For the platform administrator (ADMIN role): who is told what by email, and who may do
 what. Administrators manage the platform, not the trading: an administrator does not see
 the firm's commercial data unless also granted it. The top bar therefore shows
-only Help & Settings and Admin, the sign-in lands on Data sources, and a link into a trading page
-brings the administrator back to their own surface.
+only Help & Settings and Admin pages, the sign-in lands on the administrator's start page (Access
+for a platform administrator, Data sources without a declared job function; Settings → Workspace →
+*Start page and pages* chooses among Access, Data sources and Runtime), and a link into a trading
+page brings the administrator back to their own surface.
+
+Each job function has a default start page and set of pages, in order (a trader starts on the
+Board). Settings → Organisation → *Job defaults: start page and pages* changes them for the firm,
+for example a trader's start page to Operations → Flows by day where the desk runs its own
+operations; *Use the built-in default* puts the product's row back. A person's own choice still
+wins, and a page their roles cannot open is left out for them.
 
 ## First run: approve the public sources
 

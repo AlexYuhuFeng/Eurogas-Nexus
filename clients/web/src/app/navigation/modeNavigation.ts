@@ -103,8 +103,8 @@ export const PRODUCT_MODES: readonly ProductMode[] = [
       // One screen (stage 2): every physical flow on one rolling timeline, the balance per hub,
       // the deadlines and the instruction sheet. The earlier screens are parked: Ctrl K finds
       // them and they open with the way back to Operations.
-      { id: "gasday", labelKey: "nav.area.operations.gasday", page: "market", pageTask: "operations", permissions: ["portfolio.read"], aliasKeys: ["ops.alias.timeline", "ops.alias.sheet"] },
-      { id: "today", labelKey: "nav.area.operations.today", page: "market", pageTask: "overview", parked: true, permissions: ["market.read"], aliasKeys: ["nav.mode.desk.today", "market.task.overview"] },
+      // Gas days replaced Today ("My gas day", owner 2026-12-04): its old names find this page.
+      { id: "gasday", labelKey: "nav.area.operations.gasday", page: "market", pageTask: "operations", permissions: ["portfolio.read"], aliasKeys: ["ops.alias.timeline", "ops.alias.sheet", "nav.mode.desk.today", "market.task.overview"] },
       { id: "delivery", labelKey: "nav.area.operations.delivery", page: "contracts", pageTask: "delivery", parked: true, permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.delivery"] },
       { id: "nominations", labelKey: "nav.area.operations.nominations", page: "scenario", pageTask: "nomination", parked: true, permissions: ["portfolio.read", "scenario.create"], aliasKeys: ["decision.task.nomination", "nav.mode.book.nominations", "nav.mode.book.planning"] },
       // On demand: the desk holds no storage and no cargoes today.
@@ -256,11 +256,41 @@ export function modeTaskVisible(task: ModeTask, user: CurrentUserDTO | null | un
   return task.permissions.some((permission) => user.permissions.includes(permission));
 }
 
-/** The modes the caller is offered, each with only the tasks it can use; empty modes are absent. */
+/**
+ * The pages of the person's workspace (`<mode>.<task>` and administration page ids), in their
+ * order, as the server resolved them (`CurrentUserDTO.workspace`: their own choice, else their
+ * job's default, else the Board); null from an older server, which keeps the built-in tabs.
+ */
+export function workspacePlaceIds(user: CurrentUserDTO | null | undefined): readonly string[] | null {
+  const places = user?.workspace?.places;
+  return Array.isArray(places) && places.length > 0 ? places : null;
+}
+
+/**
+ * A mode laid out by the person's workspace: its workspace pages are its tabs, in workspace
+ * order; every other task is parked (no tab, still found with Ctrl K and from links, opening with
+ * the way back to its area). Presentation only.
+ */
+function arrangeByWorkspace(mode: ProductMode, places: readonly string[]): ProductMode {
+  const rank = (task: ModeTask) => places.indexOf(`${mode.id}.${task.id}`);
+  const tabs = mode.tasks
+    .filter((task) => rank(task) >= 0)
+    .sort((a, b) => rank(a) - rank(b))
+    .map((task) => (task.parked ? { ...task, parked: false } : task));
+  const rest = mode.tasks.filter((task) => rank(task) < 0).map((task) => (task.parked ? task : { ...task, parked: true }));
+  return { ...mode, tasks: [...tabs, ...rest] };
+}
+
+/**
+ * The modes the caller is offered, each with only the tasks it can use; empty modes are absent.
+ * With a workspace, each mode's tabs are the person's workspace pages in their order.
+ */
 export function visibleModes(user: CurrentUserDTO | null | undefined): ProductMode[] {
-  return PRODUCT_MODES.map((mode) => ({ ...mode, tasks: mode.tasks.filter((task) => modeTaskVisible(task, user)) })).filter(
+  const modes = PRODUCT_MODES.map((mode) => ({ ...mode, tasks: mode.tasks.filter((task) => modeTaskVisible(task, user)) })).filter(
     (mode) => mode.tasks.length > 0,
   );
+  const places = workspacePlaceIds(user);
+  return places ? modes.map((mode) => arrangeByWorkspace(mode, places)) : modes;
 }
 
 /** Where a mode opens: its first tab the caller can use (a parked screen only when nothing else is). */
@@ -269,9 +299,20 @@ export function modeLanding(mode: ModeId, user: CurrentUserDTO | null | undefine
   return tasks.find((task) => !task.parked) ?? tasks[0] ?? null;
 }
 
-/** The areas of the top bar the caller is offered, in key order. */
+/**
+ * The areas of the top bar the caller is offered. Without a workspace: the three areas in key
+ * order. With one: every mode holding a workspace page (Contracts and Analysis too, when the
+ * person put one of their pages in it), in the order of its first page. Keys 1, 2 and 3 still
+ * open Opportunities, Operations and Book, wherever they sit.
+ */
 export function visibleAreas(user: CurrentUserDTO | null | undefined): ProductMode[] {
-  return visibleModes(user).filter((mode) => !mode.secondary);
+  const modes = visibleModes(user);
+  const places = workspacePlaceIds(user);
+  if (!places) return modes.filter((mode) => !mode.secondary);
+  const first = (mode: ProductMode) => places.findIndex((place) => place.startsWith(`${mode.id}.`));
+  return modes
+    .filter((mode) => mode.tasks.some((task) => !task.parked))
+    .sort((a, b) => first(a) - first(b));
 }
 
 /** The tabs of a mode: its tasks that are not parked. */
@@ -316,13 +357,15 @@ const AREA_REDIRECTS: Readonly<Record<string, { page: WorkspacePageId; task?: st
 /**
  * Tasks of a surviving page that were removed (section I.1, B.8), and where their links now
  * land: Deals → Evaluate and Optimise and Routes & netback land on Deals → Opportunities;
- * Research → Data lands on Reports.
+ * Research → Data lands on Reports; Today lands on Operations → Gas days.
  */
 const TASK_REDIRECTS: Readonly<Record<string, { page: WorkspacePageId; task?: string }>> = {
   "scenario:scenario": { page: "scenario", task: "opportunities" },
   "scenario:optimize": { page: "scenario", task: "opportunities" },
   "contracts:routes": { page: "scenario", task: "opportunities" },
   "research:cargo": { page: "market", task: "netback" },
+  // Today ("My gas day") was replaced by Operations → Gas days (owner, 2026-12-04).
+  "market:overview": { page: "market", task: "operations" },
   "research:datasets": { page: "research", task: "reports" },
   "research:products": { page: "research", task: "reports" },
   "research:features": { page: "research", task: "reports" },
@@ -348,7 +391,7 @@ const RETIRED_MODE_TASKS: Readonly<Record<string, { page: WorkspacePageId; task?
   "research:fundamentals": { page: "research", task: "fundamentals" },
   "research:spreads": { page: "research", task: "spreads" },
   "research:reports": { page: "research", task: "reports" },
-  "desk:today": { page: "market", task: "overview" },
+  "desk:today": { page: "market", task: "operations" },
   "desk:prices": { page: "market", task: "curves" },
   "book:delivery": { page: "contracts", task: "delivery" },
   "book:planning": { page: "scenario", task: "nomination" },

@@ -1,6 +1,5 @@
 /**
- * LNG-2: a cargo change reaches each role. Today's "What needs me" shows the reader's cargo
- * message with its role and due time; the plan sheet shows each role's message (the reader's
+ * LNG-2: a cargo change reaches each role. The plan sheet shows each role's message (the reader's
  * own first, withdrawn ones struck through with the reason, in the reader's language); the
  * board shows who must act and what the ETA rests on (lesson P3).
  */
@@ -10,7 +9,7 @@ import test, { after } from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import type { CargoEtaDTO, CargoPlanBoardLineDTO, CargoRoleMessageDTO, DeskTodayDTO } from "../src/api/client.ts";
+import type { CargoEtaDTO, CargoPlanBoardLineDTO, CargoRoleMessageDTO } from "../src/api/client.ts";
 import { closeApiStoreHarness, loadApiStore } from "./support/apiStoreHarness.ts";
 
 after(closeApiStoreHarness);
@@ -52,34 +51,6 @@ function message(role: CargoRoleMessageDTO["role"], extra: Partial<CargoRoleMess
     ...extra,
   };
 }
-
-test("Today: a cargo message names the reader's role and says by when its first step is due", async () => {
-  const { load } = await loadApiStore();
-  const { TodayScreen } = await load<typeof import("../src/components/TodayScreen.tsx")>("/src/components/TodayScreen.tsx");
-  const item = {
-    kind: "cargo", id: "a-trader", title: "Hedges no longer match Aurora (SAB-0420): sell 379,373 MWh TTF 2026-12",
-    title_zh: "套保已不匹配 Aurora (SAB-0420)", role: "trader", status: "breach", simulated: false,
-    as_of: "2026-11-24T09:00:01+00:00", since_utc: "2026-11-24T09:00:00+00:00", deadline_utc: "2026-11-28T00:00:00+00:00",
-    cargo_id: "SAB-0420", target: { mode: "desk", task: "cargoes", params: { cargo: "SAB-0420" } }, why: { subject: "alert", id: "a-trader" },
-  };
-  const today = {
-    as_of: "2026-11-24T09:00:00+00:00", gas_day: "2026-11-24", front_month: "Dec-26", simulated: false, stale_figures: [], warnings: [],
-    // Rows are positional: key figures, changes, book, fundamentals, then what needs me.
-    rows: [null, null, null, null, { key: "needs_me", title: "What needs me", populated: true, empty: null, more: 0, quiet: null, items: [item] }],
-  } as unknown as DeskTodayDTO;
-  const props = {
-    today, loading: false, error: null, t, nowMs: Date.parse("2026-11-24T10:00:00Z"),
-    onRefresh: () => undefined, onOpenBrief: () => undefined, onOpenLimits: () => undefined,
-  };
-  const html = render(h(TodayScreen, { ...props, language: "en" }));
-  assert.match(html, /data-need="cargo"/);
-  assert.match(html, /data-tone="breach"[^>]*>(<svg[\s\S]*?<\/svg>)?today\.needs\.kind\.cargo</);
-  assert.match(html, /Hedges no longer match Aurora/);
-  assert.match(html, /today\.needs\.cargo_for\(role=lng\.cargo\.role\.trader\)/);
-  assert.match(html, /today\.needs\.due\(when=/);
-  const zh = render(h(TodayScreen, { ...props, language: "zh-CN" }));
-  assert.match(zh, /套保已不匹配 Aurora/);
-});
 
 test("Plan sheet: each role's message, the reader's first, withdrawn ones with their reason", async () => {
   const { load } = await loadApiStore();
@@ -131,7 +102,7 @@ test("Every new string has English and Chinese, and channels can subscribe to bo
   const en = JSON.parse(readFileSync(new URL("../src/i18n/en.json", import.meta.url), "utf8")) as Record<string, string>;
   const zh = JSON.parse(readFileSync(new URL("../src/i18n/zh.json", import.meta.url), "utf8")) as Record<string, string>;
   const keys = [
-    "today.needs.kind.cargo", "today.needs.cargo_for", "today.needs.due", "lng.cargo.col.attention",
+    "lng.cargo.col.attention",
     "notify.category_cargo", "notify.category_desk_head", "lng.cargo.roles.title", "lng.cargo.role_mine",
     ...["trader", "scheduler", "risk", "desk_head"].map((role) => `lng.cargo.role.${role}`),
     ...["master_notice", "ais_declared", "feed_estimate", "schedule", "manual", "none"].map((basis) => `lng.cargo.eta_basis.${basis}`),

@@ -8,11 +8,7 @@ import {
 import { useApiStore } from "@/stores/api";
 import { credentialFreeEntryUrl, shouldScrubEntryUrl } from "@/stores/authGate";
 import { isIdentityGateOpen } from "@/stores/workspaceLoading";
-import {
-  readMarketViewPreference,
-  marketViewLandingPageCandidate,
-} from "@/app/context/viewPreference";
-import { marketTaskFromSearch } from "@/app/model/marketCockpitModel";
+import { startPlaceAddress } from "@/app/navigation/workspacePlaces";
 import {
   modeLanding,
   modeLocationFromSearch,
@@ -21,27 +17,11 @@ import {
 } from "@/app/navigation/modeNavigation";
 import {
   coerceWorkspacePageId,
-  isWorkspacePageId,
   DEFAULT_WORKSPACE_PAGE_ID,
   workspaceTaskSearch,
   type WorkspacePageId,
 } from "@/workspaceNavigation";
 
-/** Principal whose persisted market view decides the landing page, if any. */
-function marketViewPreferencePrincipalId(): string | null {
-  return useApiStore.getState().currentUser?.principal_id ?? null;
-}
-
-/**
- * Resolve the requested workspace from the URL. The gate is deliberately inside
- * this function: while identity is unresolved or denied, a deep link cannot
- * select a workspace, so no protected panel can mount from `?workspace=`.
- *
- * An explicit `?workspace=` or `?task=` always wins. Only when the URL names
- * neither does the authenticated user's persisted market view preference
- * choose the landing page, and only when none is stored does the declared
- * default (`DEFAULT_WORKSPACE_PAGE_ID`) stand.
- */
 /**
  * Rewrite an old address in place (WF-05): an old area (`?workspace=decision`) or a mode
  * (`?workspace=book&task=limits`, `?mode=deals`) becomes the page address it now lands on, so
@@ -59,40 +39,37 @@ export function applyAddressRedirect(): boolean {
   return true;
 }
 
+/**
+ * Resolve the requested workspace from the URL. The gate is deliberately inside this function:
+ * while identity is unresolved or denied, a deep link cannot select a workspace, so no protected
+ * panel can mount from `?workspace=`.
+ *
+ * An explicit `?workspace=` always wins. When the URL names no page, the person's start page
+ * does (`CurrentUserDTO.workspace`: their own choice, else their job's default, else the Board,
+ * resolved on the server from its one landing table), and only before the identity arrives does
+ * the declared default (`DEFAULT_WORKSPACE_PAGE_ID`) stand. A view remembered inside a page (the
+ * market's) never decides where a person lands.
+ */
 export function workspaceFromLocation(): WorkspacePageId {
   if (typeof window === "undefined") return DEFAULT_WORKSPACE_PAGE_ID;
   applyAddressRedirect();
   if (!isIdentityGateOpen(useApiStore.getState().authState)) return DEFAULT_WORKSPACE_PAGE_ID;
   const requestedWorkspace = new URLSearchParams(window.location.search).get("workspace");
   if (requestedWorkspace === null) {
-    const preferredLanding = marketViewLandingPageCandidate({
-      task: marketTaskFromSearch(window.location.search),
-      persisted: readMarketViewPreference(marketViewPreferencePrincipalId()),
-    });
-    if (preferredLanding) return preferredLanding;
-    // No URL and no personal preference: the declared job function's home (a risk
-    // manager lands on exposure, a trader on prices). Composition only; the page is
-    // authorised like any other.
-    const personaLanding = personaHome(useApiStore.getState().currentUser?.experience?.home);
-    if (personaLanding) {
-      if (personaLanding.task && !new URLSearchParams(window.location.search).get("task")) {
-        const next = new URLSearchParams(window.location.search);
-        next.set("workspace", personaLanding.page);
-        next.set("task", personaLanding.task);
-        window.history.replaceState(window.history.state, "", `${window.location.pathname}?${next}`);
+    const start = startPlaceAddress(useApiStore.getState().currentUser);
+    if (start) {
+      const params = new URLSearchParams(window.location.search);
+      // The start page's address goes into the URL, so Back, a refresh and a copied link name it.
+      if (!params.get("task")) {
+        params.set("workspace", start.page);
+        if (start.task) params.set("task", start.task);
+        else params.delete("task");
+        window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params}${window.location.hash}`);
       }
-      return personaLanding.page;
+      return start.page;
     }
   }
   return coerceWorkspacePageId(requestedWorkspace, DEFAULT_WORKSPACE_PAGE_ID);
-}
-
-/** The persona home the backend declared, when it names a known page. */
-export function personaHome(
-  home: { workspace: string; task: string } | null | undefined,
-): { page: WorkspacePageId; task: string | null } | null {
-  if (!home || !isWorkspacePageId(home.workspace)) return null;
-  return { page: home.workspace, task: home.task || null };
 }
 
 export function useWorkspaceNavigation() {
@@ -151,19 +128,6 @@ export function useWorkspaceNavigation() {
   }
 
   function openPrimaryWorkspace(primary: PrimaryWorkspaceId) {
-    // Activating the Market primary respects the persisted view preference so a
-    // numeric-preferring user is not dropped on the map; every other primary
-    // keeps its declared default page.
-    if (primary === "market") {
-      const preferredLanding = marketViewLandingPageCandidate({
-        task: null,
-        persisted: readMarketViewPreference(marketViewPreferencePrincipalId()),
-      });
-      if (preferredLanding) {
-        openWorkspace(preferredLanding);
-        return;
-      }
-    }
     openWorkspace(defaultWorkspacePageForPrimary(primary));
   }
 

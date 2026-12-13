@@ -1,0 +1,80 @@
+/* NEWS-1: a news item's detail in Board's drawer and its cited note. */
+@layer ds-components {
+  .news-meta,
+  .news-muted {
+    margin: 0;
+    color: var(--ds-text-3);
+    font-size: var(--ds-text-sm);
+  }
+
+  .news-detail {
+    display: grid;
+    gap: var(--ds-space-2);
+    align-content: start;
+    min-width: 0;
+  }
+
+  .news-summary {
+    margin: 0;
+    color: var(--ds-text-2);
+  }
+
+  .news-exposures ul,
+  .news-related ul {
+    margin: var(--ds-space-1) 0 0;
+    padding-left: var(--ds-space-3);
+  }
+
+  .news-note {
+    display: grid;
+    gap: var(--ds-space-1);
+    padding: var(--ds-space-2);
+    border: 1px solid var(--ds-border);
+    border-radius: var(--ds-radius-md);
+    background: var(--ds-surface);
+  }
+
+  .news-note[data-note-basis="model"] {
+    border-color: var(--ds-border-strong);
+  }
+
+  .news-note-head,
+  .news-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ds-space-2);
+    align-items: center;
+  }
+
+  .news-note-sentences {
+    margin: 0;
+    padding-left: var(--ds-space-3);
+  }
+
+  .news-cite {
+    font-size: var(--ds-text-sm);
+    color: var(--ds-accent);
+    white-space: nowrap;
+  }
+
+  .news-note-lines dl {
+    display: grid;
+    gap: var(--ds-space-1);
+    margin: var(--ds-space-1) 0 0;
+  }
+
+  .news-note-lines dt {
+    font-weight: 600;
+  }
+
+  .news-note-lines dd {
+    margin: 0 0 0 var(--ds-space-3);
+    color: var(--ds-text-2);
+    font-size: var(--ds-text-sm);
+  }
+
+  .news-error {
+    margin: 0;
+    color: var(--ds-status-breach);
+  }
+}

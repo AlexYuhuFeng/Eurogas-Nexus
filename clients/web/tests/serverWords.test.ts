@@ -8,7 +8,6 @@ import test from "node:test";
 
 import { columnsWithValues } from "../src/components/ui/dataGridModel.ts";
 import { serverWarningText } from "../src/app/warningLabel.ts";
-import { todayNotes } from "../src/app/model/todayModel.ts";
 import { blockerText, periodLabel, subjectWords } from "../src/app/model/opportunitiesModel.ts";
 
 const en = JSON.parse(readFileSync(new URL("../src/i18n/en.json", import.meta.url), "utf8")) as Record<string, string>;
@@ -73,24 +72,6 @@ test("every assumption label exists in both languages", () => {
   for (const key of Object.keys(en).filter((item) => item.startsWith("assumption.label."))) {
     assert.ok(zh[key], `${key} missing in zh`);
   }
-});
-
-test("Today's warnings: method notes are left out, failures are said in words", () => {
-  const notes = todayNotes({
-    warnings: [
-      "contract demo-tender-skarv: price floats with NBP day-ahead; volume only on the ladder",
-      "contract demo-mspa-atlantic-cn07: an FOB cargo is not on a European hub until it is sold or discharged",
-      "book: not available (OperationalError)",
-      "book: not available (OperationalError)",
-    ],
-  });
-  assert.equal(notes.length, 1);
-  assert.equal(serverWarningText(notes[0], tEn), "The book could not be read.");
-  assert.equal(serverWarningText(notes[0], tZh), "账簿未能读取。");
-  // A newer server's notes are used as sent.
-  const note = { code: "DESK_READ_UNAVAILABLE", params: { section: "prices", error: "X" }, text: "prices: not available (X)" };
-  assert.deepEqual(todayNotes({ warnings: ["prices: not available (X)"], notes: [note] }), [note]);
-  assert.equal(serverWarningText(note, tZh), "价格未能读取。");
 });
 
 test("a grid leaves out a column no row has a value in", () => {

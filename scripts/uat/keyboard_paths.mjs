@@ -114,10 +114,10 @@ export async function runKeyboardPaths() {
     await board.locator("tbody tr[tabindex='0']").focus();
     await page.keyboard.press("ArrowDown");
     let cell = await active(page);
-    check(cell.tag === "tr" && cell.rowKey?.startsWith("NBP"), `ArrowDown moves to the second row (${cell.rowKey})`);
+    check(cell.tag === "tr" && cell.rowKey?.startsWith("TTF"), `ArrowDown moves to the second row (${cell.rowKey})`);
     await page.keyboard.press("End");
     cell = await active(page);
-    check(cell.tag === "tr" && cell.rowKey?.startsWith("PSV"), `End moves to the last row (${cell.rowKey})`);
+    check(cell.tag === "tr" && cell.rowKey?.startsWith("PVB"), `End moves to the last row (${cell.rowKey})`);
     await page.keyboard.press("Home");
     await page.keyboard.press("Enter");
     await page.waitForTimeout(400);
@@ -127,9 +127,9 @@ export async function runKeyboardPaths() {
     );
     await page.keyboard.press("Enter");
 
-    // Sparkline: a figure's small line reads out on the keyboard (Today) ------------------------
-    await go(page, "?workspace=market&task=overview");
-    const spark = page.locator(".today-fundamental .ds-sparkline").first();
+    // Sparkline: a figure's small line reads out on the keyboard (Analysis → Fundamentals) ------
+    await go(page, "?workspace=research&task=fundamentals&view=storage");
+    const spark = page.locator("[data-storage-country] .ds-sparkline").first();
     if (await spark.count()) {
       await spark.focus();
       check((await active(page)).tag === "span", "a sparkline takes focus");
@@ -142,7 +142,7 @@ export async function runKeyboardPaths() {
       await shot(page, "keyboard-sparkline");
       await page.keyboard.press("Escape");
     } else {
-      check(true, "no sparkline on this desk (no fundamentals): skipped");
+      check(true, "no sparkline on this desk (no storage read): skipped");
     }
 
     // Network panel: the panel's tabs and its outage list ---------------------------------------
@@ -237,7 +237,7 @@ export async function runKeyboardPaths() {
     check((await page.locator(".workspace-primary-tabs [role=tab][tabindex='0']").count()) === 1, "and the mode row keeps one Tab stop");
 
     // Situational strip (I13) --------------------------------------------------------------------
-    await go(page, "?workspace=market&task=overview");
+    await go(page, "?workspace=market&task=operations");
     const strip = await page.evaluate(readStripShape);
     const stripProblems = stripShapeProblems(strip);
     check(stripProblems.length === 0, `the strip is absent or one static line (${strip.present ? `${strip.state}, ${strip.height}px` : "absent"}${stripProblems.length ? `: ${stripProblems.join("; ")}` : ""})`);

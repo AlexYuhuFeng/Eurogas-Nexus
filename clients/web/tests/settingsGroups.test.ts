@@ -41,7 +41,8 @@ test("Personal holds appearance, language, time and units; Workspace the board l
   const all = [...general, ...display, ...landing, ...strip];
   assert.equal(new Set(all).size, all.length);
   assert.match(settings, /group === "personal" && <PersonalPreferencesPanel t=\{t\} principalId=\{principalId\} group="personal" \/>/);
-  assert.match(settings, /group === "workspace" && <PersonalPreferencesPanel t=\{t\} principalId=\{principalId\} group="workspace" \/>/);
+  // Workspace: the start page and pages first (owner, 2026-12-04), then the board and the strip.
+  assert.match(settings, /group === "workspace" && \(\s*<>[\s\S]*?<MyWorkspacePanel t=\{t\} \/>\s*<PersonalPreferencesPanel t=\{t\} principalId=\{principalId\} group="workspace" \/>/);
   assert.match(panels, /group === "workspace" && \(\s*<FocusHubsField/);
 });
 

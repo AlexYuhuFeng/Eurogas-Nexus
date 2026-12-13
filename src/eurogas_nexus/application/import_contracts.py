@@ -1230,6 +1230,66 @@ def _parse_bank_rate(context: _Context, header, raw, cells) -> _Row:
     return _Row(0, key, values)
 
 
+_BOOKING_CANCELLED = ("cancelled", "canceled", "deleted", "void")
+
+
+def _parse_booking(context: _Context, header, raw, cells) -> _Row:
+    """One ETRM booking, read with the deal-capture rules (exact decimals, the hub's units)."""
+
+    from eurogas_nexus.application.deal_capture import MANUAL_FORMAT
+    from eurogas_nexus.domain.deals.parse import (
+        RowError as DealRowError,
+    )
+    from eurogas_nexus.domain.deals.parse import (
+        canonical_deal,
+        hand_entry_row,
+    )
+
+    booking_id = cells.get("booking_id", "")
+    if not booking_id:
+        raise RowError("value_required", "booking_id is required")
+    if len(booking_id) > 64:
+        raise RowError("value_too_long", "booking_id is longer than 64 characters")
+    book_id = cells.get("book_id", "")
+    if not book_id:
+        raise RowError("value_required", "book_id is required")
+    _check_book(context, book_id)
+    cancelled = cells.get("status", "").strip().lower() in _BOOKING_CANCELLED
+    values = {
+        "venue": "ETRM", "venue_trade_id": booking_id,
+        "trade_date": cells.get("trade_date", ""), "trade_time": cells.get("trade_time", ""),
+        "trader": cells.get("trader", "") or "ETRM",
+        "counterparty": cells.get("counterparty", ""), "hub": cells.get("hub", ""),
+        "delivery_start": cells.get("delivery_start", ""),
+        "delivery_end": cells.get("delivery_end", ""), "side": cells.get("side", ""),
+        "volume": cells.get("quantity", ""), "volume_unit": cells.get("quantity_unit", ""),
+        "price": cells.get("price", ""), "price_unit": cells.get("price_unit", ""),
+        "book": book_id,
+    }  # fmt: skip
+    try:
+        deal = canonical_deal(hand_entry_row(MANUAL_FORMAT, {k: v for k, v in values.items()
+                                                              if v}),
+                              file_name=None, book_id=book_id, origin="etrm")
+    except DealRowError as exc:
+        raise RowError(exc.code, str(exc)) from None
+    booked_at = _instant(cells["booked_at"], "booked_at") if cells.get("booked_at") else None
+    record = {
+        "system": context.system_key, "booking_id": booking_id, "book_id": book_id,
+        "status": "cancelled" if cancelled else "booked", "trade_date": deal.trade_date,
+        "trade_time_utc": deal.trade_time_utc, "trader": cells.get("trader", "")[:128],
+        "counterparty": deal.counterparty, "venue": cells.get("venue", "").upper()[:32],
+        "venue_reference": cells.get("venue_reference", "")[:128] or None,
+        "external_reference": cells.get("external_reference", "")[:200] or None,
+        "hub": deal.hub, "product": deal.product, "delivery_start": deal.delivery_start,
+        "delivery_end": deal.delivery_end, "side": deal.side, "volume": deal.volume,
+        "volume_unit": deal.volume_unit, "total_mwh": deal.total_mwh, "price": deal.price,
+        "price_unit": deal.price_unit, "price_currency": deal.price_currency,
+        "booked_at_utc": booked_at,
+    }  # fmt: skip
+    record["content_digest"] = _digest(record)
+    return _Row(0, f"{context.system_key}:{booking_id}"[:96], record)
+
+
 _RISK_ENDED = ("closed", "ended", "void")
 _MANDATE_INSTRUMENTS = ("physical", "future", "forward", "swap", "option")
 _TRUE = ("true", "1", "yes", "y", "x")
@@ -1394,66 +1454,6 @@ def _parse_trader_mandate(context: _Context, header, raw, cells) -> _Row:
     if low is not None and high is not None and low > high:
         raise RowError("hedge_band_inverted", "min_hedge_ratio_pct is above max_hedge_ratio_pct")
     return _Row(0, key, values)
-
-
-_BOOKING_CANCELLED = ("cancelled", "canceled", "deleted", "void")
-
-
-def _parse_booking(context: _Context, header, raw, cells) -> _Row:
-    """One ETRM booking, read with the deal-capture rules (exact decimals, the hub's units)."""
-
-    from eurogas_nexus.application.deal_capture import MANUAL_FORMAT
-    from eurogas_nexus.domain.deals.parse import (
-        RowError as DealRowError,
-    )
-    from eurogas_nexus.domain.deals.parse import (
-        canonical_deal,
-        hand_entry_row,
-    )
-
-    booking_id = cells.get("booking_id", "")
-    if not booking_id:
-        raise RowError("value_required", "booking_id is required")
-    if len(booking_id) > 64:
-        raise RowError("value_too_long", "booking_id is longer than 64 characters")
-    book_id = cells.get("book_id", "")
-    if not book_id:
-        raise RowError("value_required", "book_id is required")
-    _check_book(context, book_id)
-    cancelled = cells.get("status", "").strip().lower() in _BOOKING_CANCELLED
-    values = {
-        "venue": "ETRM", "venue_trade_id": booking_id,
-        "trade_date": cells.get("trade_date", ""), "trade_time": cells.get("trade_time", ""),
-        "trader": cells.get("trader", "") or "ETRM",
-        "counterparty": cells.get("counterparty", ""), "hub": cells.get("hub", ""),
-        "delivery_start": cells.get("delivery_start", ""),
-        "delivery_end": cells.get("delivery_end", ""), "side": cells.get("side", ""),
-        "volume": cells.get("quantity", ""), "volume_unit": cells.get("quantity_unit", ""),
-        "price": cells.get("price", ""), "price_unit": cells.get("price_unit", ""),
-        "book": book_id,
-    }  # fmt: skip
-    try:
-        deal = canonical_deal(hand_entry_row(MANUAL_FORMAT, {k: v for k, v in values.items()
-                                                              if v}),
-                              file_name=None, book_id=book_id, origin="etrm")
-    except DealRowError as exc:
-        raise RowError(exc.code, str(exc)) from None
-    booked_at = _instant(cells["booked_at"], "booked_at") if cells.get("booked_at") else None
-    record = {
-        "system": context.system_key, "booking_id": booking_id, "book_id": book_id,
-        "status": "cancelled" if cancelled else "booked", "trade_date": deal.trade_date,
-        "trade_time_utc": deal.trade_time_utc, "trader": cells.get("trader", "")[:128],
-        "counterparty": deal.counterparty, "venue": cells.get("venue", "").upper()[:32],
-        "venue_reference": cells.get("venue_reference", "")[:128] or None,
-        "external_reference": cells.get("external_reference", "")[:200] or None,
-        "hub": deal.hub, "product": deal.product, "delivery_start": deal.delivery_start,
-        "delivery_end": deal.delivery_end, "side": deal.side, "volume": deal.volume,
-        "volume_unit": deal.volume_unit, "total_mwh": deal.total_mwh, "price": deal.price,
-        "price_unit": deal.price_unit, "price_currency": deal.price_currency,
-        "booked_at_utc": booked_at,
-    }  # fmt: skip
-    record["content_digest"] = _digest(record)
-    return _Row(0, f"{context.system_key}:{booking_id}"[:96], record)
 
 
 _PARSERS: dict[str, Callable[..., _Row]] = {

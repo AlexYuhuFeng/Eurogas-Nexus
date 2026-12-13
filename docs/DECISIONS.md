@@ -87,6 +87,7 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
 - Screens follow the user's task, not backend capability; a new capability goes into an existing
   workspace and a new page needs a job and workflow no existing page serves (AGENTS rule 9, D44,
   2026-12-04).
+- Each job has a default start page and workspace, and each person can change their own (owner, 2026-12-04).
 - Counterparty guarantees are shown beside exposure, not subtracted, until risk says otherwise.
 - The interface is complete in English and Chinese (`scripts/uat/check_i18n_parity.py`). For the
   first small desk, traders work in English and Chinese serves the managers' emailed reports

@@ -1,18 +1,12 @@
 /**
- * NEWS-1: what the news panel shows, as pure functions the node tests read.
+ * NEWS-1: what a news item's detail (Board's drawer) shows, as pure functions the node tests read.
  *
  * A note is a list of sentences, each citing evidence lines (`N1` a news item, `F1` one of the
- * platform's figures). The panel shows each citation inline beside its sentence; a citation
+ * platform's figures). The detail shows each citation inline beside its sentence; a citation
  * links out only to an `https` address the server gave for that item (the publisher's page).
  * A model note carries its "AI-generated" label; a rule note carries none.
  */
-import type { NewsCitationDTO, NewsFilterInput, NewsItemDTO, NewsNoteDTO } from "@/api/client";
-import { EUROPEAN_GAS_HUBS } from "../masterData/hubs.ts";
-
-export const NEWS_EVENT_TYPES = ["outage", "sanction", "policy", "weather", "strike", "geopolitical"] as const;
-export type NewsEventType = (typeof NEWS_EVENT_TYPES)[number];
-
-export const NEWS_HUBS = EUROPEAN_GAS_HUBS;
+import type { NewsCitationDTO, NewsNoteDTO } from "@/api/client";
 
 export interface NoteCitation {
   id: string;
@@ -67,18 +61,4 @@ export function noteStatusKey(note: NewsNoteDTO | null | undefined): string | nu
     default:
       return note.ai.prompt_version === null && note.basis === "rule" ? "news.note.status.rule" : null;
   }
-}
-
-/** The cache key of a list read: the endpoint and the filters set. */
-export function newsKey(filters: NewsFilterInput): string {
-  const parts = Object.entries(filters)
-    .filter(([, value]) => value !== undefined && value !== "" && value !== false)
-    .map(([key, value]) => `${key}=${String(value)}`)
-    .sort();
-  return `/news${parts.length ? `?${parts.join("&")}` : ""}`;
-}
-
-/** Whether an item touches the caller's book. */
-export function touchesBook(item: Pick<NewsItemDTO, "relevance">): boolean {
-  return item.relevance.score > 0;
 }
