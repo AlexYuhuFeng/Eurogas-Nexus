@@ -33,6 +33,8 @@ class RemitPlatform:
     firm_confirmed_on: str = ""
     #: The platform's web feed of UMMs in ACER's format (https, on the platform's host).
     messages_feed_url: str = ""
+    #: The platform's web feed of the day's aggregated nominations (https, on its host).
+    nominations_feed_url: str = ""
 
 
 REMIT_PLATFORMS: dict[str, RemitPlatform] = {
@@ -74,9 +76,10 @@ REMIT_PLATFORMS: dict[str, RemitPlatform] = {
             False,
             "Source: Gassco",
             "Gassco's site terms state nothing on reuse (read 2026-12-10); the desk "
-            "confirmed reuse of the published messages with Gassco directly.",
+            "confirmed reuse of what the site publishes with Gassco directly.",
             firm_confirmed_on="2026-12-10",
             messages_feed_url="https://umm.gassco.no/atom.xml",
+            nominations_feed_url="https://umm.gassco.no/realTimeAtom.xml",
         ),
         RemitPlatform(
             "PRISMA_IIP",

@@ -74,6 +74,10 @@ export const KIND_FIELDS: Record<Exclude<AuthorableKind, "SUPPLY_GSA">, readonly
     { key: "min_dcq", group: "flexibility", input: "number", unitFrom: "quantity_unit", required: true },
     { key: "max_dcq", group: "flexibility", input: "number", unitFrom: "quantity_unit", required: true },
     { key: "field_outage_force_majeure", group: "flexibility", input: "bool" },
+    // Ending the contract early: its notice and its fee, in the price unit's currency.
+    { key: "ending_notice_days", group: "flexibility", input: "number", unit: "d" },
+    { key: "ending_fee", group: "flexibility", input: "number" },
+    { key: "ending_fee_per_mwh", group: "flexibility", input: "number" },
     { key: "payment_lag_days", group: "credit", input: "number", unit: "d", required: true },
     { key: "financing_rate_pct", group: "credit", input: "number", unit: "%", required: true },
   ],
@@ -145,7 +149,7 @@ export function newKindDraft(kind: AuthorableKind): KindDraft {
 const NUMBER_KEYS = new Set(
   Object.values(KIND_FIELDS).flatMap((fields) => fields.filter((field) => field.input === "number").map((field) => field.key)),
 );
-const INTEGER_KEYS = new Set(["payment_lag_days"]);
+const INTEGER_KEYS = new Set(["payment_lag_days", "ending_notice_days"]);
 
 function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";

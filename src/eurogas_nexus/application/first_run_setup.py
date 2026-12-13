@@ -44,6 +44,7 @@ SOURCE_STEPS: dict[str, str | None] = {
     "src-remit-umm": "open_data",
     "src-entsog-umm": "open_data",
     "src-gassco-umm": "open_data",
+    "src-gassco-nominations": "open_data",
     "src-entsoe": "open_data",
     "src-elexon": "open_data",
     "src-national-gas-supply": "open_data",

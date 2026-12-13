@@ -9,6 +9,8 @@ import type {
 } from "./comparablePrices";
 import type { EvaluationDTO, InterpretationDTO, SpreadBoardDTO, StrategySpecDTO } from "./spreads";
 import type { PromptMarketDTO } from "./promptMarket";
+import type { MarketAccessDTO } from "./marketAccess";
+import type { WholeBookBilateralRoomDTO, WholeBookReadDTO, WholeBookWhatIfBody, WholeBookWhatIfReadDTO } from "./wholeBook";
 import type {
   AssignTradeInput,
   AssignTradeResultDTO,
@@ -1684,6 +1686,14 @@ export const api = {
   /** Why the gas day's trades, confirmations and nominations disagree (SCHED-1; read only). */
   gasDayReconciliation: (gasDay: string, filters: GasDayReconciliationFilters = {}, options?: ApiRequestOptions) =>
     get<GasDayReconciliationDTO>(`/desk/gas-day/${encodeURIComponent(gasDay)}/reconciliation`, reconciliationParams(filters), options),
+  /** The whole-book plan in force (WB-2): the latest stored run's ranked options. A read. */
+  wholeBookPlan: (options?: ApiRequestOptions) => get<WholeBookReadDTO>("/desk/whole-book", undefined, options),
+  /** A what-if on the whole book (WB-10): read-only; an empty body returns what can be asked. */
+  wholeBookWhatIf: (body: WholeBookWhatIfBody | Record<string, never>, options?: ApiRequestOptions) =>
+    postRead<WholeBookWhatIfReadDTO>("/desk/whole-book/what-if", body, options),
+  /** Who a hub sale of the plan could be dealt with bilaterally, with the room on each credit line (WB-21; read only). */
+  wholeBookBilateralRoom: (amount: number, currency: string, options?: ApiRequestOptions) =>
+    get<WholeBookBilateralRoomDTO>("/desk/whole-book/bilateral-room", { amount: String(amount), currency }, options),
 
   /** Operations: every flow per hub and gas day from today's, with its recorded status (read only). */
   operationsTimeline: (days = 8, options?: ApiRequestOptions) =>
@@ -2101,6 +2111,8 @@ export const api = {
     ),
   updateSupportReport: (reportId: string, body: { status: string; assignee?: string | null; resolution?: string | null }) =>
     patch<SupportReportDTO>(`/support/reports/${encodeURIComponent(reportId)}`, body),
+  /** Where the organisation is registered to act (WB-12): the imported list, read only. */
+  marketAccess: (options?: ApiRequestOptions) => get<MarketAccessDTO>("/settings/market-access", undefined, options),
   notificationChannels: (options?: ApiRequestOptions) =>
     get<{ rows: NotificationChannelDTO[] }>("/settings/notification-channels", undefined, options),
   saveNotificationChannel: (channelId: string, body: NotificationChannelInput) =>

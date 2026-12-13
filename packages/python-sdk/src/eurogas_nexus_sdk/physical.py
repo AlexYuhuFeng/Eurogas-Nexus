@@ -205,3 +205,66 @@ def fetch_outages_result(base_url: str) -> SdkResult[list[OutageEvent]]:
 
     data, meta = get_envelope(api_url(base_url, "physical/outages"))
     return SdkResult([OutageEvent.model_validate(row) for row in data], meta)
+
+
+class ExitNomination(BaseModel):
+    """Gassco's nominated volume for one exit point of the Norwegian shelf and one gas day.
+
+    Attributes:
+        gas_day: Gas day (ISO date) the figure is for.
+        exit_point: Exit point as Gassco names it; Gassco's own total when ``is_total``.
+        is_total: True for Gassco's own sum over the exit points (never add it to them).
+        nomination: Latest published figure, in ``unit``.
+        unit: Unit as published (MSm3).
+        published_at_utc: When Gassco published the figure.
+        previous_nomination: The figure this one replaced on the same gas day; None when
+            the day's first.
+        change: ``nomination`` less ``previous_nomination``; None when there is none.
+        previous_day_nomination: Last figure of the gas day before; None when not held.
+        day_on_day: ``nomination`` less ``previous_day_nomination``; None when not held.
+        source_system: System that produced the figure.
+        source_reference: Reference of the read the figure came from.
+        attribution: Credit line to show with the figure.
+    """
+
+    gas_day: str
+    exit_point: str
+    is_total: bool = False
+    nomination: float
+    unit: str
+    published_at_utc: str
+    previous_nomination: float | None = None
+    change: float | None = None
+    previous_day_nomination: float | None = None
+    day_on_day: float | None = None
+    source_system: str | None = None
+    source_reference: str | None = None
+    attribution: str = ""
+
+
+def fetch_exit_nominations(base_url: str) -> list[ExitNomination]:
+    """Fetch Gassco's exit nominations for the newest gas day held.
+
+    Args:
+        base_url: Base URL of the backend server.
+
+    Returns:
+        One row per exit point, largest first, Gassco's total last; use
+        ``fetch_exit_nominations_result`` for metadata.
+    """
+
+    return fetch_exit_nominations_result(base_url).data
+
+
+def fetch_exit_nominations_result(base_url: str) -> SdkResult[list[ExitNomination]]:
+    """Fetch Gassco's exit nominations with envelope metadata.
+
+    Args:
+        base_url: Base URL of the backend server.
+
+    Returns:
+        Exit nominations plus backend lineage and warning metadata.
+    """
+
+    data, meta = get_envelope(api_url(base_url, "physical/exit-nominations"))
+    return SdkResult([ExitNomination.model_validate(row) for row in data], meta)

@@ -8,7 +8,7 @@ Generated from the source of `eurogas_nexus_sdk`. Each function takes the server
 
 Field-level descriptions are in each model's docstring: `help(eurogas_nexus_sdk.market.MarketQuote)`.
 
-Surface: 33 modules, 126 public functions, 135 public models. 5 functions have no docstring and 4 have no type annotations.
+Surface: 33 modules, 128 public functions, 136 public models. 5 functions have no docstring and 4 have no type annotations.
 
 | Module | Functions | Models | Purpose |
 |---|---|---|---|
@@ -31,7 +31,7 @@ Surface: 33 modules, 126 public functions, 135 public models. 5 functions have n
 | [`monitoring`](#monitoring) | 4 | 3 | SDK client for persisted monitoring alerts and DeepSeek interaction. |
 | [`native_physical`](#native_physical) | 4 | 3 | Typed native-unit physical observation reads for RFC 0005. |
 | [`optimization`](#optimization) | 11 | 19 | SDK client for the phase-two optimization and evidence APIs. |
-| [`physical`](#physical) | 6 | 3 | SDK client for /api/physical. |
+| [`physical`](#physical) | 8 | 4 | SDK client for /api/physical. |
 | [`portfolio`](#portfolio) | 4 | 3 | SDK client for read-only /api/portfolio endpoints. |
 | [`reference_network`](#reference_network) | 5 | 4 | SDK client for /api/reference-network. |
 | [`reports`](#reports) | 6 | 1 | SDK client for market reports (``/api/reports/...``). |
@@ -564,6 +564,8 @@ SDK client for /api/physical.
 | `fetch_capacity_result` | `GET /api/physical/capacity` | `SdkResult[list[CapacityObservation]]` | Fetch physical capacity observations with envelope metadata. |
 | `fetch_outages` | `GET /api/physical/outages` | `list[OutageEvent]` | Fetch outage events. |
 | `fetch_outages_result` | `GET /api/physical/outages` | `SdkResult[list[OutageEvent]]` | Fetch outage events with envelope metadata. |
+| `fetch_exit_nominations` | `GET /api/physical/exit-nominations` | `list[ExitNomination]` | Fetch Gassco's exit nominations for the newest gas day held. |
+| `fetch_exit_nominations_result` | `GET /api/physical/exit-nominations` | `SdkResult[list[ExitNomination]]` | Fetch Gassco's exit nominations with envelope metadata. |
 
 Signatures:
 
@@ -574,6 +576,8 @@ fetch_capacity(base_url: str) -> list[CapacityObservation]
 fetch_capacity_result(base_url: str) -> SdkResult[list[CapacityObservation]]
 fetch_outages(base_url: str) -> list[OutageEvent]
 fetch_outages_result(base_url: str) -> SdkResult[list[OutageEvent]]
+fetch_exit_nominations(base_url: str) -> list[ExitNomination]
+fetch_exit_nominations_result(base_url: str) -> SdkResult[list[ExitNomination]]
 ```
 
 Models:
@@ -581,6 +585,7 @@ Models:
 - `FlowObservation` (12 fields). One physical gas flow observation at a network point.
 - `CapacityObservation` (15 fields). One physical capacity observation at a network point.
 - `OutageEvent` (17 fields). One planned or unplanned outage event at a facility.
+- `ExitNomination` (13 fields). Gassco's nominated volume for one exit point of the Norwegian shelf and one gas day.
 
 ## portfolio
 

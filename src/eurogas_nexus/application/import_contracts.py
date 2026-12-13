@@ -78,6 +78,11 @@ FORBIDDEN_COLUMNS = frozenset(
         "passport",
     }
 )
+#: Column names that would carry a sign-in secret: no contract takes one.
+_SECRET_COLUMN = re.compile(
+    r"pass(word|phrase)?|secret|token|api_?key|private_?key|certificate|credential|pin\b",
+    re.IGNORECASE,
+)
 _FUTURE_SKEW = timedelta(minutes=5)
 
 
@@ -555,11 +560,40 @@ _TRADER_MANDATES = ImportContract(
     "each field's value before and after.",
 )
 
+_MARKET_ACCESS = ImportContract(
+    name="etrm.market_access",
+    version=1,
+    title="Where the organisation is registered to act and who it has onboarded (WB-12)",
+    lands_in="erp_references (kind access)",
+    key="(system, access_id)",
+    columns=(
+        _c("access_id", True, "The list's own key for the access, given once and never "
+           "reused (3 to 64 of A-Z, 0-9, _ . -)"),
+        _c("kind", True, "tso, terminal, storage, hub, platform or counterparty"),
+        _c("party", True, "Who the access is with: a hub's code (TTF, NBP...), else the "
+           "operator, terminal, platform or counterparty as the organisation names it"),
+        _c("status", True, "active, pending, suspended or ended"),
+        _c("valid_from", False, "First gas day in force, YYYY-MM-DD (blank: already)"),
+        _c("valid_to", False, "Last gas day in force, YYYY-MM-DD (blank: open)"),
+        _c("party_name", False, "The party's name as this platform's tariff register or "
+           "terminal list names it, where it differs from party"),
+        _c("reference", False, "The registration's own reference (a shipper code, a "
+           "membership number); never a sign-in"),
+    ),
+    notes="The ETRM is the record of the list; this is a read copy. A key never leaves the "
+    "list: an access that is over is sent with status ended. The whole-book plan trades "
+    "only at the hubs, books new capacity only with the TSOs and takes offers only at the "
+    "terminals in force on the gas day; a kind with no row at all is not limited. Passwords, "
+    "tokens, certificates and account numbers are not taken; a file that carries them is "
+    "refused.",
+)
+
 CONTRACTS: dict[str, ImportContract] = {
     contract.contract_id: contract
     for contract in (
         _DEALS, _BOOKINGS, _POSITIONS, _NOMINATIONS, _CARGOES, _COUNTERPARTIES, _INVOICES,
         _CAPACITY_BOOKINGS, _BANK_FX, _BANK_RATES, _CREDIT_LINES, _TRADER_MANDATES,
+        _MARKET_ACCESS,
     )
 }
 
@@ -1456,6 +1490,50 @@ def _parse_trader_mandate(context: _Context, header, raw, cells) -> _Row:
     return _Row(0, key, values)
 
 
+_ACCESS_ID = re.compile(r"^[A-Z0-9][A-Z0-9_.-]{2,63}$")
+_ACCESS_HUB = re.compile(r"^[A-Z0-9]{2,12}$")
+_ACCESS_MAX = {"party": 128, "party_name": 160, "reference": 128}
+
+
+def _parse_market_access(context: _Context, header, raw, cells) -> _Row:
+    """One access of the list (WB-12), checked as the list's own checker checks it."""
+
+    from eurogas_nexus.application.market_access import KINDS, REFERENCE_KIND, STATUSES
+
+    access_id = cells["access_id"].upper()
+    if not _ACCESS_ID.match(access_id):
+        raise RowError(
+            "key_invalid",
+            f"access_id {cells['access_id']!r} is not 3 to 64 of A-Z, 0-9, _ . - starting "
+            "with a letter or digit",
+        )
+    kind = _choice(cells["kind"], "kind", KINDS, "kind_invalid")
+    status = _choice(cells["status"], "status", STATUSES, "status_invalid")
+    party = cells["party"]
+    if not party:
+        raise RowError("value_required", "party is required")
+    if kind == "hub":
+        party = party.upper()
+        if not _ACCESS_HUB.match(party):
+            raise RowError("party_invalid", f"party {cells['party']!r} is not a hub code")
+    fields_: dict[str, Any] = {"kind": kind, "party": party, "status": status}
+    for name in ("party_name", "reference"):
+        if cells.get(name):
+            fields_[name] = cells[name]
+    for name, most in _ACCESS_MAX.items():
+        if len(str(fields_.get(name, ""))) > most:
+            raise RowError("value_too_long", f"{name} is longer than {most} characters")
+    first = _date(cells["valid_from"], "valid_from") if cells.get("valid_from") else None
+    last = _date(cells["valid_to"], "valid_to") if cells.get("valid_to") else None
+    if first is not None and last is not None and last < first:
+        raise RowError("dates_reversed", "valid_to is before valid_from")
+    if first is not None:
+        fields_["valid_from"] = first.isoformat()
+    if last is not None:
+        fields_["valid_to"] = last.isoformat()
+    return _reference(context, REFERENCE_KIND, access_id, fields_)
+
+
 _PARSERS: dict[str, Callable[..., _Row]] = {
     "etrm.deals": _parse_deal,
     "etrm.bookings": _parse_booking,
@@ -1469,6 +1547,7 @@ _PARSERS: dict[str, Callable[..., _Row]] = {
     "bank.interest_rates": _parse_bank_rate,
     "etrm.credit_lines": _parse_credit_line,
     "etrm.trader_mandates": _parse_trader_mandate,
+    "etrm.market_access": _parse_market_access,
 }
 
 
@@ -1485,6 +1564,13 @@ def _read(contract: ImportContract, text: str) -> tuple[list[str], list[tuple[in
             "column_forbidden",
             f"the file carries {', '.join(forbidden)}; bank details and tax or government "
             "identifiers are not taken, remove the column(s)",
+        )
+    secret = sorted(name for name in names if _SECRET_COLUMN.search(name))
+    if secret:
+        raise ImportContractError(
+            "column_forbidden",
+            f"the file carries {', '.join(secret)}; passwords, tokens, keys and certificates "
+            "are not taken, remove the column(s)",
         )
     missing = [name for name in contract.required if name not in names]
     if missing:
@@ -1859,6 +1945,7 @@ _STORES: dict[str, Callable[..., None]] = {
                                           "credit_line"),
     "etrm.trader_mandates": _store_risk_rows("TraderMandateRecord", "risk.mandate.import",
                                              "trader_mandate"),
+    "etrm.market_access": _store_references,
 }
 
 

@@ -169,3 +169,54 @@ def test_an_older_volume_is_topped_up_with_what_a_newer_seed_adds():
         again = seed.roll_forward(session, later)
         session.commit()
         assert not any(key.startswith("fixture_") for key in again)
+
+
+def test_a_reseed_passes_with_a_stock_level_on_the_storage_and_keeps_a_testers():
+    """PostgreSQL holds a facility that a stock level names; SQLite fixtures do not."""
+
+    from eurogas_nexus.db.models import (
+        StorageFacilityMasterRecord,
+        StorageInventoryObservationRecord,
+    )
+
+    seed = _seed_module()
+    seeded_at = datetime(2026, 11, 2, 9, tzinfo=UTC)
+
+    def levels(session) -> list[tuple[str, str]]:
+        return sorted(
+            session.query(
+                StorageInventoryObservationRecord.observation_id,
+                StorageInventoryObservationRecord.source_system,
+            ).filter(StorageInventoryObservationRecord.facility_id == seed.DEMO_STORAGE_ID)
+        )
+
+    with _session() as session:
+        seed.seed(session, seeded_at, history_days=5)
+        session.commit()
+        (simulated,) = levels(session)
+        assert simulated[1] == seed.SOURCE
+
+        # The simulated level goes with the storage and comes back with it.
+        seed.seed(session, seeded_at + timedelta(minutes=1), history_days=5)
+        session.commit()
+        assert levels(session) == [simulated]
+
+        # A level a tester recorded for a later gas day stays, and so does the storage.
+        session.add(
+            StorageInventoryObservationRecord(
+                observation_id="tester-stock",
+                facility_id=seed.DEMO_STORAGE_ID,
+                inventory_mwh=1234.0,
+                observed_at_utc=seeded_at + timedelta(days=1),
+                period_start_utc=seeded_at + timedelta(days=1),
+                source_system="TESTER",
+                source_reference="test",
+                research_only=False,
+                human_review_required=False,
+            )
+        )
+        session.commit()
+        seed.seed(session, seeded_at + timedelta(minutes=2), history_days=5)
+        session.commit()
+        assert levels(session) == [("tester-stock", "TESTER")]
+        assert session.get(StorageFacilityMasterRecord, seed.DEMO_STORAGE_ID) is not None

@@ -91,6 +91,14 @@ def bookings_as_of(
     return query.order_by(B.first_gas_day, B.booking_id).all()
 
 
+def per_day_mwh(record: Any) -> float | None:
+    """A booking's capacity each gas day in MWh/d; ``None`` for slots and pooled quantities."""
+
+    if record.quantity_basis != "per_day" or record.quantity_unit not in _TO_MWH_PER_DAY:
+        return None
+    return float(record.quantity) * _TO_MWH_PER_DAY[record.quantity_unit]
+
+
 def _gas_days(first: date, last: date) -> list[date]:
     return [date.fromordinal(n) for n in range(first.toordinal(), last.toordinal() + 1)]
 
@@ -551,6 +559,7 @@ __all__ = [
     "bookings_as_of",
     "held_from_record",
     "load_leg_bookings",
+    "per_day_mwh",
     "pipeline_cost",
     "summary",
     "terminal_cost",
