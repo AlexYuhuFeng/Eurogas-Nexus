@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  NEWS-1 test fixture: constructed in the published RSS 2.0 format of the Council of the EU
+  press release feed https://www.consilium.europa.eu/en/rss/pressreleases.ashx as it was read
+  in a browser on 2026-12-10 (numeric guid, the date in an Atom "updated" element and no
+  pubDate, the Council's topics as categories). NOT recorded: titles, texts, times and
+  identifiers are invented for the test; reuse terms of the real feed: see
+  docs/integration/NEWS_SOURCE_REGISTRY.md.
+-->
+<rss xmlns:a10="http://www.w3.org/2005/Atom" version="2.0">
+  <channel>
+    <title>Council of the European Union - Press releases (fixture)</title>
+    <link>https://www.consilium.europa.eu/en/press/press-releases/</link>
+    <description>Press releases</description>
+    <language>en</language>
+    <item>
+      <guid isPermaLink="false">900001</guid>
+      <link>https://www.consilium.europa.eu/en/press/press-releases/2026/12/09/fixture-gas-storage/</link>
+      <category>Energy</category>
+      <title>Gas storage: Council agrees its position on filling targets</title>
+      <description>The Council agreed its position on gas storage filling targets ahead of next winter.</description>
+      <a10:updated>2026-12-09T17:45:00+01:00</a10:updated>
+    </item>
+    <item>
+      <guid isPermaLink="false">900002</guid>
+      <link>https://www.consilium.europa.eu/en/press/press-releases/2026/12/09/fixture-sanctions-lng/</link>
+      <category>Russia's war against Ukraine</category>
+      <category>Sanctions</category>
+      <title>Council adopts new restrictive measures on Russian LNG transhipment</title>
+      <description>&lt;p&gt;The measures cover transhipment of Russian LNG at Zeebrugge and other EU ports.&lt;/p&gt;</description>
+      <a10:updated>2026-12-09T12:10:00+01:00</a10:updated>
+    </item>
+    <item>
+      <guid isPermaLink="false">900003</guid>
+      <link>https://www.consilium.europa.eu/en/press/press-releases/2026/12/08/fixture-fishing/</link>
+      <category>Fisheries</category>
+      <title>Council sets fishing opportunities for next year</title>
+      <description>Ministers agreed catch limits for the North Sea.</description>
+      <a10:updated>2026-12-08T09:00:00+01:00</a10:updated>
+    </item>
+    <item>
+      <guid isPermaLink="false">900004</guid>
+      <link>https://www.consilium.europa.eu/en/press/press-releases/2026/12/08/fixture-culture/</link>
+      <title>Council conclusions on cultural heritage</title>
+      <description>The conclusions mention the energy of Europe's creative sector.</description>
+      <a10:updated>2026-12-08T08:00:00+01:00</a10:updated>
+    </item>
+  </channel>
+</rss>

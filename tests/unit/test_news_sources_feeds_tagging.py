@@ -51,9 +51,10 @@ def test_every_polled_source_records_its_terms_and_an_excluded_one_is_never_poll
 def test_remit_is_made_from_held_messages_and_only_a_recorded_feed_is_polled():
     assert "nothing is fetched" in poll_refusal(news_source("remit-umm"))
     # Terms read, but no feed address recorded on the publisher's host: not polled.
-    for source_id in ("ec-energy-news", "eurlex-oj-energy", "acer-news"):
+    for source_id in ("ec-energy-news", "eurlex-oj-energy"):
         assert poll_refusal(news_source(source_id)) == "no feed address recorded"
-    assert poll_refusal(news_source("govuk-desnz")) == ""
+    for source_id in ("govuk-desnz", "eu-council-press", "eia-whats-new", "acer-news"):
+        assert poll_refusal(news_source(source_id)) == ""
     # ACER's terms allow reproduction of its news, not of material licensed to it: titles only.
     assert news_source("acer-news").store == "title_only"
     with pytest.raises(KeyError):
