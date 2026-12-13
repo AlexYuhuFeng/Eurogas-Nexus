@@ -5,7 +5,7 @@ from __future__ import annotations
 from eurogas_nexus.version import APPLICATION_VERSION
 
 API_CONTRACT_VERSION = "api-contract/v1"
-DB_SCHEMA_REVISION = "0105_beach_delivery"
+DB_SCHEMA_REVISION = "0106_benchmark_methodology"
 MINIMUM_SUPPORTED_CLIENT_VERSION = APPLICATION_VERSION
 MINIMUM_SUPPORTED_SERVER_VERSION = APPLICATION_VERSION
 SOLVER_VERSION = "min-cost-flow/v1"

@@ -188,6 +188,8 @@ REQUIRED_TABLES: tuple[RequiredTable, ...] = (
     RequiredTable(name="publisher_consent_states", introduced_in="0102_publisher_consents"),
     RequiredTable(name="beach_daily_quantities", introduced_in="0105_beach_delivery"),
     RequiredTable(name="beach_benchmark_values", introduced_in="0105_beach_delivery"),
+    RequiredTable(name="benchmark_methodology_versions",
+                  introduced_in="0106_benchmark_methodology"),
 )
 
 

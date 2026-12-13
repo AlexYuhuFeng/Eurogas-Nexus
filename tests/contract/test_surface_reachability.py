@@ -270,6 +270,15 @@ DELIBERATE: dict[str, str] = {
     "/api/desk/beach/{contract_id}/capacity/{booking_id}/confirm": (
         "beach delivery backend first; its screens are the client session's package"
     ),
+    "/api/desk/benchmarks/methodologies": (
+        "benchmark methodology backend first; its screens are the client session's package"
+    ),
+    "/api/desk/benchmarks/methodologies/{series}": (
+        "benchmark methodology backend first; its screens are the client session's package"
+    ),
+    "/api/desk/benchmarks/methodologies/{series}/draft": (
+        "benchmark methodology backend first; its screens are the client session's package"
+    ),
 }
 
 

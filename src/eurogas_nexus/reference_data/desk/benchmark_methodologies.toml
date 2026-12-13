@@ -1,0 +1,73 @@
+# The benchmark methodologies the product ships with: a starting point, not a publisher's
+# document. Each series a desk contract names has one here.
+# The desk records the methodology it relies on as a new version (PUT
+# /api/desk/benchmarks/methodologies/{series}, approved by a second person on the desk), in its
+# own words, with where the methodology is written down. A licensed series' values enter only
+# through the customer's own entitlement; a public series may be read where the product holds
+# its prices under the firm's consent.
+#
+# 产品自带的基准方法（起点，并非发布方文件）；交易台以新版本记录其依据的方法。
+
+version = 1
+
+[[methodology]]
+series = "nbp-da-assessment"
+label = "NBP day-ahead assessment"
+hub = "NBP"
+product = "day_ahead"
+averaging = "delivery_day"
+licence = "licensed"
+unit = "GBp/th"
+value_rule_en = "Each delivery day takes the day-ahead assessment published for it on the working day before; a weekend or holiday delivery day takes the assessment the methodology names for it (often the weekend product). Record the publisher's own rule as a new version."
+value_rule_zh_cn = "每个交付日取前一工作日为该日发布的日前评估价；周末或节假日交付日按方法规定取值（通常为周末产品）。请以新版本记录发布方的规则。"
+definition_en = "A price reporting agency's assessment of NBP gas for delivery the next gas day, in pence per therm. Licensed: the product never fetches it; values are typed by hand or imported from the customer's own file."
+definition_zh_cn = "价格报告机构对次一气日交付的 NBP 天然气的评估价（便士/撒姆）。需许可：产品从不获取，数值由人工录入或从客户自有文件导入。"
+reference = "Shipped baseline; record the methodology in force from the customer's licensed copy"
+effective_from = 2000-01-01
+
+[[methodology]]
+series = "nbp-ma-settlement"
+label = "NBP month-ahead settlement"
+hub = "NBP"
+product = "month_ahead"
+averaging = "month_before_delivery"
+licence = "public"
+unit = "GBp/th"
+value_rule_en = "A delivery month takes the average of the month-ahead settlement prices for that month over the trading days of the month before it."
+value_rule_zh_cn = "交付月取其前一个月各交易日该月份月前结算价的平均值。"
+definition_en = "The settlement price of the front-month NBP contract on each trading day, in pence per therm. No public source of it is held: values are typed by hand or imported."
+definition_zh_cn = "NBP 近月合约每个交易日的结算价（便士/撒姆）。未持有其公开来源：数值由人工录入或导入。"
+reference = "Shipped baseline; record the exchange's settlement procedure in force"
+effective_from = 2000-01-01
+
+[[methodology]]
+series = "pvb-da"
+label = "PVB day-ahead daily price"
+hub = "PVB"
+product = "day_ahead"
+averaging = "delivery_day"
+licence = "public"
+unit = "EUR/MWh"
+value_rule_en = "Each delivery day takes the daily price of the day-ahead product for that day, as published by the Iberian gas market on the trading day before."
+value_rule_zh_cn = "每个交付日取伊比利亚天然气市场在前一交易日为该日日前产品发布的每日价格。"
+definition_en = "The published daily price of PVB gas for delivery the next gas day, in euros per MWh."
+definition_zh_cn = "PVB 次一气日交付天然气的公开每日价格（欧元/兆瓦时）。"
+reference = "Shipped baseline; record the market operator's price rule in force"
+effective_from = 2000-01-01
+public_source = { product = "PVB day-ahead", tenor = "day-ahead" }
+
+[[methodology]]
+series = "pvb-ma"
+label = "PVB month-ahead daily price"
+hub = "PVB"
+product = "month_ahead"
+averaging = "month_before_delivery"
+licence = "public"
+unit = "EUR/MWh"
+value_rule_en = "A delivery month takes the average of the month-ahead product's daily prices for that month over the trading days of the month before it."
+value_rule_zh_cn = "交付月取其前一个月各交易日该月份月前产品每日价格的平均值。"
+definition_en = "The published daily price of PVB gas for delivery over the next calendar month, in euros per MWh."
+definition_zh_cn = "PVB 下一个日历月交付天然气的公开每日价格（欧元/兆瓦时）。"
+reference = "Shipped baseline; record the market operator's price rule in force"
+effective_from = 2000-01-01
+public_source = { product = "PVB month-ahead", tenor = "month-ahead" }

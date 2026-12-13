@@ -197,6 +197,12 @@ ROUTE_PERMISSIONS: tuple[tuple[str, Permission], ...] = (
     ("/api/desk/beach/{contract_id}/allocations", Permission.WRITE),
     ("/api/desk/beach/{contract_id}/instructions", Permission.WRITE),
     ("/api/desk/beach/{contract_id}/capacity/{booking_id}/confirm", Permission.WRITE),
+    # Benchmark methodologies: reads (portfolio.read in the handler); recording a version is
+    # a governed write (portfolio.write, four eyes, audited); a model draft from a pasted
+    # notice stores nothing, needs portfolio.write and the AI authority, and is audited.
+    ("/api/desk/benchmarks/methodologies", Permission.READ),
+    ("/api/desk/benchmarks/methodologies/{series}", Permission.READ),
+    ("/api/desk/benchmarks/methodologies/{series}/draft", Permission.GOVERNED),
     # Market reports (application/reports): the catalogue is a declaration; reading a stored
     # report is a read of figures the reader is re-checked for (sources and books). Proposing
     # a plan may call the model, and generating one stores a record and may call the model,

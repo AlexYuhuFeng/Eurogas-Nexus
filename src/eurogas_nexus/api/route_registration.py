@@ -11,6 +11,7 @@ from eurogas_nexus.api.routes.public.analysis import router as analysis_router
 from eurogas_nexus.api.routes.public.assumptions import router as assumptions_router
 from eurogas_nexus.api.routes.public.auth import router as auth_router
 from eurogas_nexus.api.routes.public.beach import router as beach_router
+from eurogas_nexus.api.routes.public.benchmarks import router as benchmarks_router
 from eurogas_nexus.api.routes.public.change_requests import router as change_requests_router
 from eurogas_nexus.api.routes.public.contracts import router as contracts_router
 from eurogas_nexus.api.routes.public.cost_observations import router as cost_observations_router
@@ -104,6 +105,7 @@ def register_routes(
         app.include_router(deals_router)
         app.include_router(regas_auctions_router)
         app.include_router(beach_router)
+        app.include_router(benchmarks_router)
         app.include_router(discoveries_router)
         app.include_router(reports_router)
         app.include_router(reference_network_router)

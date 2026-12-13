@@ -98,9 +98,14 @@ def pick_quantity(
 
 
 def contract_price(
-    terms: BeachSupplyTerms, day: date, benchmark: Input | None
+    terms: BeachSupplyTerms, day: date, benchmark: Input | None,
+    benchmark_missing: str | None = None,
 ) -> dict[str, Any]:
-    """The contract price for gas day ``day`` in the contract's unit, or why it is missing."""
+    """The contract price for gas day ``day`` in the contract's unit, or why it is missing.
+
+    ``benchmark_missing`` says why no benchmark is held when the caller knows (a public
+    series whose month is not over in the held prices, say).
+    """
 
     price = terms.price_terms
     unit = price.unit
@@ -124,7 +129,8 @@ def contract_price(
             "value": None,
             "unit": unit,
             "words": price.words(),
-            "reason": f"not available: benchmark for {label} not entered",
+            "reason": benchmark_missing
+            or f"not available: benchmark for {label} not entered",
             "inputs": [premium_input],
         }
     try:
@@ -152,12 +158,13 @@ def daily_cost(
     quantities: dict[str, Input | None],
     benchmark: Input | None,
     hours: Decimal = Decimal(24),
+    benchmark_missing: str | None = None,
 ) -> dict[str, Any]:
     """The cost of one gas day's beach gas (see the module doc)."""
 
     quantity = pick_quantity(terms, day, quantities)
     mwh = to_mwh(quantity.value, quantity.unit, hours)
-    price = contract_price(terms, day, benchmark)
+    price = contract_price(terms, day, benchmark, benchmark_missing)
     inputs = [quantity, *price["inputs"]]
     out: dict[str, Any] = {
         "gas_day": day.isoformat(),

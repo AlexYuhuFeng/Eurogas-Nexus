@@ -24,6 +24,7 @@ from eurogas_nexus.db.models.beach import (
     BeachBenchmarkValueRecord,
     BeachDailyQuantityRecord,
 )
+from eurogas_nexus.db.models.benchmark_methodology import BenchmarkMethodologyRecord
 from eurogas_nexus.db.models.books import TradingBookRecord
 from eurogas_nexus.db.models.capacity_bookings import CapacityBookingRecord
 from eurogas_nexus.db.models.certification import ProviderCertificationRecord
@@ -418,6 +419,7 @@ __all__ = [
     "TariffVersionRecord",
     "BeachBenchmarkValueRecord",
     "BeachDailyQuantityRecord",
+    "BenchmarkMethodologyRecord",
     "CapacityBookingRecord",
     "CapacityNoticeRecord",
     "OptionSettlementRecord",

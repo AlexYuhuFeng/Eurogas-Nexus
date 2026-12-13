@@ -13,7 +13,10 @@ adds what the desk records about each gas day and reads back:
   prepared, ``sent`` = marked as sent by a person, ``confirmed`` = what the agent confirmed).
   The product records the instruction; it never sends it;
 - **benchmark values**: ``beach_benchmark_values``, typed by hand or imported from the
-  customer's own exported file. A licensed assessment enters only this way.
+  customer's own exported file. A licensed assessment enters only this way. Where none is
+  entered for the period and the series is public, the value is formed from public prices the
+  product holds under the firm's consent, as the series' methodology in force says
+  (``application/benchmark_methodology``).
 
 Every write is audited (``db/repositories/audit``); the routes check the permission first
 (``gas_day.record`` for the daily records, ``portfolio.write`` for benchmark values) and the
@@ -878,12 +881,21 @@ def _allocation_input(item: BeachContract, allocations: dict, deliveries: dict,
     )
 
 
-def _benchmark_input(session, item: BeachContract, day: date) -> Input | None:
+def _benchmark_input(session, item: BeachContract, day: date,
+                     cache: dict[Any, Any] | None = None) -> tuple[Input | None, str | None]:
+    """The day's benchmark and, when none is held, why.
+
+    A value typed by hand or imported for the period comes first. Otherwise a ``public``
+    series is read from the public prices the product holds under the firm's consent, formed
+    as the methodology in force says (``application/benchmark_methodology``); a licensed
+    series enters only through the customer's own entitlement and is never read.
+    """
+
     from eurogas_nexus.db.models import BeachBenchmarkValueRecord as B
 
     benchmark = item.terms.benchmark
     if benchmark is None:
-        return None
+        return None, None
     _kind, period = benchmark_period(item.terms, day)
     row = (
         session.query(B)
@@ -892,7 +904,11 @@ def _benchmark_input(session, item: BeachContract, day: date) -> Input | None:
         .first()
     )
     if row is None:
-        return None
+        if benchmark.licence != "public":
+            return None, None
+        from eurogas_nexus.application.benchmark_methodology import public_benchmark
+
+        return public_benchmark(session, item.terms, day, cache)
     if row.simulated:
         source = _SOURCE_SIMULATED
     elif row.origin == "hand":
@@ -905,7 +921,7 @@ def _benchmark_input(session, item: BeachContract, day: date) -> Input | None:
         hand_entered=row.origin == "hand", as_of=_iso(row.entered_at_utc),
         simulated=bool(row.simulated), licensed=row.licence == "licensed",
         ref=f"beach_benchmark:{row.value_id}",
-    )
+    ), None
 
 
 def _days(first: date, last: date) -> list[date]:
@@ -931,6 +947,8 @@ class DayView:
     bookings: list[Any]
     benchmark: Input | None
     flow: ExpectedFlow
+    #: Why no benchmark is held for the day, when that is known.
+    benchmark_missing: str | None = None
 
 
 def day_views(session, item: BeachContract, days: list[date]) -> list[DayView]:
@@ -939,8 +957,10 @@ def day_views(session, item: BeachContract, days: list[date]) -> list[DayView]:
     deliveries = _deliveries(session, item.contract_id, days)
     events = _instruction_events(session, item.contract_id, days)
     bookings = _bookings(session, item.contract_id, days[0], days[-1])
+    cache: dict[Any, Any] = {}
     out = []
     for day in days:
+        benchmark, missing = _benchmark_input(session, item, day, cache)
         nomination = nominations.get(day)
         nomination_input = None if nomination is None else _quantity_input(nomination,
                                                                             "nomination")
@@ -958,8 +978,9 @@ def day_views(session, item: BeachContract, days: list[date]) -> list[DayView]:
             instruction=_instruction(item, day_events, day),
             holdings=_holdings(bookings, day),
             bookings=[row for row in bookings if row.first_gas_day <= day <= row.last_gas_day],
-            benchmark=_benchmark_input(session, item, day),
+            benchmark=benchmark,
             flow=flow,
+            benchmark_missing=missing,
         ))
     return out
 
@@ -1019,7 +1040,7 @@ def cost_read(session, contract_id: str, first: date, last: date, *,
             currency = day["cost"]["currency"]
             totals[currency] = totals.get(currency, Decimal(0)) + day["_cost"]
     period = (
-        {"value": None, "reason": f"not available: {days[0]['price'].get('reason', '')}"
+        {"value": None, "reason": _not_available(days[0]["price"].get("reason", ""))
          if len(missing) == len(days) else
          f"not available: {len(missing)} gas day(s) without a price ({missing[0]} first)"}
         if missing else
@@ -1036,6 +1057,10 @@ def cost_read(session, contract_id: str, first: date, last: date, *,
     }
 
 
+def _not_available(reason: str) -> str:
+    return reason if reason.startswith("not available") else f"not available: {reason}"
+
+
 def _book_currency(session, item: BeachContract) -> str | None:
     from eurogas_nexus.db.models import TradingBookRecord
 
@@ -1048,7 +1073,7 @@ def _cost(item: BeachContract, view: DayView) -> dict[str, Any]:
         item.terms, view.day,
         quantities={"allocation": view.allocation, "confirmed": view.confirmed,
                     "nomination": view.nomination},
-        benchmark=view.benchmark, hours=view.hours,
+        benchmark=view.benchmark, hours=view.hours, benchmark_missing=view.benchmark_missing,
     )
 
 
