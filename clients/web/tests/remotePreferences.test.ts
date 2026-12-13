@@ -83,7 +83,9 @@ test("loadRemotePreferences skips PUT /me/preferences when canWrite is false and
       "/src/app/preferences/remotePreferences.ts",
     );
 
-    harness.store.setState({ currentUser: { principal_id: "dev-operator-1" } as never });
+    // The store the module under test imports (the harness's own copy carries a test suffix).
+    const { useApiStore: live } = await harness.load<{ useApiStore: typeof harness.store }>("/src/stores/api.ts");
+    live.setState({ currentUser: { principal_id: "dev-operator-1" } as never });
     await loadRemotePreferences("dev-operator-1", { canWrite: false });
     assert.equal(harness.calls.filter((call) => call.method === "myPreferences").length, 1);
     assert.equal(harness.calls.filter((call) => call.method === "saveMyPreferences").length, 0);
@@ -95,10 +97,10 @@ test("loadRemotePreferences skips PUT /me/preferences when canWrite is false and
     const { useScreenLayoutStore } = await harness.load<typeof import("../src/stores/screenLayouts.ts")>("/src/stores/screenLayouts.ts");
     const layout = { v: 2, variants: { desk: [{ id: "chart", c: 3, r: 4 }] } };
     harness.answer("myPreferences", () => ({ data: server({ screen_layouts: { opportunities: layout } }), meta: {} }));
-    harness.store.setState({ currentUser: { principal_id: "person-b" } as never });
+    live.setState({ currentUser: { principal_id: "person-b" } as never });
     assert.equal(await loadRemotePreferences("person-a", { canWrite: false }), null);
     assert.equal(useScreenLayoutStore.getState().local.screens.opportunities, undefined);
-    harness.store.setState({ currentUser: { principal_id: "person-a" } as never });
+    live.setState({ currentUser: { principal_id: "person-a" } as never });
     await loadRemotePreferences("person-a", { canWrite: false });
     assert.deepEqual(useScreenLayoutStore.getState().local.screens.opportunities?.payload, layout);
 

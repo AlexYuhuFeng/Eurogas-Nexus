@@ -227,3 +227,53 @@ test("the client names no backend internals", () => {
     assert.doesNotMatch(read(file), new RegExp(["eurogas", "nexus"].join("_")), file);
   }
 });
+
+test("after any request for a screen settles, the signed-in person's unsent value is sent", () => {
+  const store = read("../src/stores/screenLayouts.ts");
+  assert.match(store, /entry\?\.dirty && now\.principal === currentPrincipal\(\) && !failedAgain\) send\(screen\)/);
+});
+
+/* ------------------------------------------------------------------ per window variant */
+
+import { applySaved, defaultLayout as builtInLayout, hidePanel, moveLater as later, toPayload as payloadOf, visiblePanels as shown } from "../src/app/workspace/panelLayout.ts";
+import { isReadablePayload } from "../src/app/workspace/layoutStorage.ts";
+
+test("an arrangement made at desk width never hides the chart or fundamentals on the wide board", () => {
+  const spec = OPPORTUNITIES_SPEC;
+  // At desk width the built-in hides chart and fundamentals; the person only moves a panel.
+  const atDesk = later(builtInLayout(spec, "desk"), "prices");
+  const saved = payloadOf(spec, atDesk, "desk", null)!;
+  assert.deepEqual(Object.keys(saved.variants!), ["desk"]);
+  const wide = applySaved(spec, saved, null);
+  assert.deepEqual(wide, builtInLayout(spec), "the wide board is untouched");
+  assert.ok(shown(wide).some((entry) => entry.id === "chart") && shown(wide).some((entry) => entry.id === "fundamentals"));
+  assert.deepEqual(applySaved(spec, saved, "desk"), atDesk);
+});
+
+test("an arrangement made on the wide board does not change the desk's built-in one", () => {
+  const spec = OPPORTUNITIES_SPEC;
+  const atWide = hidePanel(builtInLayout(spec), "chart");
+  const saved = payloadOf(spec, atWide, null, null)!;
+  assert.deepEqual(applySaved(spec, saved, "desk"), builtInLayout(spec, "desk"));
+  assert.deepEqual(applySaved(spec, saved, null), atWide);
+  // Both variants kept side by side; resetting one leaves the other.
+  const both = payloadOf(spec, later(builtInLayout(spec, "desk"), "prices"), "desk", saved)!;
+  assert.deepEqual(Object.keys(both.variants!).sort(), ["desk", "wide"]);
+  const resetDesk = payloadOf(spec, builtInLayout(spec, "desk"), "desk", both)!;
+  assert.deepEqual(Object.keys(resetDesk.variants!), ["wide"]);
+  assert.equal(payloadOf(spec, builtInLayout(spec), null, resetDesk), null);
+});
+
+test("a version 1 value is still read for every variant and is rewritten as version 2 by the next change", () => {
+  const spec = OPPORTUNITIES_SPEC;
+  const v1 = { v: 1, panels: [{ id: "prices", c: 8, r: 4 }, { id: "chart", c: 3, r: 4, h: 1 }] };
+  assert.equal(isReadablePayload(v1), true);
+  assert.equal(isReadablePayload({ v: 2, variants: {} }), true);
+  assert.equal(isReadablePayload({ v: 2, panels: [] }), false);
+  assert.equal(isReadablePayload({ v: 3, variants: {} }), false);
+  assert.equal(applySaved(spec, v1, "desk").find((e) => e.id === "prices")!.cols, 8);
+  assert.equal(applySaved(spec, v1, null).find((e) => e.id === "prices")!.cols, 8);
+  const next = payloadOf(spec, later(builtInLayout(spec), "due"), null, v1)!;
+  assert.equal(next.v, 2);
+  assert.deepEqual(Object.keys(next.variants!).sort(), ["desk", "wide"], "the desk keeps what version 1 gave it");
+});

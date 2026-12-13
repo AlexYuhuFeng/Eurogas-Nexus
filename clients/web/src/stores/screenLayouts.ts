@@ -84,8 +84,12 @@ export const useScreenLayoutStore = create<ScreenLayoutsState>((set, get) => {
       .finally(() => {
         inFlight.delete(screen);
         const now = get().local;
-        // A newer value was kept while this one was on its way: send it now, in order.
-        if (now.principal === owner && now.screens[screen]?.dirty && JSON.stringify(now.screens[screen].payload) !== JSON.stringify(payload)) send(screen);
+        const entry = now.screens[screen];
+        // Whoever is signed in now: their unsent value goes next (it may have been kept while
+        // this request, possibly another person's, was on its way). The value that just failed
+        // is not retried in a loop; the next sign-in sends it again.
+        const failedAgain = now.principal === owner && JSON.stringify(entry?.payload) === JSON.stringify(payload);
+        if (entry?.dirty && now.principal === currentPrincipal() && !failedAgain) send(screen);
       });
   };
   const cancelAll = () => {

@@ -60,7 +60,7 @@ test("a default arrangement is never stored; a changed one is", () => {
   const moved = moveLater(defaultLayout(spec), "prices");
   const payload = toPayload(spec, moved)!;
   assert.equal(payload.v, LAYOUT_VERSION);
-  assert.deepEqual(payload.panels.map((p) => p.id), ids(moved));
+  assert.deepEqual(payload.variants!.wide.map((p) => p.id), ids(moved));
   assert.equal(isDefaultLayout(spec, applySaved(spec, payload)), false);
 });
 
