@@ -206,7 +206,7 @@ const SURFACE_SIGNALS = {
   // are compared with the rows they name.
   // The board and its context controls are on Prices; the market opens on Board, which has
   // neither, so the signal names the task it measures.
-  market: { heading: /market/i, task: "curves", apiPath: "/api/projections/market-context", displayedContext: "[data-context-gas-day]", quotedBoard: { hubScope: ["TTF", "NBP", "THE", "PEG", "ZTP", "PSV"] } },
+  market: { heading: /market/i, task: "curves", apiPath: "/api/projections/market-context", displayedContext: "[data-context-gas-day]", quotedBoard: { hubScope: ["NBP", "TTF", "ZTP", "THE", "PVB"] } },
   scenario: { heading: /decision/i, apiPath: "/api/decision-cases?limit=5" },
   // Match the client's upstream-terms read; this endpoint has no limit parameter. One persisted
   // contract is rendered in two places - the pool row the Portfolio Overview task draws from the
@@ -1596,8 +1596,10 @@ async function interactionChecks(page, failures) {
   // the fixture declaration, the READ-floor route, the gas-day resolution and the panel - against a
   // running browser. The instant shown must be the API's resolved one (a UTC timestamp), and the
   // countdown beside it must be labelled as the browser's clock, because those are two clocks.
+  // The board is read on the nominations task, where its deadlines are the work: the decision
+  // cases, where the workspace lands, leave it out (a frozen case has no cut-off to meet).
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`${BASE}/?workspace=scenario`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${BASE}/?workspace=scenario&task=nomination`, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(500);
   try {
     const board = page.locator("section.day-board");

@@ -114,10 +114,10 @@ export async function runKeyboardPaths() {
     await board.locator("tbody tr[tabindex='0']").focus();
     await page.keyboard.press("ArrowDown");
     let cell = await active(page);
-    check(cell.tag === "tr" && cell.rowKey?.startsWith("NBP"), `ArrowDown moves to the second row (${cell.rowKey})`);
+    check(cell.tag === "tr" && cell.rowKey?.startsWith("TTF"), `ArrowDown moves to the second row (${cell.rowKey})`);
     await page.keyboard.press("End");
     cell = await active(page);
-    check(cell.tag === "tr" && cell.rowKey?.startsWith("PSV"), `End moves to the last row (${cell.rowKey})`);
+    check(cell.tag === "tr" && cell.rowKey?.startsWith("PVB"), `End moves to the last row (${cell.rowKey})`);
     await page.keyboard.press("Home");
     await page.keyboard.press("Enter");
     await page.waitForTimeout(400);

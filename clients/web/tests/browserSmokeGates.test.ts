@@ -400,7 +400,7 @@ test("the market hub board is compared with the projection rows it priced, for t
   const market = block("market: { heading: /market/i", "scenario: {");
   assert.match(market, /apiPath: "\/api\/projections\/market-context"/);
   assert.match(market, /displayedContext: "\[data-context-gas-day\]"/);
-  assert.match(market, /hubScope: \["TTF", "NBP", "THE", "PEG", "ZTP", "PSV"\]/);
+  assert.match(market, /hubScope: \["NBP", "TTF", "ZTP", "THE", "PVB"\]/);
   // The lane's own read replaces the probe that read a different endpoint.
   assert.doesNotMatch(signals, /apiPath: "\/api\/market\/observations/);
   assert.doesNotMatch(market, /readToRender/);
@@ -412,7 +412,7 @@ test("the market hub board is compared with the projection rows it priced, for t
     "utf8",
   );
   const declaredHubs = sortedHubCodes(/hubScope: \[[^\]]*\]/.exec(market)?.[0] ?? "");
-  assert.deepEqual(declaredHubs, ["NBP", "PEG", "PSV", "THE", "TTF", "ZTP"]);
+  assert.deepEqual(declaredHubs, ["NBP", "PVB", "THE", "TTF", "ZTP"]);
   assert.deepEqual(sortedHubCodes(/MAJOR_MARKET_HUBS = \[[^\]]*\]/.exec(model)?.[0] ?? ""), declaredHubs);
 
   // The probe is issued for the context the surfaces are showing, composed the way the client lane

@@ -29,7 +29,9 @@ export const MARKET_VIEW_TASKS: MarketTask[] = ["curves", "network"];
 /** Landing task when no URL task and no persisted preference exist: Opportunities (key 1). */
 export const DEFAULT_MARKET_TASK: MarketTask = "board";
 
-export const MAJOR_MARKET_HUBS = ["TTF", "NBP", "ZTP", "THE", "PEG", "PSV"];
+/** The hubs the price board opens on and the browser sweep holds it to: the desk's own five,
+ * the same list as the Board's `BOARD_HUBS` (a test keeps the two equal). */
+export const MAJOR_MARKET_HUBS = ["NBP", "TTF", "ZTP", "THE", "PVB"];
 
 /** Explicit `?task=` value, or null when the URL does not request a task. */
 export function marketTaskFromSearch(search: string): MarketTask | null {

@@ -652,7 +652,7 @@ def test_the_market_board_compares_the_pairs_the_sweep_declares() -> None:
 
     declared = sorted(_hub_scope_declaration())
     assert declared == sorted(_model_major_hubs())
-    assert declared == ["NBP", "PEG", "PSV", "THE", "TTF", "ZTP"]
+    assert declared == ["NBP", "PVB", "THE", "TTF", "ZTP"]
 
     terminal = MARKET_TERMINAL.read_text(encoding="utf-8")
     for marker in (

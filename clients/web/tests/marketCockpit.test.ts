@@ -10,6 +10,7 @@ import {
   marketTaskFromSearch,
   marketTaskToSearch,
 } from "../src/app/model/marketCockpitModel.ts";
+import { BOARD_HUBS } from "../src/app/model/traderBoardModel.ts";
 import { runtimeDataAvailabilityLabelKey } from "../src/app/model/dataPlaneStatus.ts";
 
 function readWebSource(relativePath: string): string {
@@ -71,7 +72,9 @@ test("task navigation preserves unrelated trader context query keys", () => {
 });
 
 test("supported major hubs are explicit and finite", () => {
-  assert.deepEqual(MAJOR_MARKET_HUBS, ["TTF", "NBP", "ZTP", "THE", "PEG", "PSV"]);
+  assert.deepEqual(MAJOR_MARKET_HUBS, ["NBP", "TTF", "ZTP", "THE", "PVB"]);
+  // The price board opens on the same hubs as the Board, so the desk sees one set of hubs.
+  assert.deepEqual(MAJOR_MARKET_HUBS, [...BOARD_HUBS]);
 });
 
 test("the market source matrix marks simulated provenance at the source identity", () => {
