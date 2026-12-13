@@ -8,8 +8,9 @@ Three pieces the one position source (``application/captured_position``) reads:
   conditions hold, then its default. ``financial_until_delivery`` (an exchange future) is
   financial until its first delivery gas day and physical from then on.
 - **Exact volumes** (:func:`delivered_mwh`): the MWh a deal delivers inside a window of gas
-  days, in :class:`~decimal.Decimal` from the deal's exact total (a MW deal by the hours of the
-  gas days, so a clock-change day carries 23 or 25 hours; a daily or total quantity by days).
+  days, in :class:`~decimal.Decimal` from the deal's exact total, by the shared rule of
+  ``domain/market/delivery_split`` (a MW deal by the hours of the gas days, so a clock-change
+  day carries 23 or 25 hours; a daily quantity by days; a total by the hub's own unit).
 - **Desk units** (:func:`desk_unit`): therms per day at NBP, MMBtu per day at Henry Hub and
   MW at the continental hubs,
   with the MWh beside them.
@@ -184,9 +185,14 @@ def delivered_mwh(deal: Any, first: date, last: date) -> Decimal:
     """Signed MWh the deal delivers in the gas days ``first``..``last`` (exact).
 
     ``deal`` has ``total_mwh`` (exact, positive), ``side``, ``hub``, ``volume_unit``,
-    ``delivery_start`` and ``delivery_end``. A deal in MW (or kWh/h) is spread by hours, any
-    other quantity by gas days; outside its delivery period it delivers nothing.
+    ``delivery_start`` and ``delivery_end``. The spread is the one every position reader uses
+    (``domain/market/delivery_split``): a deal in MW (or kWh/h) by the hours of each gas day, a
+    daily quantity (MWh/d, th/d) by gas days, and a total (MWh, th) by the hub's own unit (MW
+    at the continental hubs, th/d at NBP). Each gas day's part is exact to 1 Wh and the parts
+    add up to the total exactly; outside its delivery period the deal delivers nothing.
     """
+
+    from eurogas_nexus.domain.market.delivery_split import delivery_split
 
     start, end = max(first, deal.delivery_start), min(last, deal.delivery_end)
     if end < start:
@@ -194,13 +200,9 @@ def delivered_mwh(deal: Any, first: date, last: date) -> Decimal:
     total = Decimal(deal.total_mwh) * (1 if deal.side == "buy" else -1)
     if (start, end) == (deal.delivery_start, deal.delivery_end):
         return total
-    if deal.volume_unit in {"MW", "kWh/h"}:
-        whole = window_hours(deal.hub, deal.delivery_start, deal.delivery_end)
-        part = window_hours(deal.hub, start, end)
-    else:
-        whole = Decimal((deal.delivery_end - deal.delivery_start).days + 1)
-        part = Decimal((end - start).days + 1)
-    return total * part / whole
+    split = delivery_split(total, deal.delivery_start, deal.delivery_end, hub=deal.hub,
+                           quantity_unit=deal.volume_unit)
+    return split.between(start, end)
 
 
 def desk_unit(hub: str) -> str:

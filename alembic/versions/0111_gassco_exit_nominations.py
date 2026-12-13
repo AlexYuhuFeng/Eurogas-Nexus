@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0111_gassco_exit_nominations"
-down_revision = "0104_perf_tier1_indexes"
+down_revision = "0110_trade_assignment"
 branch_labels = None
 depends_on = None
 # Reversibility, printed by the gated upgrade (scripts/ops/upgrade_database.py).

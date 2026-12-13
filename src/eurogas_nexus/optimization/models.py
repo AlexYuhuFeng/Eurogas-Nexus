@@ -1,4 +1,10 @@
-"""Domain models shared by the phase-two optimization engines."""
+"""Domain models shared by the phase-two optimization engines.
+
+Money fields named ``*_gbp`` (an amount) and ``*_gbp_mwh`` (per MWh) are in the run's currency,
+the currency of the prices supplied: the engines are currency-agnostic arithmetic and convert
+nothing. The suffix is historical and kept so no client breaks; the API states the currency
+beside the result (``currency``, ``currency_note``; see ``optimization/run_currency.py``).
+"""
 
 from __future__ import annotations
 

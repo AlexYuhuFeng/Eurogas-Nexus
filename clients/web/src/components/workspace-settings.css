@@ -1,0 +1,58 @@
+@layer legacy {
+  /* Settings › My workspace and the job defaults: the start page and the ordered pages. */
+  .workspace-editor {
+    display: grid;
+    gap: var(--ds-space-2);
+    min-width: 0;
+  }
+
+  .workspace-editor-list {
+    display: grid;
+    gap: var(--ds-space-1);
+    margin: 0;
+    padding-left: var(--ds-space-4);
+    min-width: 0;
+  }
+
+  .workspace-editor-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ds-space-2);
+    padding: var(--ds-space-1) var(--ds-space-2);
+    border: 1px solid var(--ds-border);
+    border-radius: var(--ds-radius-md);
+    background: var(--ds-surface-2);
+    min-width: 0;
+  }
+
+  .workspace-editor-name {
+    min-width: 0;
+  }
+
+  .workspace-editor-start {
+    color: var(--ds-text-3);
+  }
+
+  .workspace-editor-actions,
+  .workspace-editor-add,
+  .workspace-editor-commit {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--ds-space-2);
+  }
+
+  .workspace-editor-add label {
+    display: grid;
+    gap: var(--ds-space-1);
+    font-size: var(--ds-text-sm);
+  }
+
+  .workspace-editor-problem {
+    margin: 0;
+    color: var(--ds-status-watch);
+    font-size: var(--ds-text-sm);
+  }
+}

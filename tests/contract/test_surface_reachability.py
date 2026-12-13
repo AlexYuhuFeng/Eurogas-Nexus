@@ -80,6 +80,13 @@ MACHINE_SURFACE: dict[str, str] = {
     "/api/functional-models/{model_id}": "research model inspection and review (SDK/CLI)",
     "/api/functional-models/{model_id}/predict": "frozen-model prediction (SDK/CLI)",
     "/api/functional-models/{model_id}/evaluate": "shadow model evaluation (SDK/CLI)",
+    "/api/optimization/storage-extrinsic/runs": (
+        "storage extrinsic valuation above the live route's work bound, queued as a functional "
+        "run (SDK submit_storage_extrinsic_run); the live route has no web panel yet either"
+    ),
+    "/api/optimization/storage-extrinsic/runs/{run_id}": (
+        "status and result of that run (SDK fetch_storage_extrinsic_run, get_storage_extrinsic_run)"
+    ),
     "/api/market/prices": (
         "DATA-1 price strip, live or as known at an instant: the SDK (fetch_price_strip_result) "
         "and spreadsheets refreshing it with Power Query; the screens read prices through the "
@@ -121,6 +128,10 @@ MACHINE_SURFACE: dict[str, str] = {
     "/api/weather/hdd-cdd": "weather bench (SDK)",
     "/api/weather/observations": "weather bench (SDK)",
     "/api/weather/stations": "weather station reference read (SDK)",
+    "/api/desk/beach/operations": (
+        "beach delivery's Operations read (SDK fetch_beach_operations); the Operations screen "
+        "is the client session's package"
+    ),
     "/api/portfolio/pnl-explain": "institutional daily P&L attribution engine (SDK)",
     "/api/portfolio/margin-stress": "clearinghouse IM/VM liquidity stress engine (SDK)",
     "/api/fundamentals/itp-reconcile": "cross-border ITP entry/exit flow reconciliation (SDK)",
@@ -214,6 +225,9 @@ DELIBERATE: dict[str, str] = {
     "/api/audit/verify": "audit hash-chain verification, read by operators and monitoring",
     "/api/audit/checkpoint": "signed audit chain checkpoint, exported by operators to the SIEM",
     "/api/audit/prune": "dual-controlled audit prune, an operator act",
+    # D44: the close reads the ETRM's stored bookings; the upload-and-compare
+    # check is deprecated (the route's OpenAPI text) and served until 2027-03-31.
+    "/api/desk/deals/eod-check": "deprecated 2026-12-04, removal 2027-03-31; client left it",
     "/api/market/valuation-snapshots/{snapshot_id}": (
         "CP-07 backend; read from an opportunity's evidence in the later Deals page"
     ),
@@ -228,6 +242,70 @@ DELIBERATE: dict[str, str] = {
     "/api/market/quotes/bars": (
         "Tier 3 hourly intraday quote bars served from TimescaleDB market_quotes_1h_cagg "
         "(with SQL fallback) for API/SDK charting and monitoring; web chart wiring later"
+    ),
+    # Beach-delivered gas: backend first; the desk's screens for it are client work.
+    "/api/desk/beach/templates": (
+        "beach delivery backend first; its screens are the client session's package"
+    ),
+    "/api/desk/beach/contracts": (
+        "beach delivery backend first; its screens are the client session's package"
+    ),
+    "/api/desk/beach/performance": (
+        "beach delivery backend first; its screens are the client session's package"
+    ),
+    "/api/desk/beach/benchmarks": (
+        "beach delivery backend first; its screens are the client session's package"
+    ),
+    "/api/desk/beach/benchmarks/import": (
+        "beach delivery backend first; its screens are the client session's package"
+    ),
+    "/api/desk/beach/{contract_id}/capacity": (
+        "beach delivery backend first; its screens are the client session's package"
+    ),
+    "/api/desk/beach/{contract_id}/cost": (
+        "beach delivery backend first; its screens are the client session's package"
+    ),
+    "/api/desk/beach/{contract_id}/pass-back": (
+        "beach delivery backend first; its screens are the client session's package"
+    ),
+    "/api/desk/beach/{contract_id}/balance": (
+        "beach delivery backend first; its screens are the client session's package"
+    ),
+    "/api/desk/beach/{contract_id}/nominations": (
+        "beach delivery backend first; its screens are the client session's package"
+    ),
+    "/api/desk/beach/{contract_id}/allocations": (
+        "beach delivery backend first; its screens are the client session's package"
+    ),
+    "/api/desk/beach/{contract_id}/instructions": (
+        "beach delivery backend first; its screens are the client session's package"
+    ),
+    "/api/desk/beach/{contract_id}/capacity/{booking_id}/confirm": (
+        "beach delivery backend first; its screens are the client session's package"
+    ),
+    "/api/desk/benchmarks/methodologies": (
+        "benchmark methodology backend first; its screens are the client session's package"
+    ),
+    "/api/desk/benchmarks/methodologies/{series}": (
+        "benchmark methodology backend first; its screens are the client session's package"
+    ),
+    "/api/desk/benchmarks/methodologies/{series}/draft": (
+        "benchmark methodology backend first; its screens are the client session's package"
+    ),
+    "/api/contracts/{contract_id}/terms": (
+        "contract term bank backend first; its screens are the client session's package"
+    ),
+    "/api/contracts/{contract_id}/terms/ledger": (
+        "contract term bank backend first; its screens are the client session's package"
+    ),
+    "/api/contracts/{contract_id}/terms/{term_key}/revisions": (
+        "contract term bank backend first; its screens are the client session's package"
+    ),
+    "/api/contracts/{contract_id}/terms/{term_key}": (
+        "contract term bank backend first; its screens are the client session's package"
+    ),
+    "/api/contracts/{contract_id}/terms/documents": (
+        "contract term bank backend first; its screens are the client session's package"
     ),
 }
 

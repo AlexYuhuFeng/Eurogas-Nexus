@@ -28,3 +28,10 @@ export function applyPnlColorConvention(convention: string, root?: { dataset: DO
   if (!target) return;
   target.dataset.pnl = isPnlColorConvention(convention) ? convention : "green_up";
 }
+
+/** The convention the document carries now (green-up when none is set). */
+export function readPnlColorConvention(root?: { dataset: DOMStringMap }): PnlColorConvention {
+  const target = root ?? (typeof document !== "undefined" ? document.documentElement : undefined);
+  const value = target?.dataset.pnl;
+  return isPnlColorConvention(value) ? value : "green_up";
+}

@@ -17,8 +17,8 @@ from typing import Any
 
 #: What each reference write changes for the opportunity evaluators (CP-13).
 INPUT_CLASS_BY_ACTION = {
-    "risk.credit_line.update": "limits",
-    "risk.mandate.update": "limits",
+    "risk.credit_line.import": "limits",
+    "risk.mandate.import": "limits",
     "risk.hedge_approval.update": "book",
     "lng.terminal_terms.update": "tariffs",
 }

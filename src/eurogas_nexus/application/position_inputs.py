@@ -529,9 +529,11 @@ def cargo_legs(
 
     from calendar import monthrange
     from datetime import UTC, date, datetime
+    from decimal import Decimal
 
     from eurogas_nexus.application.lng_in_transit import CargoPlanError, send_out_plan
     from eurogas_nexus.db.models import LngCargoHedgeRecord, LngCargoRecord
+    from eurogas_nexus.domain.market.delivery_split import delivery_split
     from eurogas_nexus.domain.portfolio.position_ladder import PositionLeg
     from eurogas_nexus.security.portfolio_scope import restrict
 
@@ -606,13 +608,19 @@ def cargo_legs(
             continue
         year, month = (int(part) for part in hedge.delivery_month.split("-"))
         days = monthrange(year, month)[1]
+        first, last = date(year, month, 1), date(year, month, days)
         legs.append(
             PositionLeg(
                 kind="financial",
                 hub=hedge.hub.upper(),
-                first_gas_day=date(year, month, 1),
-                last_gas_day=date(year, month, days),
+                first_gas_day=first,
+                last_gas_day=last,
                 mwh_per_day=float(hedge.mwh) / days,
+                # The hedge is a month at the hub: by the hours of each gas day where the hub
+                # trades MW, equal per day at NBP (``domain/market/delivery_split``).
+                delivery=delivery_split(
+                    Decimal(hedge.mwh), first, last, hub=hedge.hub.upper()
+                ),
                 reference=f"cargo:{hedge.cargo_id}",
                 book_id=by_id[hedge.cargo_id].book_id or "",
                 source="cargo_hedge",
@@ -846,26 +854,65 @@ def tenor_close_series(rows) -> dict[tuple[str, str], HubCloseSeries]:
     holding the most closes, then the newest close, then the name; two sources never mix.
     """
 
+    return tenor_series_of_closes(
+        (
+            row["hub"],
+            row.get("hub_resolved", True),
+            row["source_system"],
+            row["day"],
+            row["observed_at_utc"],
+            row.get("period_start_utc"),
+            row.get("period_end_utc"),
+            row["price_mwh"],
+            row.get("simulated"),
+            row.get("tenor"),
+        )
+        for row in rows
+    )
+
+
+def tenor_series_of_closes(closes) -> dict[tuple[str, str], HubCloseSeries]:
+    """:func:`tenor_close_series` on ``daily_closes.curve_close_rows`` tuples (fields in
+    ``daily_closes.CURVE_CLOSE_FIELDS`` order), the shape the ladder's curve read takes.
+
+    A day's close is the one observed last. At the same instant a contract's own close wins
+    over a close under a rolling label (``daily_closes.is_rolling_month_tenor``) that maps
+    onto the same delivery month: the contract's row names its month itself, the month-ahead
+    row only through the label's roll. This holds whatever order the closes come in; two
+    closes still tied (one contract, one source, one instant) keep the read's order, which
+    ``daily_closes`` makes total by the primary key, so every run and both databases pick
+    the same close (2026-12-04: PostgreSQL's parallel sort moved the VaR between runs).
+    """
+
     from collections import defaultdict
 
     grouped: dict[tuple[str, str, str], HubCloseSeries] = {}
+    # Per series, per day: the close held. Most days hold one close; only a second close of
+    # the same day is ranked against it (``_later_close``).
+    held: dict[tuple[str, str, str], dict] = {}
     # One contract's closes share one delivery window: classify each window once.
     months: dict[tuple, str | None] = {}
-    for row in rows:
-        window = (row.get("period_start_utc"), row.get("period_end_utc"))
+    for close in closes:
+        hub, _resolved, source, day, observed, start, end, price_mwh, simulated, tenor = close
+        window = (start, end)
         month = months.get(window, "")
         if month == "":
-            month = months[window] = delivery_month(*window)
+            month = months[window] = delivery_month(start, end)
         if month is None:
             continue
-        key = (row["hub"], month, row["source_system"])
+        key = (hub, month, source)
         series = grouped.get(key)
         if series is None:
-            series = grouped[key] = HubCloseSeries(tenor=month, source_system=key[2])
-        series.closes[row["day"]] = row["price_mwh"]  # time-ordered: the day's last wins
-        series.simulated = series.simulated or bool(row.get("simulated"))
-        if series.as_of is None or row["observed_at_utc"] >= series.as_of:
-            series.as_of = row["observed_at_utc"]
+            series = grouped[key] = HubCloseSeries(tenor=month, source_system=source)
+            held[key] = {}
+        days = held[key]
+        before = days.get(day)
+        if before is None or _later_close(observed, tenor, before[4], before[9]):
+            days[day] = close
+            series.closes[day] = price_mwh
+        series.simulated = series.simulated or bool(simulated)
+        if series.as_of is None or observed >= series.as_of:
+            series.as_of = observed
     by_month: dict[tuple[str, str], list[HubCloseSeries]] = defaultdict(list)
     for (hub, month, _source), series in grouped.items():
         by_month[(hub, month)].append(series)
@@ -876,6 +923,18 @@ def tenor_close_series(rows) -> dict[tuple[str, str], HubCloseSeries]:
         )
         for key, candidates in by_month.items()
     }
+
+
+def _later_close(observed, tenor, held_observed, held_tenor) -> bool:
+    """A close (``observed``, ``tenor``) of a day replaces the one held: it was observed
+    later, or at the same instant and it is not a rolling label where the held one is (or
+    neither or both are: the read's own order, total by primary key, then decides)."""
+
+    from eurogas_nexus.application.projections.daily_closes import is_rolling_month_tenor
+
+    if observed != held_observed:
+        return observed > held_observed
+    return not is_rolling_month_tenor(tenor) or is_rolling_month_tenor(held_tenor)
 
 
 def held_hub_months(legs, horizon_start, horizon_end) -> set[tuple[str, str]]:
@@ -902,13 +961,15 @@ def tenor_close_history(caller, today, horizon_start, horizon_end, legs=None) ->
     The read is bounded in SQL by delivery window (``daily_rows(delivery_months=...)``):
     only the contracts delivering a month the book holds, never every stored tenor (the
     reason the hub-series read is bounded by tenor, PR #80). Nothing held, nothing read.
+    It is the same read in the narrow row shape (``daily_closes.curve_close_rows``): tuples
+    of the fields the series needs instead of a 15-key dict per close.
     Simulated prices follow the hub series' policy: left out unless the operator runs a demo
     with demo marks.
     """
 
     from datetime import date, timedelta
 
-    from eurogas_nexus.application.projections.daily_closes import daily_rows
+    from eurogas_nexus.application.projections.daily_closes import curve_close_rows
 
     held = None if legs is None else held_hub_months(legs, horizon_start, horizon_end)
     if held is None:
@@ -918,12 +979,15 @@ def tenor_close_history(caller, today, horizon_start, horizon_end, legs=None) ->
     if not months:
         return {}
     allow_simulated = demo_marks_allowed()
-    rows = [
+    # Fields in ``CURVE_CLOSE_FIELDS`` order: [1] hub_resolved, [8] simulated.
+    closes = [
         row
-        for row in daily_rows(caller, today - timedelta(days=400), today, delivery_months=months)
-        if row.get("hub_resolved", True) and (allow_simulated or not row["simulated"])
+        for row in curve_close_rows(
+            caller, today - timedelta(days=400), today, delivery_months=months
+        )
+        if row[1] and (allow_simulated or not row[8])
     ]
-    series = tenor_close_series(rows)
+    series = tenor_series_of_closes(closes)
     return series if held is None else {key: s for key, s in series.items() if key in held}
 
 
@@ -953,9 +1017,11 @@ def ladder_inputs(
     """
 
     from datetime import UTC, date, datetime, timedelta
+    from decimal import Decimal
 
     from eurogas_nexus.application.projections.daily_closes import daily_rows
     from eurogas_nexus.application.projections.portfolio_reads import screen_orders
+    from eurogas_nexus.domain.market.delivery_split import delivery_split
     from eurogas_nexus.domain.market.forward_curve import build_forward_curve
     from eurogas_nexus.domain.market.gas_day import gas_day_label
     from eurogas_nexus.domain.portfolio.position_ladder import PositionLeg
@@ -1114,6 +1180,15 @@ def ladder_inputs(
         orders = [o for o in orders if o.order_observation_id not in captured.suppressed]
     orders = [*orders, *captured.orders]
     order_books = {**order_books, **captured.books}
+    # A captured deal states its quantity unit (MW, th/d, MWh, ...), which decides how it is
+    # spread over its gas days, and holds its exact total. A screen or ETRM order holds only
+    # its total (a float): it is spread by the hub's unit.
+    captured_terms = {
+        captured.order_id(record.deal_key): (
+            getattr(record, "volume_unit", None), getattr(record, "total_mwh", None)
+        )
+        for record, _kind in captured.counted
+    }
     warnings += captured.warnings
     from eurogas_nexus.domain.contracts import kinds
 
@@ -1208,6 +1283,14 @@ def ladder_inputs(
         last = first + timedelta(days=days - 1)
         sign = 1.0 if str(order.side).lower() in {"buy", "bid", "b"} else -1.0
         hub = order.hub.upper()
+        # The trade's exact total over its gas days: by the hours of each gas day for a MW
+        # trade (a clock-change day delivers 23 or 25 hours), equal per day for a fixed daily
+        # quantity (NBP th/d). ``mwh_per_day`` stays the average over the days.
+        unit, exact = captured_terms.get(order.order_observation_id, (None, None))
+        total = Decimal(exact) if exact is not None else Decimal(repr(filled))
+        delivery = delivery_split(
+            total if sign > 0 else -total, first, last, hub=hub, quantity_unit=unit
+        )
         currency_matches = (order.currency or "").upper() == HUB_CURRENCY.get(hub, "EUR")
         legs.append(
             PositionLeg(
@@ -1218,6 +1301,7 @@ def ladder_inputs(
                 first_gas_day=first,
                 last_gas_day=last,
                 mwh_per_day=sign * filled / days,
+                delivery=delivery,
                 price=float(order.price) if currency_matches else None,
                 # A trade in another currency is valued only by a forward valuation.
                 price_native=None if currency_matches else float(order.price),

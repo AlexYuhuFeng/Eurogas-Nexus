@@ -28,12 +28,13 @@ class ChangeRequestRecord(Base):
     )
 
     change_id: Mapped[str] = mapped_column(String(40), primary_key=True)
-    #: The governed write's audit action (``risk.credit_line.update``, ...).
+    #: The governed write's audit action (``risk.hedge_approval.update``, ...).
     action: Mapped[str] = mapped_column(String(64), nullable=False)
-    #: ``credit_line``, ``trader_mandate``, ``hedge_approval``, ``firm_marks``,
-    #: ``lng_terminal_terms`` or ``freight_route`` (``governance/four_eyes.py``).
+    #: ``hedge_approval``, ``firm_marks``, ``lng_terminal_terms`` or ``freight_route``
+    #: (``governance/four_eyes.py``). Credit lines and mandates are no longer proposed here:
+    #: risk keeps them in the ETRM and they arrive by import (owner decision, 4 Dec 2026).
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
-    #: The record as the audit trail names it (``credit_line:C1``).
+    #: The record as the audit trail names it (``hedge_approval:C1``).
     resource: Mapped[str] = mapped_column(String(160), nullable=False)
     target_key: Mapped[str] = mapped_column(String(160), nullable=False)
     #: The record in words (a counterparty's name, a terminal's name, the hubs of a grid).

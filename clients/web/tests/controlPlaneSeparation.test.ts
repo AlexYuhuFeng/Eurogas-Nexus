@@ -104,7 +104,9 @@ test("the shell hides the administrative primary and refuses its deep links", ()
   // The utilities (Help & Settings, Administration) come from the filtered list; the primary row
   // is the four modes, filtered by the caller's identity (WF-05).
   assert.match(topBar, /const utilities = visiblePrimaries\.filter/);
-  assert.match(topBar, /const allModes = visibleModes\(currentUser\);\s*const modes = visibleAreas\(currentUser\)/);
+  // The row follows the person's workspace (workspacePlaces.ts topBarEntries), itself filtered by
+  // what the identity may open.
+  assert.match(topBar, /const allModes = visibleModes\(currentUser\);\s*const entries = topBarEntries\(currentUser\);/);
   assert.equal(topBar.includes("groupedMenuOpen"), false);
 
   // A deep link into a control-plane page cannot mount the workspace.

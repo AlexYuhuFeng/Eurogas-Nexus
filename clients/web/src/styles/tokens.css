@@ -209,6 +209,11 @@
   --ds-map-intensity-2: #5eead4;
   --ds-map-intensity-3: #0d9488;
   --ds-map-intensity-4: #134e4a;
+  /* The situation marks that carry good and bad news. They follow the status and positive roles
+     in both themes; the colour-vision friendly scheme gives them values of their own below. */
+  --ds-map-outage-active: var(--ds-status-breach);
+  --ds-map-outage-scheduled: var(--ds-series-3);
+  --ds-map-opportunity: var(--ds-positive);
 
   /* ---------------------------------------------------------------- elevation: two only */
   /* Panels use a border, not a shadow. */
@@ -318,6 +323,12 @@
   --ds-status-ok: #0b5cad;
   --ds-status-ok-soft: #e8f1fb;
   --ds-status-breach: #b63943;
+  /* The map cannot take blue for profit: blue on the map is the firm's own book. So an
+     opportunity stays a (deeper) green, as the map key says, and an active outage turns
+     vermilion, set apart from both by lightness as well as hue; a scheduled outage keeps its
+     amber. tests/mapPalette.test.ts measures every pair that shares the map. */
+  --ds-map-outage-active: #8a0900;
+  --ds-map-opportunity: #145238;
 }
 
 :root.dark[data-pnl="blue_orange"] {
@@ -328,6 +339,8 @@
   --ds-status-ok: #56b4e9;
   --ds-status-ok-soft: #10212f;
   --ds-status-breach: #f87171;
+  --ds-map-outage-active: #e05024;
+  --ds-map-opportunity: #309178;
 }
 
 /* Chinese at the same sizes, with 2 px more line height. */

@@ -192,27 +192,47 @@ def _quote_rest_of_gas_year(engine, price: float) -> None:
         session.commit()
 
 
-def test_credit_lines_and_mandates_are_maintained_by_risk_and_measured(tmp_path, monkeypatch):
+def _import(engine, contract_id: str, text: str):
+    """Risk's credit lines and mandates arrive from the ETRM by file import.
+
+    Owner decision, 4 Dec 2026.
+    """
+
+    from eurogas_nexus.application.import_contracts import run_import
+
+    with Session(engine) as session:
+        report = run_import(contract_id, text, system="ETRM", session=session, commit=True)
+        session.commit()
+    assert not report.file_refused, report
+    return report
+
+
+LINE_FILE = (
+    "counterparty_id,name,aliases,legal_entity,limit_amount,currency,collateral_amount,"
+    "contract_ids,receivable_days\n"
+    "CNA,Centrica plc,CENTRICA,EGN-UK,1000000,GBP,0,nbp-supply,35\n"
+)
+
+
+def test_credit_lines_and_mandates_come_from_the_etrm_and_are_measured(tmp_path, monkeypatch):
     engine, who = _setup(tmp_path, monkeypatch)
     _quote_rest_of_gas_year(engine, 35.0)
     client = TestClient(create_app())
-    line = {
-        "name": "Centrica plc",
-        "aliases": ["CENTRICA"],
-        "limit_amount": 1_000_000,
-        "currency": "GBP",
-        "collateral_amount": 0,
-        "contract_ids": ["nbp-supply"],
-    }
-    denied = client.put("/api/portfolio/credit-lines/CNA", json=line, headers=_h(who, "analyst"))
-    assert denied.status_code == 403
-    saved = client.put("/api/portfolio/credit-lines/CNA", json=line, headers=_h(who, "risk"))
-    assert _approved(client, who, saved)["change"]["new_record"] is True
+    # Nobody sets a line in the product, risk included: the ETRM import does.
+    line = {"name": "Centrica plc", "limit_amount": 1_000_000, "currency": "GBP"}
+    for name in ("analyst", "risk"):
+        gone = client.put("/api/portfolio/credit-lines/CNA", json=line, headers=_h(who, name))
+        assert gone.status_code in (404, 405), (name, gone.status_code)
+    assert _import(engine, "etrm.credit_lines.v1", LINE_FILE).created == 1
 
     exposure = client.get("/api/portfolio/credit-exposure", headers=_h(who, "analyst"))
     assert exposure.status_code == 200, exposure.text
-    (row,) = exposure.json()["data"]["rows"]
+    data = exposure.json()["data"]
+    assert data["last_import_at_utc"]
+    (row,) = data["rows"]
     assert row["counterparty"] == "Centrica plc" and row["legs"] == 2
+    assert row["provenance"]["from_etrm"] is True
+    assert row["provenance"]["set_by"] == "import:ETRM"
     # Supply bought at 30 against a 35 mark is in our favour; the ETRM sale at 32 is not;
     # netted, the replacement exposure is the supply's gain less the sale's loss.
     assert row["replacement_exposure"] > 0
@@ -220,21 +240,27 @@ def test_credit_lines_and_mandates_are_maintained_by_risk_and_measured(tmp_path,
     assert row["net_exposure"] == row["replacement_exposure"] + row["receivable_exposure"]
 
     mandate = {
-        "trader": who["jdoe"]["principal"],
+        "trader": "jdoe",
         "display_name": "J. Doe",
         "hubs": ["ttf"],
         "max_net_mwh_per_month": 10_000,
         "max_tenor_months": 12,
     }
-    own = client.put("/api/portfolio/trader-mandates/M1", json=mandate, headers=_h(who, "jdoe"))
-    assert own.status_code == 403 and own.json()["detail"]["code"] == "own_mandate"
-    mandate["trader"] = "jdoe"  # the account label on the trader's screen trades
-    ok = client.put("/api/portfolio/trader-mandates/M1", json=mandate, headers=_h(who, "risk"))
-    _approved(client, who, ok)
+    gone = client.put("/api/portfolio/trader-mandates/M1", json=mandate, headers=_h(who, "risk"))
+    assert gone.status_code in (404, 405)
+    # The trader is the account label on the trader's screen trades.
+    _import(
+        engine,
+        "etrm.trader_mandates.v1",
+        "mandate_id,trader,display_name,hubs,max_net_mwh_per_month,max_tenor_months\n"
+        "M1,jdoe,J. Doe,ttf,10000,12\n",
+    )
     usage = client.get("/api/portfolio/mandate-usage", headers=_h(who, "analyst")).json()
+    assert usage["data"]["last_import_at_utc"]
     (mrow,) = usage["data"]["rows"]
     assert mrow["status"] == "breach" and mrow["legs"] == 1
     assert "NBP is outside" in mrow["breaches"] and "over 10,000 MWh" in mrow["breaches"]
+    assert mrow["provenance"]["from_etrm"] is True
 
     pdf = client.get("/api/portfolio/mandate-usage?format=pdf", headers=_h(who, "analyst"))
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
@@ -243,7 +269,8 @@ def test_credit_lines_and_mandates_are_maintained_by_risk_and_measured(tmp_path,
 
     with Session(engine) as session:
         actions = {e.action for e in session.query(AuditEventRecord).all()}
-    assert {"risk.credit_line.update", "risk.mandate.update"} <= actions
+    assert {"risk.credit_line.import", "risk.mandate.import"} <= actions
+    assert not {"risk.credit_line.update", "risk.mandate.update"} & actions
 
 
 def test_delivery_performance_reads_allocations_for_visible_contracts(tmp_path, monkeypatch):
@@ -557,62 +584,65 @@ def test_daily_balance_shows_what_is_left_to_sell_each_gas_day(tmp_path, monkeyp
         assert plain["cash_out_cost"] is None
 
 
-def test_the_edit_form_reads_the_whole_line_and_an_empty_list_does_not_unlink(
+def test_an_import_that_leaves_out_the_contracts_keeps_them_and_there_is_no_edit_form(
     tmp_path, monkeypatch
 ):
-    """Editing one field of a credit line keeps its deals (hands-on review QA-R-01).
+    """Changing one field of a credit line keeps its deals (hands-on review QA-R-01).
 
-    The form reads every stored field before it saves, and an empty contract list from a form
-    that forgot them is refused unless unlinking is said out loud.
+    Lines are no longer edited in the product (owner decision, 4 Dec 2026), so there is no
+    edit form to read. The ETRM file that leaves the contract column out keeps the stored contracts;
+    unlinking takes the column, sent blank, said out loud in the file.
     """
+
+    from eurogas_nexus.db.models import CreditLineRecord
 
     engine, who = _setup(tmp_path, monkeypatch)
     client = TestClient(create_app())
-    line = {
-        "name": "Centrica plc",
-        "aliases": ["CENTRICA"],
-        "legal_entity": "EGN-UK",
-        "limit_amount": 1_000_000,
-        "currency": "GBP",
-        "contract_ids": ["nbp-supply"],
-        "receivable_days": 35,
-    }
-    path = "/api/portfolio/credit-lines/CNA"
-    _approved(client, who, client.put(path, json=line, headers=_h(who, "risk")))
+    _import(engine, "etrm.credit_lines.v1", LINE_FILE)
+    for name in ("analyst", "risk"):
+        form = client.get("/api/portfolio/credit-lines/CNA", headers=_h(who, name))
+        assert form.status_code in (404, 405), (name, form.status_code)
 
-    assert client.get(path, headers=_h(who, "analyst")).status_code == 403
-    missing = client.get("/api/portfolio/credit-lines/NOPE", headers=_h(who, "risk"))
-    assert missing.status_code == 404
-    read = client.get(path, headers=_h(who, "risk"))
-    assert read.status_code == 200, read.text
-    stored = read.json()["data"]
-    assert stored["aliases"] == ["CENTRICA"] and stored["contract_ids"] == ["nbp-supply"]
-    assert stored["legal_entity"] == "EGN-UK" and stored["receivable_days"] == 35
-
-    raised = {**line, "limit_amount": 1_500_000, "contract_ids": []}
-    refused = client.put("/api/portfolio/credit-lines/CNA", json=raised, headers=_h(who, "risk"))
-    assert refused.status_code == 409
-    assert refused.json()["detail"] == {
-        "code": "unlink_not_confirmed",
-        "message": "This would unlink every contract from the line and clear its exposure. "
-        "Send unlink_contracts: true to do that.",
-        "linked": 1,
-    }
-    after = client.get("/api/portfolio/credit-lines/CNA", headers=_h(who, "risk")).json()["data"]
-    assert after["contract_ids"] == ["nbp-supply"] and after["limit_amount"] == 1_000_000
-
-    # The form sends what it read, with the one changed field.
-    edited = {key: stored[key] for key in line} | {"limit_amount": 1_500_000}
-    saved = client.put("/api/portfolio/credit-lines/CNA", json=edited, headers=_h(who, "risk"))
-    assert _approved(client, who, saved)["changed"] == ["limit_amount"]
-
-    unlinked = client.put(
-        "/api/portfolio/credit-lines/CNA",
-        json={**edited, "contract_ids": [], "unlink_contracts": True},
-        headers=_h(who, "risk"),
+    raised = _import(
+        engine,
+        "etrm.credit_lines.v1",
+        "counterparty_id,name,limit_amount,currency\nCNA,Centrica plc,1500000,GBP\n",
     )
-    assert _approved(client, who, unlinked)["changed"] == ["contract_ids"]
+    assert raised.updated == 1
+    with Session(engine) as session:
+        line = session.get(CreditLineRecord, "CNA")
+        assert line.limit_amount == 1_500_000
+        assert line.contract_ids == ["nbp-supply"] and line.aliases == ["CENTRICA"]
+        assert line.legal_entity == "EGN-UK" and line.receivable_days == 35
+    # The supply contract is still measured against the line, with the ETRM sale.
+    (row,) = client.get("/api/portfolio/credit-exposure", headers=_h(who, "analyst")).json()[
+        "data"
+    ]["rows"]
+    assert row["legs"] == 2
 
+    unlinked = _import(
+        engine,
+        "etrm.credit_lines.v1",
+        "counterparty_id,name,limit_amount,currency,contract_ids\n"
+        "CNA,Centrica plc,1500000,GBP,\n",
+    )
+    assert unlinked.updated == 1
+    (row,) = client.get("/api/portfolio/credit-exposure", headers=_h(who, "analyst")).json()[
+        "data"
+    ]["rows"]
+    assert row["legs"] == 1
+    with Session(engine) as session:
+        assert not session.get(CreditLineRecord, "CNA").contract_ids
+        audit = (
+            session.query(AuditEventRecord)
+            .filter_by(action="risk.credit_line.import", outcome="updated")
+            .order_by(AuditEventRecord.event_ts_utc, AuditEventRecord.event_id)
+            .all()
+        )
+    assert [event.after_summary for event in audit] == [
+        {"limit_amount": 1_500_000},
+        {"contract_ids": None},
+    ]
 
 
 def test_planning_starts_from_the_contracts_in_execution_and_the_calendar(tmp_path, monkeypatch):

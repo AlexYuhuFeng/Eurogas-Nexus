@@ -88,7 +88,7 @@ export const WORKSTATION_PROFILES: readonly WorkstationProfile[] = [
     labelKey: "experience.workstation.profile.market_monitor",
     primary: "market",
     windows: [
-      { windowId: "market", page: "market", task: "overview", role: "primary", requires: ["multiWindow"] },
+      { windowId: "market", page: "market", task: "board", role: "primary", requires: ["multiWindow"] },
       {
         // The outage and capacity monitor is the Network page (its panel beside the map).
         windowId: "capacity",

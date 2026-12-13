@@ -110,11 +110,7 @@ function RegionFigures({ entity, t, language }: { entity: StorageEntityDTO; t: T
   );
 }
 
-/**
- * `summary` (Today): the headline figures and the country table with its sparklines; the season
- * chart is one click away and the "not held" list stays on the full view (Today is the summary).
- */
-export function StorageByCountryPanel({ t, language, summary = false, onOpenFull }: { t: Translate; language: string; summary?: boolean; onOpenFull?: () => void }) {
+export function StorageByCountryPanel({ t, language }: { t: Translate; language: string }) {
   const [region, setRegion] = useState<Region>("eu");
   const [selected, setSelected] = useState<string | null>(null);
   const [data, setData] = useState<FundamentalsStorageDTO | null>(null);
@@ -251,18 +247,13 @@ export function StorageByCountryPanel({ t, language, summary = false, onOpenFull
       ) : (
         <EmptyState compact reason={data.warnings[0] ?? t("storage_panel.no_region")} />
       )}
-      {subject && chart && ((narrow || summary) && !showChart ? (
+      {subject && chart && (narrow && !showChart ? (
         <div className="storage-panel-phone">
           <span className="storage-panel-headline">
             <strong>{placeName(subject, t)}</strong> {headline(subject, avgWords, t("storage_panel.per_day"))}
           </span>
-          <Sparkline {...sparkOf(subject)} label={t("storage_panel.spark_label", { name: placeName(subject, t) })} unit="%" decimals={1} simulated={subject.simulated} t={t} onOpen={() => (summary && onOpenFull ? onOpenFull() : setShowChart(true))} />
-          {/* Today is the summary: the season chart is Research → Fundamentals, one click away. */}
-          {summary && onOpenFull ? (
-            <Button variant="quiet" onClick={onOpenFull} data-open-fundamentals="storage">{t("storage_panel.open_fundamentals")}</Button>
-          ) : (
-            <Button variant="quiet" onClick={() => setShowChart(true)}>{t("storage_panel.open_chart")}</Button>
-          )}
+          <Sparkline {...sparkOf(subject)} label={t("storage_panel.spark_label", { name: placeName(subject, t) })} unit="%" decimals={1} simulated={subject.simulated} t={t} onOpen={() => setShowChart(true)} />
+          <Button variant="quiet" onClick={() => setShowChart(true)}>{t("storage_panel.open_chart")}</Button>
         </div>
       ) : (
         <Chart
@@ -303,7 +294,7 @@ export function StorageByCountryPanel({ t, language, summary = false, onOpenFull
         rowAttributes={(row) => ({ "data-storage-country": row.code, "data-simulated": row.simulated ? "true" : undefined })}
         caption={t("storage_panel.table_caption")}
       />
-      {!summary && data.missing.length > 0 && (
+      {data.missing.length > 0 && (
         <p className="storage-panel-missing" data-storage-missing={data.missing.length}>
           {t("storage_panel.missing")}{" "}
           {data.missing.map((item, index) => (

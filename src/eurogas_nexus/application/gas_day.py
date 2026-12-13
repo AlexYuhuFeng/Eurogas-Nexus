@@ -369,7 +369,7 @@ def trade_lines(inputs, days: list[date], today: date) -> list[tuple[date, GasDa
                 key = (day, leg.hub, leg.book_id or "", direction, venue)
                 entry = prompt.setdefault(key, {"mwh": 0.0, "count": 0, "simulated": False,
                                                 "names": set()})
-                entry["mwh"] += abs(leg.mwh_per_day)
+                entry["mwh"] += abs(leg.mwh_on(day))
                 entry["count"] += 1
                 entry["simulated"] = entry["simulated"] or simulated
                 name = (captured_bilateral.get(leg.reference)
@@ -388,7 +388,8 @@ def trade_lines(inputs, days: list[date], today: date) -> list[tuple[date, GasDa
                 direction=direction,
                 kind="purchase" if direction == IN else "sale",
                 label=label,
-                mwh=abs(leg.mwh_per_day),
+                # The trade's part of this gas day (by its hours for a MW trade).
+                mwh=abs(leg.mwh_on(day)),
                 basis="booked",
                 point=str(getattr(order, "contract_code", "") or "") or None,
                 simulated=simulated,

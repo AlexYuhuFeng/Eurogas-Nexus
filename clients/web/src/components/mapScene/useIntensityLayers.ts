@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, type RefObject } from "react";
+import type { PnlColorConvention } from "@/app/model/pnlColor";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { EdgeDTO, MapSituationDTO, NodeDTO } from "@/api/client";
 import { SITUATION_COLOURS } from "@/app/mapSituation";
@@ -28,6 +29,8 @@ interface IntensityLayersOptions {
   intensity: IntensityMetric | null;
   flowDay: string | null;
   effectiveTheme: "light" | "dark";
+  /** The P&L colour convention: outages and opportunities follow it. */
+  pnlConvention: PnlColorConvention;
   nodes: NodeDTO[];
   edges: EdgeDTO[];
   situation: MapSituationDTO | null;
@@ -47,6 +50,7 @@ export function useIntensityLayers({
   intensity,
   flowDay,
   effectiveTheme,
+  pnlConvention,
   nodes,
   edges,
   situation,
@@ -65,7 +69,7 @@ export function useIntensityLayers({
     };
   }, [compact, edges, flowDay, intensity, nodes, situation]);
 
-  const intensityPalette = useMemo(() => intensityColours(effectiveTheme), [effectiveTheme]);
+  const intensityPalette = useMemo(() => intensityColours(effectiveTheme, pnlConvention), [effectiveTheme, pnlConvention]);
 
   const intensityMax = useMemo(() => {
     if (!intensityData) return 0;

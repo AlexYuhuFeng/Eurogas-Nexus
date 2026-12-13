@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Demo role landing check: each role signs in and its landing page shows its key figures.
+// Demo role landing check: each role signs in on its start page, and it shows its key figures.
 //
 // The owner signed in as demo.trader and saw panels with no data (2026-11-17): reads queued on
 // the demo's connection pool and passed the browser's timeout. This check signs in as each
 // role on a running demo (scripts/demo/start_public_demo.py), and fails when the landing page
 // shows no figures, when a read the role is entitled to did not load (the top bar's data status
-// lists it), or when Today, for a role that reads the market, has fewer than three key figures.
+// lists it), or when Operations → Gas days, for a role that reads the book, shows no flows.
 //
 // Usage (against a demo started with the documented testers):
 //   EUROGAS_UAT_BASE_URL=http://127.0.0.1:8080 EUROGAS_DEMO_PASSWORD=... \
@@ -56,7 +56,7 @@ async function failedReads(page) {
   return entries.map((text) => text.replace(/\s+/g, " ").trim());
 }
 
-// Figures a landing page shows: Today's key figures, table rows, or record cards.
+// Figures a page shows: key figures, table rows, or record cards.
 async function landingFigures(page) {
   return page.evaluate(() => {
     const main = document.querySelector("main");
@@ -79,6 +79,16 @@ async function check(browser, identity) {
     const me = await page.evaluate(async () => (await (await fetch("/api/me", { credentials: "include" })).json()).data);
     const permissions = new Set(me?.permissions || []);
     result.landing = new URL(page.url()).search;
+    // The landing is the person's start page (their choice, else their job's default, else the
+    // Board), which the server resolves from its one landing table and names on /api/me.
+    result.startPlace = me?.workspace?.start_place ?? null;
+    const home = me?.experience?.home;
+    if (home) {
+      const landed = new URLSearchParams(result.landing);
+      if (landed.get("workspace") !== home.workspace || (home.task && landed.get("task") !== home.task)) {
+        problems.push(`landed on ${result.landing || "-"}, expected the start page ${result.startPlace} (${home.workspace}/${home.task ?? "-"})`);
+      }
+    }
     await wait(SETTLE_MS);
     result.landingFigures = await landingFigures(page);
     const shown = result.landingFigures;
@@ -87,13 +97,17 @@ async function check(browser, identity) {
     if (result.landingFailedReads.length) problems.push(`landing reads did not load: ${result.landingFailedReads.join("; ")}`);
     if (OUT) await page.screenshot({ path: path.join(OUT, `landing_${identity}.png`) });
 
-    if (permissions.has("market.read")) {
-      await page.goto(`${BASE}/?workspace=market&task=overview`, { waitUntil: "domcontentloaded", timeout: 60000 });
-      await page.locator('[data-today="ready"]').waitFor({ timeout: SETTLE_MS * 2 }).catch(() => {});
-      await wait(2000);
-      result.todayFigures = await page.locator("[data-figure-key]").count();
-      if (result.todayFigures < 3) problems.push(`Today shows ${result.todayFigures} key figures (expected at least 3)`);
-      if (OUT) await page.screenshot({ path: path.join(OUT, `today_${identity}.png`) });
+    // Operations → Gas days (it replaced Today, owner 2026-12-04): a role that reads the book
+    // sees the day's flows.
+    if (permissions.has("portfolio.read")) {
+      await page.goto(`${BASE}/?workspace=market&task=operations`, { waitUntil: "domcontentloaded", timeout: 60000 });
+      await wait(SETTLE_MS);
+      result.gasDays = await landingFigures(page);
+      const gasDays = result.gasDays;
+      if (gasDays.figures + gasDays.rows + gasDays.records === 0) problems.push("Gas days shows no flows");
+      result.gasDaysFailedReads = await failedReads(page);
+      if (result.gasDaysFailedReads.length) problems.push(`Gas days reads did not load: ${result.gasDaysFailedReads.join("; ")}`);
+      if (OUT) await page.screenshot({ path: path.join(OUT, `gasdays_${identity}.png`) });
     }
   } catch (error) {
     problems.push(`could not complete: ${String(error).slice(0, 200)}`);
@@ -113,7 +127,7 @@ for (const identity of IDENTITIES) {
   const result = await check(browser, identity);
   results.push(result);
   console.log(`${result.problems.length ? "FAIL" : "ok  "} ${identity} landing=${result.landing ?? "-"} ` +
-    `today=${result.todayFigures ?? "-"} ${result.problems.join(" | ")}`);
+    `start=${result.startPlace ?? "-"} gasdays=${result.gasDays ? result.gasDays.figures + result.gasDays.rows + result.gasDays.records : "-"} ${result.problems.join(" | ")}`);
 }
 await browser.close();
 if (OUT) writeFileSync(path.join(OUT, "demo_role_landing.json"), JSON.stringify(results, null, 2));

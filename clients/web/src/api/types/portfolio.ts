@@ -1639,52 +1639,6 @@ export interface MandateUsageRowDTO {
   provenance?: FigureProvenanceDTO;
 }
 
-export interface CreditLineInput {
-  name: string;
-  aliases: string[];
-  legal_entity?: string | null;
-  limit_amount: number;
-  currency: string;
-  collateral_amount: number;
-  /** A guarantee held (exact decimal text, in the line's currency) and its expiry. */
-  guarantee_amount?: string | null;
-  guarantee_expiry?: string | null;
-  rating?: string | null;
-  contract_ids: string[];
-  receivable_days: number;
-  valid_until?: string | null;
-  /** Unlinking every contract from a line that has some must be said out loud (409 otherwise). */
-  unlink_contracts?: boolean;
-  /** Why (P-17): shown to the person who approves the change. */
-  change_reason?: string;
-}
-
-/** A stored credit line as the edit form reads it (GET /api/portfolio/credit-lines/{id}). */
-export interface CreditLineDTO {
-  counterparty_id: string; name: string; aliases: string[]; legal_entity: string | null;
-  limit_amount: number; currency: string; collateral_amount: number; rating: string | null;
-  guarantee_amount?: string | null; guarantee_expiry?: string | null;
-  contract_ids: string[]; receivable_days: number; valid_until: string | null;
-  updated_by: string; updated_at_utc: string | null;
-  provenance?: FigureProvenanceDTO;
-}
-
-export interface MandateInput {
-  trader: string;
-  display_name: string;
-  book_ids: string[];
-  hubs: string[];
-  max_net_mwh_per_month?: number | null;
-  max_tenor_months?: number | null;
-  physical_allowed: boolean;
-  financial_allowed: boolean;
-  valid_until?: string | null;
-  min_hedge_ratio_pct?: number | null;
-  max_hedge_ratio_pct?: number | null;
-  instruments?: string[];
-  change_reason?: string;
-}
-
 export interface SellDownInput {
   hub: string;
   da_price: number;

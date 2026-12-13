@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
+import type { PnlColorConvention } from "@/app/model/pnlColor";
 import { Popup, type GeoJSONSource, type Map as MapLibreMap } from "maplibre-gl";
 import type { FacilityDTO, MapCargoDTO, MapSituationDTO } from "@/api/client";
 import { FACILITY_ICON, drawFacilityIcon, drawVesselIcon, vesselIconId } from "@/app/mapIcons";
@@ -14,6 +15,7 @@ import {
   flowFeatures,
   outageFeatures,
   situationCardHtml,
+  situationPalette,
   slotTerminalFeatures,
 } from "@/app/mapSituation";
 import { upsertSource, type FeatureCollectionData } from "./mapGeoJsonSource";
@@ -26,6 +28,8 @@ interface SituationLayersOptions {
   view: "network" | "book";
   activeLayers: string[];
   effectiveTheme: "light" | "dark";
+  /** The P&L colour convention: outages and opportunities follow it. */
+  pnlConvention: PnlColorConvention;
   situation: MapSituationDTO | null;
   situationRef: RefObject<MapSituationDTO | null>;
   facilities: FacilityDTO[];
@@ -52,6 +56,7 @@ export function useSituationLayers({
   view,
   activeLayers,
   effectiveTheme,
+  pnlConvention,
   situation,
   situationRef,
   facilities,
@@ -73,7 +78,7 @@ export function useSituationLayers({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    const palette = SITUATION_COLOURS[effectiveTheme];
+    const palette = situationPalette(effectiveTheme, pnlConvention);
     const empty = { type: "FeatureCollection" as const, features: [] };
     const cargo = situation ? cargoFeatures(situation.cargoes, toMapCoordinates) : null;
 
@@ -404,5 +409,5 @@ export function useSituationLayers({
       if (map.getLayer(layerId)) map.setPaintProperty(layerId, property as never, value as never);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeLayers, effectiveTheme, facilities, mapReady, outageIds, situation, t, verifiedPipelineCount, view]);
+  }, [activeLayers, effectiveTheme, facilities, mapReady, outageIds, pnlConvention, situation, t, verifiedPipelineCount, view]);
 }

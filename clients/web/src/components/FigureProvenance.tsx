@@ -12,8 +12,9 @@ type Translate = (key: string, options?: Record<string, unknown>) => string;
 export function FigureProvenance({ provenance, t }: { provenance?: FigureProvenanceDTO | null; t: Translate }) {
   const parts = provenanceParts(provenance);
   if (!parts) return null;
-  const words =
-    parts.kind === "approved"
+  const words = provenance?.from_etrm
+    ? t("changes.provenance.etrm")
+    : parts.kind === "approved"
       ? t("changes.provenance.approved", { setBy: parts.value.setBy, approvedBy: parts.value.approvedBy })
       : t("changes.provenance.single", { setBy: parts.value.setBy });
   return (

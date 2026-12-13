@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Charts in a real browser (Chromium), UX-09:
 //
-// - each chart on Prices and Today draws on its canvas (non-background pixels);
+// - each chart on Prices and Analysis → Fundamentals draws on its canvas (non-background pixels);
 // - the keyboard reaches the data: Tab to the plot, End shows the last point in the tooltip and
 //   the live region;
 // - the table alternative is the same data: one row per plotted point, and its values equal the
@@ -129,10 +129,12 @@ export async function runChartCheck() {
     await signIn(page);
     await go(page, "?workspace=market&task=curves");
     await checkChart(page, "forward-curve");
-    await go(page, "?workspace=market&task=overview");
+    // The fundamentals' own page (Today, which repeated them, was retired for Gas days).
+    await go(page, "?workspace=research&task=fundamentals&view=storage");
     await checkChart(page, "storage-season");
+    check((await page.locator("[data-storage-country] .ds-sparkline canvas").count()) >= 1, "Fundamentals: sparklines draw through the chart layer");
+    await go(page, "?workspace=research&task=fundamentals&view=balance");
     await checkChart(page, "nwe-balance-chart");
-    check((await page.locator(".today-fundamental .ds-sparkline canvas").count()) >= 1, "Today: sparklines draw through the chart layer");
   } finally {
     await browser.close();
   }
