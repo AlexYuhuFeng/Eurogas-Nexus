@@ -243,7 +243,7 @@
    "title": "Hub prices",
    "lines": [
     "TTF Dec-26 42.47 EUR/MWh (simulated), down 0.17 EUR/MWh on the day; NBP Dec-26 98.65 GBp/th (simulated), down 0.24 GBp/th on the day.",
-    "The largest move was NBP, down 0.24 GBp/th on the day.",
+    "The largest move relative to the previous close was TTF, down 0.17 EUR/MWh (0.40%) on the day.",
     "A year earlier the TTF front month closed at 41.48 EUR/MWh (simulated)."
    ],
    "sources": [

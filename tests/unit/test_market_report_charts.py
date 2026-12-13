@@ -143,7 +143,10 @@ def test_weekly_prices_use_the_period_change_range_and_name_stale_closes():
             _price(hub="NBP", unit="GBp/th", close=84.5, period_change=-2.5, state="late")]
     text = rules.prices(rows, period_label="the week")
     assert "up 1.20 EUR/MWh over the week" in text["headline"]
-    assert any("largest move was NBP, down 2.50 GBp/th" in b for b in text["bullets"])
+    # EUR/MWh and GBp/th: ranked relative to the close before the week, not by raw number
+    # (TTF 1.20 / 30.20 = 3.97% beats NBP 2.50 / 87.00 = 2.87%).
+    assert any("largest move relative to the close before the week was TTF, up 1.20 EUR/MWh "
+               "(3.97%) over the week" in b for b in text["bullets"])
     assert any("between 30.10 EUR/MWh and 32.00 EUR/MWh" in b for b in text["bullets"])
     assert len(text["bullets"]) <= 3
 
