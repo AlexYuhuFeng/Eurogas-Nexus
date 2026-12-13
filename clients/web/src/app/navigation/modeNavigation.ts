@@ -256,11 +256,41 @@ export function modeTaskVisible(task: ModeTask, user: CurrentUserDTO | null | un
   return task.permissions.some((permission) => user.permissions.includes(permission));
 }
 
-/** The modes the caller is offered, each with only the tasks it can use; empty modes are absent. */
+/**
+ * The pages of the person's workspace (`<mode>.<task>` and administration page ids), in their
+ * order, as the server resolved them (`CurrentUserDTO.workspace`: their own choice, else their
+ * job's default, else the Board); null from an older server, which keeps the built-in tabs.
+ */
+export function workspacePlaceIds(user: CurrentUserDTO | null | undefined): readonly string[] | null {
+  const places = user?.workspace?.places;
+  return Array.isArray(places) && places.length > 0 ? places : null;
+}
+
+/**
+ * A mode laid out by the person's workspace: its workspace pages are its tabs, in workspace
+ * order; every other task is parked (no tab, still found with Ctrl K and from links, opening with
+ * the way back to its area). Presentation only.
+ */
+function arrangeByWorkspace(mode: ProductMode, places: readonly string[]): ProductMode {
+  const rank = (task: ModeTask) => places.indexOf(`${mode.id}.${task.id}`);
+  const tabs = mode.tasks
+    .filter((task) => rank(task) >= 0)
+    .sort((a, b) => rank(a) - rank(b))
+    .map((task) => (task.parked ? { ...task, parked: false } : task));
+  const rest = mode.tasks.filter((task) => rank(task) < 0).map((task) => (task.parked ? task : { ...task, parked: true }));
+  return { ...mode, tasks: [...tabs, ...rest] };
+}
+
+/**
+ * The modes the caller is offered, each with only the tasks it can use; empty modes are absent.
+ * With a workspace, each mode's tabs are the person's workspace pages in their order.
+ */
 export function visibleModes(user: CurrentUserDTO | null | undefined): ProductMode[] {
-  return PRODUCT_MODES.map((mode) => ({ ...mode, tasks: mode.tasks.filter((task) => modeTaskVisible(task, user)) })).filter(
+  const modes = PRODUCT_MODES.map((mode) => ({ ...mode, tasks: mode.tasks.filter((task) => modeTaskVisible(task, user)) })).filter(
     (mode) => mode.tasks.length > 0,
   );
+  const places = workspacePlaceIds(user);
+  return places ? modes.map((mode) => arrangeByWorkspace(mode, places)) : modes;
 }
 
 /** Where a mode opens: its first tab the caller can use (a parked screen only when nothing else is). */
@@ -269,9 +299,20 @@ export function modeLanding(mode: ModeId, user: CurrentUserDTO | null | undefine
   return tasks.find((task) => !task.parked) ?? tasks[0] ?? null;
 }
 
-/** The areas of the top bar the caller is offered, in key order. */
+/**
+ * The areas of the top bar the caller is offered. Without a workspace: the three areas in key
+ * order. With one: every mode holding a workspace page (Contracts and Analysis too, when the
+ * person put one of their pages in it), in the order of its first page. Keys 1, 2 and 3 still
+ * open Opportunities, Operations and Book, wherever they sit.
+ */
 export function visibleAreas(user: CurrentUserDTO | null | undefined): ProductMode[] {
-  return visibleModes(user).filter((mode) => !mode.secondary);
+  const modes = visibleModes(user);
+  const places = workspacePlaceIds(user);
+  if (!places) return modes.filter((mode) => !mode.secondary);
+  const first = (mode: ProductMode) => places.findIndex((place) => place.startsWith(`${mode.id}.`));
+  return modes
+    .filter((mode) => mode.tasks.some((task) => !task.parked))
+    .sort((a, b) => first(a) - first(b));
 }
 
 /** The tabs of a mode: its tasks that are not parked. */

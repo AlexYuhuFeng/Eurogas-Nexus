@@ -33,8 +33,11 @@ Settings → Personal preferences → Situational strip.
 
 Your work is mostly under **Deals** (Opportunities, Contracts, Review) and **Book**
 (Position, Limits & P&L, Trades for the day's trades, Close the business day, Delivery for the
-daily balance and sell-down, Planning for nominations and the storage plan). **Research** holds Fundamentals, Spreads, Cargo & netback
-and Reports. Help & Settings and Administration are in the account menu. A page that is
+daily balance and sell-down, Planning for nominations and the storage plan). **Research** holds
+Fundamentals, Spreads, Cargo & netback and Reports. Help & Settings and Administration are in the
+account menu. You start on the Board; Settings → Workspace → *Start page and pages* chooses your
+start page and the pages on your tabs, in order (*Reset to my job's default* puts the job's back).
+A page you leave out is still found with Ctrl K and from links on other pages. A page that is
 empty on a new installation offers **See an example**, and the first time you open a page
 up to three tips point at its main controls (Help & Settings replays them).
 

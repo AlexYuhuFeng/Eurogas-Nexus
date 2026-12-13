@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Demo role landing check: each role signs in and its landing page shows its key figures.
+// Demo role landing check: each role signs in on its start page, and it shows its key figures.
 //
 // The owner signed in as demo.trader and saw panels with no data (2026-11-17): reads queued on
 // the demo's connection pool and passed the browser's timeout. This check signs in as each
@@ -79,6 +79,16 @@ async function check(browser, identity) {
     const me = await page.evaluate(async () => (await (await fetch("/api/me", { credentials: "include" })).json()).data);
     const permissions = new Set(me?.permissions || []);
     result.landing = new URL(page.url()).search;
+    // The landing is the person's start page (their choice, else their job's default, else the
+    // Board), which the server resolves from its one landing table and names on /api/me.
+    result.startPlace = me?.workspace?.start_place ?? null;
+    const home = me?.experience?.home;
+    if (home) {
+      const landed = new URLSearchParams(result.landing);
+      if (landed.get("workspace") !== home.workspace || (home.task && landed.get("task") !== home.task)) {
+        problems.push(`landed on ${result.landing || "-"}, expected the start page ${result.startPlace} (${home.workspace}/${home.task ?? "-"})`);
+      }
+    }
     await wait(SETTLE_MS);
     result.landingFigures = await landingFigures(page);
     const shown = result.landingFigures;
@@ -117,7 +127,7 @@ for (const identity of IDENTITIES) {
   const result = await check(browser, identity);
   results.push(result);
   console.log(`${result.problems.length ? "FAIL" : "ok  "} ${identity} landing=${result.landing ?? "-"} ` +
-    `gasdays=${result.gasDays ? result.gasDays.figures + result.gasDays.rows + result.gasDays.records : "-"} ${result.problems.join(" | ")}`);
+    `start=${result.startPlace ?? "-"} gasdays=${result.gasDays ? result.gasDays.figures + result.gasDays.rows + result.gasDays.records : "-"} ${result.problems.join(" | ")}`);
 }
 await browser.close();
 if (OUT) writeFileSync(path.join(OUT, "demo_role_landing.json"), JSON.stringify(results, null, 2));

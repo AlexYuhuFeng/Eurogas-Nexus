@@ -471,14 +471,51 @@ export type PreferenceKey =
   // First-use hints this person dismissed (personal only; components/ui/FirstUseHints.tsx).
   | "hints_seen";
 
+/** A start page and the ordered pages of a workspace (`<mode>.<task>`, or an administration page). */
+export interface WorkspaceLayoutDTO {
+  start_place: string;
+  places: string[];
+}
+
+/**
+ * The workspace that takes effect for the caller (`GET /api/me`, `GET|PUT /api/me/preferences`):
+ * their own choice, else their job's default, else the Board. Composition only: every page is
+ * authorised on its own whatever the workspace says, and a page left out stays reachable.
+ */
+export interface WorkspaceDTO {
+  start_place: string | null;
+  places: string[];
+  /** Where the start page came from. */
+  source: "personal" | "job" | "global";
+  job_function: string | null;
+  /** The job's default (the organisation's row, else the built-in one); null without a job. */
+  job_default: WorkspaceLayoutDTO | null;
+  /** Every page this person can open, in navigation order (what the editor offers). */
+  offered: string[];
+  grants_authority: false;
+}
+
+/** The person's own workspace choice; `null` clears it back to the job's default. */
+export interface WorkspacePreferencePatch {
+  start_place?: string | null;
+  workspace_places?: string[] | null;
+}
+
 export interface PreferencesDTO {
-  personal: Partial<Record<PreferenceKey, string>>;
+  personal: Partial<Record<PreferenceKey, string>> & { start_place?: string; workspace_places?: string[] };
   organisation_defaults: Partial<Record<PreferenceKey, string>> & { enabled_languages?: string[] };
   effective: Record<PreferenceKey, string> & { enabled_languages: string[] };
   updated_at_utc: string | null;
+  workspace?: WorkspaceDTO;
 }
 
-export type OrganisationSettingsDTO = Partial<Record<PreferenceKey, string>> & { enabled_languages?: string[] };
+export type OrganisationSettingsDTO = Partial<Record<PreferenceKey, string>> & {
+  enabled_languages?: string[];
+  /** The organisation's job defaults (administrators write them; `null` puts the built-in row back). */
+  job_workspaces?: Record<string, WorkspaceLayoutDTO | null>;
+  /** Read-only: every job's default as it takes effect (built-in table with the rows above over it). */
+  job_workspace_defaults?: Record<string, WorkspaceLayoutDTO>;
+};
 
 export interface NotificationChannelDTO {
   channel_id: string;
@@ -534,8 +571,8 @@ export interface ExperienceProfileDTO {
   declared_job_functions?: string[];
   /** Declared functions the role cannot support: reported, not granted. */
   unsatisfied_job_functions?: string[];
-  /** Persona landing page, when a job function is declared. */
-  home?: { workspace: string; task: string } | null;
+  /** The page address of the effective start page (`CurrentUserDTO.workspace.start_place`). */
+  home?: { workspace: string; task: string | null } | null;
   office?: string | null;
   office_time_zone?: string | null;
   available_work_modes: string[];
@@ -554,6 +591,8 @@ export interface CurrentUserDTO {
   identity_source: string; status: string; data_scopes: string[];
   permissions: string[]; auth_method: string; csrf_token: string | null;
   experience?: ExperienceProfileDTO;
+  /** The person's start page and workspace pages, as they take effect (composition only). */
+  workspace?: WorkspaceDTO;
   /** Whether AI can be used for this person now and why not (app/model/aiAvailability.ts). */
   ai?: { available: boolean; reason: string } | null;
 }

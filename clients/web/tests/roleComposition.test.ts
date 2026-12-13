@@ -6,21 +6,16 @@ import {
   COMPOSITION_IDS,
   JOB_FUNCTION_COMPOSITION,
   JOB_FUNCTION_IDS,
-  MAX_SHORTLIST,
   ROLE_COMPOSITIONS,
   ROLE_COMPOSITION_GRANTS_AUTHORITY,
   STRIP_AUDIENCES,
-  composedLanding,
-  composedShortlist,
-  moreTasks,
   panelDefault,
-  placeKey,
-  placeVisible,
   resolveComposition,
 } from "../src/app/experience/roleComposition.ts";
 import { WORK_MODE_GRANTS_AUTHORITY } from "../src/app/experience/workModes.ts";
 import { navigationCommands } from "../src/app/experience/commandPalette.ts";
 import { visibleModes } from "../src/app/navigation/modeNavigation.ts";
+import { PLACE_CATALOGUE } from "../src/app/navigation/workspacePlaces.ts";
 
 /*
  * The server's role -> permission table (security/authorization.py ROLE_PERMISSIONS). Client
@@ -77,64 +72,36 @@ test("every job function has a composition, and every composition is well formed
   for (const id of COMPOSITION_IDS) {
     const composition = ROLE_COMPOSITIONS[id];
     assert.equal(composition.id, id);
-    assert.ok(composition.shortlist.length <= MAX_SHORTLIST, id);
-    assert.equal(placeKey(composition.shortlist[0]), placeKey(composition.landing), `${id}: landing first`);
+    // Landings and tabs are the server's workspace (security/workspace.py), not the registry's.
+    assert.equal("landing" in composition, false, id);
+    assert.equal("shortlist" in composition, false, id);
     assert.ok(STRIP_AUDIENCES.includes(composition.stripAudience), id);
-    // Every task named is a real task of a real mode.
-    for (const ref of composition.shortlist) {
-      if (ref.kind === "task") {
-        assert.ok(navigationCommands().some((command) => command.id === `navigate.mode.${ref.mode}.${ref.task}`), `${id}: ${placeKey(ref)}`);
-      }
-    }
   }
 });
 
-test("§4.2 landings: trader on the board, risk on Limits, operations on the Operations timeline, admin on Connectors", () => {
-  const landing = (roles: string[], fn: string) => placeKey(composedLanding(resolveComposition(user(roles, [fn])).composition, user(roles, [fn]))!);
-  // The trader lands on Opportunities' board (web client design).
-  assert.equal(landing(["ANALYST"], "TRADER"), "opportunities.board");
-  assert.equal(landing(["ANALYST"], "ORIGINATOR"), "opportunities.all");
-  assert.equal(landing(["REVIEWER"], "RISK_MANAGER"), "book.limits");
-  // Scheduling lands on Operations' one rolling timeline (stage 2).
-  assert.equal(landing(["VIEWER"], "OPERATIONS"), "operations.gasday");
-  assert.equal(landing(["VIEWER"], "FINANCE_SETTLEMENT"), "book.position");
-  assert.equal(landing(["REVIEWER"], "LEGAL_COMPLIANCE"), "book.review");
-  assert.equal(landing(["REVIEWER"], "MANAGEMENT"), "opportunities.board");
-  assert.equal(landing(["ADMIN"], "PLATFORM_ADMINISTRATOR"), "page.sources");
-});
-
-test("I11: for every job function and every role the composed places are a subset of what the role may open", () => {
-  for (const role of ROLES) {
-    for (const fn of [...JOB_FUNCTION_IDS, null]) {
-      const person = user([role], fn ? [fn] : []);
-      const { composition } = resolveComposition(person);
-      const permitted = new Set(visibleModes(person).flatMap((mode) => mode.tasks.map((item) => `${mode.id}.${item.id}`)));
-      for (const ref of composedShortlist(composition, person)) {
-        if (ref.kind === "task") assert.ok(permitted.has(placeKey(ref)), `${role}/${fn}: ${placeKey(ref)}`);
-        else assert.ok(placeVisible(ref, person), `${role}/${fn}: ${ref.page}`);
-      }
-      const landing = composedLanding(composition, person);
-      if (landing?.kind === "task") assert.ok(permitted.has(placeKey(landing)), `${role}/${fn} landing`);
-      // A viewer never gets the planning task (scenario.create) even as operations.
-      if (role === "VIEWER") assert.ok(!composedShortlist(composition, person).some((ref) => placeKey(ref) === "book.planning"));
-      // An administrator without a commercial role is offered no mode task at all.
-      if (role === "ADMIN") assert.ok(composedShortlist(composition, person).every((ref) => ref.kind === "page"));
-    }
-  }
-});
-
-test("I12: nothing permitted becomes unreachable: shortlist plus More is every task the role may open, each in the palette", () => {
+test("I11/I12 with a workspace: tabs are workspace pages the role may open; nothing permitted becomes unreachable", () => {
   const palette = new Set(navigationCommands().map((command) => command.id));
+  const everyPlace = PLACE_CATALOGUE.map((place) => place.id);
   for (const role of ROLES) {
-    for (const fn of JOB_FUNCTION_IDS) {
-      const person = user([role], [fn]);
-      const { composition } = resolveComposition(person);
-      const shown = [...composedShortlist(composition, person), ...moreTasks(composition, person)]
-        .filter((ref) => ref.kind === "task")
-        .map(placeKey);
-      const permitted = visibleModes(person).flatMap((mode) => mode.tasks.map((item) => `${mode.id}.${item.id}`));
-      assert.deepEqual([...shown].sort(), [...permitted].sort(), `${role}/${fn}`);
-      for (const key of permitted) assert.ok(palette.has(`navigate.mode.${key}`), key);
+    const plain = user([role]);
+    const permitted = visibleModes(plain).flatMap((mode) => mode.tasks.map((item) => `${mode.id}.${item.id}`)).sort();
+    for (const places of [["book.close", "opportunities.board"], everyPlace, ["access"]]) {
+      const person: CurrentUserDTO = {
+        ...plain,
+        workspace: { start_place: places[0], places, source: "personal", job_function: null, job_default: null, offered: [], grants_authority: false },
+      };
+      const modes = visibleModes(person);
+      const shown = modes.flatMap((mode) => mode.tasks.map((item) => `${mode.id}.${item.id}`)).sort();
+      // The workspace moves tasks between tabs and Ctrl K; it never adds or removes one.
+      assert.deepEqual(shown, permitted, `${role}: ${places.join(",")}`);
+      for (const key of shown) assert.ok(palette.has(`navigate.mode.${key}`), key);
+      // Only workspace pages are tabs, and only pages the role may open.
+      for (const mode of modes) {
+        for (const item of mode.tasks.filter((task) => !task.parked)) {
+          assert.ok(places.includes(`${mode.id}.${item.id}`), `${role}: ${mode.id}.${item.id}`);
+        }
+      }
+      if (role === "ADMIN") assert.deepEqual(modes, []);
     }
   }
 });
@@ -182,8 +149,6 @@ test("Today is retired: no composition orders its rows", () => {
     assert.equal("todayRows" in ROLE_COMPOSITIONS[id], false, id);
     assert.equal("todayGasDayStrip" in ROLE_COMPOSITIONS[id], false, id);
   }
-  // Operations lands on Gas days.
-  assert.equal(placeKey(ROLE_COMPOSITIONS.operations.landing), placeKey({ kind: "task", mode: "operations", task: "gasday" }));
 });
 
 test("strip audience per composition (§5.2)", () => {
@@ -197,17 +162,14 @@ test("strip audience per composition (§5.2)", () => {
   assert.equal(audience(["REVIEWER"], ["MANAGEMENT", "REVIEWER_MANAGEMENT"]), "desk_head");
 });
 
-test("a trader whose book scope names an LNG book lands on the cargo board (QA-L-05)", () => {
+test("a trader whose book scope names an LNG book composes as LNG (QA-L-05)", () => {
   const trader = user(["ANALYST"], ["TRADER"]);
   assert.equal(resolveComposition(trader).composition.id, "trader");
   const lng: CurrentUserDTO = { ...trader, experience: { ...trader.experience!, scope_refs: ["PORTFOLIO:EU-LNG-1"] } };
   const resolved = resolveComposition(lng);
   assert.equal(resolved.composition.id, "lng");
-  assert.deepEqual(resolved.composition.landing, { kind: "task", mode: "operations", task: "cargoes" });
   assert.equal(resolved.jobFunction, "TRADER");
   assert.equal(resolved.grantsAuthority, false);
-  // The landing is a task the person can open.
-  assert.ok(visibleModes(lng).find((mode) => mode.id === "operations")?.tasks.some((item) => item.id === "cargoes"));
   // An LNG book scope does not change another function's composition.
   const risk = user(["REVIEWER"], ["RISK_MANAGER"]);
   assert.equal(resolveComposition({ ...risk, experience: { ...risk.experience!, scope_refs: ["PORTFOLIO:EU-LNG-1"] } }).composition.id, "risk");

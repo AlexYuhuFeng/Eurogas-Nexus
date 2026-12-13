@@ -723,10 +723,14 @@ def get_me(
     from eurogas_nexus.api.middleware.origin_csrf import csrf_for_session
 
     csrf_token = csrf_for_session(session_token) if session_token else None
+    from eurogas_nexus.api.routes.public.preferences import effective_workspace_for
     from eurogas_nexus.security.authorization import permissions_for_principal
     from eurogas_nexus.security.capabilities import build_experience_profile
 
     permissions = sorted(permission.value for permission in permissions_for_principal(principal))
+    # The start page and the pages of the person's workspace (owner, 2026-12-04): their own
+    # choice, else their job's default, else the Board. Composition only, like `experience`.
+    workspace = effective_workspace_for(principal)
     return {
         "data": {
             "principal_id": principal.principal_id,
@@ -744,7 +748,10 @@ def get_me(
             # Architecture V2 composition contract: capability names, functional
             # assignments and work modes. Composition only - it grants nothing,
             # and every route re-authorises the caller server-side.
-            "experience": build_experience_profile(principal).to_payload(),
+            "experience": build_experience_profile(
+                principal, home=workspace.page_address()
+            ).to_payload(),
+            "workspace": workspace.to_payload(),
             # Whether AI can be used for this person now and why not (small-desk plan 3.6):
             # the client hides or labels every AI control from this; it grants nothing.
             "ai": _ai_state(principal),

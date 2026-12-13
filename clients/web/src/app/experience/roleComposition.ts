@@ -3,18 +3,14 @@
  *
  * One product, role-tuned defaults. The first declared job function picks a composition:
  *
- * - the landing (the server's `ASSIGNMENT_HOME` is the persona home it mirrors);
- * - an ordered shortlist of at most four places (the task row shows them first; the rest stay
- *   under "More" and in the palette, decision D6);
  * - per page, each panel's default state (`open`, `folded` or `hidden`);
  * - the audience of the situational strip under the top bar (§5): which rule decides what may
  *   appear there for this person.
  *
  * Rules, each unit tested (`tests/roleComposition.test.ts`):
  *
- * 1. **Composition, never authority.** What is shown is the registry AND the permission. A task
- *    the role cannot open is dropped from the shortlist and the landing; a panel the role may not
- *    read is `hidden` whatever the registry says. The registry can only narrow.
+ * 1. **Composition, never authority.** What is shown is the registry AND the permission: a panel
+ *    the role may not read is `hidden` whatever the registry says. The registry can only narrow.
  *    `ROLE_COMPOSITION_GRANTS_AUTHORITY` is false, like `WORK_MODE_GRANTS_AUTHORITY`.
  * 2. **Several job functions:** the first declared one the role supports sets the defaults.
  *    "View as" chooses among the person's own declared functions only (presentation).
@@ -22,12 +18,15 @@
  *    REVIEWER → reviewer, VIEWER → read-only desk head, administration without a commercial
  *    role → platform).
  *
+ * Where a person lands and which pages are their tabs is not decided here: the server holds the
+ * one landing table (job defaults, `security/workspace.py`) and each person can change their own
+ * workspace (`app/navigation/workspacePlaces.ts`, Settings › My workspace).
+ *
  * Pure data and pure functions; nothing here calls the backend or renders.
  */
 import type { CurrentUserDTO } from "../../api/client.ts";
 import type { WorkspacePageId } from "../../workspaceNavigation.ts";
 import { needsCommercialWorkspaceReads } from "../../stores/workspaceReadScope.ts";
-import { PRODUCT_MODES, modeTaskVisible, visibleModes, type ModeId, type ModeTask } from "../navigation/modeNavigation.ts";
 import { compositionFromProfile, compositionSeesAdministration } from "./experienceProfile.ts";
 
 /** Composition only: a job function or a "View as" choice never grants anything. */
@@ -85,16 +84,9 @@ export type StripAudience = (typeof STRIP_AUDIENCES)[number];
 
 export type PanelDefault = "open" | "folded" | "hidden";
 
-/** A place: a mode task, or a utility page (administration, settings). */
-export type PlaceRef =
-  | { readonly kind: "task"; readonly mode: ModeId; readonly task: string }
-  | { readonly kind: "page"; readonly page: WorkspacePageId };
 
 export interface RoleComposition {
   readonly id: CompositionId;
-  readonly landing: PlaceRef;
-  /** At most four places, landing first. */
-  readonly shortlist: readonly PlaceRef[];
   /**
    * Per page, each panel's default state. Pages are filled in by the package that slims them;
    * a panel without an entry is `open`.
@@ -103,99 +95,63 @@ export interface RoleComposition {
   readonly stripAudience: StripAudience;
 }
 
-export const MAX_SHORTLIST = 4;
-
-const task = (mode: ModeId, id: string): PlaceRef => ({ kind: "task", mode, task: id });
-const page = (id: WorkspacePageId): PlaceRef => ({ kind: "page", page: id });
-
 /** §4.2, one row per composition. */
 export const ROLE_COMPOSITIONS: Readonly<Record<CompositionId, RoleComposition>> = {
-  // The small desk's trader lands on Desk → Board, the one screen beside the trading screen
-  // (SMALL_DESK_PLAN step 4); place 2 is Book → Trades, where the blotter moved (every trade as
-  // it is done, recorded and assigned there); Limits third.
   trader: {
     id: "trader",
-    landing: task("opportunities", "board"),
-    shortlist: [task("opportunities", "board"), task("book", "trades"), task("book", "limits"), task("opportunities", "network")],
     panels: {},
     stripAudience: "trader",
   },
-  // QA-L-05: a trader whose books hold LNG cargoes lands on the cargo board, then Board and
-  // Limits. The server declares no LNG job function, so this is chosen from the person's book
-  // scope (see `servesLngBook`); a declared LNG function would be the cleaner selector.
+  // QA-L-05: a trader whose books hold LNG cargoes reads the gas day first. The server declares
+  // no LNG job function, so this is chosen from the person's book scope (see `servesLngBook`); a
+  // declared LNG function would be the cleaner selector.
   lng: {
     id: "lng",
-    landing: task("operations", "cargoes"),
-    shortlist: [task("operations", "cargoes"), task("opportunities", "board"), task("book", "limits"), task("opportunities", "network")],
     panels: {},
     stripAudience: "trader",
   },
-  // The originator lands on Deals → Opportunities (design basis 2, A.4 and B.8), then the book
-  // the evaluation reads. Evaluate and Routes left with CP-00; their links land there too.
   originator: {
     id: "originator",
-    landing: task("opportunities", "all"),
-    shortlist: [task("opportunities", "all"), task("contracts", "contracts"), task("book", "review"), task("opportunities", "board")],
     panels: {},
     stripAudience: "originator",
   },
   analyst: {
     id: "analyst",
-    // The analyst starts from the physical picture (owner, 2026-11-19): Research → Fundamentals.
-    landing: task("analysis", "fundamentals"),
-    shortlist: [task("analysis", "fundamentals"), task("analysis", "spreads"), task("analysis", "reports"), task("opportunities", "board")],
     panels: {},
     stripAudience: "analyst",
   },
   risk: {
     id: "risk",
-    landing: task("book", "limits"),
-    shortlist: [task("book", "limits"), task("book", "review"), task("book", "position"), task("opportunities", "board")],
     panels: {},
     stripAudience: "risk",
   },
-  // Scheduling lands on Operations' one rolling timeline (stage 2): every flow, the balance per
-  // hub, the deadlines and the instruction sheet; delivery performance stays one step away.
   operations: {
     id: "operations",
-    landing: task("operations", "gasday"),
-    shortlist: [task("operations", "gasday"), task("operations", "delivery"), task("contracts", "contracts"), task("book", "position")],
     panels: {},
     stripAudience: "operations",
   },
   finance: {
     id: "finance",
-    landing: task("book", "position"),
-    shortlist: [task("book", "position"), task("operations", "delivery"), task("contracts", "contracts"), task("book", "limits")],
     panels: {},
     stripAudience: "finance",
   },
   compliance: {
     id: "compliance",
-    landing: task("book", "review"),
-    shortlist: [task("book", "review"), task("contracts", "contracts"), task("analysis", "reports"), page("access")],
     panels: {},
     stripAudience: "compliance",
   },
-  // A decision reviewer: the review queue first, then the book it decides about.
   reviewer: {
     id: "reviewer",
-    landing: task("book", "review"),
-    shortlist: [task("book", "review"), task("book", "limits"), task("book", "position"), task("opportunities", "board")],
     panels: {},
     stripAudience: "desk_head",
   },
   desk_head: {
     id: "desk_head",
-    landing: task("opportunities", "board"),
-    shortlist: [task("opportunities", "board"), task("book", "review"), task("book", "limits"), task("book", "position")],
     panels: {},
     stripAudience: "desk_head",
   },
   platform: {
     id: "platform",
-    landing: page("sources"),
-    shortlist: [page("sources"), page("runtime"), page("access"), page("settings")],
     panels: {},
     stripAudience: "platform",
   },
@@ -251,7 +207,7 @@ export function fallbackComposition(user: CurrentUserDTO | null | undefined): Co
 
 /**
  * Whether the person's book scope names an LNG book (`PORTFOLIO:...LNG...`). Composition only:
- * the scope is the server's, and choosing a landing from it grants nothing.
+ * the scope is the server's, and choosing a composition from it grants nothing.
  */
 export function servesLngBook(user: CurrentUserDTO | null | undefined): boolean {
   return (user?.experience?.scope_refs ?? []).some((ref) => /^PORTFOLIO:.*LNG/i.test(ref));
@@ -342,63 +298,6 @@ export function personFunction(user: CurrentUserDTO | null | undefined): PersonF
 }
 
 /* ------------------------------------------------------------------ registry AND permission */
-
-function modeTaskFor(ref: PlaceRef): ModeTask | null {
-  if (ref.kind !== "task") return null;
-  return PRODUCT_MODES.find((mode) => mode.id === ref.mode)?.tasks.find((item) => item.id === ref.task) ?? null;
-}
-
-/** Whether the person may open a place. A utility page follows the shell's own rule for it. */
-export function placeVisible(ref: PlaceRef, user: CurrentUserDTO | null | undefined): boolean {
-  if (ref.kind === "task") {
-    const modeTask = modeTaskFor(ref);
-    return modeTask !== null && modeTaskVisible(modeTask, user);
-  }
-  if (ref.page === "settings" || ref.page === "manual" || ref.page === "glossary") return true;
-  if (ref.page === "access" && hasPermission(user, "audit.read")) return true;
-  // Administration pages: only for an identity with an administration capability.
-  return compositionSeesAdministration(compositionFromProfile(user?.experience));
-}
-
-/** The shortlist the person sees: registry order, without any place the role cannot open. */
-export function composedShortlist(
-  composition: RoleComposition,
-  user: CurrentUserDTO | null | undefined,
-): PlaceRef[] {
-  return composition.shortlist.filter((ref) => placeVisible(ref, user)).slice(0, MAX_SHORTLIST);
-}
-
-/**
- * Where the person lands: the registry's landing if they may open it, else the first shortlist
- * place they may open, else the first task of their first mode, else null.
- */
-export function composedLanding(
-  composition: RoleComposition,
-  user: CurrentUserDTO | null | undefined,
-): PlaceRef | null {
-  if (placeVisible(composition.landing, user)) return composition.landing;
-  const fromShortlist = composedShortlist(composition, user)[0];
-  if (fromShortlist) return fromShortlist;
-  const mode = visibleModes(user)[0];
-  const first = mode?.tasks[0];
-  return mode && first ? task(mode.id, first.id) : null;
-}
-
-/**
- * Tasks the person may open that are not on their shortlist: the task row's "More" (D6). Never
- * empty of a permitted task: shortlist plus "More" is exactly what the role may open.
- */
-export function moreTasks(composition: RoleComposition, user: CurrentUserDTO | null | undefined): PlaceRef[] {
-  const shortlist = composedShortlist(composition, user);
-  const listed = new Set(shortlist.map(placeKey));
-  return visibleModes(user)
-    .flatMap((mode) => mode.tasks.map((item) => task(mode.id, item.id)))
-    .filter((ref) => !listed.has(placeKey(ref)));
-}
-
-export function placeKey(ref: PlaceRef): string {
-  return ref.kind === "task" ? `${ref.mode}.${ref.task}` : `page.${ref.page}`;
-}
 
 /**
  * A panel's default state for the person: `hidden` when the role may not read it, whatever the

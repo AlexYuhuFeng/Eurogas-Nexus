@@ -36,6 +36,7 @@ import {
   visibleModes,
 } from "@/app/navigation/modeNavigation";
 import { workspaceFromLocation } from "@/app/hooks/useWorkspaceNavigation";
+import { startPlaceAddress } from "@/app/navigation/workspacePlaces";
 import { inspectorDetailFor } from "@/app/model/inspectorDetail";
 import { useInspectorStore } from "@/stores/inspector";
 import { WorkspaceRenderer } from "@/app/workspaces/WorkspaceRenderer";
@@ -268,7 +269,11 @@ function AuthenticatedShell({ controller }: AuthenticatedShellProps) {
     api.currentUser !== null &&
     isCommercialPage(navigation.activeWorkspace) &&
     !needsCommercialWorkspaceReads(api.currentUser);
-  const ownSurface = compositionSeesAdministration(composition) ? "sources" : "settings";
+  // Their own surface is their start page (an administrator's is among Access, Data sources and
+  // Runtime), else Data sources or Settings.
+  const startPage = startPlaceAddress(api.currentUser)?.page;
+  const ownSurface =
+    startPage && !isCommercialPage(startPage) ? startPage : compositionSeesAdministration(composition) ? "sources" : "settings";
   const openWorkspace = navigation.openWorkspace;
   const profileReady = composition.available;
   useEffect(() => {
@@ -499,6 +504,7 @@ function AuthenticatedShell({ controller }: AuthenticatedShellProps) {
         t={t}
         onOpenPrimaryWorkspace={navigation.openPrimaryWorkspace}
         onOpenMode={navigation.openMode}
+        onOpenPage={(page) => navigation.openWorkspace(page)}
         onSignIn={() => void api.signIn()}
         onSignOut={() => void api.signOut()}
         onOpenAccess={() => navigation.openWorkspace("access")}

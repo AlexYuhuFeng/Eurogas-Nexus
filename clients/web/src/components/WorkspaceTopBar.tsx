@@ -8,7 +8,8 @@ import {
   type PrimaryWorkspace,
   type PrimaryWorkspaceId,
 } from "@/app/navigation/productNavigation";
-import { visibleAreas, visibleModes, type ModeId } from "@/app/navigation/modeNavigation";
+import { visibleModes, type ModeId } from "@/app/navigation/modeNavigation";
+import { topBarEntries } from "@/app/navigation/workspacePlaces";
 import {
   compositionFromProfile,
   compositionSeesAdministration,
@@ -98,6 +99,8 @@ interface WorkspaceTopBarProps {
   onOpenPrimaryWorkspace: (primary: PrimaryWorkspaceId) => void;
   /** Open one of the four modes (the primary row). */
   onOpenMode: (mode: ModeId) => void;
+  /** Open an administration page the person put in their workspace (the primary row). */
+  onOpenPage?: (page: WorkspacePageId) => void;
   onSignIn: () => void;
   onSignOut: () => void;
   onOpenAccess: () => void;
@@ -133,6 +136,7 @@ export function WorkspaceTopBar({
   t,
   onOpenPrimaryWorkspace,
   onOpenMode,
+  onOpenPage,
   onSignIn,
   onSignOut,
   onOpenAccess,
@@ -164,11 +168,25 @@ export function WorkspaceTopBar({
   // keys 1, 2, 3, each offered only when the caller's identity can use at least one of its tasks
   // (presentation only: the backend authorises every request, and an area never grants anything).
   // Contracts and Analysis are secondary pages: the account menu, Ctrl K and G C / G A.
+  // With a workspace (Settings › My workspace) the row follows its order: the areas holding its
+  // pages and any administration page in it. A secondary page on the row is not repeated in the
+  // account menu.
   const allModes = visibleModes(currentUser);
-  const modes = visibleAreas(currentUser);
-  const secondaryModes = allModes.filter((mode) => mode.secondary);
+  const entries = topBarEntries(currentUser);
+  const modes = entries.flatMap((entry) => (entry.kind === "mode" ? [entry.mode] : []));
+  const secondaryModes = allModes.filter((mode) => mode.secondary && !modes.some((item) => item.id === mode.id));
   const seesSecondary = (id: ModeId) => secondaryModes.some((mode) => mode.id === id);
-  const modeTabs = modes.map((mode) => ({ id: mode.id, label: t(mode.labelKey) }));
+  const modeTabs = entries.map((entry) =>
+    entry.kind === "mode"
+      ? { id: entry.mode.id, label: t(entry.mode.labelKey) }
+      : { id: `page:${entry.page}`, label: t(entry.labelKey) },
+  );
+  const activeTabId =
+    activeMode ?? (entries.some((entry) => entry.kind === "page" && entry.page === activeWorkspace) ? `page:${activeWorkspace}` : "");
+  const openTab = (id: string) => {
+    if (id.startsWith("page:")) onOpenPage?.(id.slice("page:".length) as WorkspacePageId);
+    else onOpenMode(id as ModeId);
+  };
   const gasDay = useApiStore((state) => state.tradingContext?.gasDay ?? null);
   const gasDayText = gasDayLabel(gasDay);
   // Help & Settings and Administration are utilities in the account area, not modes. The
@@ -288,22 +306,28 @@ export function WorkspaceTopBar({
             <nav aria-label={t("topbar.primary_navigation")}>
               {/* The same four modes as the wide bar, each with its tasks one tap away. */}
               <ul data-drawer-modes="true">
-                {modes.map((mode) => (
-                  <li key={mode.id}>
-                    <button
-                      type="button"
-                      data-mode={mode.id}
-                      aria-current={mode.id === activeMode ? "page" : undefined}
-                      onClick={() => {
-                        onOpenMode(mode.id);
-                        closeDrawer();
-                      }}
-                    >
-                      <strong>{t(mode.labelKey)}</strong>
-                      <small>{mode.tasks.filter((task) => !task.parked).map((task) => t(task.labelKey)).join(" · ")}</small>
-                    </button>
-                  </li>
-                ))}
+                {entries.map((entry) => {
+                  const id = entry.kind === "mode" ? entry.mode.id : `page:${entry.page}`;
+                  return (
+                    <li key={id}>
+                      <button
+                        type="button"
+                        data-mode={entry.kind === "mode" ? entry.mode.id : undefined}
+                        data-page={entry.kind === "page" ? entry.page : undefined}
+                        aria-current={id === activeTabId ? "page" : undefined}
+                        onClick={() => {
+                          openTab(id);
+                          closeDrawer();
+                        }}
+                      >
+                        <strong>{t(entry.kind === "mode" ? entry.mode.labelKey : entry.labelKey)}</strong>
+                        {entry.kind === "mode" && (
+                          <small>{entry.mode.tasks.filter((task) => !task.parked).map((task) => t(task.labelKey)).join(" · ")}</small>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
               {secondaryModes.length > 0 && (
                 <ul className="topbar-drawer-utilities" aria-label={t("topbar.secondary_pages")}>
@@ -354,11 +378,11 @@ export function WorkspaceTopBar({
         label={t("topbar.primary_navigation")}
         tabs={modeTabs}
         // On a utility page no mode is selected; the row keeps one Tab stop.
-        activeId={activeMode ?? ""}
+        activeId={activeTabId}
         panelId="workspace-primary-content"
         className="workspace-primary-tabs"
         shellRegion="navigation"
-        onActivate={(mode) => onOpenMode(mode as ModeId)}
+        onActivate={openTab}
       />
       )}
       {onOpenCommandPalette && (

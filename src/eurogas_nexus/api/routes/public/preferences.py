@@ -27,6 +27,19 @@ from eurogas_nexus.domain.settings.preferences import (
 )
 from eurogas_nexus.governance.four_eyes import FOUR_EYES_SETTING
 from eurogas_nexus.security.authorization import Permission, authorize
+from eurogas_nexus.security.workspace import (
+    JOB_WORKSPACES_SETTING,
+    WORKSPACE_PREFERENCE_KEYS,
+    EffectiveWorkspace,
+    PlaceAccess,
+    WorkspaceError,
+    fallback_layout,
+    job_defaults,
+    job_function_of,
+    resolve_workspace,
+    validate_job_workspaces,
+    validate_personal_workspace,
+)
 
 MERGED_SETTINGS = frozenset(
     {
@@ -35,6 +48,8 @@ MERGED_SETTINGS = frozenset(
         FOUR_EYES_SETTING,
         SOURCE_PRECEDENCE_SETTING,
         INSTITUTIONS_SETTING,
+        # One row per job function: setting one job's default leaves the others as they were.
+        JOB_WORKSPACES_SETTING,
     }
 )
 
@@ -62,6 +77,43 @@ def _principal_id(request: Request) -> str:
     return str(principal_id)
 
 
+def _workspace(session, principal, personal: dict[str, Any]) -> EffectiveWorkspace:
+    organisation = _organisation(session)
+    return resolve_workspace(
+        PlaceAccess.of(principal),
+        personal,
+        job_function_of(principal),
+        organisation.get(JOB_WORKSPACES_SETTING),
+    )
+
+
+def effective_workspace_for(principal) -> EffectiveWorkspace:
+    """The workspace that takes effect for a principal, for ``GET /api/auth/me``.
+
+    The person's own choice and the organisation's job defaults come from the runtime store;
+    without one (or for the shared compatibility token, which is not a person) the built-in job
+    default or the global fallback stands. Composition only: it grants nothing.
+    """
+
+    from eurogas_nexus.security.workspace import workspace_for
+
+    principal_id = getattr(principal, "principal_id", None)
+    if not principal_id or getattr(principal, "auth_method", "") == "legacy_public_token":
+        return workspace_for(principal, {})
+    try:
+        from eurogas_nexus.db.models import PrincipalPreferenceRecord
+        from eurogas_nexus.db.session import get_session_factory, resolve_database_url
+
+        if resolve_database_url() is None:
+            return workspace_for(principal, {})
+        with get_session_factory()() as session:
+            row = session.get(PrincipalPreferenceRecord, str(principal_id))
+            personal = dict(row.preferences_json) if row else {}
+            return _workspace(session, principal, personal)
+    except Exception:  # noqa: BLE001 - an unreadable store leaves the defaults, never a 500
+        return workspace_for(principal, {})
+
+
 def _session():
     from eurogas_nexus.db.session import get_session_factory, resolve_database_url
 
@@ -76,18 +128,37 @@ def _organisation(session) -> dict[str, Any]:
     return {row.setting_key: row.value_json for row in session.query(OrganisationSettingRecord)}
 
 
-def _payload(session, principal_id: str) -> dict[str, Any]:
+def _organisation_view(session) -> dict[str, Any]:
+    """The stored organisation settings, plus every job's default workspace as it takes effect.
+
+    ``job_workspace_defaults`` is read-only: the built-in landing table with the organisation's
+    ``job_workspaces`` rows over it. An administrator changes a row through ``job_workspaces``.
+    """
+
+    organisation = _organisation(session)
+    table = job_defaults(organisation.get(JOB_WORKSPACES_SETTING))
+    return {
+        **organisation,
+        "job_workspace_defaults": {job: layout.to_payload() for job, layout in table.items()},
+    }
+
+
+def _payload(session, principal_id: str, principal=None) -> dict[str, Any]:
     from eurogas_nexus.db.models import PrincipalPreferenceRecord
 
     organisation = _organisation(session)
     row = session.get(PrincipalPreferenceRecord, principal_id)
     personal = dict(row.preferences_json) if row else {}
-    return {
+    payload: dict[str, Any] = {
         "personal": personal,
         "organisation_defaults": organisation,
         "effective": effective_preferences(organisation, personal),
         "updated_at_utc": row.updated_at_utc.isoformat() if row else None,
     }
+    if principal is not None:
+        # The start page and the pages of the workspace, as they take effect for this person.
+        payload["workspace"] = _workspace(session, principal, personal).to_payload()
+    return payload
 
 
 @router.get("/api/me/preferences")
@@ -98,13 +169,17 @@ def read_preferences(request: Request) -> dict:
     """
 
     principal_id = _principal_id(request)
+    principal = request.state.identity
     with _session() as session:
-        return _env(_payload(session, principal_id))
+        return _env(_payload(session, principal_id, principal))
 
 
 @router.put("/api/me/preferences")
 def write_preferences(body: dict[str, Any], request: Request) -> dict:
     """Merge the caller's choices; ``null`` clears one back to the organisation default.
+
+    ``start_place`` and ``workspace_places`` (an ordered list) are the person's workspace: every
+    page must be one they can open, and the start page one of the workspace's pages.
 
     Raises:
         HTTPException: 422 ``preference_invalid`` for an unknown key or value.
@@ -113,8 +188,14 @@ def write_preferences(body: dict[str, Any], request: Request) -> dict:
     from eurogas_nexus.db.models import PrincipalPreferenceRecord
 
     principal_id = _principal_id(request)
+    principal = request.state.identity
+    workspace_patch = {
+        key: value for key, value in body.items() if key in WORKSPACE_PREFERENCE_KEYS
+    }
     try:
-        accepted = validate_preferences(body)
+        accepted = validate_preferences(
+            {key: value for key, value in body.items() if key not in WORKSPACE_PREFERENCE_KEYS}
+        )
     except SettingsError as exc:
         raise HTTPException(
             status_code=422, detail={"code": "preference_invalid", "message": str(exc)}
@@ -122,6 +203,22 @@ def write_preferences(body: dict[str, Any], request: Request) -> dict:
     cleared = {key for key, value in body.items() if value is None}
     with _session() as session:
         row = session.get(PrincipalPreferenceRecord, principal_id)
+        if workspace_patch:
+            access = PlaceAccess.of(principal)
+            fallback = fallback_layout(
+                access,
+                job_function_of(principal),
+                _organisation(session).get(JOB_WORKSPACES_SETTING),
+            )
+            try:
+                checked = validate_personal_workspace(
+                    workspace_patch, dict(row.preferences_json) if row else {}, access, fallback
+                )
+            except WorkspaceError as exc:
+                raise HTTPException(
+                    status_code=422, detail={"code": "preference_invalid", "message": str(exc)}
+                ) from exc
+            accepted.update({key: value for key, value in checked.items() if value is not None})
         merged = {**(row.preferences_json if row else {}), **accepted}
         merged = {key: value for key, value in merged.items() if key not in cleared}
         now = datetime.now(UTC)
@@ -135,7 +232,7 @@ def write_preferences(body: dict[str, Any], request: Request) -> dict:
             row.preferences_json = merged
             row.updated_at_utc = now
         session.commit()
-        return _env(_payload(session, principal_id))
+        return _env(_payload(session, principal_id, principal))
 
 
 @router.get("/api/settings/ai")
@@ -181,10 +278,14 @@ def read_ai_settings(request: Request) -> dict:
 
 @router.get("/api/settings/organisation")
 def read_organisation_settings(request: Request) -> dict:
-    """Organisation defaults every signed-in user starts from."""
+    """Organisation defaults every signed-in user starts from.
+
+    ``job_workspace_defaults`` (read-only) is each job function's default start page and pages
+    as they take effect: the built-in table, with the organisation's ``job_workspaces`` over it.
+    """
 
     with _session() as session:
-        return _env(_organisation(session))
+        return _env(_organisation_view(session))
 
 
 def _security_relevant(accepted: dict[str, Any]) -> list[str]:
@@ -226,8 +327,13 @@ def write_organisation_settings(body: dict[str, Any], request: Request) -> dict:
     if principal is None or not authorize(principal, Permission.IDENTITY_MANAGE).allowed:
         raise HTTPException(status_code=403, detail={"code": "permission_denied"})
     try:
-        accepted = validate_organisation_defaults(body)
-    except SettingsError as exc:
+        accepted = validate_organisation_defaults(
+            {key: value for key, value in body.items() if key != JOB_WORKSPACES_SETTING}
+        )
+        if JOB_WORKSPACES_SETTING in body:
+            # Each job function's default start page and pages (owner, 2026-12-04).
+            accepted[JOB_WORKSPACES_SETTING] = validate_job_workspaces(body[JOB_WORKSPACES_SETTING])
+    except (SettingsError, WorkspaceError) as exc:
         raise HTTPException(
             status_code=422, detail={"code": "setting_invalid", "message": str(exc)}
         ) from exc
@@ -294,4 +400,4 @@ def write_organisation_settings(body: dict[str, Any], request: Request) -> dict:
             after_summary=after,
         )
         session.commit()
-        return _env(_organisation(session))
+        return _env(_organisation_view(session))
