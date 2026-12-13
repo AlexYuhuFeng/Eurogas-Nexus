@@ -26,6 +26,7 @@ from eurogas_nexus.db.models import (
     AuditEventRecord,
     FlowObservationRecord,
     GasDayNominationEventRecord,
+    IngestionRunIssueRecord,
     IngestionRunRecord,
     JobRecord,
     LicensedDataUseRecord,
@@ -478,6 +479,53 @@ def test_operational_rules_remove_only_the_finished_and_delivered(factory) -> No
         assert events == {"evt-new"}
         deliveries = list(session.query(MarketEventDeliveryRecord))
         assert [(d.consumer, d.status) for d in deliveries] == [("opportunities", "pending")]
+
+
+def test_runs_with_issues_are_removed_where_the_database_enforces_the_foreign_key(
+    factory,
+) -> None:
+    """``ingestion_run_issues.run_id`` references ``ingestion_runs`` in migration 0028 (the model
+    declares no key, so ``create_all`` makes none). On PostgreSQL the run delete failed while an
+    issue still pointed at it, every run (13 Dec 2026 demo log). A trigger stands in for the key."""
+
+    from sqlalchemy import text
+
+    hk = _load()
+    feed = hk._feed_module().FEED_SOURCE_ID
+    old = NOW - timedelta(days=100)
+    recent = NOW - timedelta(days=1)
+    with factory() as session:
+        session.execute(text(
+            "CREATE TRIGGER fk_issue_run BEFORE DELETE ON ingestion_runs "
+            "WHEN EXISTS (SELECT 1 FROM ingestion_run_issues WHERE run_id = OLD.run_id) "
+            "BEGIN SELECT RAISE(ABORT, 'FOREIGN KEY constraint failed'); END"
+        ))
+
+        def issue(issue_id, run_id, at):
+            return IngestionRunIssueRecord(
+                issue_id=issue_id, run_id=run_id, quality_code="q", severity="warning",
+                field="f", observation_reference="o", message="m", rule_version="1",
+                created_at_utc=at,
+            )
+
+        session.add_all([
+            IngestionRunRecord(run_id="old-ok", source_name="ENTSOG", source_id="src-entsog",
+                               status="succeeded", started_at_utc=old),
+            IngestionRunRecord(run_id="old-feed", source_name="Feed", source_id=feed,
+                               status="succeeded", started_at_utc=old),
+            IngestionRunRecord(run_id="old-running", source_name="ENTSOG",
+                               source_id="src-entsog", status="RUNNING", started_at_utc=old),
+            issue("i1", "old-ok", old),
+            issue("i2", "old-ok", recent),  # newer than the window, its run is not
+            issue("i3", "old-feed", recent),
+            issue("i4", "old-running", recent),
+        ])
+        session.commit()
+    report = hk.run_housekeeping(factory, now_utc=NOW, environ={}, disk_reader=_high_disk)
+    assert report["status"] == "ok", report["errors"]
+    with factory() as session:
+        assert {r.run_id for r in session.query(IngestionRunRecord)} == {"old-running"}
+        assert {r.issue_id for r in session.query(IngestionRunIssueRecord)} == {"i4"}
 
 
 def test_the_audit_trail_is_left_alone_and_still_verifies(factory) -> None:
