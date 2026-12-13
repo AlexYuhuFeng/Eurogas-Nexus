@@ -1164,22 +1164,83 @@ def test_a_store_that_lost_those_ladders_recovers_on_the_next_roll_forward(sessi
     assert anchored == {hub for hub, _currency in seed.DEMO_PRICE_HUBS}
 
 
-def test_a_simulated_board_sits_near_the_real_index_level_and_is_never_real(session):
+def _board_mids(seed, session, now):
+    return {(row["hub"], row["metadata_json"]["rolling_code"]): row["metadata_json"]["native_mid"]
+            for row in seed.demo_board_now(session, now)}
+
+
+def _real_row(hub, tenor, price, now, currency="EUR", unit="EUR/MWh", suffix=""):
+    row = _real_daily_index(hub, now.date() - timedelta(days=1), price=price)
+    row.observation_id = f"pub-lvl-{hub}-{tenor}{suffix}"
+    row.product = f"{hub} {tenor}"
+    row.currency, row.unit = currency, unit
+    row.metadata_json = {**row.metadata_json, "tenor": tenor}
+    return row
+
+
+def test_one_factor_puts_the_whole_simulated_complex_at_the_real_level(session):
+    """The real level is one scale factor (median over the hubs holding a real price) applied
+    to every demo hub alike: simulated spreads keep their proportions, nothing becomes real,
+    and an imbalance price or a garbage row is never read as a level."""
+
     seed = _load()
     now = datetime(2026, 12, 13, 9, tzinfo=UTC)
     seed.seed(session, now, history_days=20)
     session.commit()
-    base = {
-        (row["hub"], row["metadata_json"]["rolling_code"]): row["metadata_json"]["native_mid"]
-        for row in seed.demo_board_now(session, now)
-    }
-    level = base[("TTF", "M+1")] - 2.0
-    session.add(_real_daily_index("TTF", now.date(), price=level))
+    base = _board_mids(seed, session, now)
+    ttf_ma = base[("TTF", "M+1")]
+    assert seed._real_level_factor(session, now) == 1.0  # no real price: no factor
+
+    history = {hub: seed._month_ahead_history(session, hub, now.date() - timedelta(days=10))
+               for hub in ("TTF", "THE", "PVB", "NBP")}
+    newest = {hub: rows[max(rows)][0] for hub, rows in history.items()}
+    session.add_all([
+        _real_row("TTF", "within-day", newest["TTF"] * 2.0, now),
+        _real_row("THE", "within-day", newest["THE"] * 2.2, now),
+        _real_row("PVB", "day-ahead", newest["PVB"] * 1.9, now),
+        _real_row("NBP", "within-day", newest["NBP"] * 5.0, now, "GBP", "GBP/MWh"),  # > 4: out
+        _real_row("PEG", "imbalance-long", 900.0, now),  # an imbalance price is no level
+        _real_row("PSV", "day-ahead", -5.0, now),  # not a price
+        _real_row("ZTP", "day-ahead", 1.0e6, now, unit="EUR/kWh"),  # not per MWh
+    ])
     session.commit()
-    moved = seed.demo_board_now(session, now)
-    mids = {(row["hub"], row["metadata_json"]["rolling_code"]): row["metadata_json"]["native_mid"]
-            for row in moved}
-    assert mids[("TTF", "M+1")] == pytest.approx(level, abs=0.6)
-    # The other hubs follow TTF only as far as the demo market's arbitrage band takes them.
-    assert abs(mids[("PEG", "M+1")] - base[("PEG", "M+1")]) < 2.0 + 1e-9
-    assert all(row["simulated"] is True and row["source_system"] == "DEMO_Sim" for row in moved)
+    factor = seed._real_level_factor(session, now)
+    assert factor == pytest.approx(2.0, abs=0.02)  # median of 2.0, 2.2, 1.9 (NBP, PEG... out)
+
+    moved = _board_mids(seed, session, now)
+    assert moved[("TTF", "M+1")] == pytest.approx(ttf_ma * factor, rel=0.03)
+    # The designed spreads between simulated hubs are kept, in proportion, within rounding
+    # and the demo market's own arbitrage band.
+    for hub in ("PEG", "ZTP", "PSV", "CEGH"):
+        assert moved[(hub, "M+1")] / moved[("TTF", "M+1")] == pytest.approx(
+            base[(hub, "M+1")] / base[("TTF", "M+1")], rel=0.04), hub
+    assert all(row["simulated"] is True and row["source_system"] == "DEMO_Sim"
+               for row in seed.demo_board_now(session, now))
+
+
+def test_the_level_shift_is_made_once_and_not_again_on_restart(session):
+    seed = _load()
+    now = datetime(2026, 12, 13, 9, tzinfo=UTC)
+    seed.seed(session, now, history_days=20)
+    ttf = seed._month_ahead_history(session, "TTF", now.date() - timedelta(days=10))
+    real = max(ttf.values())[0] * 2.0
+    session.add(_real_row("TTF", "within-day", real, now))
+    session.commit()
+    assert seed._real_level_factor(session, now) == pytest.approx(2.0, abs=0.02)
+    first = _board_mids(seed, session, now)
+
+    same = now + timedelta(hours=1)  # a restart on the same day: the same board, no 2nd shift
+    seed.roll_forward(session, same)
+    session.commit()
+    assert _board_mids(seed, session, same)[("TTF", "M+1")] == pytest.approx(
+        first[("TTF", "M+1")], rel=0.03)
+    # The next day's rows are written at the real level, so the factor is near 1 again.
+    later = now + timedelta(days=1, hours=1)
+    session.add(_real_row("TTF", "within-day", real, later, suffix="-2"))
+    session.commit()
+    seed.roll_forward(session, later)
+    session.commit()
+    assert seed._real_level_factor(session, later) == pytest.approx(1.0, abs=0.15)
+    again = seed.roll_forward(session, later)
+    assert again["month_ahead_rows"] == 0
+    assert _board_mids(seed, session, later)[("TTF", "M+1")] == pytest.approx(real, rel=0.1)

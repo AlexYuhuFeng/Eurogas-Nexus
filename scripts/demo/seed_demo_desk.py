@@ -3041,10 +3041,11 @@ def _roll_curve(session, now: datetime) -> int:
         return 0
     today = now.date()
     last_closes = {}
+    factor = _real_level_factor(session, now)
     for hub, _currency in DEMO_PRICE_HUBS:
         last = _last_history(session, hub)
         if last is not None:
-            price = _near_real_level(session, hub, float(last.price), now)
+            price = float(last.price) * factor
             last_closes[hub] = (price, _aware(last.observed_at_utc).date())
     currencies = dict(DEMO_PRICE_HUBS)
     rows = [
@@ -3141,8 +3142,9 @@ def _ttf_drift_on(session, day: date) -> float:
 
 #: The tenors a real daily price can state for a hub, and that the demo's own closes also carry.
 _REAL_PRICE_TENORS = ("month-ahead", "day-ahead", "within-day")
-#: A real level moves a hub's simulated board no further than this share of its own price.
-REAL_LEVEL_BAND = 0.25
+#: One scale factor moves the whole simulated complex to the real market level; a hub whose
+#: real price implies a factor outside this range (a garbage or non-price row) is ignored.
+LEVEL_FACTOR_RANGE = (0.25, 4.0)
 
 
 def _real_price_rows(session, since: date | None = None):
@@ -3155,7 +3157,7 @@ def _real_price_rows(session, since: date | None = None):
     query = (
         session.query(stated_hub, stated_tenor, MarketObservationRecord.product,
                       MarketObservationRecord.observed_at_utc, MarketObservationRecord.price,
-                      MarketObservationRecord.currency)
+                      MarketObservationRecord.currency, MarketObservationRecord.unit)
         .filter(MarketObservationRecord.source_system != SOURCE)
         .filter(~MarketObservationRecord.source_system.like("%\\_Sim", escape="\\"))
     )
@@ -3163,13 +3165,13 @@ def _real_price_rows(session, since: date | None = None):
         query = query.filter(MarketObservationRecord.observed_at_utc
                              >= datetime.combine(since, datetime.min.time(), tzinfo=UTC))
     rows = []
-    for hub, tenor, product, observed, price, currency in query:
+    for hub, tenor, product, observed, price, currency, unit in query:
         words = str(product or "").split(" ")
         hub = str(hub or words[0]).upper()
         if hub not in _CURVE_SHAPE or observed is None:
             continue
         rows.append((hub, str(tenor or " ".join(words[1:])).lower(), _aware(observed),
-                     price, currency))
+                     price, currency, unit))
     return rows
 
 
@@ -3178,32 +3180,44 @@ def _real_close_days(session, since: date | None = None) -> set[tuple[str, str, 
     row replaces. A real row for one product and day removes nothing else of that hub."""
 
     return {(hub, tenor, observed.date())
-            for hub, tenor, observed, _price, _currency in _real_price_rows(session, since)
+            for hub, tenor, observed, *_rest in _real_price_rows(session, since)
             if tenor in _REAL_PRICE_TENORS}
 
 
-def _real_level(session, hub: str, now: datetime) -> float | None:
-    """The newest real month-ahead, day-ahead or within-day price of ``hub`` in the last
-    ``BOARD_ANCHOR_LOOKBACK_DAYS`` days, per MWh in the hub's currency; ``None`` without one."""
+def _real_level_factor(session, now: datetime) -> float:
+    """The one factor that puts the simulated complex at the real price level; 1.0 without one.
 
-    currency = dict(DEMO_PRICE_HUBS)[hub]
-    held = [row for row in _real_price_rows(session, now.date() - timedelta(
-        days=BOARD_ANCHOR_LOOKBACK_DAYS))
-        if row[0] == hub and row[1] in _REAL_PRICE_TENORS and row[3] and row[3] > 0
-        and (row[4] or currency) == currency]
-    return float(max(held, key=lambda row: row[2])[3]) if held else None
+    Each hub holding a real month-ahead, day-ahead or within-day price in the last
+    ``BOARD_ANCHOR_LOOKBACK_DAYS`` days (never an imbalance price, a non-positive one, or one
+    not per MWh in the hub's currency) gives ``real / its newest stored simulated month-ahead
+    close``; a ratio outside :data:`LEVEL_FACTOR_RANGE` is ignored; the factor is the median of
+    the rest. Every demo hub's board, curve and newly written close is multiplied by this one
+    factor, so simulated spreads between hubs keep their designed proportions. The stored close
+    is compared, so once rows are written at the real level the factor is near 1 again and a
+    restart never shifts the level twice. Everything stays simulated.
+    """
 
+    from statistics import median
 
-def _near_real_level(session, hub: str, month_ahead: float, now: datetime) -> float:
-    """``month_ahead`` of a hub's simulated board moved to the real price level the hub shows
-    (a published daily index), within :data:`REAL_LEVEL_BAND`; unchanged when none is held.
-    The result is still a simulated price: every row built from it stays marked simulated."""
-
-    level = _real_level(session, hub, now)
-    if level is None:
-        return month_ahead
-    low, high = month_ahead * (1 - REAL_LEVEL_BAND), month_ahead * (1 + REAL_LEVEL_BAND)
-    return min(max(level, low), high)
+    since = now.date() - timedelta(days=BOARD_ANCHOR_LOOKBACK_DAYS)
+    currencies = dict(DEMO_PRICE_HUBS)
+    newest: dict[str, tuple[datetime, float]] = {}
+    for hub, tenor, observed, price, currency, unit in _real_price_rows(session, since):
+        if (tenor not in _REAL_PRICE_TENORS or not price or float(price) <= 0
+                or (currency or currencies[hub]) != currencies[hub]
+                or not str(unit or "").upper().endswith("/MWH")):
+            continue
+        if hub not in newest or observed > newest[hub][0]:
+            newest[hub] = (observed, float(price))
+    low, high = LEVEL_FACTOR_RANGE
+    ratios = []
+    for hub, (_observed, real) in newest.items():
+        history = _month_ahead_history(session, hub, since)
+        if history and history[max(history)][0] > 0:
+            ratio = real / history[max(history)][0]
+            if low <= ratio <= high:
+                ratios.append(ratio)
+    return float(median(ratios)) if ratios else 1.0
 
 
 def _banded_month_ahead(market, day: date, walked: dict[str, float]) -> dict[str, float]:
@@ -3251,6 +3265,7 @@ def _roll_month_ahead(session, now: datetime, rng: random.Random) -> int:
             "TTF", _month_start(_aware(last_ttf.observed_at_utc).date(), 1)
         )
     walked: dict[int, dict[str, float]] = {}
+    factor = _real_level_factor(session, now)
     for hub, _currency in DEMO_PRICE_HUBS:
         # Every demo hub keeps its simulated series, a real price or not: a published daily
         # index states one product on one day, never a whole hub (2026-12-13: TTF, NBP, THE
@@ -3276,7 +3291,7 @@ def _roll_month_ahead(session, now: datetime, rng: random.Random) -> int:
             else:
                 basis = 0.9 * basis + walk.gauss(0, 0.05)
                 drift = ttf_drift.get(back, _ttf_drift_on(session, day)) + basis
-            walked.setdefault(back, {})[hub] = _curve_price(hub, front) + drift
+            walked.setdefault(back, {})[hub] = (_curve_price(hub, front) + drift) * factor
     market = _demo_market(_load_demo_market())
     for back in sorted(walked, reverse=True):
         day = today - timedelta(days=back)
@@ -3972,8 +3987,9 @@ def demo_market_rows(session, now: datetime, days: int) -> tuple[list, list]:
                                              "T1-cegh-winter-over-summer"
                                              if hub == "CEGH" and period.kind == "season"
                                              else None))
+    factor = _real_level_factor(session, now)
     board_anchors = {
-        (hub, currency): _board_anchor(session, hub, history, now)
+        (hub, currency): _board_anchor(history, factor)
         for (hub, currency), history in histories.items()
     }
     fed = demo_exchange_feed_running(session, now)
@@ -3989,12 +4005,11 @@ def demo_market_rows(session, now: datetime, days: int) -> tuple[list, list]:
 BOARD_ANCHOR_LOOKBACK_DAYS = 10
 
 
-def _board_anchor(session, hub: str, history: dict, now: datetime) -> tuple[float, datetime]:
-    """The newest stored month-ahead ``(price, observed)``, its price moved to the hub's real
-    level when a real price is held (``_near_real_level``)."""
+def _board_anchor(history: dict, factor: float) -> tuple[float, datetime]:
+    """The newest stored month-ahead ``(price, observed)`` times the complex's level factor."""
 
     price, observed = history[max(history)]
-    return _near_real_level(session, hub, price, now), observed
+    return price * factor, observed
 
 
 def demo_board_now(session, now: datetime) -> list:
@@ -4011,10 +4026,11 @@ def demo_board_now(session, now: datetime) -> list:
     market = _demo_market(market_module)
     since = now.date() - timedelta(days=BOARD_ANCHOR_LOOKBACK_DAYS)
     anchors = {}
+    factor = _real_level_factor(session, now)
     for hub, currency in DEMO_PRICE_HUBS:
         history = _month_ahead_history(session, hub, since)
         if history:
-            anchors[(hub, currency)] = _board_anchor(session, hub, history, now)
+            anchors[(hub, currency)] = _board_anchor(history, factor)
     if not anchors:
         return []
     return demo_board_rows(market_module, market, anchors, now, _outage_days(session), fed=set())
