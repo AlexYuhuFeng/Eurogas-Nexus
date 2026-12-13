@@ -573,6 +573,12 @@ export function CapacityWorkspace({
           <div><span>{t("capacity.latest_update")}</span><strong>{formatTimestamp(latestOperationalAt)}</strong></div>
         </div>
       )}
+      {/* Zero rows says why, not just zeros: the board's empty state is not left to the filled branch. */}
+      {activeView === "network" && boardEmpty && boardEmptyState && (
+        <div className="capacity-empty-state" data-empty-state={boardEmptyState.marker}>
+          {t(boardEmptyState.key)}
+        </div>
+      )}
       {activeView === "network" && !boardEmpty && (
         <>
           <div className="capacity-command-bar">

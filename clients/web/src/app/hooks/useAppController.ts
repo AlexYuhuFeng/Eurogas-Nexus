@@ -10,24 +10,24 @@ import { startWarmUp, stopWarmUp } from "@/app/data/warmUp";
 import { warmUpSteps } from "@/app/data/warmUpSteps";
 import { prefetchLandings } from "@/app/data/landingPrefetch";
 import { useThemeStore } from "@/stores/theme";
-import { usePortfolioDecisionModel } from "@/app/model/usePortfolioDecisionModel";
+import { useShellApi } from "@/app/hooks/apiSlices";
 import { useCockpitControls } from "./useCockpitControls";
 import { useContractEditor } from "./useContractEditor";
-import { useGlossaryExplorer } from "./useGlossaryExplorer";
-import { glossaryMapPlace, isEntityTerm } from "@/app/model/glossaryEntry";
 import { useIdentitySignal } from "./useIdentitySignal";
 import { useReviewAnalysis } from "./useReviewAnalysis";
-import { useSourceCenterController } from "./useSourceCenterController";
 import { useWorkspaceNavigation } from "./useWorkspaceNavigation";
 import { useWorkspaceRuntime } from "./useWorkspaceRuntime";
-import type { WorkspacePageId } from "@/workspaceNavigation";
 
-/** Pages that show the resource pool's optimised result (Position, Deals, Review). */
-const POOL_RESULT_PAGES: ReadonlySet<WorkspacePageId> = new Set(["contracts", "scenario", "review"]);
 
+/**
+ * The root controller. It subscribes to the shell's slice of the API store only
+ * (`useShellApi`, app/hooks/apiSlices.ts): a live quote tick, an alert poll or a job poll must
+ * not re-render the shell. The models that read the wider store (portfolio, glossary, source
+ * centre) are built at the workspace boundary (`useWorkspaceController`).
+ */
 export function useAppController() {
   const { t, i18n } = useTranslation();
-  const api = useApiStore();
+  const api = useShellApi();
   const theme = useThemeStore();
   const navigation = useWorkspaceNavigation();
   const trader = useTraderContext();
@@ -87,56 +87,13 @@ export function useAppController() {
     bootstrapIdentity: api.bootstrapIdentity,
     fetchWorkspace: api.fetchWorkspace,
     refreshMarketData: api.refreshMarketData,
+    applyLiveQuotePatch: api.applyLiveQuotePatch,
     refreshMonitoring: api.refreshMonitoring,
   });
 
-  const portfolio = usePortfolioDecisionModel({
-    api,
-    contract: contractEditor.contract,
-    gasDay: trader.gasDay,
-    deliveryProduct: trader.deliveryProduct,
-    hubId: trader.hubId,
-    selectedResourceId: selection.resourceId,
-    selectedRouteId: selection.routeId,
-    t,
-    autoOptimize: POOL_RESULT_PAGES.has(navigation.activeWorkspace),
-  });
   // The report run takes the interface language and the snapshot it cites; the portfolio's
   // resource list is not an input, because the report is not scoped by a selection.
   const review = useReviewAnalysis(i18n.language, api.reviewSnapshotId);
-  const glossary = useGlossaryExplorer({
-    glossaryTerms: api.glossaryTerms,
-    fetchGlossaryContext: api.fetchGlossaryContext,
-    language: i18n.language,
-    active: navigation.activeWorkspace === "glossary",
-    locationRevision: navigation.locationRevision,
-    // Only an entry that names an object (a hub, a venue, a point) reads figures.
-    needsContext: (term) => isEntityTerm(term, glossaryMapPlace(term, api.nodes)),
-  });
-  const sources = useSourceCenterController({
-    sources: api.sources,
-    credentialProviders: api.credentialProviders,
-    sourcePostureCategories: api.endpointMeta.sources?.source_posture_summary?.categories,
-    saveProviderCredential: api.saveProviderCredential,
-    testProviderConnection: api.testProviderConnection,
-    credentialConnection: api.credentialConnection,
-    // The Source Center's own read state: the batch's failure record for the sources endpoint,
-    // whether a pass has committed this session, and the bounded retry's bookkeeping. The surface
-    // renders a count only for a committed reading.
-    registryRead: {
-      loading: api.workspaceLoading,
-      committedPasses: api.workspaceLoadsCommitted,
-      error: api.endpointErrors.sources,
-      errorCode: api.endpointErrorCodes.sources,
-      retryBusy: api.endpointRetryBusy,
-      retryAttempts: api.endpointRetryAttempts,
-      retryLastAttemptAtUtc: api.endpointRetryLastAttemptAtUtc,
-    },
-    retryFailedWorkspaceEndpoints: api.retryFailedWorkspaceEndpoints,
-    language: i18n.language,
-    t,
-  });
-
   return {
     t,
     i18n,
@@ -148,10 +105,7 @@ export function useAppController() {
     selection,
     controls,
     contractEditor,
-    portfolio,
     review,
-    glossary,
-    sources,
   };
 }
 

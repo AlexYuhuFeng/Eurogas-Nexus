@@ -212,8 +212,6 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/auth/logout",
         "/api/auth/password-change",
         "/api/auth/oidc/callback",
-        "/api/auth/oidc/desktop/login",
-        "/api/auth/oidc/desktop/token",
         "/api/auth/oidc/login",
         "/api/auth/status",
         "/api/me",

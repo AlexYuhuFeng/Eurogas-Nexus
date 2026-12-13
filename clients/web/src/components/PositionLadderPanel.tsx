@@ -191,8 +191,8 @@ export function PositionLadderPanel({ t }: { t: Translate }) {
                   headers: [
                     t("position.month"),
                     t("position.hub"),
-                    `${t("position.physical")} (MWh)`,
-                    `${t("position.financial")} (MWh)`,
+                    t("position.physical"),
+                    t("position.financial"),
                     `${t("position.net")} (MWh)`,
                     t("position.hedged"),
                     t("position.mark"),
@@ -349,11 +349,13 @@ function CapturedPosition({ ladder, t }: { ladder: PositionLadderDTO; t: Transla
 }
 
 function useRollupColumns(ladder: PositionLadderDTO | null, groupBy: string, t: Translate) {
+  const effectiveGroupBy = ladder?.group_by ?? groupBy;
+  const reportingCurrency = ladder?.reporting_currency || undefined;
   return useMemo<DataGridColumn<LadderRollupDTO>[]>(
     () => [
       {
         id: "group",
-        header: t(`position.level_${ladder?.group_by ?? groupBy}`),
+        header: t(`position.level_${effectiveGroupBy}`),
         rowHeader: true,
         sortable: true,
         value: (row) => row.group,
@@ -363,17 +365,20 @@ function useRollupColumns(ladder: PositionLadderDTO | null, groupBy: string, t: 
       { id: "financial", header: t("position.financial"), type: "number", sortable: true, value: (row) => row.financial_mwh, format: (value) => mwh(value as number) },
       { id: "net", header: t("position.net"), unit: "MWh", type: "number", sortable: true, value: (row) => netPosition(row), format: (value) => mwh(value as number), cellClassName: (row) => signClass(netPosition(row)) },
       { id: "hedged", header: t("position.hedged"), type: "number", sortable: true, value: (row) => row.hedge_ratio, render: (row) => <HedgeValue ratio={row.hedge_ratio} t={t} /> },
-      { id: "mtm", header: t("position.mtm"), unit: ladder?.reporting_currency || undefined, type: "number", sortable: true, value: (row) => row.mark_to_market, format: (value) => money(value as number), flash: true },
+      { id: "mtm", header: t("position.mtm"), unit: reportingCurrency, type: "number", sortable: true, value: (row) => row.mark_to_market, format: (value) => money(value as number), flash: true },
     ],
-    [ladder, groupBy, t],
+    [effectiveGroupBy, reportingCurrency, t],
   );
 }
 
 /** A volume column's header unit and its basis, from the server's `columns` (older: MWh). */
-function ladderColumn(ladder: PositionLadderDTO | null, key: string, t: Translate): { unit: string; headerTitle?: string } {
+function ladderColumn(ladder: PositionLadderDTO | null, key: string, t: Translate, label?: string): { unit?: string; headerTitle?: string } {
   const column = ladder?.columns?.[key];
-  if (!column) return { unit: "MWh" };
-  return { unit: column.unit, headerTitle: t("position.column_title", { unit: column.unit, per: column.per, basis: column.basis }) };
+  const unit = column?.unit ?? "MWh";
+  // A header that already names its unit ("Physical (MWh)") is not given the unit a second time.
+  const named = label !== undefined && label.includes(unit);
+  const headerTitle = column ? t("position.column_title", { unit: column.unit, per: column.per, basis: column.basis }) : undefined;
+  return { ...(named ? {} : { unit }), ...(headerTitle ? { headerTitle } : {}) };
 }
 
 /** The price that marked a row: its kind and when it was taken, in the hub's desk zone. */
@@ -391,8 +396,8 @@ function useLadderColumns(ladder: PositionLadderDTO | null, t: Translate, words:
     return [
       { id: "month", header: t("position.month"), rowHeader: true, span: true, sortable: true, value: (row) => row.month, format: (value) => ladderMonthLabel(String(value)) },
       { id: "hub", header: t("position.hub"), sortable: true, value: (row) => row.hub },
-      { id: "physical", header: t("position.physical"), ...ladderColumn(ladder, "physical_mwh", t), type: "number", sortable: true, value: (row) => row.physical_mwh, format: (value) => mwh(value as number), cellTitle: (row) => cargoTitle(row, t, mwh), cellAttributes: (row) => ({ "data-cargoes": row.cargoes?.map((cargo) => cargo.cargo_id).join(" ") || undefined }) },
-      { id: "financial", header: t("position.financial"), ...ladderColumn(ladder, "financial_mwh", t), type: "number", sortable: true, value: (row) => row.financial_mwh, format: (value) => mwh(value as number), cellTitle: (row) => cargoTitle(row, t, mwh) },
+      { id: "physical", header: t("position.physical"), ...ladderColumn(ladder, "physical_mwh", t, t("position.physical")), type: "number", sortable: true, value: (row) => row.physical_mwh, format: (value) => mwh(value as number), cellTitle: (row) => cargoTitle(row, t, mwh), cellAttributes: (row) => ({ "data-cargoes": row.cargoes?.map((cargo) => cargo.cargo_id).join(" ") || undefined }) },
+      { id: "financial", header: t("position.financial"), ...ladderColumn(ladder, "financial_mwh", t, t("position.financial")), type: "number", sortable: true, value: (row) => row.financial_mwh, format: (value) => mwh(value as number), cellTitle: (row) => cargoTitle(row, t, mwh) },
       { id: "net", header: t("position.net"), ...ladderColumn(ladder, "net_mwh", t), type: "number", sortable: true, value: (row) => netPosition(row), format: (value) => mwh(value as number), cellClassName: (row) => signClass(netPosition(row)) },
       {
         id: "bar",

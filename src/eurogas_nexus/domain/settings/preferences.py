@@ -6,7 +6,7 @@
   until they choose otherwise (default language, theme, landing views, the languages
   offered).
 - **Personal preferences**: owned by the user; stored per principal on the server, so
-  they follow a trader from the web client to the desktop client and between offices.
+  they follow a trader between browsers, devices and offices.
 
 Only settings that change something are accepted. Every key has a closed vocabulary, so
 a stored value is always one the clients can apply. Preferences never grant authority:

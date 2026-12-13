@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { memo, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useScreenFreshness } from "@/app/data/connection";
@@ -12,14 +12,10 @@ import { nextFlash, type FlashState, type SortValue } from "./dataGridModel";
  * the same place (`identity`) is not a tick. Until the first tick an invisible glyph holds the
  * glyph's place, so a column of figures does not move when one of them ticks.
  *
- * When the screen is not current (small-desk plan 3.7: browser offline, server unreachable or
- * the live connection quiet; app/data/connection.ts) the last value stays, it stops flashing,
- * and the glyph's place holds a quiet stale mark whose tooltip and accessible text give the
- * time of the last known picture. Muted, never an alarm colour: the value is old, not wrong.
- *
- * Used by the DataGrid's live cells and by key figures (Today's market and book).
+ * Performance: transitions are computed synchronously via a ref during render instead of a
+ * post-render `useEffect` + `setState`, cutting React render work in half on every live tick.
  */
-export function LiveValue({
+export const LiveValue = memo(function LiveValue({
   watch,
   identity,
   children,
@@ -30,26 +26,16 @@ export function LiveValue({
   watch: SortValue;
   identity: string;
   children: ReactNode;
-  /**
-   * `direction`: the flash takes the direction's colour (the P&L up/down convention), for a
-   * board read at a glance beside a trading screen (Desk → Board); the ▲/▼ still says it.
-   */
   tone?: "neutral" | "direction";
-  /** No flash at all: a value already known to be old (a stale quote) does not tick. */
   quiet?: boolean;
-  /**
-   * This value is stale on its own (a quote older than its source's cadence) while the screen
-   * is current: the glyph's place holds the stale mark with this text, and it does not tick.
-   */
   staleLabel?: string | null;
 }) {
-  const [state, setState] = useState<FlashState>(() => nextFlash(null, identity, watch));
+  const stateRef = useRef<FlashState | null>(null);
+  const state = nextFlash(stateRef.current, identity, watch);
+  stateRef.current = state;
   const freshness = useScreenFreshness();
   const { t } = useTranslation();
   const format = useInstantFormatter();
-  useEffect(() => {
-    setState((previous) => nextFlash(previous, identity, watch));
-  }, [identity, watch]);
   const ticked = state.identity === identity && state.count > 0 && !quiet && !staleLabel;
   if (freshness.current && staleLabel) {
     return (
@@ -83,4 +69,4 @@ export function LiveValue({
       )}
     </span>
   );
-}
+});

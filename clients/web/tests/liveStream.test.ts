@@ -307,3 +307,43 @@ test("the store turns the live stream on with the decision streams and off at ev
   assert.equal(live.liveStatus().state, "idle");
   stop();
 });
+
+test("a ready that follows a dropped connection, or resumes from an id, is a gap; the first one is not", () => {
+  const gaps: string[] = [];
+  live.subscribeLive("prices", () => undefined);
+  live.subscribeStreamGap((reason) => gaps.push(reason));
+  live.setLiveEnabled(true);
+  current().handlers.ready({ event_id: "live|a", resumed_from: null });
+  assert.deepEqual(gaps, [], "the session's first connection has missed nothing");
+  current().onStatus?.("error");
+  mock.timers.tick(1_000);
+  current().handlers.ready({ event_id: "live|b", resumed_from: "2026-11-26T09:00:00+00:00" });
+  assert.deepEqual(gaps, ["reconnect"], "the deltas pushed while it was down are gone; only notices are replayed");
+  // Signing out and in again starts a new session: its first ready is not a gap.
+  live.setLiveEnabled(false);
+  live.setLiveEnabled(true);
+  current().handlers.ready({ event_id: "live|c", resumed_from: null });
+  assert.deepEqual(gaps, ["reconnect"]);
+});
+
+test("a prices event that carries fewer deltas than its batch held is a gap", () => {
+  const gaps: string[] = [];
+  live.subscribeLive("prices", () => undefined);
+  live.subscribeQuoteDeltas(() => undefined);
+  live.subscribeStreamGap((reason) => gaps.push(reason));
+  live.setLiveEnabled(true);
+  current().handlers.ready({ event_id: "live|a" });
+  const quote = { quote_id: "q1", hub: "TTF", product: "day-ahead", source_system: "EEX", observed_at_utc: "2026-11-26T09:00:01Z" };
+  current().handlers.change({ topic: "prices", changed_at: "2026-11-26T09:00:01Z", quotes: [quote], quotes_total: 1 });
+  assert.deepEqual(gaps, []);
+  current().handlers.change({ topic: "prices", changed_at: "2026-11-26T09:00:02Z", quotes: [quote], quotes_total: 57 });
+  assert.deepEqual(gaps, ["truncated"]);
+});
+
+test("a window that attaches to a running connection goes live on its next heartbeat", () => {
+  live.subscribeLive("prices", () => undefined);
+  live.setLiveEnabled(true);
+  assert.equal(live.liveStatus().state, "connecting");
+  current().handlers.heartbeat({ event_id: "live|a" });
+  assert.equal(live.liveStatus().state, "live");
+});

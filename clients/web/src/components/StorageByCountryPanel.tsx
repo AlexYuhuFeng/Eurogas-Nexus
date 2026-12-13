@@ -20,7 +20,7 @@ import { useEffect, useMemo, useState } from "react";
 import "./storage-panel.css";
 
 import { api, type FundamentalsStorageDTO, type StorageEntityDTO } from "@/api/client";
-import { headline, seasonChart, seasonCodes, sparkOf } from "@/app/model/storageByCountry";
+import { formatStorageNumber, headline, seasonChart, seasonCodes, sparkOf } from "@/app/model/storageByCountry";
 import { formatGasDay } from "@/app/time/timeFormat";
 import { Button, DataGrid, EmptyState, Segmented, Skeleton, StatusBadge, type DataGridColumn } from "@/components/ui";
 import { Chart, PercentileStrip, Sparkline, formatSigned, useContainerWidth } from "@/components/ui/charts";
@@ -36,9 +36,7 @@ function signed(value: number | null | undefined, decimals = 1): string {
   return value == null ? "–" : formatSigned(value, decimals);
 }
 
-function num(value: number | null | undefined, decimals = 1): string {
-  return value == null ? "–" : value.toLocaleString("en-GB", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-}
+const num = formatStorageNumber;
 
 function RegionFigures({ entity, t, language }: { entity: StorageEntityDTO; t: Translate; language: string }) {
   const pills = useSimulatedPills();

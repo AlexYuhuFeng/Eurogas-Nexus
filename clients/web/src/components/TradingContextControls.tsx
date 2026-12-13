@@ -20,12 +20,30 @@ type Translate = (key: string, options?: Record<string, unknown>) => string;
  * ("16 Nov · All products · All hubs") that opens a sheet with the same three controls, so the
  * page's context line stays one row (UX_REFERENCE "Phone rules").
  */
-const PRODUCT_LABEL_KEYS: Record<string, string> = {
+export const PRODUCT_LABEL_KEYS: Record<string, string> = {
   all: "context.all_products",
   "day-ahead": "context.day_ahead",
   "within-day": "context.within_day",
   "month-ahead": "context.month_ahead",
 };
+
+/** "19 Nov · All products · All hubs": the context as one quiet line (also the panel window's). */
+export function tradingContextSummary(
+  context: { gasDay: string; deliveryProduct: string; hubId: string | null },
+  t: Translate,
+  language: string,
+  {
+    showGasDay = true,
+    showProduct = true,
+    showHub = true,
+  }: { showGasDay?: boolean; showProduct?: boolean; showHub?: boolean } = {},
+): string {
+  return [
+    ...(showGasDay ? [formatGasDay(context.gasDay, language)] : []),
+    ...(showProduct ? [t(PRODUCT_LABEL_KEYS[context.deliveryProduct] ?? "context.all_products")] : []),
+    ...(showHub ? [context.hubId ?? t("context.no_hub_focus")] : []),
+  ].join(" · ");
+}
 
 export function TradingContextControls({
   gasDay,
@@ -62,11 +80,7 @@ export function TradingContextControls({
   const [sheetOpen, setSheetOpen] = useState(false);
   const { i18n } = useTranslation();
   const language = i18n.language;
-  const summary = [
-    formatGasDay(gasDay, language),
-    ...(showProduct ? [t(PRODUCT_LABEL_KEYS[deliveryProduct] ?? "context.all_products")] : []),
-    ...(showHub ? [hubId ?? t("context.no_hub_focus")] : []),
-  ].join(" · ");
+  const summary = tradingContextSummary({ gasDay, deliveryProduct, hubId }, t, language, { showProduct, showHub });
   const fields = (
     <>
       <label>

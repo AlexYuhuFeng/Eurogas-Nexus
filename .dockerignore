@@ -42,8 +42,7 @@ htmlcov
 **/*.sqlite
 # The web client sources stay in the context: the root Dockerfile (hosted test/demo
 # server) builds them. deploy/runtime/Dockerfile.api copies an explicit list and never
-# reads clients/. The desktop shell and the client tests are not needed by either image.
-clients/desktop
+# reads clients/. The client tests are not needed by either image.
 clients/web/tests
 data
 docs

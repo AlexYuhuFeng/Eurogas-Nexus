@@ -77,9 +77,21 @@ export function versusAverage(entity: StorageEntityDTO, words: (years: number) =
   return `${formatSigned(average.diff_pts, 1)} ${words(average.years)}`;
 }
 
+/**
+ * The one way a storage figure is written to `decimals` places, for the table and the small
+ * multiples alike (formatting only: the value is the server's). `toFixed` rounds the binary
+ * value (77.35 gives 77.3) and the locale formatter the decimal one (77.4); two helpers showed
+ * the same Denmark fill as 77.4 in the table and 77.3 in the panel.
+ */
+export function formatStorageNumber(value: number | null | undefined, decimals = 1): string {
+  return value == null
+    ? "–"
+    : value.toLocaleString("en-GB", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+
 /** "71.4 % · −6.2 vs 5-yr · −0.31/d": the headline of a country row or panel. */
 export function headline(entity: StorageEntityDTO, words: (years: number) => string, perDay: string): string {
-  const parts = [entity.fill_pct == null ? "–" : `${entity.fill_pct.toFixed(1)} %`];
+  const parts = [entity.fill_pct == null ? "–" : `${formatStorageNumber(entity.fill_pct)} %`];
   const average = versusAverage(entity, words);
   if (average) parts.push(average);
   if (entity.day_change_pts != null) parts.push(`${formatSigned(entity.day_change_pts, 2)}${perDay}`);

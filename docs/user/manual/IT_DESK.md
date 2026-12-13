@@ -13,7 +13,7 @@ under Admin → **Runtime** → **Problem reports**.
 ![Runtime](img/it-01-runtime.png)
 
 1. Open the report. Its diagnostics show the page, the client and server versions, the
-   schema revision, screen size and scaling, the desktop or browser host, and any failing
+   schema revision, screen size and scaling, the browser host, and any failing
    reads with their codes and correlation ids. **Server at the time** shows which sources
    were failing when it was sent. No prices, positions or contract terms are attached.
 

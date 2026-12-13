@@ -8,11 +8,13 @@
  */
 
 import i18next from "i18next";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { formatGasDay } from "@/app/time/timeFormat";
 
 import type { AskAnswerDTO } from "@/api/client";
+import { citedSource, parseAskMarkdown, type AskInline } from "@/app/answer/askMarkdown";
 import type { AnswerFact, AnswerTarget, AnswerText, AnswerView } from "@/app/answer/answerModel";
 import type { AskState } from "@/app/hooks/useAnswerBar";
 import { KeyFigure } from "@/components/ui/KeyFigure";
@@ -185,6 +187,44 @@ function latestAsOf(result: AskAnswerDTO): string | null {
   return result.lines.reduce<string | null>((latest, line) => (line.as_of && (!latest || line.as_of > latest) ? line.as_of : latest), null);
 }
 
+/** The checked answer as paragraphs and lists; each `[S1]` tag is a button that shows its figure. */
+function AskAnswerText({ text, sources, onCite }: { text: string; sources: readonly string[]; onCite: (source: string) => void }) {
+  const { t } = useTranslation();
+  const inline = (parts: AskInline[]): ReactNode =>
+    parts.map((part, index) => {
+      if (part.kind === "bold") return <strong key={index}>{part.text}</strong>;
+      if (part.kind === "text") return <Fragment key={index}>{part.text}</Fragment>;
+      const targets = part.numbers.map((n) => citedSource(sources, n));
+      const first = targets.find((target): target is string => target !== null);
+      if (!first) return <span key={index} className="answer-ask-cite" data-unresolved="true">[{part.label}]</span>;
+      return (
+        <button
+          key={index}
+          type="button"
+          className="answer-ask-cite"
+          data-ask-cite={part.label}
+          aria-label={t("answer.ask.cite", { ref: part.label })}
+          onClick={() => onCite(first)}
+        >
+          [{part.label}]
+        </button>
+      );
+    });
+  return (
+    <div className="answer-ask-text">
+      {parseAskMarkdown(text).map((block, index) => {
+        if (block.kind === "p") return <p key={index}>{inline(block.inline)}</p>;
+        const List = block.kind;
+        return (
+          <List key={index}>
+            {block.items.map((item, at) => <li key={at}>{inline(item)}</li>)}
+          </List>
+        );
+      })}
+    </div>
+  );
+}
+
 interface AskPanelProps {
   state: Exclude<AskState, { status: "idle" }>;
   onCancel: () => void;
@@ -198,8 +238,17 @@ export function AskPanel({ state, onCancel, onRetry, onOpen, onOpenReport }: Ask
   const { t } = useTranslation();
   const result: AskAnswerDTO | null = state.status === "done" ? state.result : null;
   const topics = result ? [...new Set(result.topics.map((topic) => TOPIC_TARGET[topic] ? topic : "supply"))] : [];
+  const panelRef = useRef<HTMLElement | null>(null);
+  const [citedFrom, setCitedFrom] = useState<string | null>(null);
+  const [factsOpen, setFactsOpen] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!citedFrom) return;
+    const rows = [...(panelRef.current?.querySelectorAll<HTMLElement>("[data-ask-source]") ?? [])];
+    rows.find((row) => row.dataset.askSource === citedFrom)?.scrollIntoView?.({ block: "nearest" });
+  }, [citedFrom, factsOpen]);
+  const aiState = result && !result.answer ? (result.ai === "used" ? "failed" : result.ai) : null;
   return (
-    <section className="answer-ask-panel" aria-labelledby="answer-ask-title" aria-busy={state.status === "running"}>
+    <section ref={panelRef} className="answer-ask-panel" aria-labelledby="answer-ask-title" aria-busy={state.status === "running"}>
       <header className="answer-ask-head">
         <h2 id="answer-ask-title">{state.question}</h2>
         {result && (
@@ -231,18 +280,27 @@ export function AskPanel({ state, onCancel, onRetry, onOpen, onOpenReport }: Ask
             <p className="answer-ask-simulated" data-answer-simulated="true">{t("answer.ask.simulated")}</p>
           )}
           {result.answer ? (
-            <p className="answer-ask-text">{result.answer}</p>
+            <AskAnswerText
+              text={result.answer}
+              sources={result.sources}
+              onCite={(source) => { setCitedFrom(source); setFactsOpen(true); }}
+            />
           ) : (
-            <p className="answer-ask-note">
+            <p className="answer-ask-note" data-ai-state={aiState ?? undefined} role={aiState === "off" ? undefined : "status"}>
+              {aiState && <span className="answer-ask-state">{t(`answer.ask.state.${aiState}`)}</span>}
               {result.ai === "off" ? t("answer.ask.ai_off") : result.ai === "refused" ? t("answer.ask.ai_refused") : result.lines.length ? t("answer.ask.ai_failed") : t("answer.ask.no_facts")}
             </p>
           )}
           {result.lines.length > 0 && (
-            <details className="answer-ask-facts" open={!result.answer}>
+            <details className="answer-ask-facts" open={factsOpen ?? !result.answer} onToggle={(event) => setFactsOpen(event.currentTarget.open)}>
               <summary>{t("answer.ask.facts", { count: result.lines.length })}</summary>
               <ul>
                 {result.lines.map((line) => (
-                  <li key={`${line.source}:${line.text}`}>
+                  <li
+                    key={`${line.source}:${line.text}`}
+                    data-ask-source={line.source}
+                    data-cited={citedFrom === line.source ? "true" : undefined}
+                  >
                     <span>{line.text}</span>
                     <small>{shortAsOf(line.as_of)}</small>
                   </li>

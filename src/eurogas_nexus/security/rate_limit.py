@@ -159,7 +159,7 @@ async def require_principal_quota(request: Request) -> None:
 
 #: The default cap. The web client holds ONE live stream per browser tab (its topics multiplexed
 #: on ``/api/stream/live``), so this is eight tabs or windows of one person at once: a trader's
-#: screens across several monitors plus the desktop app, with room for a reconnect that overlaps
+#: screens across several monitors plus a phone, with room for a reconnect that overlaps
 #: its predecessor for a moment. Still a small fixed bound on one account's connections.
 DEFAULT_STREAM_LIMIT = 8
 

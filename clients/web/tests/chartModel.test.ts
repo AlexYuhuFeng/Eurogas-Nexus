@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  DASH,
+  HUE_ORDER,
+  seriesLooks,
   chartCsv,
   gasDayTicks,
   nextPointIndex,
@@ -14,6 +17,7 @@ import {
   xLabel,
   xValues,
   type ChartData,
+  type ChartSeries,
 } from "../src/components/ui/charts/chartModel.ts";
 
 function days(first: string, count: number): string[] {
@@ -94,4 +98,87 @@ test("keyboard steps skip points no series has; a forecast shares its joining po
   const [measured, forecast] = splitForecast({ id: "c", label: "Call", values: [1, 2, 3, 4], forecastFrom: 2 });
   assert.deepEqual(measured.values, [1, 2, null, null]);
   assert.deepEqual(forecast!.values, [null, 2, 3, 4]);
+});
+
+/* ------------------------------------------------------------------ series looks (colour and dash) */
+
+const lines = (count: number, extra: Partial<ChartSeries> = {}): ChartData => ({
+  axis: "gas-day",
+  x: ["2026-11-01", "2026-11-02"],
+  xTitle: "",
+  unit: "EUR/MWh",
+  series: Array.from({ length: count }, (_, at) => ({ id: `s${at}`, label: `S${at}`, values: [1, 2], ...extra })),
+});
+const tokens = (data: ChartData) => seriesLooks(data).map((look) => look.token);
+
+test("one, two and three plain lines: ink, grey, then hue; no dash (blue is our own book, not the subject)", () => {
+  assert.deepEqual(tokens(lines(1)), ["text-1"]);
+  assert.deepEqual(tokens(lines(2)), ["text-1", "text-3"]);
+  const three = seriesLooks(lines(3));
+  assert.deepEqual(three.map((look) => look.token), ["text-1", "text-3", "series-2"]);
+  assert.ok(three.every((look) => look.dash === null));
+});
+
+test("hue starts at the third line: series-2, then 4, 6, 7, and blue, amber, violet last; no dashes", () => {
+  assert.deepEqual(tokens(lines(6)), ["text-1", "text-3", "series-2", "series-4", "series-6", "series-7"]);
+  assert.deepEqual(
+    tokens(lines(10)).slice(2),
+    ["series-2", "series-4", "series-6", "series-7", "series-1", "series-3", "series-5", "series-8"],
+  );
+  assert.deepEqual([...HUE_ORDER], [2, 4, 6, 7, 1, 3, 5, 8]);
+  assert.ok(seriesLooks(lines(6)).every((look) => look.dash === null));
+});
+
+test("context stays grey and takes no plain slot of its own: a ghost or band mean owns the grey", () => {
+  const withGhost = lines(2);
+  withGhost.series = [
+    { id: "this", label: "This year", values: [1, 2] },
+    { id: "last", label: "Last year", values: [1, 2], ghost: true },
+    { id: "other", label: "Other", values: [1, 2] },
+  ];
+  assert.deepEqual(tokens(withGhost), ["text-1", "text-3", "series-2"]);
+  const banded = { ...lines(2), bands: [{ id: "5y", label: "5-yr", years: ["2025"], low: [0, 1], high: [2, 3], mean: [1, 2] }] };
+  assert.deepEqual(tokens(banded), ["text-1", "series-2"]);
+  const ref = lines(2);
+  ref.series = [...ref.series, { id: "zero", label: "Zero", values: [0, 0], reference: true }];
+  assert.deepEqual(seriesLooks(ref).map((look) => look.token), ["text-1", "text-3", "text-3"]);
+  assert.deepEqual(seriesLooks(ref)[2].dash, DASH.reference);
+});
+
+test("a dash only marks a simulated, forecast or reference series; a simulated or forecast series changes no one's colour", () => {
+  const dashes = new Set(Object.values(DASH).map((dash) => dash.join(",")));
+  assert.equal(dashes.size, Object.keys(DASH).length, "every dash pattern is its own");
+  assert.ok(!("plain" in DASH), "no plain line is dashed");
+  const simulated = lines(3);
+  simulated.series[1] = { ...simulated.series[1], simulated: true };
+  const forecast = lines(3);
+  forecast.series[0] = { ...forecast.series[0], values: [1, 2, 3], forecastFrom: 1 };
+  for (const data of [simulated, forecast]) {
+    assert.deepEqual(tokens(data), tokens(lines(3)));
+    assert.deepEqual(tokens(data), ["text-1", "text-3", "series-2"]);
+  }
+  // The simulated line keeps the simulated dash; every other line is solid.
+  assert.deepEqual(seriesLooks(simulated).map((look) => look.dash), [null, DASH.simulated, null]);
+  assert.ok(seriesLooks(forecast).every((look) => look.dash === null));
+  // A forecast part is dashed by the chart, not by the look of the line.
+  const one = lines(1);
+  one.series = [{ id: "ttf", label: "TTF", values: [1, 2, 3], forecastFrom: 2 }];
+  assert.deepEqual(seriesLooks(one), [{ token: "text-1", dash: null }]);
+  // Any dash on any look is simulated or reference.
+  const mixed = lines(5);
+  mixed.series[4] = { ...mixed.series[4], reference: true };
+  mixed.series[3] = { ...mixed.series[3], simulated: true };
+  seriesLooks(mixed).forEach((look, at) => assert.ok(look.dash === null || at === 3 || at === 4));
+});
+
+test("bars and stacked members always take a hue; an explicit colour is honoured there, not on a plain line", () => {
+  const stack = lines(3);
+  stack.series = stack.series.map((item, at) => ({ ...item, style: "bar" as const, stack: true, colour: at + 1 }));
+  assert.deepEqual(tokens(stack), ["series-1", "series-2", "series-3"]);
+  const plainNamed = lines(2);
+  plainNamed.series[0] = { ...plainNamed.series[0], colour: 3 };
+  assert.deepEqual(tokens(plainNamed), ["text-1", "text-3"]);
+  const mixed = lines(2);
+  mixed.series = [{ ...mixed.series[0], style: "bar", stack: true, colour: 2 }, mixed.series[1]];
+  assert.deepEqual(tokens(mixed), ["series-2", "series-4"]);
 });

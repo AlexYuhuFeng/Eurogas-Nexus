@@ -10,8 +10,12 @@ import test from "node:test";
 
 import type { MonitoringAlertDTO } from "../src/api/client.ts";
 import {
+  ALERT_LIST_LIMIT,
   alertCounts,
   alertGroupKey,
+  alertTotals,
+  alertWords,
+  totalText,
   applyReaderAction,
   categoryKey,
   groupAlerts,
@@ -89,7 +93,7 @@ test("delivery shortfalls group by contract; other alerts stand alone", () => {
   assert.equal(alertGroupKey(alert({ alert_id: "d9", category: "delivery" })), "alert|d9");
 });
 
-test("resolved alerts are not listed, and unread rows come first, then severity, then newest", () => {
+test("resolved alerts are not listed; critical is pinned first, then unread, then newest", () => {
   const groups = groupAlerts(
     [
       alert({ alert_id: "gone", status: "resolved", severity: "critical" }),
@@ -99,7 +103,8 @@ test("resolved alerts are not listed, and unread rows come first, then severity,
     ],
     { "read-critical": { read: true, dismissed: false, read_at_utc: "x", dismissed_at_utc: null } },
   );
-  assert.deepEqual(groups.map((group) => group.lead.alert_id), ["warn-new", "warn-old", "read-critical"]);
+  // A critical row stays on top even after it has been read.
+  assert.deepEqual(groups.map((group) => group.lead.alert_id), ["read-critical", "warn-new", "warn-old"]);
 });
 
 test("the badge counts unread rows the reader has not dismissed, from the drawer's own list", () => {
@@ -178,8 +183,7 @@ test("the drawer offers dismiss, mark all read and a retry that says why it fail
   assert.match(source, /event\.key !== "Escape"/);
   // The badge counts the drawer's own unread rows, not a separately loaded summary.
   assert.match(source, /const unreadBadge = marksLoaded \? counts\.unread : 0;/);
-  assert.match(source, /\{unreadBadge > 0 && <strong>\{unreadBadge\}<\/strong>\}/);
-  assert.equal(source.includes("summary.open_count"), false);
+  assert.match(source, /\{unreadBadge > 0 && <strong>\{totalText\(unreadBadge, totals\.capped\)\}<\/strong>\}/);
 });
 
 test("summary strip filters, click-outside dismissal, permission-gated acknowledge, and AI withheld guard are wired", () => {
@@ -226,3 +230,51 @@ test("AlertCenter hides the top-bar badge until alert-state marks have loaded", 
   }
 });
 
+
+test("totals come from the backend aggregate, never from the length of a capped page", () => {
+  const page = Array.from({ length: ALERT_LIST_LIMIT }, (_, index) => alert({ alert_id: `w${index}` }));
+  const summary = { open_count: 161, critical_count: 8 };
+  const totals = alertTotals(page, summary);
+  assert.equal(totals.open, 161);
+  assert.equal(totals.critical, 8);
+  assert.equal(totals.hiddenCritical, 8);
+  assert.equal(totals.capped, true);
+  assert.equal(totals.openIsLowerBound, false);
+  assert.equal(totalText(totals.open, totals.openIsLowerBound), "161");
+});
+
+test("a full page with no summary is a lower bound and reads 100+", () => {
+  const page = Array.from({ length: ALERT_LIST_LIMIT }, (_, index) => alert({ alert_id: `w${index}` }));
+  const totals = alertTotals(page, { open_count: 0, critical_count: 0 });
+  assert.equal(totals.openIsLowerBound, true);
+  assert.equal(totalText(totals.open, totals.openIsLowerBound), "100+");
+});
+
+test("a short page with a summary that has not arrived still counts what is loaded", () => {
+  const totals = alertTotals([alert({ alert_id: "c", severity: "critical" }), alert({ alert_id: "w" })], undefined);
+  assert.deepEqual([totals.open, totals.critical, totals.capped, totals.hiddenCritical], [2, 1, false, 0]);
+});
+
+test("a critical alert dismissed by the reader still counts in the true critical total", () => {
+  const totals = alertTotals([alert({ alert_id: "c", severity: "critical" })], { open_count: 1, critical_count: 1 });
+  assert.equal(totals.critical, 1);
+});
+
+test("internal consumer names are shown as localized labels, never as code", () => {
+  const lag = alert({
+    alert_type: "market_event_lag",
+    entity_type: "market_event_consumer",
+    entity_id: "lng_disruption",
+    title_en: "Market events are waiting for lng_disruption",
+    title_zh_cn: "lng_disruption 的市场事件积压",
+    message_en: "The oldest market event due to lng_disruption has waited 9 min.",
+  });
+  const t = (key: string, options?: Record<string, unknown>) =>
+    key === "alerts.consumer.lng_disruption" ? "LNG disruption re-planning" : String(options?.defaultValue ?? key);
+  assert.equal(alertWords(lag, false, t).title, "Market events are waiting for LNG disruption re-planning");
+  assert.equal(alertWords(lag, true, t).title, "LNG disruption re-planning 的市场事件积压");
+  assert.ok(!alertWords(lag, false, t).message.includes("lng_disruption"));
+  // A consumer added later is humanized, not printed as code.
+  const other = { ...lag, entity_id: "new_thing", title_en: "Market events are waiting for new_thing" };
+  assert.equal(alertWords(other, false, t).title, "Market events are waiting for New thing");
+});

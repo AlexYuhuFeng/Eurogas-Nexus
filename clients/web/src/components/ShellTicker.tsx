@@ -122,7 +122,10 @@ export function ShellTicker({
   language,
   t,
   openWorkspace,
+  urgentOnly = false,
 }: {
+  /** A panel window shows the urgent line only (quiet and hidden render nothing). */
+  urgentOnly?: boolean;
   language: string;
   t: Translate;
   /** The shell's navigation: the page and its task; the strip adds the object parameter. */
@@ -307,6 +310,7 @@ export function ShellTicker({
         compact={compact}
         canAcknowledge={canAcknowledgeAlerts(user)}
         flash={flash}
+        urgentOnly={urgentOnly}
         onOpen={open}
         onHide={hide}
         onAcknowledge={acknowledge}

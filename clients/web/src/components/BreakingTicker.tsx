@@ -72,6 +72,11 @@ export interface SituationStripProps {
   canAcknowledge: boolean;
   /** The edge brightens once when a new urgent item arrives. */
   flash: boolean;
+  /**
+   * Panel windows: the urgent line only. A quiet or hidden strip renders nothing at all, so a
+   * calm day costs no height.
+   */
+  urgentOnly?: boolean;
   onOpen: (target: SituationTarget) => void;
   onHide: (item: SituationItem) => void;
   onAcknowledge: (alertId: string) => Promise<void> | void;
@@ -105,7 +110,7 @@ function StripList({
   onHide,
   onAcknowledge,
   close,
-}: Omit<SituationStripProps, "compact" | "flash"> & { close: () => void }) {
+}: Omit<SituationStripProps, "compact" | "flash" | "urgentOnly"> & { close: () => void }) {
   const list = useRef<HTMLUListElement | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   // Up and Down move between the items' links; Home and End go to the ends.
@@ -186,10 +191,11 @@ function StripList({
 }
 
 export function SituationStrip(props: SituationStripProps) {
-  const { situation, t, language, nowMs, compact, flash, onOpen } = props;
+  const { situation, t, language, nowMs, compact, flash, onOpen, urgentOnly } = props;
   const [sheetOpen, setSheetOpen] = useState(false);
 
   if (situation.state === "hidden") return null;
+  if (urgentOnly && situation.state !== "urgent") return null;
 
   if (situation.state === "quiet" && situation.quiet) {
     const quiet = situation.quiet;

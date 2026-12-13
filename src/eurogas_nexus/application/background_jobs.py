@@ -234,8 +234,8 @@ def _serialise_owner(session: Session, owner_principal_id: str) -> None:
     Without it two requests that arrive together both count the same active jobs and both
     create one, passing the per-owner limit. On PostgreSQL a transaction-scoped advisory lock
     keyed by the owner holds the second request until the first commits (or rolls back), so it
-    counts the first one's job. SQLite admits one writer at a time to the database file and the
-    desktop runs one user's requests in one process, so no lock is taken there.
+    counts the first one's job. SQLite admits one writer at a time to the database file, so no
+    lock is taken there.
     """
 
     bind = session.get_bind()

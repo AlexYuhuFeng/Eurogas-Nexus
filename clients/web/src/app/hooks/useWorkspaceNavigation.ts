@@ -5,6 +5,7 @@ import {
   type PrimaryWorkspace,
   type PrimaryWorkspaceId,
 } from "@/app/navigation/productNavigation";
+import { leavePanelMode, restorePanelFlag } from "@/app/host/panelWindow";
 import { useApiStore } from "@/stores/api";
 import { credentialFreeEntryUrl, shouldScrubEntryUrl } from "@/stores/authGate";
 import { isIdentityGateOpen } from "@/stores/workspaceLoading";
@@ -29,8 +30,10 @@ import {
  */
 export function applyAddressRedirect(): boolean {
   if (typeof window === "undefined") return false;
+  // A panel window stays a panel when an in-page link was written without the flag.
+  const restored = restorePanelFlag();
   const next = redirectSearch(window.location.search);
-  if (next === null) return false;
+  if (next === null) return restored;
   window.history.replaceState(
     window.history.state,
     "",
@@ -127,6 +130,12 @@ export function useWorkspaceNavigation() {
     setLocationRevision((revision) => revision + 1);
   }
 
+  /** "Open full workspace": this window stops being a panel (same window, no new one). */
+  function exitPanelMode() {
+    leavePanelMode();
+    setLocationRevision((revision) => revision + 1);
+  }
+
   function openPrimaryWorkspace(primary: PrimaryWorkspaceId) {
     openWorkspace(defaultWorkspacePageForPrimary(primary));
   }
@@ -145,5 +154,6 @@ export function useWorkspaceNavigation() {
     locationRevision,
     openWorkspace,
     openPrimaryWorkspace,
+    exitPanelMode,
   };
 }

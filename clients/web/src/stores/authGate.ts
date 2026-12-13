@@ -141,6 +141,32 @@ export const SESSION_EXPIRED_KEY = "auth.error_session_expired";
 export const IDENTITY_UNREACHABLE_KEY = "auth.error_identity_unreachable";
 export const SERVER_NOT_CONFIGURED_KEY = "auth.error_server_not_configured";
 
+export const HTTPS_REQUIRED_KEY = "auth.error_https_required";
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+/**
+ * Whether a sign-in that the server accepted but whose session then read as signed out is the
+ * browser refusing the `Secure` session cookie: the page is plain `http:` on an address that is
+ * not loopback (a LAN address), where browsers drop Secure cookies. Left alone the person sees the
+ * form come back with no reason; this names the cause. Loopback and `*.localhost` are treated as
+ * secure contexts by browsers and never match.
+ */
+export function insecureSessionCookieSuspected(input: {
+  /** The credential request itself returned 200. */
+  loginAccepted: boolean;
+  /** The identity read straight after it answered 401/403. */
+  identityDenied: boolean;
+  protocol: string;
+  hostname: string;
+}): boolean {
+  if (!input.loginAccepted || !input.identityDenied) return false;
+  if (input.protocol !== "http:") return false;
+  const host = input.hostname.trim().toLowerCase();
+  if (host === "" || LOOPBACK_HOSTS.has(host) || host.endsWith(".localhost")) return false;
+  return true;
+}
+
 /** `null` means the sign-in screen shows no error banner: a cold visit is not a failure. */
 export function identityFailureKey(reason: IdentityFailureReason | null): string | null {
   if (reason === "identity_denied") return SESSION_EXPIRED_KEY;

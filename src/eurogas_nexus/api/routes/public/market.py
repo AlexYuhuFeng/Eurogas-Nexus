@@ -8,12 +8,13 @@ them. This module keeps the HTTP concerns: the runtime-database guard, the
 response field of every endpoint below is unchanged.
 """
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from eurogas_nexus.api.dependencies.row_entitlement import current_principal
 from eurogas_nexus.application.projections.market_reads import (
+    LATEST_QUOTE_LOOKBACK_DAYS,
     annotate_quotes,
     derive_intraday_spreads,
     filter_entitled_opportunities,
@@ -337,6 +338,15 @@ def list_quotes(
     cursor: str | None = _PAGE_CURSOR,
     from_utc: str | None = _FROM_UTC,
     to_utc: str | None = _TO_UTC,
+    latest_per_series: bool = Query(
+        default=False,
+        description=(
+            "Only the newest quote of each series (hub, product, delivery window, source) "
+            f"within the window (from_utc, else the last {LATEST_QUOTE_LOOKBACK_DAYS} days), "
+            "newest first. A dense feed cannot crowd the other series off the page; "
+            "meta.continuation still says whether more series follow. Omitted: the raw rows."
+        ),
+    ),
 ) -> dict:
     """Return normalized L1 quotes from the runtime DB, newest first, one keyset page.
 
@@ -346,7 +356,8 @@ def list_quotes(
 
     page = _page_request(
         limit, cursor, from_utc, to_utc,
-        {"hub": hub or "", "product": product or "", "source_system": source_system or ""},
+        {"hub": hub or "", "product": product or "", "source_system": source_system or "",
+         "latest_per_series": "1" if latest_per_series else ""},
     )
 
     if not _db_is_configured():
@@ -361,9 +372,19 @@ def list_quotes(
         from eurogas_nexus.db.session import get_session_factory
 
         now = datetime.now(UTC)
+        # The window the newest-per-series read ranks in: the caller's from_utc, else the
+        # lookback behind to_utc/now on page one, which the cursor carries so every page of
+        # one walk reads the same floor. A cursor without it (issued before) falls back to
+        # the lookback behind its anchor.
+        carried = page.position.since if page.position is not None else None
+        since = (
+            None if not latest_per_series or page.from_utc is not None
+            else carried or (page.anchor or now) - timedelta(days=LATEST_QUOTE_LOOKBACK_DAYS)
+        )
         with get_session_factory()() as session:
             found, more = market_quotes(
-                session, hub=hub, product=product, source_system=source_system, page=page
+                session, hub=hub, product=product, source_system=source_system, page=page,
+                latest_per_series=latest_per_series, since_utc=since,
             )
             if not cursor:
                 found = _with_public_prices(session, found, hub=hub, product=product,
@@ -380,6 +401,15 @@ def list_quotes(
             source="runtime-postgresql",
         )
         envelope["meta"]["continuation"] = more
+        if latest_per_series:
+            from eurogas_nexus.db.repositories.market_intelligence import QUOTE_SERIES_KEY
+
+            envelope["meta"]["latest_per_series"] = {
+                "series_key": list(QUOTE_SERIES_KEY),
+                "window_from_utc": (
+                    page.from_utc or since
+                ).isoformat() if (page.from_utc or since) else None,
+            }
         return envelope
     except sqlalchemy_error as exc:
         raise _db_unavailable(exc) from exc

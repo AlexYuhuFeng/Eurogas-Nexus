@@ -29,6 +29,39 @@ export const AREA_IDS = ["opportunities", "operations", "book"] as const satisfi
 /** Mode ids of the earlier navigation, still accepted in `?mode=` and `?workspace=` links. */
 export const LEGACY_MODE_IDS = ["desk", "deals", "research"] as const;
 
+/** The three fields of the trader context a panel window's header can print. */
+export type ContextField = "gasDay" | "product" | "hub";
+export const CONTEXT_FIELDS: readonly ContextField[] = ["gasDay", "product", "hub"];
+
+/**
+ * What a task says about the trader context, so a panel window's header prints only what the page
+ * does not already show ("one number, one place"). Required on every task: a task that forgets it
+ * fails to compile, and `tests/panelContextDeclaration.test.ts` checks each declaration against
+ * the fields.
+ * - `shows`: the page renders the field itself (a control or text); the header leaves it out.
+ * - `ignores`: the page reads no such field, so printing it would read as a filter that is not
+ *   there; the header leaves it out as well.
+ * Whatever is in neither list is printed by the header, as text.
+ */
+export interface PanelContextDeclaration {
+  readonly shows: readonly ContextField[];
+  readonly ignores: readonly ContextField[];
+}
+
+const ALL_FIELDS: readonly ContextField[] = ["gasDay", "product", "hub"];
+const NO_FIELDS: readonly ContextField[] = [];
+/** The page's own summary line carries gas day, product and hub (Position, Deals tasks, Review). */
+const CONTEXT_SUMMARY: PanelContextDeclaration = { shows: ALL_FIELDS, ignores: NO_FIELDS };
+/** A page that reads nothing from the trading context. */
+const CONTEXT_UNUSED: PanelContextDeclaration = { shows: NO_FIELDS, ignores: ALL_FIELDS };
+/** The page shows none of it and reads it: the header prints all three. */
+const CONTEXT_IN_HEADER: PanelContextDeclaration = { shows: NO_FIELDS, ignores: NO_FIELDS };
+
+/** The fields a panel header prints for a task: the three minus what the page shows or ignores. */
+export function panelContextFields(declaration: PanelContextDeclaration): ContextField[] {
+  return CONTEXT_FIELDS.filter((field) => !declaration.shows.includes(field) && !declaration.ignores.includes(field));
+}
+
 export interface ModeTask {
   /** Stable id within the mode (`prices`, `limits`). */
   readonly id: string;
@@ -54,6 +87,8 @@ export interface ModeTask {
    * back to its area (design: "nothing reachable becomes unreachable").
    */
   readonly parked?: boolean;
+  /** What this task shows of the trader context itself (see `PanelContextDeclaration`). */
+  readonly panelContext: PanelContextDeclaration;
 }
 
 export interface ProductMode {
@@ -81,17 +116,18 @@ export const PRODUCT_MODES: readonly ProductMode[] = [
         labelKey: "nav.area.opportunities",
         page: "market",
         pageTask: "board",
+        panelContext: CONTEXT_UNUSED,
         permissions: ["market.read"],
         aliasKeys: ["nav.mode.desk.board", "nav.mode.desk.board.alias", "nav.market"],
       },
       // A slot auction or cargo quote opens as its case (Quote, Netback, Outcome) from the list.
-      { id: "auctions", labelKey: "nav.area.opportunities.auction", page: "market", pageTask: "auctions", parked: true, permissions: ["market.read", "portfolio.read"], aliasKeys: ["regas.alias", "nav.mode.desk.cargoes"] },
-      { id: "netback", labelKey: "nav.area.opportunities.netback", page: "market", pageTask: "netback", parked: true, permissions: ["market.read", "portfolio.read"], aliasKeys: ["nav.mode.research.cargo", "lng.cargo.alias_plan"] },
+      { id: "auctions", labelKey: "nav.area.opportunities.auction", page: "market", pageTask: "auctions", panelContext: CONTEXT_UNUSED, parked: true, permissions: ["market.read", "portfolio.read"], aliasKeys: ["regas.alias", "nav.mode.desk.cargoes"] },
+      { id: "netback", labelKey: "nav.area.opportunities.netback", page: "market", pageTask: "netback", panelContext: CONTEXT_UNUSED, parked: true, permissions: ["market.read", "portfolio.read"], aliasKeys: ["nav.mode.research.cargo", "lng.cargo.alias_plan"] },
       // Prices: a contract's ladder and curve open in the contract drawer; the full terminal stays parked.
-      { id: "prices", labelKey: "nav.area.opportunities.prices", page: "market", pageTask: "curves", parked: true, permissions: ["market.read"], aliasKeys: ["nav.mode.desk.prices", "market.task.curves"] },
+      { id: "prices", labelKey: "nav.area.opportunities.prices", page: "market", pageTask: "curves", panelContext: CONTEXT_SUMMARY, parked: true, permissions: ["market.read"], aliasKeys: ["nav.mode.desk.prices", "market.task.curves"] },
       // The map opens from an outage (and Ctrl K "map"); its page addresses stay.
-      { id: "network", labelKey: "nav.area.opportunities.map", page: "market", pageTask: "network", alsoPages: ["network", "capacity"], parked: true, permissions: ["market.read"], aliasKeys: ["nav.mode.desk.network", "nav.network", "nav.mode.desk.events", "market.task.capacity", "nav.capacity"] },
-      { id: "all", labelKey: "nav.area.opportunities.all", page: "scenario", pageTask: "opportunities", parked: true, permissions: ["portfolio.read"], aliasKeys: ["nav.mode.deals.opportunities", "decision.task.opportunities", "nav.mode.deals.evaluate"] },
+      { id: "network", labelKey: "nav.area.opportunities.map", page: "market", pageTask: "network", panelContext: { shows: ["gasDay"], ignores: ["product"] }, alsoPages: ["network", "capacity"], parked: true, permissions: ["market.read"], aliasKeys: ["nav.mode.desk.network", "nav.network", "nav.mode.desk.events", "market.task.capacity", "nav.capacity"] },
+      { id: "all", labelKey: "nav.area.opportunities.all", page: "scenario", pageTask: "opportunities", panelContext: CONTEXT_SUMMARY, parked: true, permissions: ["portfolio.read"], aliasKeys: ["nav.mode.deals.opportunities", "decision.task.opportunities", "nav.mode.deals.evaluate"] },
     ],
   },
   {
@@ -104,12 +140,12 @@ export const PRODUCT_MODES: readonly ProductMode[] = [
       // the deadlines and the instruction sheet. The earlier screens are parked: Ctrl K finds
       // them and they open with the way back to Operations.
       // Gas days replaced Today ("My gas day", owner 2026-12-04): its old names find this page.
-      { id: "gasday", labelKey: "nav.area.operations.gasday", page: "market", pageTask: "operations", permissions: ["portfolio.read"], aliasKeys: ["ops.alias.timeline", "ops.alias.sheet", "nav.mode.desk.today", "market.task.overview"] },
-      { id: "delivery", labelKey: "nav.area.operations.delivery", page: "contracts", pageTask: "delivery", parked: true, permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.delivery"] },
-      { id: "nominations", labelKey: "nav.area.operations.nominations", page: "scenario", pageTask: "nomination", parked: true, permissions: ["portfolio.read", "scenario.create"], aliasKeys: ["decision.task.nomination", "nav.mode.book.nominations", "nav.mode.book.planning"] },
+      { id: "gasday", labelKey: "nav.area.operations.gasday", page: "market", pageTask: "operations", panelContext: { shows: ["gasDay", "hub"], ignores: ["product"] }, permissions: ["portfolio.read"], aliasKeys: ["ops.alias.timeline", "ops.alias.sheet", "nav.mode.desk.today", "market.task.overview"] },
+      { id: "delivery", labelKey: "nav.area.operations.delivery", page: "contracts", pageTask: "delivery", panelContext: CONTEXT_UNUSED, parked: true, permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.delivery"] },
+      { id: "nominations", labelKey: "nav.area.operations.nominations", page: "scenario", pageTask: "nomination", panelContext: CONTEXT_SUMMARY, parked: true, permissions: ["portfolio.read", "scenario.create"], aliasKeys: ["decision.task.nomination", "nav.mode.book.nominations", "nav.mode.book.planning"] },
       // On demand: the desk holds no storage and no cargoes today.
-      { id: "storage", labelKey: "nav.area.operations.storage", page: "scenario", pageTask: "dispatch", parked: true, permissions: ["portfolio.read", "scenario.create"], aliasKeys: ["decision.task.dispatch", "nav.mode.book.storage"] },
-      { id: "cargoes", labelKey: "nav.area.operations.cargoes", page: "market", pageTask: "cargoes", parked: true, permissions: ["market.read", "portfolio.read"], aliasKeys: ["nav.mode.desk.cargoes", "lng.cargo.alias_vessels"] },
+      { id: "storage", labelKey: "nav.area.operations.storage", page: "scenario", pageTask: "dispatch", panelContext: CONTEXT_SUMMARY, parked: true, permissions: ["portfolio.read", "scenario.create"], aliasKeys: ["decision.task.dispatch", "nav.mode.book.storage"] },
+      { id: "cargoes", labelKey: "nav.area.operations.cargoes", page: "market", pageTask: "cargoes", panelContext: { shows: NO_FIELDS, ignores: ["product", "hub"] }, parked: true, permissions: ["market.read", "portfolio.read"], aliasKeys: ["nav.mode.desk.cargoes", "lng.cargo.alias_vessels"] },
     ],
   },
   {
@@ -118,18 +154,18 @@ export const PRODUCT_MODES: readonly ProductMode[] = [
     descriptionKey: "nav.area.book.description",
     aliasKeys: ["nav.mode.book", "nav.primary.portfolio"],
     tasks: [
-      { id: "position", labelKey: "nav.area.book.position", page: "contracts", pageTask: "overview", permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.position", "portfolio.task.overview", "nav.primary.portfolio"] },
+      { id: "position", labelKey: "nav.area.book.position", page: "contracts", pageTask: "overview", panelContext: CONTEXT_SUMMARY, permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.position", "portfolio.task.overview", "nav.primary.portfolio"] },
       // Limits carries the hedge approvals, the books and the P&L snapshots; `orders` lands here.
-      { id: "limits", labelKey: "nav.area.book.limits", shortLabelKey: "nav.mode.book.limits.short", page: "contracts", pageTask: "exposure", alsoPages: ["orders"], permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.limits", "portfolio.task.exposure", "nav.orders"] },
+      { id: "limits", labelKey: "nav.area.book.limits", shortLabelKey: "nav.mode.book.limits.short", page: "contracts", pageTask: "exposure", panelContext: CONTEXT_UNUSED, alsoPages: ["orders"], permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.limits", "portfolio.task.exposure", "nav.orders"] },
       // Every trade the moment it is done, with its ETRM state (D44): screen trades
       // from the feeds and files, a phone trade recorded once and its ETRM ticket, the trader,
       // book and decision of each. The blotter's earlier names find it.
-      { id: "trades", labelKey: "nav.area.book.trades", page: "contracts", pageTask: "trades", permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.blotter", "deals.alias_etrm", "deals.alias_phone"] },
+      { id: "trades", labelKey: "nav.area.book.trades", page: "contracts", pageTask: "trades", panelContext: CONTEXT_UNUSED, permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.blotter", "deals.alias_etrm", "deals.alias_phone"] },
       // The close against the ETRM's bookings: bookings taken, open differences, the close note,
       // the day's P&L and the daily pack. It links to Trades for the trades themselves.
-      { id: "close", labelKey: "nav.area.book.close", page: "contracts", pageTask: "deals", permissions: ["portfolio.read"], aliasKeys: ["portfolio.task.deals", "deals.alias_eod"] },
+      { id: "close", labelKey: "nav.area.book.close", page: "contracts", pageTask: "deals", panelContext: CONTEXT_IN_HEADER, permissions: ["portfolio.read"], aliasKeys: ["portfolio.task.deals", "deals.alias_eod"] },
       // Decision cases left the navigation; Ctrl K "decision cases" still opens them.
-      { id: "review", labelKey: "nav.area.book.review", page: "scenario", pageTask: "review", alsoPages: ["review"], parked: true, permissions: ["review.read", "review.record"], aliasKeys: ["nav.mode.deals.review", "decision.task.review", "nav.review"] },
+      { id: "review", labelKey: "nav.area.book.review", page: "scenario", pageTask: "review", panelContext: CONTEXT_SUMMARY, alsoPages: ["review"], parked: true, permissions: ["review.read", "review.record"], aliasKeys: ["nav.mode.deals.review", "decision.task.review", "nav.review"] },
     ],
   },
   {
@@ -139,7 +175,7 @@ export const PRODUCT_MODES: readonly ProductMode[] = [
     descriptionKey: "nav.area.contracts.description",
     aliasKeys: ["nav.mode.deals.contracts", "nav.contracts"],
     tasks: [
-      { id: "contracts", labelKey: "nav.area.contracts", page: "contracts", pageTask: "resources", permissions: ["portfolio.read"], aliasKeys: ["portfolio.task.resources", "nav.contracts"] },
+      { id: "contracts", labelKey: "nav.area.contracts", page: "contracts", pageTask: "resources", panelContext: CONTEXT_IN_HEADER, permissions: ["portfolio.read"], aliasKeys: ["portfolio.task.resources", "nav.contracts"] },
     ],
   },
   {
@@ -149,9 +185,9 @@ export const PRODUCT_MODES: readonly ProductMode[] = [
     descriptionKey: "nav.area.analysis.description",
     aliasKeys: ["nav.mode.research", "nav.primary.strategy"],
     tasks: [
-      { id: "fundamentals", labelKey: "nav.mode.research.fundamentals", page: "research", pageTask: "fundamentals", permissions: ["market.read"] },
-      { id: "spreads", labelKey: "nav.mode.research.spreads", page: "research", pageTask: "spreads", permissions: ["market.read"] },
-      { id: "reports", labelKey: "nav.mode.research.reports", page: "research", pageTask: "reports", permissions: ["market.read"], aliasKeys: ["nav.research"] },
+      { id: "fundamentals", labelKey: "nav.mode.research.fundamentals", page: "research", pageTask: "fundamentals", panelContext: CONTEXT_UNUSED, permissions: ["market.read"] },
+      { id: "spreads", labelKey: "nav.mode.research.spreads", page: "research", pageTask: "spreads", panelContext: CONTEXT_UNUSED, permissions: ["market.read"] },
+      { id: "reports", labelKey: "nav.mode.research.reports", page: "research", pageTask: "reports", panelContext: CONTEXT_UNUSED, permissions: ["market.read"], aliasKeys: ["nav.research"] },
     ],
   },
 ];

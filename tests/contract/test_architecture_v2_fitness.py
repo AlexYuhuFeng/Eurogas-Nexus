@@ -686,19 +686,10 @@ def test_business_compute_stays_behind_backend_endpoints() -> None:
 
 TAURI_MAIN_RS = DESKTOP_TAURI / "src" / "main.rs"
 
-# Reviewed native command surface of the desktop host. Changing this list is a
-# client/host contract change: it must be updated here, in
-# ``clients/desktop/src-tauri/src/main.rs`` and in the Web host-capability module
-# in the same review.
-HOST_COMMAND_ALLOWLIST = frozenset(
-    {
-        "read_deployment_config",
-        "start_loopback_auth",
-        "open_browser_login_and_wait",
-        "notify_client_ready",
-        "clear_client_session_data",
-    }
-)
+# Reviewed native command surface of the host. The Tauri desktop shell is retired for good, so the
+# Web client invokes no native command at all: the allowlist is empty. Adding a native bridge back
+# is a client/host contract change that must be reviewed here and in the Web host-capability module.
+HOST_COMMAND_ALLOWLIST: frozenset[str] = frozenset()
 
 _TAURI_COMMAND_DECLARATION = re.compile(
     r"#\[tauri::command\]\s*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)"
@@ -753,12 +744,13 @@ def test_desktop_tauri_shell_is_retired() -> None:
 
 
 def test_web_client_invokes_only_allowlisted_host_commands() -> None:
-    """FF6: the Web workspace can only invoke allowlisted native commands."""
+    """FF6: the Web workspace can only invoke allowlisted native commands (none: pure Web / PWA)."""
 
     discovered = _client_host_commands()
 
-    assert discovered, "no native host command found in the Web workspace"
-    assert discovered == set(HOST_COMMAND_ALLOWLIST)
+    assert discovered == set(HOST_COMMAND_ALLOWLIST), (
+        "the Web workspace must not invoke native host commands: " f"{sorted(discovered)}"
+    )
 
 
 # ---------------------------------------------------------------------------

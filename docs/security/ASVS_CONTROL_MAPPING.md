@@ -111,15 +111,12 @@ security review remediation ([SECURITY_HARDENING_2026-11.md](../release/notes/SE
 | Strict CORS & desktop origin isolation | IMPLEMENTED | `src/eurogas_nexus/api/app.py`, `origin_csrf.py` (M6: localhost dev-only; desktop origins CORS-only, never cookie origins in production) |
 | HTTP security headers & narrowed Web CSP | IMPLEMENTED | `SecurityHeadersMiddleware` in `src/eurogas_nexus/api/web_client.py` (M5: unconditionally installed, strict API CSP `default-src 'none'`, Web CSP pinned to `TILE_HOSTS` + `EUROGAS_NEXUS_CSP_EXTRA_HOSTS`, HSTS over HTTPS) |
 | RFC 9110 §15.4.5 `Vary` parity on conditional reads | IMPLEMENTED | `src/eurogas_nexus/api/middleware/conditional.py` & `compression.py` (`304` preserves `Vary: Cookie, Authorization, Accept-Encoding`) |
-| Desktop (Tauri) CSP narrowing | PARTIAL | No `unsafe-eval` in `tauri.conf.json`; narrowing `connect-src` from general HTTPS to configured server origin remains open (M5) |
-| Deep-link hijack resistance | PARTIAL | Loopback single-use OIDC PKCE callback; external acceptance pending |
 
 ## V10 Malicious Code / V14 Configuration & Supply Chain
 
 | Control area | Status | Evidence |
 |---|---|---|
-| No client secrets in Web/desktop binaries | IMPLEMENTED | Public OIDC PKCE client; server-side token exchange and provider keys |
-| Tauri least-privilege capabilities | IMPLEMENTED | `capabilities/default.json` (`core:default` only) |
+| No client secrets in the Web client | IMPLEMENTED | Public OIDC PKCE client; server-side token exchange and provider keys |
 | Hardened non-root read-only containers | IMPLEMENTED | Customer runtime containers run non-root with read-only rootfs, private `/tmp`, dropped capabilities, `no-new-privileges`, fixed trusted proxy CIDR (M8); operator pins PostgreSQL/Caddy digests |
 | SHA-pinned CI actions, hash-locked deps, SPDX SBOMs & provenance | IMPLEMENTED | [SUPPLY_CHAIN.md](../release/SUPPLY_CHAIN.md), `requirements*.lock`, `package-lock.json`, `Cargo.lock`, `scripts/release/generate_sboms.py`, `actions/attest-build-provenance` |
 | Code signing & external penetration testing | EXTERNAL_ACCEPTANCE_REQUIRED | [RELEASE_SIGNING.md](../operations/RELEASE_SIGNING.md), `tests/release/test_release_engineering.py`; installers ship with Authenticode/GPG hooks (`unsigned_pending_external` until customer/vendor certs supplied); external pen-test pending |

@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import type {
   PortfolioLiveSummaryDTO,
   PortfolioPnlSnapshotDTO,
@@ -44,8 +45,11 @@ export function MarketPositioningWorkspace({
   t,
 }: MarketPositioningWorkspaceProps) {
   const booksRead = useCachedRead("/portfolio/books", () => api.tradingBooks());
-  const bookNames = new Map((booksRead.data?.data.books ?? []).map((book) => [book.book_id, book.name]));
-  const orderColumns: DataGridColumn<ScreenOrderObservationDTO>[] = [
+  const books = booksRead.data?.data.books;
+  const bookNames = useMemo(() => new Map((books ?? []).map((book) => [book.book_id, book.name])), [books]);
+  // The column sets are rebuilt only when what they read changes, so a re-render for another
+  // reason (a quote tick upstream) hands the grids the same columns and keeps their rows warm.
+  const orderColumns = useMemo<DataGridColumn<ScreenOrderObservationDTO>[]>(() => [
     { id: "venue", header: t("orders.col.venue"), rowHeader: true, sortable: true, value: (order) => order.venue },
     // Side and status in words (UX_REFERENCE rule 21); the code stays sortable.
     { id: "side", header: t("orders.col.side"), sortable: true, value: (order) => order.side, format: (value) => enumLabel(String(value), t) },
@@ -64,8 +68,8 @@ export function MarketPositioningWorkspace({
     // Prices are quoted per order in the venue's unit, so the unit is in the cell.
     { id: "price", header: t("orders.col.price"), type: "number", sortable: true, value: (order) => order.price, render: (order) => <>{formatMeasure("price", order.price)} <small className="ds-grid-unit">{order.unit}</small></> },
     { id: "status", header: t("orders.col.status"), sortable: true, value: (order) => order.status, format: (value) => enumLabel(String(value), t) },
-  ];
-  const pnlColumns: DataGridColumn<PortfolioPnlSnapshotDTO>[] = [
+  ], [t]);
+  const pnlColumns = useMemo<DataGridColumn<PortfolioPnlSnapshotDTO>[]>(() => [
     // The book by name; its id on hover (owner: no internal ids on screen).
     { id: "portfolio", header: t("orders.col.portfolio"), rowHeader: true, value: (snapshot) => bookNames.get(snapshot.portfolio_id) ?? snapshot.portfolio_id, cellTitle: (snapshot) => snapshot.portfolio_id },
     { id: "valuation", header: t("orders.col.valuation"), type: "date", value: (snapshot) => snapshot.valuation_time_utc, format: (value) => formatTimestamp(value as string) },
@@ -85,7 +89,7 @@ export function MarketPositioningWorkspace({
     },
     { id: "cash", header: t("orders.col.cash"), unit: "GBP", type: "number", value: (snapshot) => snapshot.cash_value_gbp, format: (value) => Math.round(value as number).toLocaleString("en-GB") },
     { id: "basis", header: t("orders.col.basis"), value: (snapshot) => snapshot.valuation_basis },
-  ];
+  ], [bookNames, formatTimestamp, t]);
 
   return (
     <div className="workspace-grid orders-page">

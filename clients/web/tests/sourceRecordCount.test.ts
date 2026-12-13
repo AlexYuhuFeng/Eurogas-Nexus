@@ -13,14 +13,6 @@ import vm from "node:vm";
 
 function loadNormalizer(): (raw: Record<string, unknown>) => Record<string, unknown> {
   const source = readFileSync(new URL("../src/api/client.ts", import.meta.url), "utf8")
-    .replace(
-      /^import \{ HOST_COMMANDS, resolveHostKind, tryHostCommand \} from "@\/app\/host\/hostCapabilities";$/m,
-      [
-        'const HOST_COMMANDS = { readDeploymentConfig: "read", notifyClientReady: "ready", clearSessionData: "clear" };',
-        'const resolveHostKind = () => "browser";',
-        "const tryHostCommand = async () => null;",
-      ].join("\n"),
-    )
     .replace("import.meta.env.VITE_EUROGAS_API_BASE_URL", "undefined");
   const executable = stripTypeScriptTypes(source).replace(/^export\s+/gm, "");
   const sandbox: Record<string, unknown> = {

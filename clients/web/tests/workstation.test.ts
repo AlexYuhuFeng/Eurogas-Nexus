@@ -1,7 +1,7 @@
 /**
- * Architecture V2 Wave 10 - desktop workstation contract tests.
+ * Architecture V2 Wave 10 - workstation contract tests.
  *
- * Wave 10 gives the desktop terminal real workstation behaviour without forking
+ * Wave 10 gives the web / PWA terminal real workstation behaviour without forking
  * business logic. These tests pin the properties that make a thin host safe: a
  * window profile is a layout rather than an authority, a native notification cannot
  * carry a commercial value, a deep link cannot claim one either, diagnostics export
@@ -34,7 +34,7 @@ import {
   windowStateKey,
   workstationProfile,
 } from "../src/app/host/workstation.ts";
-import { HOST_COMMAND_CAPABILITIES, HOST_COMMANDS, hostCapabilities } from "../src/app/host/hostCapabilities.ts";
+import { hostCapabilities, type HostCapabilityName } from "../src/app/host/hostCapabilities.ts";
 import { workspacePageIds } from "../src/workspaceNavigation.ts";
 import { primaryWorkspaces } from "../src/app/navigation/productNavigation.ts";
 
@@ -56,7 +56,7 @@ test("a window profile is a layout over declared pages, never a second authority
       assert.equal(workspacePageIds.includes(window.page), true, `${profile.id}:${window.page}`);
       assert.equal(window.requires.length > 0, true, `${profile.id}:${window.windowId} requires a capability`);
       for (const capability of window.requires) {
-        assert.equal(capability in hostCapabilities("desktop"), true, capability);
+        assert.equal(capability in hostCapabilities({}), true, capability);
       }
     }
 
@@ -73,14 +73,13 @@ test("a window profile is a layout over declared pages, never a second authority
 
 test("a host opens only the windows its capabilities allow, and a layout remembers no authority", () => {
   const profile = workstationProfile("market-monitor");
-  // A desktop shell with its window and notification plugins (UX R6: today's shell claims
-  // neither until they ship, so it falls back like a browser; checked at the end).
-  const desktop = (capability: keyof ReturnType<typeof hostCapabilities>) =>
-    capability === "multiWindow" || capability === "notifications" ? true : hostCapabilities("desktop")[capability];
-  const browser = (capability: keyof ReturnType<typeof hostCapabilities>) =>
-    hostCapabilities("browser")[capability];
-  const withoutNotifications = (capability: keyof ReturnType<typeof hostCapabilities>) =>
-    capability === "notifications" ? false : desktop(capability);
+  // A browser that opens windows and can notify, one that opens windows only, and one that does
+  // neither (a locked-down or server-render context).
+  const desktop = (capability: HostCapabilityName) =>
+    hostCapabilities({ hasWindowOpen: true, hasNotification: true })[capability];
+  const browser = (capability: HostCapabilityName) => hostCapabilities({})[capability];
+  const withoutNotifications = (capability: HostCapabilityName) =>
+    hostCapabilities({ hasWindowOpen: true })[capability];
 
   assert.equal(openableWindows(profile, desktop).length, 2);
   // A shell without the notification capability still opens the analysis window;
@@ -109,10 +108,10 @@ test("a host opens only the windows its capabilities allow, and a layout remembe
     assert.equal(plan.supported, false);
   }
 
-  // The shipped shell has no window plugin yet, so it plans the fallback page, honestly.
-  const shipped = planWorkstation("trading-desk", (capability) => hostCapabilities("desktop")[capability]);
-  assert.equal(shipped.supported, false);
-  assert.deepEqual(shipped.fallback, { page: "market", task: "curves" });
+  // A window-opening browser hosts the whole desk with no native shell at all.
+  const popups = planWorkstation("trading-desk", withoutNotifications);
+  assert.equal(popups.supported, true);
+  assert.equal(popups.windows.length, 3);
 
   // The persisted layout key is derived from ids only, so a layout cannot remember
   // an identity, a capability or a commercial value for the next person at the
@@ -246,22 +245,13 @@ test("the shortcut model is unambiguous and stays inside the host contract", () 
     assert.match(shortcut.commandId, /^[a-z]+(\.[a-z-]+)+$/, shortcut.id);
   }
 
-  // The workstation adds no native command of its own: a desktop behaviour that
-  // needed one would have to declare its capability class first.
-  const declaredCommands = new Set(Object.values(HOST_COMMANDS));
-  for (const shortcut of WORKSTATION_SHORTCUTS) {
-    assert.equal(declaredCommands.has(shortcut.commandId as never), false, shortcut.id);
-  }
-  for (const command of declaredCommands) {
-    assert.equal(typeof HOST_COMMAND_CAPABILITIES[command as never], "string", command);
-  }
 });
 
 test("a diagnostics bundle is an allowlist that cannot carry a credential or a value", () => {
   const bundle = buildDiagnosticsBundle({
     clientVersion: "0.5.0",
     schemaRevision: "0036_job_records",
-    hostKind: "desktop",
+    hostKind: "pwa",
     endpointFailureCodes: { marketContext: "timeout" },
     // Present in the source object, absent from the export.
     accessToken: "eyJhbGciOi",

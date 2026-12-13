@@ -8,14 +8,13 @@
 | validate checks | ruff, markdown links, config contract, env templates, toolchain agreement, config preflight, lock completeness, both load smokes, MCP handshake, API import; once per run, docs-only changes included |
 | validate tests (unit / api-security / rest) | the whole of `tests/` in three shards, each `pytest -q -n auto` (pytest-xdist, one worker per CPU); `rest` is `tests` minus the other shards' directories, so a new test directory is never left out |
 | validate rust compute kernel | builds the optional Rust compute kernel (`crates/eurogas-compute`, ADR Decision 43) with `cargo build --release --locked` against its committed `Cargo.lock` (zero crates), runs `cargo test --locked`, then the kernel parity tests with `EUROGAS_EXPECT_RUST_KERNEL=1`, under which a parity test fails unless the Rust library is the loaded backend (in the test shards there is no library, so those tests skip) |
-| Dependency licence & CVE audit | fail-closed licence policy over Python, both npm locks and the desktop crate graph; pip-audit |
+| Dependency licence & CVE audit | fail-closed licence policy over Python, the web npm lock and the Rust compute kernel crate graph; pip-audit |
 | PostgreSQL integration | migrations and DB-backed tests against PostgreSQL 16 |
 | web-client-build | web tests and production build |
 | Python license text evidence | the runtime lock installed into a clean venv; every applicable entry yields a license text (entries whose marker excludes the interpreter are disclosed) |
 | Browser acceptance (EN/ZH, 3 viewports) | required check; passes only when the acceptance client build and every shard passed |
 | Browser acceptance shard (desk / network-and-data / reference / interactions) | the whole-product sweep split by page group (`scripts/uat/browser_shards.json`): every workspace in EN/ZH at three viewports with axe, overflow and read-to-render checks, the phone overflow sweep, the interaction checks, the map host check and the geometry audit, each in exactly one shard; each shard has its own seeded PostgreSQL and serves the one shared client build |
 | Browser acceptance client build | one development-mode build of the Web client (React's development warnings still reach the sweep's console check), shared by the shards |
-| Native desktop build | Windows x64, Linux x64 and Linux ARM64 Tauri bundles |
 | SDK installed-wheel acceptance | the shipped wheel on Linux and Windows |
 | Weather model numerical acceptance | science-lock numerical tests |
 
@@ -70,9 +69,7 @@ whole security suite in its own process, as the release evidence step does.
 Hosted estimate: the longest chain is now the browser acceptance (client build about 2 min,
 then each shard's setup of about 4 to 5 min — Python and Web dependencies, Playwright with its
 system packages, migrate and seed — and at most 6 min of sweep), about 13 min; the validate
-shards take setup plus a third of the suite in parallel workers, about 7 to 9 min. The native
-desktop builds are unchanged and not measured here; if one of them is longer than 15 minutes,
-it is the new critical path.
+shards take setup plus a third of the suite in parallel workers, about 7 to 9 min. 
 
 ## Required before code reaches `main`
 
@@ -95,7 +92,7 @@ What only hosted CI runs, and therefore can still fail after a green local gate:
 | The Rust compute kernel parity against a built library | the gate builds no Rust; without a library the parity tests skip | `cargo build --release --locked` in `crates/eurogas-compute`, then `EUROGAS_EXPECT_RUST_KERNEL=1 pytest -q tests/optimization/test_rust_compute_kernel_parity.py` |
 | Python licence text evidence | needs the runtime lock installed into a clean venv of the canonical Python | the job's two steps in `ci.yml`, with `python3.11` |
 | Browser acceptance | a seeded UAT runtime, API and Vite servers and Chromium; about 20 minutes in one process | the shard job's steps in `ci.yml`; without `EUROGAS_UAT_SHARD` the sweep runs whole, against `npm run dev` or a built client served by `vite preview` |
-| Native desktop builds and the installed SDK wheel | per-platform runners | — |
+| The installed SDK wheel | per-platform runners | — |
 
 ## Recommended repository settings (set by a repository admin in GitHub)
 
@@ -124,7 +121,7 @@ Repository home → About (gear icon):
   research on the customer's licensed data. No order entry.`
 - **Website:** leave empty, or the customer-facing documentation site once one exists.
 - **Topics:** `natural-gas`, `energy-trading`, `commodities`, `european-gas`, `ttf`,
-  `nbp`, `market-data`, `risk-management`, `fastapi`, `react`, `tauri`, `postgresql`.
+  `nbp`, `market-data`, `risk-management`, `fastapi`, `react`, `postgresql`.
 - Show **Releases**; hide Packages and Deployments unless they are used.
 
 Settings → General: keep Issues on, Wikis off (documentation lives in `docs/`), and turn

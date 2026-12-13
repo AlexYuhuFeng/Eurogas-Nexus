@@ -494,6 +494,7 @@
      the same frame, height, padding and token-drawn caret. */
   select:not(.ds-select):not([multiple]):not([size]) {
     box-sizing: border-box;
+    -webkit-appearance: none;
     appearance: none;
     min-height: var(--ds-control-sm);
     padding-right: var(--ds-space-6);

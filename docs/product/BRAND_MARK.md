@@ -3,7 +3,7 @@
 The Eurogas Nexus mark is a regular hexagon with one wave passing through it: the wave reads as
 gas flowing through the network and as a price curve moving from a lower level to a higher one.
 It is drawn by hand as SVG (no tracing, no raster, no font) and is the same everywhere: the
-application, the sign-in screen, the browser tab, the desktop app and installer, and reports.
+application, the sign-in screen, the browser tab, the installed web app (PWA) and reports.
 
 ## Construction
 
@@ -67,8 +67,8 @@ surface and reverse never on a light one; mono works on both.
 
 - Do use `BrandMark` in the web client and `brand.mark_svg()` / `lockup_svg()` on the server;
   do run `python3 scripts/ui/build_brand_assets.py` after changing either copy of the geometry.
-- Don't redraw, stretch, rotate, outline, add effects or a container shape (the desktop icon's
-  navy tile is the one exception, because a taskbar needs a solid ground).
+- Don't redraw, stretch, rotate, outline, add effects or a container shape (the app icon's
+  navy tile is the one exception, because a taskbar or home screen needs a solid ground).
 - Don't recolour the wave in a status or P&L colour, and don't put the mark next to a price:
   it must never read as data.
 - Don't translate or abbreviate the name except as the "EN" monogram.

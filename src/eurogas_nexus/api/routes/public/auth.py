@@ -1,9 +1,9 @@
 """Enterprise interactive authentication endpoints (OIDC + sessions).
 
 The browser flow uses Authorization Code + PKCE and a backend HttpOnly session
-cookie. The desktop flow exchanges its system-browser authorization code for a
-short-lived opaque session token held in desktop memory. No OIDC token is
-returned to the browser.
+cookie. No OIDC token is returned to the browser. A script or service that signs in
+with ``client: "desktop"`` receives the opaque session token in the response body and
+presents it in the ``X-Eurogas-Session`` header (``scripts/demo/exchange_feed.py``).
 
 ``GET /api/me`` fails closed with 401 for a caller that presented no
 credential at all; the legacy service principal is only returned when a
@@ -42,21 +42,6 @@ SESSION_COOKIE = "eurogas_session"
 OIDC_VERIFIER_COOKIE = "eurogas_oidc_verifier"
 
 router = APIRouter(tags=["auth"])
-
-
-class DesktopLoginRequest(BaseModel):
-    code_challenge: str = Field(min_length=43, max_length=128)
-    code_verifier: str = Field(min_length=43, max_length=128)
-    redirect_uri: str = Field(min_length=8, max_length=512)
-
-
-class DesktopTokenRequest(BaseModel):
-    """Desktop system-browser callback exchange."""
-
-    code: str = Field(min_length=1, max_length=4096)
-    state: str = Field(min_length=1, max_length=128)
-    code_verifier: str = Field(min_length=43, max_length=128)
-    redirect_uri: str = Field(min_length=8, max_length=512)
 
 
 def _cookie_secure(request: Request) -> bool:
@@ -608,84 +593,6 @@ def oidc_callback(
     return response
 
 
-@router.post("/api/auth/oidc/desktop/login")
-def oidc_desktop_login(
-    body: DesktopLoginRequest,
-    _rate: None = Depends(require_auth_rate_limit),
-) -> dict:
-    """Register a desktop PKCE request and return the provider login URL."""
-
-    from eurogas_nexus.application.enterprise_auth import start_desktop_login
-
-    _require_db()
-    sqlalchemy_error = _sqlalchemy_error_type()
-    try:
-        with _session() as session:
-            start = start_desktop_login(
-                session,
-                code_challenge=body.code_challenge,
-                code_verifier=body.code_verifier,
-                redirect_uri=body.redirect_uri,
-            )
-            session.commit()
-    except OidcValidationError as exc:
-        raise _oidc_error(exc) from exc
-    except sqlalchemy_error as exc:
-        raise _db_unavailable(exc) from exc
-    return {
-        "data": {
-            "state": start.state,
-            "authorization_url": start.url,
-        },
-        "meta": {"research_only": False, "human_review_required": False},
-    }
-
-
-@router.post("/api/auth/oidc/desktop/token")
-def oidc_desktop_token(
-    body: DesktopTokenRequest,
-    request: Request,
-    _rate: None = Depends(require_auth_rate_limit),
-) -> dict:
-    """Exchange a desktop system-browser code for a short-lived session token."""
-
-    from eurogas_nexus.application.enterprise_auth import complete_desktop_login
-
-    _require_db()
-    sqlalchemy_error = _sqlalchemy_error_type()
-    try:
-        with _session() as session:
-            try:
-                result = complete_desktop_login(
-                    session,
-                    code=body.code,
-                    state=body.state,
-                    verifier=body.code_verifier,
-                    redirect_uri=body.redirect_uri,
-                )
-            except OidcValidationError as exc:
-                _keep_pending_registration(session, exc)
-            session.commit()
-    except OidcValidationError as exc:
-        raise _oidc_error(exc) from exc
-    except sqlalchemy_error as exc:
-        raise _db_unavailable(exc) from exc
-    return {
-        "data": {
-            "access_token": result.session_token,
-            "token_type": "Bearer",
-            "principal_id": result.principal_id,
-            "principal_name": result.principal_name,
-            "expires_in_seconds": 12 * 3600,
-        },
-        "meta": {
-            "research_only": False,
-            "human_review_required": False,
-            "warnings": ["Keep this token in memory only; never store it on disk."],
-        },
-    }
-
-
 def _ai_state(principal) -> dict:
     from eurogas_nexus.api.dependencies.ai_authority import ai_authority_denial
     from eurogas_nexus.application.ai_controls import ai_state
@@ -779,7 +686,7 @@ def _credential_authenticated(request: Request) -> bool:
 def logout(request: Request) -> dict:
     """Revoke the current backend session and clear its cookie."""
 
-    # A browser session arrives as the cookie, a desktop session as the header.
+    # A browser session arrives as the cookie, a script's header session as the header.
     token = request.cookies.get(SESSION_COOKIE, "") or (
         request.headers.get("X-Eurogas-Session") or ""
     ).strip()

@@ -565,13 +565,6 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
         example="",
     ),
     ConfigVar(
-        name="EUROGAS_NEXUS_DESKTOP_CLIENTS",
-        scope="OPERATOR",
-        purpose="Whether the desktop client's origins are allowed to call the API: on or off.",
-        default="on",
-        example="on",
-    ),
-    ConfigVar(
         name="EUROGAS_NEXUS_RATE_LIMIT_HEAVY_PER_MINUTE",
         scope="OPERATOR",
         purpose=(

@@ -72,7 +72,7 @@ test("the i18n entry point applies the stored language and owns the switch", () 
   const i18n = readWebSource("i18n/index.ts");
   assert.match(i18n, /lng: readStoredLanguage\(\)/);
   // One writer: surfaces must go through changeAppLanguage, which persists first.
-  assert.match(i18n, /export async function changeAppLanguage\(language: string\)/);
+  assert.match(i18n, /export async function changeAppLanguage\(language: string/);
   assert.match(i18n, /const normalized = storeLanguage\(language\)/);
   for (const source of [
     "app/shell/AppShell.tsx",

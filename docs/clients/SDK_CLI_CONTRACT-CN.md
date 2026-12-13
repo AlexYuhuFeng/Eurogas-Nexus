@@ -12,7 +12,7 @@ Python SDK 随仓库发行包提供，源码位于 `packages/python-sdk/src/euro
 
 ## 配置地址和身份
 
-SDK 方法接收服务根地址，例如 `https://nexus.example.com`，健康检查方法会追加 `/api/health`。桌面部署设置则使用以 `/api` 结尾的地址，两者按各自接口要求填写。
+SDK 方法接收服务根地址，例如 `https://nexus.example.com`，健康检查方法会追加 `/api/health`。网页客户端的 API 地址设置则使用以 `/api` 结尾的地址，两者按各自接口要求填写。
 
 配置该环境发放的凭据。共享 HTTP 模块读取：
 

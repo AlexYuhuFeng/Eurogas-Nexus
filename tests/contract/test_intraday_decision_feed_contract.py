@@ -60,7 +60,9 @@ def test_web_refreshes_db_backed_decisions_every_ten_seconds() -> None:
 
     assert "MARKET_REFRESH_INTERVAL_MS = 10_000" in hook
     assert "setInterval" in hook
-    assert 'get<MarketQuoteDTO[]>("/market/quotes"' in api_client
+    # The board reads the newest quote of each series, not the newest raw rows.
+    assert '"/market/quotes"' in api_client
+    assert 'latest_per_series: "true"' in api_client
     assert 'get<IntradayOpportunityDTO[]>("/market/opportunities"' in api_client
     # The intraday decision feed panel left the Prices page with CP-00 (it is merged into
     # Opportunities); the client still reads the DB-backed opportunities for the day board.

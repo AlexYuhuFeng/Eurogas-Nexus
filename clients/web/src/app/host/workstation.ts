@@ -1,8 +1,8 @@
 /**
- * Desktop workstation contract (Architecture V2 Wave 10).
+ * Workstation contract (Architecture V2 Wave 10).
  *
- * Architecture V2 keeps Tauri a thin, replaceable host (docs/DECISIONS.md) and requires platform differences to flow through `HostCapabilities` rather than
- * scattered OS checks. Wave 1 declared *what a host may expose*; this module declares
+ * The workstation is a pure Web / installable PWA terminal; platform differences flow through
+ * `HostCapabilities` rather than scattered browser checks. Wave 1 declared *what a host may expose*; this module declares
  * *what the workstation does with it* - window profiles, notification policy, deep
  * links, the shortcut model and the diagnostics bundle - as data a thin host can
  * execute and a test can pin.

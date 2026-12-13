@@ -410,7 +410,7 @@ def test_rejected_jit_registration_is_committed_before_the_login_fails(monkeypat
     assert rejected_session.commits == 0
 
 
-def test_a_desktop_login_holds_its_session_in_memory_and_works_cross_site(
+def test_a_header_login_holds_its_session_in_memory_and_works_without_cookies(
     env_db, monkeypatch
 ) -> None:
     """Issue #9: login -> /api/me -> a write -> logout -> the session is dead, without cookies."""
@@ -424,17 +424,16 @@ def test_a_desktop_login_holds_its_session_in_memory_and_works_cross_site(
         login = client.post(
             DEV_LOGIN_PATH,
             json={"username": username, "password": password, "client": "desktop"},
-            headers={"Origin": "http://tauri.localhost"},
         )
         assert login.status_code == 200, login.text
-        # No cookie for the desktop: the token is handed to the app's memory, not cached.
+        # No cookie for a header client: the token is handed to its memory, not cached.
         assert "set-cookie" not in login.headers
         assert login.headers["cache-control"] == "no-store"
         token = login.json()["data"]["session_token"]
         assert token
         client.cookies.clear()
 
-        headers = {"X-Eurogas-Session": token, "Origin": "tauri://localhost"}
+        headers = {"X-Eurogas-Session": token}
         me = client.get("/api/me", headers=headers)
         assert me.status_code == 200, me.text
         assert me.json()["data"]["principal_id"] == principal_id
@@ -458,15 +457,15 @@ def test_a_browser_login_still_gets_only_the_httponly_cookie(env_db, monkeypatch
     assert "HttpOnly" in login.headers["set-cookie"]
 
 
-def test_a_forged_desktop_session_is_refused(env_db) -> None:
+def test_a_forged_header_session_is_refused(env_db) -> None:
     client = _dev_client()
     response = client.get("/api/me", headers={"X-Eurogas-Session": "not-a-session"})
     assert response.status_code == 401
 
 
-def test_a_desktop_sso_session_is_accepted_in_the_release_profile(env_db, monkeypatch) -> None:
-    """The desktop OIDC flow returns the same opaque session; the release gate lets it through
-    to the identity check instead of comparing it with the deployment API token."""
+def test_a_header_session_is_accepted_in_the_release_profile(env_db, monkeypatch) -> None:
+    """A header session is the same opaque session; the release gate lets it through to the
+    identity check instead of comparing it with the deployment API token."""
 
     from eurogas_nexus.application.enterprise_auth import create_principal_session
 

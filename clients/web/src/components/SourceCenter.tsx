@@ -39,6 +39,7 @@ import { useShellLayout } from "@/app/shell/useShellLayout";
 import { CONNECTOR_GROUPS, groupConnectors } from "@/app/model/connectorCatalogModel";
 import { formatRecordCount as recordCount } from "@/app/model/recordCount";
 import { formatMeasure } from "@/app/time/valueFormat";
+import { withoutInternalReferences } from "@/app/model/internalReferences";
 import { Icon } from "@/components/ui/Icon";
 
 interface SourceStats {
@@ -166,11 +167,11 @@ function ConnectorCatalogue({
             data-record="connector-card"
             data-record-id={source.source_id}
             aria-pressed={selectedId === source.source_id}
-            title={source.description ?? undefined}
+            title={source.description ? withoutInternalReferences(source.description, t) : undefined}
             onClick={() => onSelect(source.source_id)}
           >
             <strong className="connector-row-name">{sourceDisplayName(source)}</strong>
-            <span className="connector-row-body">{source.description}</span>
+            <span className="connector-row-body">{source.description ? withoutInternalReferences(source.description, t) : source.description}</span>
             <span className={`connector-status connector-status-${card.group}`}>{t(card.statusKey)}</span>
             <span className="connector-row-action">{t(`connectors.action.${card.action}`)}</span>
           </button>
@@ -635,7 +636,7 @@ export function SourceCenter({
         </div>
         {selectedSource && (
           <>
-            <p>{selectedSource.description}</p>
+            <p>{selectedSource.description ? withoutInternalReferences(selectedSource.description, t) : null}</p>
             {/* Wave 9: the connection's own record belongs to the canonical Inspector, so this
                 surface hands the subject over rather than growing a second detail pane. The row
                 it already received is what the Inspector resolves against - no fetch. */}

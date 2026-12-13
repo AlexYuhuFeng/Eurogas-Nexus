@@ -1,4 +1,5 @@
 import type { PreferenceKey, PreferencesDTO } from "@/api/client";
+import { resolveEffectiveLanguage } from "../../i18n/language.ts";
 
 export const PREFERENCE_KEYS: PreferenceKey[] = [
   "language",
@@ -25,8 +26,18 @@ export function resolveSignInPreferences(
   const seed: Partial<Record<PreferenceKey, string>> = {};
   for (const key of PREFERENCE_KEYS) {
     const mine = local[key];
+    if (key === "language") {
+      // Device choice > saved personal > organisation default > fallback.
+      effective.language = resolveEffectiveLanguage({
+        chosenOnDevice: mine,
+        personal: server.personal.language,
+        organisationDefault: server.organisation_defaults.language ?? server.effective.language,
+        enabled: server.effective.enabled_languages,
+      });
+      if (mine && effective.language === mine && server.personal.language !== mine) seed.language = mine;
+      continue;
+    }
     if (!mine) continue;
-    if (key === "language" && !server.effective.enabled_languages.includes(mine)) continue;
     effective[key] = mine;
     if (server.personal[key] !== mine) seed[key] = mine;
   }

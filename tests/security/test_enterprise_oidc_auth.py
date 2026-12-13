@@ -17,9 +17,7 @@ from sqlalchemy.orm import Session
 from eurogas_nexus.api.app import create_app
 from eurogas_nexus.application.enterprise_auth import (
     complete_browser_login,
-    complete_desktop_login,
     start_browser_login,
-    start_desktop_login,
 )
 from eurogas_nexus.core.config import Settings
 from eurogas_nexus.db.base import Base
@@ -39,8 +37,8 @@ def test_pkce_pair_is_rfc7636_s256_conformant() -> None:
     ``BASE64URL-ENCODE(SHA256(ASCII(code_verifier)))`` with padding stripped. A
     conformant server derives exactly that from the verifier presented at the
     token endpoint and returns ``invalid_grant`` on any mismatch, so a hex
-    digest -- which is what this function used to return -- breaks every browser
-    and desktop login. No test called this function at all before, which is why
+    digest -- which is what this function used to return -- breaks every
+    browser login. No test called this function at all before, which is why
     the defect survived.
     """
 
@@ -418,68 +416,6 @@ def test_unknown_external_identity_is_denied_in_preprovisioned_mode(
                 http_post=_fake_post(token),
             )
         assert exc.value.code == "external_identity_not_provisioned"
-
-
-def test_desktop_login_exchanges_loopback_code(env_db, monkeypatch, signing_key) -> None:
-    engine, _ = env_db
-    _configure(monkeypatch)
-    private_key, _jwk, discovery, jwks = signing_key
-    with Session(engine) as session:
-        # Pre-provisioned identity: JIT no longer grants a session on first
-        # login, so this test seeds the approved identity and its link.
-        principal = identity_repository.create_identity_principal(
-            session,
-            name="desk-user",
-            display_name="Desk User",
-            role="VIEWER",
-            data_scopes=[],
-        )
-        create_external_identity(
-            session,
-            principal_id=principal.principal_id,
-            issuer=ISSUER,
-            subject="desk-user",
-            provider_id="oidc",
-            email="desk@example.test",
-            display_name="Desk User",
-        )
-        session.commit()
-    verifier = "desktop-verifier-desktop-verifier-desktop-verifier-123"
-    # RFC 7636 section 4.2: S256 is BASE64URL(SHA256(verifier)) without padding.
-    # This test previously used a hex digest, mirroring the implementation's own
-    # mistake, so it could not have caught the non-conformant challenge.
-    challenge = (
-        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
-        .rstrip(b"=")
-        .decode("ascii")
-    )
-    with Session(engine) as session:
-        start = start_desktop_login(
-            session,
-            code_challenge=challenge,
-            code_verifier=verifier,
-            redirect_uri="http://127.0.0.1:4242/callback",
-            http_get=_fake_get(discovery, jwks),
-        )
-        from eurogas_nexus.db.models import OidcAuthorizationStateRecord
-
-        nonce = session.get(OidcAuthorizationStateRecord, start.state).nonce
-        session.commit()
-    token = _token(private_key, nonce=nonce, subject="desk-user", email="desk@example.test")
-    with Session(engine) as session:
-        result = complete_desktop_login(
-            session,
-            code="code-1",
-            state=start.state,
-            verifier=verifier,
-            redirect_uri="http://127.0.0.1:4242/callback",
-            http_get=_fake_get(discovery, jwks),
-            http_post=_fake_post(token),
-        )
-        session.commit()
-    assert result.session_token
-    with Session(engine) as session:
-        assert session.query(UserSessionRecord).count() == 1
 
 
 def test_session_cookie_authenticates_release_api_and_disabled_denies(

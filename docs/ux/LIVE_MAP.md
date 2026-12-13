@@ -299,10 +299,8 @@ instrument: the toolbar, the map with its finder and controls, and the panel as 
 closes an open drawer or card, and Esc typed in the finder stays in the finder).
 
 It is done by CSS inside the app window, never with the browser's or the operating system's
-full screen: on macOS, WebKit full screen (Safari, and the desktop app's WebView in native full
-screen) blocks keyboard input, so the finder could not be typed into, and dragging the map
-misbehaved. The desktop app's Window menu maximises the window (F11) instead of entering native
-full screen. It is a view, not a mode: it holds no state of its own and grants nothing.
+full screen: on macOS, WebKit full screen (Safari) blocks keyboard input, so the finder could not be
+typed into, and dragging the map misbehaved. It is a view, not a mode: it holds no state of its own and grants nothing.
 
 ## Phone width, who sees what, and keeping the map
 

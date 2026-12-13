@@ -2,7 +2,7 @@ import { lazy, Suspense } from "react";
 import { api as apiClient, type EdgeDTO, type NodeDTO, type TodayNeedsMeItemDTO } from "@/api/client";
 import { useDeskToday } from "@/app/hooks/useDeskToday";
 import { readKey, useCachedRead } from "@/app/data/readCache";
-import type { AppController } from "@/app/hooks/useAppController";
+import type { WorkspaceController } from "@/app/hooks/useWorkspaceModels";
 import { capacityOperatingBoardRead } from "@/app/model/capacityOperatingBoardRead";
 import { Skeleton } from "@/components/ui";
 
@@ -16,7 +16,7 @@ export const DESK_NETWORK_KEPT = "desk-network";
  * the Desk page's slot, so the map, its sources, camera and selection outlive a visit to any
  * other page. `active` is whether it is on screen.
  */
-export function DeskNetworkTask({ controller, active }: { controller: AppController; active: boolean }) {
+export function DeskNetworkTask({ controller, active }: { controller: WorkspaceController; active: boolean }) {
   const { t, api, theme, portfolio, controls } = controller;
   // Today's "What needs me" (CP-19): the items with a place are listed beside the map. The read
   // is Today's own (one shared cache entry, app/hooks/useDeskToday.ts).

@@ -29,7 +29,7 @@ is different on every row of the table, so it gets its own installation.
 ```
                     ┌────────────────────────── Primary (UK region) ───────────────────────────┐
  UK / CA / SG  ───► │ HTTPS gateway → API → PostgreSQL (primary)   workers: ENTSOG, GIE, ECB,   │
- desktop & web      │                      ↘ backups (UK, encrypted)  BoE, licensed imports      │
+ web (PWA)          │                      ↘ backups (UK, encrypted)  BoE, licensed imports      │
                     │ Corporate IdP (OIDC) per legal entity                                      │
                     └───────────────┬──────────────────────────────────────────────────────────┘
                                     │ one-way, signed exports (exchange envelope v1):

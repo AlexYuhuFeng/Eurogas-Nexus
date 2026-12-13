@@ -62,7 +62,7 @@ Core security controls and evidence live under [`docs/security/`](docs/security/
 ## Supported Scope
 
 The active `1.0.0-beta` line supports the backend/API, PostgreSQL runtime store, Python SDK,
-CLI, React Web workspace, Tauri desktop shells, public-source ingestion, and
+CLI, React Web workspace (installable PWA), Excel add-in, public-source ingestion, and
 decision-support research workflows.
 
 Trade execution, sending or routing an order (an order may be pre-filled in the firm's own
@@ -84,5 +84,5 @@ external penetration testing (G15) remain deployment-specific gates.
   SPDX SBOMs, a release manifest, and GitHub OIDC attestation where hosted publishing occurs.
 - Windows code signing remains externally pending; unsigned beta/preview assets are
   labelled as such and stable promotion is blocked until verified signing evidence exists.
-- No Tauri auto-updater ships; managed/offline installation is the only update path. Verify
+- No auto-updater ships; managed/offline installation is the only update path. Verify
   checksums before installation (see [Software Supply Chain](docs/release/SUPPLY_CHAIN.md)).

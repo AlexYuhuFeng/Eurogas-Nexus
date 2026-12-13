@@ -507,6 +507,31 @@
     margin-bottom: var(--ds-space-1);
   }
 
+  /* A fold that opens a form and is the page's way to start something reads as a button, not as a
+     quiet disclosure line (Decision Cases "New case"). */
+  .ds-fold-action > .ds-fold-summary {
+    display: inline-flex;
+    align-items: center;
+    height: var(--ds-control);
+    padding: 0 var(--ds-control-pad);
+    border: 1px solid var(--ds-ink);
+    border-radius: var(--ds-radius-md);
+    background: var(--ds-ink);
+    color: var(--ds-on-ink);
+    font-size: var(--ds-text-sm);
+    font-weight: var(--ds-weight-semibold);
+    list-style: none;
+  }
+
+  .ds-fold-action > .ds-fold-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .ds-fold-action > .ds-fold-summary:focus-visible {
+    box-shadow: var(--ds-focus);
+    outline: var(--ds-focus-outline);
+  }
+
   .ds-fold-framed {
     border: 1px solid var(--ds-border);
     border-radius: var(--ds-radius-md);

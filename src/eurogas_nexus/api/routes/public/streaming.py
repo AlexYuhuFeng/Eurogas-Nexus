@@ -978,6 +978,8 @@ LIVE_HEARTBEAT_SECONDS = 5.0
 #: How far back a resumed live stream looks at most: older gaps are re-read by the page anyway.
 LIVE_RESUME_LIMIT_SECONDS = 15 * 60.0
 LIVE_ID_PREFIX = "live|"
+#: Quote deltas one ``change`` event carries at most (``quotes_total`` says how many there were).
+LIVE_QUOTES_PER_EVENT = 50
 
 
 def _live_event_id(at: datetime, outbox: str | None = None) -> str:
@@ -1105,8 +1107,13 @@ class _LiveStream:
                     "currency": r.get("currency"),
                     "source_system": r.get("source_system"),
                     "observed_at_utc": r.get("observed_at_utc"),
+                    # The rest of the series key (hub, product, delivery window, source): a
+                    # tick is a new quote_id, so a client finds its series' row by these.
+                    "instrument_id": r.get("instrument_id"),
+                    "delivery_start_utc": r.get("delivery_start_utc"),
+                    "delivery_end_utc": r.get("delivery_end_utc"),
                 }
-                for r in allowed[:50]
+                for r in allowed[:LIVE_QUOTES_PER_EVENT]
             ]
             return [
                 _sse(
@@ -1115,6 +1122,9 @@ class _LiveStream:
                         "changed_at": latest_ts,
                         "event_id": event_id,
                         "quotes": deltas,
+                        # More than the event carries (the cursor has moved past them): the
+                        # client re-reads instead of trusting the deltas to be the whole batch.
+                        "quotes_total": len(allowed),
                     },
                     event="change",
                     event_id=event_id,
@@ -1258,7 +1268,11 @@ async def _live_stream(
 
     * ``ready`` once: ``{topics, resumed_from, poll_seconds, heartbeat_seconds}``;
     * ``change``: ``{topic, changed_at, event_id}``, at most one per topic per poll (bursts are
-      coalesced here: a page re-reads once however many rows landed);
+      coalesced here: a page re-reads once however many rows landed). A ``prices`` notice pushed
+      the moment a tick is committed also carries ``quotes`` (compact deltas, at most
+      ``LIVE_QUOTES_PER_EVENT``) and ``quotes_total`` (how many there were). The ``event_id`` is
+      this connection's resume position (``live|<time>|<cursor>``), not a sequence number: it
+      is shared by every delta of an event and does not order them;
     * ``jobs``: ``{job_id, kind, status, progress, step, error_code, created_at, started_at,
       finished_at, event_id}`` when one of the caller's jobs moves;
     * ``heartbeat``: ``{at, event_id}`` every ``LIVE_HEARTBEAT_SECONDS``;
