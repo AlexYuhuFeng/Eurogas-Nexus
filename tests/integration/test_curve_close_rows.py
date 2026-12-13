@@ -542,6 +542,69 @@ def test_a_remaining_tie_goes_by_the_primary_key_in_binary_order(store, insert_f
     assert series[(_TIE_HUB, "2027-01")].closes == {day: 30.5}
 
 
+
+# The curve snapshot (``position_inputs.curve_quotes``) reads the same table with its own
+# statement. It ordered by time alone and kept the first of two closes at one instant, so the
+# database's row order priced the month: on the 6-hub benchmark store (2026-12-13) SQLite showed
+# the month-ahead close on all six Jan-27 points and PostgreSQL on three, while the VaR series
+# held the own close. The snapshot now applies the VaR series' rule (own close over a rolling
+# label at one instant, then the primary key in binary order, the close read last kept).
+
+
+def _snapshot_jan(caller, last_day: date) -> list[tuple[float, str]]:
+    """The tie hub's Jan-27 quote in the curve snapshot as of ``last_day``: (price, label)."""
+
+    quotes = position_inputs.curve_quotes(
+        caller, last_day - timedelta(days=position_inputs.CURVE_QUOTE_LOOKBACK_DAYS), last_day
+    )
+    return [
+        (quote.price, quote.label)
+        for quote in quotes
+        if quote.hub == _TIE_HUB and quote.first_day == _JAN[0].date()
+    ]
+
+
+@pytest.mark.parametrize("rolled_product", ["ZTP MA", "ZTP Front"])
+@pytest.mark.parametrize("own_first", [True, False], ids=["own_first", "month_ahead_first"])
+def test_the_curve_snapshot_prices_a_month_with_the_close_the_var_series_keeps(
+    store, own_first, rolled_product
+) -> None:
+    """Own Jan-27 close and the month-ahead close rolled onto Jan-27 at one instant, in both
+    insertion orders and key orders, with a month-ahead product named to sort after ("ZTP MA")
+    and before ("ZTP Front") the contract: the snapshot's Jan-27 is the contract's own close,
+    the one the full-curve VaR series keeps for that day, on SQLite and PostgreSQL alike."""
+
+    _seed(store, _tie_records(own_first, rolled_product))
+    caller = Caller(_PRINCIPALS["every_family"])
+    last = _TIE_DAYS[-1]
+
+    narrow = daily_closes.curve_close_rows(caller, *_TIE_WINDOW, delivery_months=_MONTHS)
+    var_close = position_inputs.tenor_series_of_closes(narrow)[(_TIE_HUB, "2027-01")].closes[last]
+    assert var_close == _OWN_JAN[last] != _ROLLED_JAN[last]
+    assert _snapshot_jan(caller, last) == [(var_close, "jan-27")]
+
+
+@pytest.mark.parametrize("insert_first", ["tie-B", "tie-a"])
+def test_the_curve_snapshot_breaks_a_remaining_tie_by_the_primary_key_in_binary_order(
+    store, insert_first
+) -> None:
+    """A republished close (one contract, one source, one instant): the snapshot keeps the
+    close whose key sorts last in binary order, as the VaR series does, whatever the insertion
+    order or the database's collation ("tie-B" < "tie-a" in binary order)."""
+
+    day = _TIE_DAYS[0]
+    first = _tie_record("tie-B", "ZTP Jan-27", "jan-27", _JAN, day, 30.0)
+    second = _tie_record("tie-a", "ZTP Jan-27", "jan-27", _JAN, day, 30.5)
+    _seed(store, [first, second] if insert_first == "tie-B" else [second, first])
+    caller = Caller(_PRINCIPALS["every_family"])
+
+    narrow = daily_closes.curve_close_rows(caller, day, day, delivery_months=_MONTHS)
+    assert position_inputs.tenor_series_of_closes(narrow)[(_TIE_HUB, "2027-01")].closes == {
+        day: 30.5
+    }
+    assert _snapshot_jan(caller, day) == [(30.5, "jan-27")]
+
+
 #: Stated tenors (metadata, else the product) and whether each is a rolling month label.
 _LABELS = (
     ({"tenor": "month-ahead"}, "ZTP X", True),
