@@ -1336,3 +1336,84 @@ def test_a_paused_demo_catches_up_history_curve_and_board_at_the_real_level(sess
         MarketObservationRecord.observed_at_utc > start)]
     assert curve and curve[-1] == pytest.approx(real, rel=0.2)
     assert _board_mids(seed, session, now)[("TTF", "M+1")] == pytest.approx(real, rel=0.2)
+
+
+def test_recovered_closes_curve_and_board_agree_on_the_real_level(session):
+    """A store whose history is still at the invented level and whose close history is gone
+    (the live demo's state) rebuilds closes at the same real level as curve and board."""
+
+    seed = _load()
+    now = datetime(2026, 12, 13, 9, tzinfo=UTC)
+    seed.seed(session, now, history_days=20)
+    stored = seed._last_history(session, "TTF")
+    real = float(stored.price) * 2.0
+    session.query(MarketObservationRecord).filter(
+        MarketObservationRecord.source_reference == "demo:market").delete(
+        synchronize_session=False)
+    session.add(_real_row("TTF", "within-day", real, now))
+    session.commit()
+
+    seed.roll_forward(session, now + timedelta(hours=1))
+    session.commit()
+    closes = [row.price for row in session.query(MarketObservationRecord).filter(
+        MarketObservationRecord.observation_id.like("demo-mkt-TTF-day-ahead-%"))]
+    assert closes and all(price == pytest.approx(real, rel=0.2) for price in closes)
+    assert _board_mids(seed, session, now)[("TTF", "M+1")] == pytest.approx(real, rel=0.2)
+
+
+def test_a_real_weekend_or_bom_close_replaces_the_simulated_one_of_that_day(session):
+    seed = _load()
+    now = datetime(2026, 12, 13, 9, tzinfo=UTC)
+    seed.seed(session, now, history_days=20)
+    day = (now - timedelta(days=3)).date()
+    for label, key in (("we 12-13 Dec", "weekend"), ("bom Dec", "bom")):
+        session.add(_real_row("TTF", label, 30.0, now, suffix=f"-{key}"))
+        real = session.query(MarketObservationRecord).filter_by(
+            observation_id=f"pub-lvl-TTF-{label}-{key}").one()
+        real.observed_at_utc = datetime(day.year, day.month, day.day, 17, tzinfo=UTC)
+    session.commit()
+
+    def held(tenor):
+        return [row for row in session.query(MarketObservationRecord).filter(
+            MarketObservationRecord.source_system == seed.SOURCE)
+            if (row.metadata_json or {}).get("hub") == "TTF"
+            and (row.metadata_json or {}).get("tenor") == tenor
+            and row.observed_at_utc.date() == day]
+
+    before = len(held("weekend")) + len(held("bom"))
+    seed.retire_simulated_series(session)
+    assert len(held("weekend")) + len(held("bom")) < before
+    # Neither enters the level: only like-for-like prompt and front-month prices do.
+    assert seed._real_level_factor(session, now) == 1.0
+
+
+def test_a_hub_with_stale_closes_is_backfilled_from_its_own_last_day(session):
+    seed = _load()
+    now = datetime(2026, 12, 13, 9, tzinfo=UTC)
+    seed.seed(session, now, history_days=30)
+    cutoff = now - timedelta(days=12)
+    session.query(MarketObservationRecord).filter(
+        MarketObservationRecord.source_reference == "demo:market",
+        MarketObservationRecord.product.like("TTF %"),
+        MarketObservationRecord.observed_at_utc > cutoff).delete(synchronize_session=False)
+    session.commit()
+    assert seed._demo_market_gap(session, now) >= 12
+
+    seed.roll_forward(session, now + timedelta(hours=1))
+    session.commit()
+    newest = session.query(MarketObservationRecord.observed_at_utc).filter(
+        MarketObservationRecord.source_reference == "demo:market",
+        MarketObservationRecord.product.like("TTF %")).order_by(
+        MarketObservationRecord.observed_at_utc.desc()).first()[0]
+    assert newest.date() >= (now - timedelta(days=1)).date()
+
+
+def test_a_real_price_observed_after_now_never_sets_the_level(session):
+    seed = _load()
+    now = datetime(2026, 12, 13, 9, tzinfo=UTC)
+    seed.seed(session, now, history_days=20)
+    later = _real_row("TTF", "within-day", 200.0, now + timedelta(days=3))
+    later.observed_at_utc = now + timedelta(days=2)
+    session.add(later)
+    session.commit()
+    assert seed._real_level_factor(session, now) == 1.0
