@@ -555,3 +555,40 @@ def test_the_retention_pass_runs_only_under_the_scheduler_lock(monkeypatch, held
     assert len(calls) == runs
     if held:
         assert json.loads(reports[-1])["execution"]["retention"] == {"status": "not_due"}
+
+
+def test_market_events_are_delivered_before_ingestion_starts_and_again_after_it(monkeypatch):
+    """Ingestion and back-fills can take hours: the plan the desk reads must not wait for them."""
+
+    from contextlib import nullcontext
+
+    from scripts.ops import run_dataops_scheduler as scheduler
+
+    monkeypatch.setattr(scheduler, "resolve_database_url", lambda: "configured")
+    monkeypatch.setattr(
+        scheduler,
+        "get_session_factory",
+        lambda: lambda: nullcontext(SimpleNamespace(commit=lambda: None)),
+    )
+    order = []
+    monkeypatch.setattr(
+        scheduler, "scan_scheduler", lambda *a, **k: order.append("ingestion") or {}
+    )
+    monkeypatch.setattr(scheduler, "execute_claimed_runs", lambda *a, **k: {"outcomes": []})
+    monkeypatch.setattr(
+        scheduler, "evaluate_opportunities_if_due", lambda *a, **k: {"status": "ok"}
+    )
+    monkeypatch.setattr(
+        scheduler,
+        "deliver_market_events",
+        lambda *a, **k: order.append("events") or {"status": "ok"},
+    )
+    scheduler.run_loop(
+        interval_seconds=60,
+        max_iterations=1,
+        emit=lambda _line: None,
+        entsog_lookback_gas_days=7,
+        lease_factory=lambda _factory: _Lease(held=True),
+        sleeper=lambda _seconds: None,
+    )
+    assert order == ["events", "ingestion", "events"]

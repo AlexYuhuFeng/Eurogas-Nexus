@@ -55,6 +55,10 @@ services:
       DATABASE_URL: ${DEMO_DATABASE_URL:-postgresql+pg8000://eurogas_demo:${DEMO_DB_PASSWORD}@postgres:5432/eurogas_demo}
       EUROGAS_NEXUS_SECRET_KEY: ${EUROGAS_NEXUS_SECRET_KEY:?set EUROGAS_NEXUS_SECRET_KEY in deploy/demo/.env}
       EUROGAS_NEXUS_DEV_LOGIN_PASSWORD: ${EUROGAS_NEXUS_DEV_LOGIN_PASSWORD:?set the tester password EUROGAS_NEXUS_DEV_LOGIN_PASSWORD in deploy/demo/.env}
+      # Demo prices value the demo book. Set here as well as by the start script, so a command
+      # run with `docker compose exec` (market_events.py drain, a re-plan by hand) reads the same
+      # prices the running demo does; the start script's value only reaches its own children.
+      EUROGAS_NEXUS_DEMO_MARKS: ${EUROGAS_NEXUS_DEMO_MARKS:-true}
       EUROGAS_NEXUS_DB_SSL_ROOT_CERT: ${EUROGAS_NEXUS_DB_SSL_ROOT_CERT:-}
       EUROGAS_NEXUS_DEMO_RESET_TOKEN: ${EUROGAS_NEXUS_DEMO_RESET_TOKEN:-}
       EUROGAS_NEXUS_DEMO_TEST_ACCOUNTS: ${EUROGAS_NEXUS_DEMO_TEST_ACCOUNTS:-}

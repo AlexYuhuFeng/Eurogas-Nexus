@@ -4235,6 +4235,31 @@ def _runs(session, limit: int = 20) -> list:
     )
 
 
+def _told(session, runs: list) -> Any | None:
+    """The newest run that told the trader, looking past the recent runs when they are all
+    refreshes of a plan told longer ago."""
+
+    def told(rows):
+        return next((row for row in rows if (row.output_snapshot or {}).get("notified")), None)
+
+    found = told(runs)
+    if found is None and len(runs) >= 20:
+        found = told(_runs(session, limit=400)[len(runs):])
+    return found
+
+
+def _unmarked(now: Mapping[str, Any]) -> dict[str, Any]:
+    """The steps of a run apart from how they compare with the run before."""
+
+    return {
+        "days": now.get("days"),
+        "steps": [
+            {key: value for key, value in row.items() if key != "status"}
+            for row in now.get("steps") or []
+        ],
+    }
+
+
 def latest(session) -> Any | None:
     """The newest stored whole-book run, or ``None``."""
 
@@ -4300,20 +4325,40 @@ def rerun(
         and not any(row["pays"] for row in ended)
         and not any(row["state"] == "over" for row in hedges)
     )
+    # Everything the desk reads of the run, apart from how it differs from the run before:
+    # a plan that asks the same of a person can still hold other quantities, lines or value.
+    content = _digest(
+        {
+            "given": given_document(composed),
+            "result": result_dict(result),
+            "takes_worth": worth,
+            "endings": ended,
+            "hedges": hedges,
+            "steps": _unmarked(steps),
+            "idle": idle,
+            "restrictions": composed.restriction_sources,
+        }
+    )
+    current = last is not None and last_out.get("content_digest") == content
+    kept = False
     if idle and (last is None or (last_out.get("idle") and last_out.get("hedge_digest") == hedged)):
-        return {"status": "as_planned", "timing": timing}
+        if current:
+            return {"status": "as_planned", "timing": timing}
+        kept = True
     same = last is not None and last_out.get("digest") == digest
     # A plan kept during the cooldown and never told is told once the cooldown is over.
     waiting = same and last_out.get("decision") == "cooldown"
     hedges_moved = same and (
         last_out.get("hedge_digest") != hedged or last_out.get("cutoff_digest") != timed
     )
-    if same and not waiting and not hedges_moved:
-        return {"status": "unchanged", "digest": digest, "timing": timing}
+    if same and not waiting and not hedges_moved and not kept:
+        if current:
+            return {"status": "unchanged", "digest": digest, "timing": timing}
+        kept = True
     before = set(last_out.get("restriction_ids") or [])
     now_ids = {item.restriction_id for item in result.restrictions}
     change = "constraint" if last is None or before != now_ids else "plan"
-    told = next((row for row in runs if (row.output_snapshot or {}).get("notified")), None)
+    told = _told(session, runs)
     told_digest = None if told is None else (told.output_snapshot or {}).get("digest")
     decision = "notified"
     if told_digest == digest:
@@ -4344,8 +4389,15 @@ def rerun(
         # The plan last told, with no step of today's asking for more than it did then, and
         # nothing but the hours gone behind it. Kept for the desk to read, not told again.
         decision = "duplicate"
-    if waiting and decision != "notified" and not hedges_moved:
-        return {"status": "unchanged", "digest": digest, "timing": timing}
+    if waiting and decision != "notified" and not hedges_moved and not kept:
+        if current:
+            return {"status": "unchanged", "digest": digest, "timing": timing}
+        kept = True
+    if kept:
+        # The ask is the one the desk already has (or there is nothing to ask): the stored plan
+        # is refreshed to this book and no one is told. A plan held for its cooldown stays so.
+        change = (last_out.get("change") or "plan") if last is not None else "plan"
+        decision = "cooldown" if waiting else "duplicate"
     manifest = freeze_snapshot(
         session, composed.reader, purpose=OPTIMIZATION_TYPE, created_by=CONSUMER_NAME
     )
@@ -4397,6 +4449,7 @@ def rerun(
         output_snapshot=result_dict(result)
         | {
             "digest": digest,
+            "content_digest": content,
             "change": change,
             "decision": decision,
             "notified": notified,
@@ -4410,7 +4463,13 @@ def rerun(
             "core_digest": plan_digest(result, composed.book.inflows),
             "today": {"day": composed.today.isoformat(), "moves": moves},
             # The steps of the gas days that have a schedule, each against the plan before.
-            "now": marked(steps, last_out.get("now") if last is not None else None),
+            "now": (
+                last_out["now"]
+                if kept
+                and last_out.get("now")
+                and _unmarked(last_out["now"]) == _unmarked(steps)
+                else marked(steps, last_out.get("now") if last is not None else None)
+            ),
             "restriction_ids": sorted(now_ids),
             "restriction_sources": composed.restriction_sources,
             "simulated": simulated,
@@ -4428,7 +4487,7 @@ def rerun(
         created_at_utc=moment,
     )
     return {
-        "status": "recorded",
+        "status": "refreshed" if kept else "recorded",
         "run_id": run_id,
         "change": change,
         "decision": decision,
