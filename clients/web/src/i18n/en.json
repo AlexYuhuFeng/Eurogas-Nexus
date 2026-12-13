@@ -4184,6 +4184,8 @@
   "answer.ask.cite": "Show figure {{ref}}",
   "answer.ask.state.off": "AI switched off",
   "answer.ask.state.refused": "AI text withheld",
+  "answer.ask.state.skipped": "No AI text was asked for",
+  "answer.ask.ai_skipped": "The figures on this are stored suggestions or plan steps the AI is not sent, so only the figures are shown.",
   "answer.ask.state.withheld": "AI text withheld: {{reason}}",
   "answer.ask.open.cargo": "Open Cargoes",
   "answer.ask.open.today": "Open Gas days",

@@ -4184,6 +4184,8 @@
   "answer.ask.cite": "查看数据 {{ref}}",
   "answer.ask.state.off": "AI 已关闭",
   "answer.ask.state.refused": "AI 文本已被拦截",
+  "answer.ask.state.skipped": "未请求 AI 文本",
+  "answer.ask.ai_skipped": "此问题涉及的是已存的建议或计划步骤，这些内容不会发给 AI，因此仅显示数据。",
   "answer.ask.state.withheld": "AI 文本已被拦截：{{reason}}",
   "answer.ask.open.cargo": "打开船货",
   "answer.ask.open.today": "打开燃气日",

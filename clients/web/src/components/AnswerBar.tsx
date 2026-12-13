@@ -184,6 +184,9 @@ export function refusalOf(warnings: readonly string[]): { check: string; detail:
   return { check, detail: rest.join(":") };
 }
 
+/** Topics whose facts need a permission beyond the page's own any-of list (the book's cargoes and checklist). */
+const TOPIC_NEEDS: Record<string, string> = { cargo: "portfolio.read", today: "portfolio.read", book: "portfolio.read" };
+
 const REFUSAL_CHECKS = new Set([
   "empty", "language", "length", "sentences", "number", "advice", "simulated_as_market", "hub", "unit",
   "number_unit", "direction", "superlative", "source", "name",
@@ -246,13 +249,17 @@ interface AskPanelProps {
   onRetry: () => void;
   onOpen: (target: AnswerTarget) => void;
   onOpenReport: (question: string) => void;
+  /** Whether the caller can open a target's page; absent, every link is offered. */
+  canOpen?: (target: AnswerTarget, needs?: string) => boolean;
 }
 
 /** Tier 3: the asked question's answer, its facts and where they live. */
-export function AskPanel({ state, onCancel, onRetry, onOpen, onOpenReport }: AskPanelProps) {
+export function AskPanel({ state, onCancel, onRetry, onOpen, onOpenReport, canOpen }: AskPanelProps) {
   const { t } = useTranslation();
   const result: AskAnswerDTO | null = state.status === "done" ? state.result : null;
-  const topics = result ? [...new Set(result.topics.map((topic) => TOPIC_TARGET[topic] ? topic : "supply"))] : [];
+  const topics = result
+    ? [...new Set(result.topics.map((topic) => TOPIC_TARGET[topic] ? topic : "supply"))].filter((topic) => canOpen?.(TOPIC_TARGET[topic], TOPIC_NEEDS[topic]) ?? true)
+    : [];
   const panelRef = useRef<HTMLElement | null>(null);
   const [citedFrom, setCitedFrom] = useState<string | null>(null);
   const [factsOpen, setFactsOpen] = useState<boolean | null>(null);
@@ -312,7 +319,7 @@ export function AskPanel({ state, onCancel, onRetry, onOpen, onOpenReport }: Ask
                 </span>
               )}
               {result.headline && <strong className="answer-ask-headline" data-answer-headline="true">{result.headline} </strong>}
-              {result.ai === "off" ? t("answer.ask.ai_off") : result.ai === "refused" ? t("answer.ask.ai_refused") : result.lines.length ? t("answer.ask.ai_failed") : t("answer.ask.no_facts")}
+              {result.ai === "off" ? t("answer.ask.ai_off") : result.ai === "skipped" ? t("answer.ask.ai_skipped") : result.ai === "refused" ? t("answer.ask.ai_refused") : result.lines.length ? t("answer.ask.ai_failed") : t("answer.ask.no_facts")}
             </p>
           )}
           {result.lines.length > 0 && (

@@ -124,6 +124,9 @@ def test_ask_fact_dates_follow_the_answer_language():
         ("planned maintenance this week", ["outages"]),
         ("下一艘货船什么时候到港", ["cargo"]),
         ("今天有什么待办", ["today"]),
+        ("今天该做什么", ["today"]),
+        ("今天需要做什么", ["today"]),
+        ("今天有什么要处理的", ["today"]),
     ],
 )
 def test_cargo_and_today_questions_get_their_own_topic(question, expected):
@@ -161,7 +164,8 @@ def test_a_cargo_question_lists_cargoes_by_eta_with_a_rule_based_headline(desk):
     assert answer.topics == ["cargo"] and answer.ai == "off" and answer.basis == "facts"
     texts = [line.text for line in answer.lines]
     assert texts[0].startswith("Demo Alpha to Demo Gate (TTF)")  # soonest ETA first
-    assert "simulated cargo record" in texts[0] and "62% hedged for 2026-12" in texts[0]
+    assert "simulated cargo record" in texts[0]
+    assert "62% covered by paper positions for 2026-12" in texts[0]
     assert "09 Nov 06:00 UTC" in texts[0] and "the master's notice, high confidence" in texts[0]
     assert answer.simulated and "ASK_CARGO_SKIPPED:1" in answer.warnings
     assert answer.headline == (
@@ -292,3 +296,83 @@ def test_eta_is_an_allowed_acronym_in_model_text():
     from eurogas_nexus.application.grounding import check_grounding
 
     assert check_grounding("The ETA is 09 Nov.", "Demo Alpha: ETA 09 Nov 06:00 UTC.").ok
+
+
+def test_five_or_more_cargoes_each_with_a_suggestion_keep_every_cargo(desk):
+    board = [{**CARGO_BOARD[1], "cargo_id": f"c{n}", "vessel_name": f"Demo V{n}",
+              "eta_utc": f"2026-11-{10 + n:02d}T06:00:00+00:00"} for n in range(10)]
+    with Session(desk) as session:
+        answer = ask(session, firm_caller(), "next cargo", now=NOW, book_allowed=True,
+                     cargo_reader=lambda _s: board)
+    records = [line for line in answer.lines if not line.source.endswith(":suggestion")]
+    suggestions = [line for line in answer.lines if line.source.endswith(":suggestion")]
+    assert [line.source for line in records] == [f"cargo:c{n}" for n in range(8)]
+    assert len(suggestions) == 8
+    assert answer.lines[:8] == records  # every cargo first, suggestions after
+
+
+def test_an_unreadable_checklist_is_never_an_all_clear():
+    from eurogas_nexus.application.desk_ask_facts import today_lines
+
+    today = {"as_of": NOW.isoformat(), "rows": [
+        {"key": "needs_me", "items": []},
+        {"key": "checklist", "days": [], "populated": False,
+         "empty": {"code": "checklist_unavailable", "reason": "x", "action": "y"}},
+    ]}
+    lines, headline = today_lines(today, None, now=NOW)
+    assert lines[0].source == "checklist:unavailable"
+    assert "could not be read" in headline and "No open step" not in headline
+    assert "nothing else needs you" not in headline
+
+
+def test_a_chinese_cargo_ratio_line_reaches_the_model_without_advice_words(desk):
+    seen = []
+    with Session(desk) as session:
+        answer = ask(session, firm_caller(), "下一艘船货什么时候到港", language="zh-CN", now=NOW,
+                     book_allowed=True, cargo_reader=lambda _s: CARGO_BOARD,
+                     model=lambda m: seen.append(m) or None)
+    assert seen and "纸面头寸覆盖 62%" in seen[0][1]["content"]
+    assert "对冲" not in seen[0][1]["content"] and "记录在案" not in seen[0][1]["content"]
+    assert answer.ai == "failed" and "ASK_MODEL_NO_REPLY" in answer.warnings
+
+
+def test_a_question_with_only_withheld_lines_is_skipped_not_failed(desk):
+    from eurogas_nexus.application import desk_ask_facts as facts
+
+    plan = {"plan": {"run_id": "r1", "planned_at_utc": "2026-11-07T05:00:00+00:00",
+                     "now": {"later": 0, "steps": []}}}
+    calls = []
+    original = facts.today_lines
+
+    def only_withheld(today, plan_view, *, now):
+        lines, headline = original(today, plan_view, now=now)
+        for line in lines:
+            line.for_model = False
+        return lines, headline
+
+    facts.today_lines = only_withheld
+    try:
+        with Session(desk) as session:
+            answer = ask(session, firm_caller(), "what do i need to do today?", now=NOW,
+                         book_allowed=True, plan_reader=lambda _s: plan,
+                         model=lambda m: calls.append(m))
+    finally:
+        facts.today_lines = original
+    assert answer.ai == "skipped" and not calls and "ASK_NO_MODEL_FACTS" in answer.warnings
+
+
+def test_plan_steps_are_said_in_the_requested_language():
+    from eurogas_nexus.application.desk_ask_facts import today_lines
+    from eurogas_nexus.application.reports.lang import writing
+
+    plan = {"plan": {"run_id": "r1", "planned_at_utc": "2026-11-07T05:00:00+00:00",
+                     "currency": "EUR",
+                     "now": {"later": 0, "steps": [
+                         {"kind": "buy", "label": "TTF", "day": "2026-11-08",
+                          "last_day": "2026-11-08", "mwh": 12000.0, "scheduled_mwh": 0.0,
+                          "price_per_mwh": 40.5, "amount": -486000.0, "ahead": False}]}}}
+    with writing("zh-CN"):
+        lines, _ = today_lines(_today([]), plan, now=NOW)
+    step = lines[-1].text
+    assert step.startswith("已存计划的第1步：买入 TTF，2026-11-08") and "Buy" not in step
+    assert "12,000 MWh" in step and "价格 40.500" in step and "EUR" in step

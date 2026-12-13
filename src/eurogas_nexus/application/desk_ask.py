@@ -75,13 +75,15 @@ TOPIC_WORDS: dict[str, tuple[str, ...]] = {
 MARKET_TOPICS = ("prices", "outages", "supply", "alerts")
 MAX_LINES_PER_TOPIC = 5
 #: Cargo and today lines are kept up to their own caps (``desk_ask_facts``): one line per
-#: cargo, and the checklist's summary, steps, other items and the stored plan.
-TOPIC_CAPS = {"cargo": 8, "today": 10}
+#: cargo (8 records, then up to 8 suggestions), and the checklist's summary, steps, other items
+#: and the stored plan.
+TOPIC_CAPS = {"cargo": 16, "today": 10}
 #: "today" alone is a time word, not a topic ("what moved today"): with one of these it asks
 #: what is still to be done.
 _TODAY_TASK = re.compile(
     r"\b(?:do|need|needs|must|should|have to|left|remaining|open|pending|outstanding|agenda|"
     r"to-?dos?)\b")
+_TODAY_TASK_ZH = ("要做", "该做", "做什么", "需要做", "要处理", "需要处理", "待办", "待处理", "待")
 MAX_DETAIL_CHARS = 60
 MAX_QUESTION_CHARS = 500
 
@@ -107,7 +109,7 @@ class Answer:
     topics: list[str]
     answer: str | None
     basis: str  # "model" when the checked model text is shown, else "facts"
-    ai: str  # "used", "off" (no model for this caller/deployment), "refused", "failed"
+    ai: str  # "used", "off" (no model for this caller/deployment), "refused", "failed", "skipped"
     lines: list[FactLine]
     sources: list[str]
     simulated: bool
@@ -155,7 +157,7 @@ def topics_for(question: str, *, book_allowed: bool) -> list[str]:
     text = question.lower()
     found = [topic for topic, words in TOPIC_WORDS.items() if any(_says(text, w) for w in words)]
     if "today" not in found and (_says(text, "today") or "今天" in text or "今日" in text):
-        if _TODAY_TASK.search(text) or "要做" in text or "待" in text:
+        if _TODAY_TASK.search(text) or any(word in text for word in _TODAY_TASK_ZH):
             found.append("today")
     # Norwegian supply is read net of REMIT outages, so a Norway question gets them too.
     if ("norw" in text or "挪威" in text) and "outages" not in found:
@@ -226,6 +228,7 @@ def ask(
             answer.warnings.append("ASK_NO_FACTS")
         return answer
     if not model_lines:
+        answer.ai = "skipped"
         answer.warnings.append("ASK_NO_MODEL_FACTS")
         return answer
 

@@ -67,8 +67,8 @@ export interface AskAnswerDTO {
   answer: string | null;
   /** "model": the checked model text is shown; "facts": only the fact lines. */
   basis: "model" | "facts";
-  /** used; off (no model for this caller or deployment); refused (failed the checks); failed. */
-  ai: "used" | "off" | "refused" | "failed";
+  /** used; off (no model for this caller or deployment); refused (failed the checks); failed; skipped (no line could be sent to the model, so none was asked). */
+  ai: "used" | "off" | "refused" | "failed" | "skipped";
   lines: AskLineDTO[];
   sources: string[];
   simulated: boolean;

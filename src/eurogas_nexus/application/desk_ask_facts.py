@@ -28,8 +28,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-#: Lines kept per topic: one per cargo (the board rarely holds more); the checklist summary,
-#: four steps, two other items and the stored plan's header and two steps.
+#: Cargo records kept (each may add one suggestion line after them); lines kept for today: the
+#: checklist summary, four steps, two other items and the stored plan's header and two steps.
 CARGO_CAP = 8
 TODAY_CAP = 10
 STEP_LINES = 4
@@ -117,9 +117,10 @@ def cargo_lines(plans: list[dict[str, Any]], *, as_of: str) -> tuple[list, str |
                   "您的账簿目前没有装货、在途或卸货中的船货。")
         return ([_line("cargo", text, "cargo:none", as_of)],
                 _t("No cargo is on the way in your books.", "您的账簿目前没有在途船货。"), skipped)
-    lines = []
-    for item in readable[:CARGO_CAP]:
-        lines.append(_cargo_line(item, as_of))
+    shown = readable[:CARGO_CAP]
+    lines = [_cargo_line(item, as_of) for item in shown]
+    # Suggestions follow every cargo line, so a cap on lines never drops a cargo for them.
+    for item in shown:
         suggestion = item.get("next")
         if suggestion:
             lines.append(_line(
@@ -190,10 +191,12 @@ def _cargo_line(item: dict[str, Any], as_of: str):
                         f"计划交付 {item['delivered_mwh']:,.0f} MWh"))
     month = next((m for m in item.get("months") or [] if m.get("cover_ratio") is not None), None)
     if month:
-        parts.append(_t(f"{month['cover_ratio'] * 100:.0f}% hedged for {month['month']} at "
-                        f"{month['hub']}",
+        # The ratio is a figure, not advice, and says "covered by paper positions" so that the
+        # advice words (hedge, 对冲) never enter the evidence the model may repeat.
+        parts.append(_t(f"{month['cover_ratio'] * 100:.0f}% covered by paper positions for "
+                        f"{month['month']} at {month['hub']}",
                         f"{month['hub']} {month['month']} "
-                        f"已对冲 {month['cover_ratio'] * 100:.0f}%"))
+                        f"纸面头寸覆盖 {month['cover_ratio'] * 100:.0f}%"))
     if item.get("simulated"):
         parts.append(_t("simulated cargo record", "模拟船货记录"))
     sep = _t("; ", "；")
@@ -214,7 +217,10 @@ def today_lines(
 
     rows = {row.get("key"): row for row in today.get("rows") or []}
     as_of = str(today.get("as_of") or now.isoformat())
-    steps = _open_steps(rows.get("checklist") or {}, now)
+    checklist = rows.get("checklist") or {}
+    if (checklist.get("empty") or {}).get("code") == "checklist_unavailable":
+        return _unavailable_today(rows, plan, as_of)
+    steps = _open_steps(checklist, now)
     lines = []
     overdue = sum(1 for step in steps if step["urgency"] in {"overdue", "due_soon"})
     if steps:
@@ -238,6 +244,21 @@ def today_lines(
     plan_lines = _plan_lines(plan, as_of)
     lines += plan_lines
     return _guard(lines), _today_headline(steps, others, plan_lines, now)
+
+
+def _unavailable_today(rows: dict[str, Any], plan: dict[str, Any] | None, as_of: str):
+    """The checklist could not be read: say so, and never that nothing is due."""
+
+    text = _t("The gas day checklist could not be read, so open steps and cut-offs are not "
+              "known.", "无法读取燃气日清单，未完成步骤和截止时间未知。")
+    lines = [_line("today", text, "checklist:unavailable", as_of)]
+    others = [item for item in (rows.get("needs_me") or {}).get("items") or []
+              if item.get("kind") != "nomination"]
+    lines += [_needs_line(item, as_of) for item in others[:OTHER_LINES]]
+    plan_lines = _plan_lines(plan, as_of)
+    lines += plan_lines
+    headline = text + (" " + plan_lines[0].text if plan_lines else "")
+    return _guard(lines), headline
 
 
 def _open_steps(checklist: dict[str, Any], now: datetime) -> list[dict[str, Any]]:
@@ -312,23 +333,47 @@ def _plan_lines(view: dict[str, Any] | None, as_of: str) -> list:
                  f"已存的全账簿计划（{planned}）：当前无待办步骤。"))
     lines = [_line("today", header, source, plan.get("planned_at_utc") or as_of, simulated)]
     for index, row in enumerate(steps[:PLAN_STEP_LINES], start=1):
+        said = _plan_step(row, plan.get("currency"))
         lines.append(_line(
-            "today", _t(f"The stored plan lists as step {index}: {_plan_step(row)}",
-                        f"已存计划的第{index}步：{_plan_step(row)}"),
+            "today", _t(f"The stored plan lists as step {index}: {said}",
+                        f"已存计划的第{index}步：{said}"),
             f"{source}:step:{index}", plan.get("planned_at_utc") or as_of, simulated,
             for_model=False))
     return lines
 
 
-def _plan_step(row: dict[str, Any]) -> str:
-    """One stored plan step in the plan's own words (``whole_book_run``'s step line)."""
+_PLAN_KINDS = {
+    "buy": ("Buy", "买入"), "sell": ("Sell", "卖出"),
+    "book_capacity": ("Book capacity", "预订容量"),
+    "book_storage": ("Book storage", "预订储气"), "take": ("Take", "提取"),
+    "send_out": ("Send out", "外输"), "withdraw": ("Withdraw", "采气"),
+    "inject": ("Inject", "注气"), "flow": ("Flow", "流量"),
+}
 
-    try:
-        from eurogas_nexus.application.whole_book_run import _step_line
 
-        return _step_line(row).removeprefix("- ").rstrip(".") + "."
-    except Exception:  # noqa: BLE001 - a step the line cannot say is named, not guessed
-        return f"{row.get('kind')} {row.get('label')}, {row.get('day')}."
+def _plan_step(row: dict[str, Any], currency: str | None = None) -> str:
+    """One stored plan step in the reader's language: the stored kind and label, day span,
+    quantity and price as stored. English is the plan's own step line."""
+
+    en, zh = _PLAN_KINDS.get(str(row.get("kind")), (str(row.get("kind")), str(row.get("kind"))))
+    if _t("en", "zh") == "en":
+        try:
+            from eurogas_nexus.application.whole_book_run import _step_line
+
+            return _step_line(row).removeprefix("- ").rstrip(".") + "."
+        except Exception:  # noqa: BLE001 - a step the line cannot say is named, not guessed
+            return f"{en} {row.get('label')}, {row.get('day')}."
+    days = str(row.get("day"))
+    if row.get("last_day") and row["last_day"] != row.get("day"):
+        days += f" 至 {row['last_day']}"
+    parts = [f"{zh} {row.get('label')}，{days}"]
+    if row.get("mwh") is not None:
+        parts.append(f"{float(row['mwh']):,.0f} MWh")
+    if row.get("price_per_mwh") is not None:
+        parts.append(f"价格 {float(row['price_per_mwh']):,.3f}")
+    if row.get("amount") is not None:
+        parts.append(f"金额 {float(row['amount']):,.0f}{(' ' + currency) if currency else ''}")
+    return "，".join(parts) + "。"
 
 
 def _today_headline(steps, others, plan_lines, now: datetime) -> str:
