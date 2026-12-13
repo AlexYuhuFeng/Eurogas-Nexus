@@ -348,7 +348,9 @@ def _daily_rows(
 
 #: The fields of a :func:`curve_close_rows` row, in order. ``day`` is the trade date of
 #: ``observed_at_utc``; ``price_mwh`` is the close in its currency per MWh, as in
-#: :func:`daily_rows`; ``simulated`` as there (a flagged row or a ``*_Sim`` source).
+#: :func:`daily_rows`; ``simulated`` as there (a flagged row or a ``*_Sim`` source);
+#: ``tenor`` the stated tenor, as there, so a close under a rolling label
+#: (:func:`is_rolling_month_tenor`) gives way to the contract's own close at the same time.
 CURVE_CLOSE_FIELDS = (
     "hub",
     "hub_resolved",
@@ -359,7 +361,26 @@ CURVE_CLOSE_FIELDS = (
     "period_end_utc",
     "price_mwh",
     "simulated",
+    "tenor",
 )
+
+#: Stated tenors (lower case, as the rows carry them) that are the rolling front-month
+#: label, not a delivery month: ``month-ahead`` (what the imports store and every reader
+#: keys on) and the aliases ``instrument_catalogue.classify_tenor`` reads as the rolling
+#: ``M+1`` (``ma``, ``m+1``) or the resource pool as month-ahead (``front-month``). A
+#: contract's own close names its delivery month itself; a close under one of these labels is
+#: that contract's price only through the label's roll onto it.
+ROLLING_MONTH_TENORS = ("month-ahead", "front-month", "ma", "m+1")
+
+
+def is_rolling_month_tenor(tenor: str | None) -> bool:
+    """``tenor`` is a rolling front-month label (:data:`ROLLING_MONTH_TENORS`).
+
+    The SQL side of the same test is :func:`_rolling_label_first`; the two must agree.
+    """
+
+    return bool(tenor) and tenor.lower() in ROLLING_MONTH_TENORS
+
 
 #: Marks a :func:`curve_close_rows` read among the composed reads :func:`shared_daily_rows`
 #: answers once, so it never answers a :func:`daily_rows` read of the same window.
@@ -479,7 +500,7 @@ def _curve_close_rows(
                 factor = factors[(unit_text, currency)] = None if scale is None else scale[0]
             if factor is None:
                 continue  # not a price per unit of energy this read can use
-            hub, hub_resolved, _tenor, _settlement, simulated = about(text, product)
+            hub, hub_resolved, tenor, _settlement, simulated = about(text, product)
             append(
                 (
                     hub,
@@ -491,6 +512,7 @@ def _curve_close_rows(
                     end,
                     float(price) * factor,
                     simulated or _simulated_source(source),
+                    tenor,
                 )
             )
     if not read.filter_rows or not entitle:
@@ -583,7 +605,9 @@ class _Read:
     def __init__(self, principal: Any) -> None:
         self.principal = principal
         #: Selected rows: product, price, unit, currency, observed_at_utc, source_system,
-        #: metadata text, period_start_utc, period_end_utc; time-ordered.
+        #: metadata text, period_start_utc, period_end_utc; in a total order (see
+        #: :func:`_entitled_closes`): time, a rolling label before a contract's own name,
+        #: then the primary key.
         self.records: Any = ()
         #: True when no entitlement was pushed into SQL (the deployment token): the caller
         #: applies the row-level licensing check (``market_reads.filter_entitled_rows``).
@@ -603,13 +627,27 @@ def _entitled_closes(
     Prices per unit of energy (MWh, therm), the caller's entitled sources pushed into SQL as
     an ``IN`` (PR #80; the deployment token keeps its row-level check, see :class:`_Read`),
     the trade-date window, the stated tenors and the delivery windows (see
-    :func:`daily_rows`), in time order, bounded at :data:`MAX_OBSERVATION_ROWS`. Units are
-    matched as an ``IN`` list, which the ``(source_system, unit, observed_at_utc)`` index
-    serves (migration 0103). On PostgreSQL the read keeps one close per source, product,
-    delivery window and UTC day (the last, ``DISTINCT ON``) and is put in time order after
-    the fetch by a stable sort; on SQLite every close comes in time order and is streamed.
-    Rows come from a Core statement: the ORM's per-row entities cost more than the SQL
+    :func:`daily_rows`), bounded at :data:`MAX_OBSERVATION_ROWS`. Units are matched as an
+    ``IN`` list, which the ``(source_system, unit, observed_at_utc)`` index serves (migration
+    0103). On PostgreSQL the read keeps one close per source, product, delivery window and
+    UTC day (the last, ``DISTINCT ON``), so intraday snapshots never cross the wire. Rows
+    are streamed from a Core statement: the ORM's per-row entities cost more than the SQL
     itself on a 57 000-row read.
+
+    The order is total, so both databases return the same rows in the same order on every
+    run. Readers keep a day's last close per series, and two closes can share an instant: a
+    contract's own close and the month-ahead close of the same delivery month, published at
+    the same time on the same trade date, both map onto that month's full-curve series.
+    Ordered by time alone, which of the two came last was left to the database: PostgreSQL's
+    parallel sort moved the full-curve VaR from run to run (2026-12-04), and with the
+    ``DISTINCT ON`` read the product names' sort order decided it (a month-ahead product
+    named after the contract's sorts last and won). At equal time a close under a rolling
+    label (:func:`is_rolling_month_tenor`) comes first, so the contract's own close, which
+    names its delivery month itself, is read last and wins; any remaining tie is ordered by
+    the primary key in binary (code point) order, the same on SQLite and on PostgreSQL
+    whatever the database's collation, never by physical order. Within one ``DISTINCT ON``
+    group the close kept is the last in that same order, the one SQLite's readers keep.
+    ``position_inputs.tenor_series_of_closes`` applies the same preference itself.
     """
 
     from datetime import UTC, datetime, time, timedelta
@@ -713,6 +751,7 @@ def _entitled_closes(
                     )
                 )
             statement = statement.where(or_(*windows))
+        observation_id = MarketObservationRecord.observation_id
         if session.get_bind().dialect.name == "postgresql":
             from sqlalchemy import literal_column
 
@@ -721,8 +760,12 @@ def _entitled_closes(
             utc_day = func.date(
                 func.timezone(literal_column("'UTC'"), MarketObservationRecord.observed_at_utc)
             )
-            statement = (
-                statement.distinct(
+            closes = (
+                statement.add_columns(
+                    observation_id.label("observation_key"),
+                    _rolling_label_first().label("rolling_rank"),
+                )
+                .distinct(
                     MarketObservationRecord.source_system,
                     MarketObservationRecord.product,
                     MarketObservationRecord.period_start_utc,
@@ -736,19 +779,48 @@ def _entitled_closes(
                     MarketObservationRecord.period_end_utc,
                     utc_day,
                     MarketObservationRecord.observed_at_utc.desc(),
+                    # The group's last close in the order below (binary key order).
+                    observation_id.collate("C").desc(),
                 )
                 .limit(MAX_OBSERVATION_ROWS + 1)
+                .subquery("closes")
             )
-            records = list(_bounded(session.connection().execute(statement)))
-            # Time order; a stable sort, so rows at the same instant keep the order above.
-            records.sort(key=lambda record: record.observed_at_utc)
-            read.records = records
+            statement = select(
+                *(closes.c[column.name] for column in statement.selected_columns)
+            ).order_by(
+                closes.c.observed_at_utc,
+                closes.c.rolling_rank,
+                closes.c.observation_key.collate("C"),
+            )
         else:
-            statement = statement.order_by(MarketObservationRecord.observed_at_utc).limit(
-                MAX_OBSERVATION_ROWS + 1
-            )
-            read.records = _bounded(session.connection().execute(statement))
+            statement = statement.order_by(
+                MarketObservationRecord.observed_at_utc,
+                _rolling_label_first(),
+                # Binary order (SQLite's default; PostgreSQL's "C" above).
+                observation_id,
+            ).limit(MAX_OBSERVATION_ROWS + 1)
+        read.records = _bounded(session.connection().execute(statement))
         yield read
+
+
+def _rolling_label_first() -> Any:
+    """0 for a row whose stated tenor is a rolling month label, else 1: the SQL side of
+    :func:`is_rolling_month_tenor`, on the tenor ``_Described`` states (the metadata's
+    ``tenor`` when it is not empty, else the product, in lower case)."""
+
+    from sqlalchemy import case, func
+
+    from eurogas_nexus.db.models import MarketObservationRecord
+
+    stated = func.lower(
+        func.coalesce(
+            func.nullif(MarketObservationRecord.metadata_json["tenor"].as_string(), ""),
+            MarketObservationRecord.product,
+        )
+    )
+    # A simple CASE: the stated tenor is extracted once per row (the sort evaluates this for
+    # every row of a 57 000-row read; a searched CASE with IN and LIKE extracted it twice).
+    return case({tenor: 0 for tenor in ROLLING_MONTH_TENORS}, value=stated, else_=1)
 
 
 def _bounded(records: Iterable[Any]) -> Iterator[Any]:

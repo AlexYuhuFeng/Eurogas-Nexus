@@ -857,6 +857,7 @@ def tenor_close_series(rows) -> dict[tuple[str, str], HubCloseSeries]:
             row.get("period_end_utc"),
             row["price_mwh"],
             row.get("simulated"),
+            row.get("tenor"),
         )
         for row in rows
     )
@@ -864,14 +865,27 @@ def tenor_close_series(rows) -> dict[tuple[str, str], HubCloseSeries]:
 
 def tenor_series_of_closes(closes) -> dict[tuple[str, str], HubCloseSeries]:
     """:func:`tenor_close_series` on ``daily_closes.curve_close_rows`` tuples (fields in
-    ``daily_closes.CURVE_CLOSE_FIELDS`` order), the shape the ladder's curve read takes."""
+    ``daily_closes.CURVE_CLOSE_FIELDS`` order), the shape the ladder's curve read takes.
+
+    A day's close is the one observed last. At the same instant a contract's own close wins
+    over a close under a rolling label (``daily_closes.is_rolling_month_tenor``) that maps
+    onto the same delivery month: the contract's row names its month itself, the month-ahead
+    row only through the label's roll. This holds whatever order the closes come in; two
+    closes still tied (one contract, one source, one instant) keep the read's order, which
+    ``daily_closes`` makes total by the primary key, so every run and both databases pick
+    the same close (2026-12-04: PostgreSQL's parallel sort moved the VaR between runs).
+    """
 
     from collections import defaultdict
 
     grouped: dict[tuple[str, str, str], HubCloseSeries] = {}
+    # Per series, per day: the close held. Most days hold one close; only a second close of
+    # the same day is ranked against it (``_later_close``).
+    held: dict[tuple[str, str, str], dict] = {}
     # One contract's closes share one delivery window: classify each window once.
     months: dict[tuple, str | None] = {}
-    for hub, _resolved, source, day, observed, start, end, price_mwh, simulated in closes:
+    for close in closes:
+        hub, _resolved, source, day, observed, start, end, price_mwh, simulated, tenor = close
         window = (start, end)
         month = months.get(window, "")
         if month == "":
@@ -882,7 +896,12 @@ def tenor_series_of_closes(closes) -> dict[tuple[str, str], HubCloseSeries]:
         series = grouped.get(key)
         if series is None:
             series = grouped[key] = HubCloseSeries(tenor=month, source_system=source)
-        series.closes[day] = price_mwh  # time-ordered: the day's last wins
+            held[key] = {}
+        days = held[key]
+        before = days.get(day)
+        if before is None or _later_close(observed, tenor, before[4], before[9]):
+            days[day] = close
+            series.closes[day] = price_mwh
         series.simulated = series.simulated or bool(simulated)
         if series.as_of is None or observed >= series.as_of:
             series.as_of = observed
@@ -896,6 +915,18 @@ def tenor_series_of_closes(closes) -> dict[tuple[str, str], HubCloseSeries]:
         )
         for key, candidates in by_month.items()
     }
+
+
+def _later_close(observed, tenor, held_observed, held_tenor) -> bool:
+    """A close (``observed``, ``tenor``) of a day replaces the one held: it was observed
+    later, or at the same instant and it is not a rolling label where the held one is (or
+    neither or both are: the read's own order, total by primary key, then decides)."""
+
+    from eurogas_nexus.application.projections.daily_closes import is_rolling_month_tenor
+
+    if observed != held_observed:
+        return observed > held_observed
+    return not is_rolling_month_tenor(tenor) or is_rolling_month_tenor(held_tenor)
 
 
 def held_hub_months(legs, horizon_start, horizon_end) -> set[tuple[str, str]]:

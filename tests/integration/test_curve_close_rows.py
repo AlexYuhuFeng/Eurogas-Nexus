@@ -9,6 +9,11 @@ scale and simulated flag, and the same row-level licensing check for the deploym
 These tests compare the two on one seeded table, for scoped principals (push-down) and the
 deployment token (row filter), and check that the series the VaR reads are equal.
 
+The read's order is total, and the series keeps one close per day by a stated rule: a later
+close wins; at the same instant a contract's own close wins over a month-ahead (rolling label)
+close of the same delivery month; any remaining tie goes by the primary key in binary order.
+The tie tests build those ties in both row orders and check the series and the VaR.
+
 SQLite always; PostgreSQL when ``EUROGAS_NEXUS_TEST_POSTGRES_URL`` (or a PostgreSQL
 ``RUNTIME_STORE_DATABASE_URL``) is set, in a disposable schema, as
 ``test_daily_closes_entitlement_pushdown`` does. Invented prices.
@@ -210,11 +215,12 @@ def test_curve_rows_are_the_dict_rows_cut_to_the_curve_fields(store, who) -> Non
 
     assert all(isinstance(row, tuple) for row in narrow)
     assert all(len(row) == len(daily_closes.CURVE_CLOSE_FIELDS) for row in narrow)
-    # Same rows, field for field (ties in observed_at_utc may come back in another order on
-    # PostgreSQL, so compare as multisets and check the time order separately).
-    assert sorted(map(repr, narrow)) == sorted(map(repr, _as_curve_fields(dicts)))
+    # Same rows, field for field, in the same order: the read's order is total (time, a
+    # rolling label before a contract's own name, the primary key), so rows tied on
+    # observed_at_utc (several sources share one instant here) come back alike on PostgreSQL.
+    assert narrow == _as_curve_fields(dicts)
     observed = daily_closes.CURVE_CLOSE_FIELDS.index("observed_at_utc")
-    assert [row[observed] for row in narrow] == [row["observed_at_utc"] for row in dicts]
+    assert [row[observed] for row in narrow] == sorted(row[observed] for row in narrow)
 
     # Not vacuous: windows and units were cut in SQL and Python, and entitlement applied.
     sources = {row[2] for row in narrow}
@@ -382,6 +388,200 @@ def test_the_curve_read_shares_the_postgresql_single_flight_cache(store, monkeyp
     assert len(calls) == (1 if postgres else 2)
     assert first and first == second
     assert dicts and all(isinstance(row, dict) for row in dicts)
+
+
+# ---------------------------------------------- one close per day when two share an instant
+#
+# A contract's own close and the month-ahead close of the same delivery month can be published
+# at the same instant on the same trade date: both map onto that month's full-curve series.
+# PostgreSQL's parallel sort does not keep the order of rows tied on ``observed_at_utc``, so
+# which of the two the series kept changed between runs and moved the position ladder's VaR
+# (2026-12-04, 6 hubs x 36 months: VaR 95 544,596.46 / 585,786.36 / 516,123.47 in three runs
+# of one store). With main's one-close-per-product-and-day read (DISTINCT ON, then a stable
+# time sort) the figure stopped moving but the product names' sort order picked the winner:
+# "ZTP MA" sorts after "ZTP Jan-27" and won on PostgreSQL, "ZTP Front" sorts before it; the
+# same store gave another VaR on SQLite (2026-12-09, 6 hubs: 572,078.19 against 506,299.43).
+# The rule: at the same instant the contract's own close wins (it names its
+# delivery month; the month-ahead row is a rolling label rolled onto it); a remaining tie
+# goes by the primary key in binary order, never by physical order.
+
+_TIE_HUB, _TIE_SOURCE = "ZTP", "EEX"
+_JAN = (_at(date(2027, 1, 1), 5), _at(date(2027, 2, 1), 5))
+_FEB = (_at(date(2027, 2, 1), 5), _at(date(2027, 3, 1), 5))
+_TIE_DAYS = tuple(
+    day
+    for day in (date(2026, 10, 1) + timedelta(days=n) for n in range(61))
+    if day.weekday() < 5
+)
+_TIE_WINDOW = (_TIE_DAYS[0], _TIE_DAYS[-1])
+
+
+def _tie_price(series: int, k: int) -> float:
+    """Invented closes: the own Jan-27, the month-ahead rolled onto Jan-27, the own Feb-27."""
+
+    return round(
+        (30.0, 41.0, 31.5)[series] + (0.37, -0.53, 0.29)[series] * ((k * 7) % 11 - 5), 4
+    )
+
+
+def _tie_record(oid: str, product: str, tenor: str, window: tuple, day: date, price: float,
+                minute: int = 30) -> MarketObservationRecord:
+    return MarketObservationRecord(
+        observation_id=oid, market_venue="EEX", product=product, price=price,
+        unit="EUR/MWh", currency="EUR", period_start_utc=window[0], period_end_utc=window[1],
+        observed_at_utc=_at(day, 17) + timedelta(minutes=minute),
+        source_system=_TIE_SOURCE, source_reference="test:tie", freshness="end_of_day",
+        quality_score=1.0, research_only=True,
+        metadata_json={"hub": _TIE_HUB, "tenor": tenor, "settlement": True},
+    )
+
+
+def _tie_records(own_first: bool, rolled_product: str = "ZTP MA") -> list[MarketObservationRecord]:
+    """Each trade date: the own Jan-27 close and the month-ahead close of Jan-27 at one
+    instant, and the own Feb-27 close. ``own_first`` flips both the insertion order and the
+    primary keys, so neither physical order nor the key alone can decide the winner;
+    ``rolled_product`` names the month-ahead product, so neither can its name's sort order."""
+
+    records = []
+    for k, day in enumerate(_TIE_DAYS):
+        own = _tie_record(f"tie-{k:03d}-{'a' if own_first else 'b'}", "ZTP Jan-27", "jan-27",
+                          _JAN, day, _tie_price(0, k))
+        rolled = _tie_record(f"tie-{k:03d}-{'b' if own_first else 'a'}", rolled_product,
+                             "month-ahead", _JAN, day, _tie_price(1, k))
+        records += [own, rolled] if own_first else [rolled, own]
+        records.append(_tie_record(f"tie-{k:03d}-feb", "ZTP Feb-27", "feb-27", _FEB, day,
+                                   _tie_price(2, k)))
+    return records
+
+
+def _seed(store, records) -> None:
+    with sessionmaker(bind=store)() as session:
+        session.add_all(records)
+        session.commit()
+
+
+def _var(series_by_key) -> tuple[float | None, float | None]:
+    """Full-curve VaR 95 and ES 97.5 of a long Jan-27 / short Feb-27 ZTP calendar spread."""
+
+    from eurogas_nexus.domain.risk.curve_var import CurveExposure, compute_full_curve_var
+
+    result = compute_full_curve_var(
+        [
+            CurveExposure(_TIE_HUB, "2027-01", 31_000.0),
+            CurveExposure(_TIE_HUB, "2027-02", -28_000.0),
+        ],
+        {key: dict(closes) for key, closes in series_by_key.items()},
+        min_observations=20,
+    )
+    return result.var_95_1d, result.cvar_975_1d
+
+
+_OWN_JAN = {day: _tie_price(0, k) for k, day in enumerate(_TIE_DAYS)}
+_ROLLED_JAN = {day: _tie_price(1, k) for k, day in enumerate(_TIE_DAYS)}
+_OWN_FEB = {day: _tie_price(2, k) for k, day in enumerate(_TIE_DAYS)}
+
+
+@pytest.mark.parametrize("rolled_product", ["ZTP MA", "ZTP Front"])
+@pytest.mark.parametrize("own_first", [True, False], ids=["own_first", "month_ahead_first"])
+def test_a_contracts_own_close_wins_a_tie_with_the_month_ahead_in_either_row_order(
+    store, own_first, rolled_product
+) -> None:
+    _seed(store, _tie_records(own_first, rolled_product))
+    caller = Caller(_PRINCIPALS["every_family"])
+
+    narrow = daily_closes.curve_close_rows(caller, *_TIE_WINDOW, delivery_months=_MONTHS)
+    dicts = daily_closes.daily_rows(caller, *_TIE_WINDOW, delivery_months=_MONTHS)
+    ties = [row for row in narrow if row[0] == _TIE_HUB]
+    assert len(ties) == 3 * len(_TIE_DAYS)
+
+    # SQL: a total order. At one instant the month-ahead row comes first and the contract's
+    # own close last, whatever the insertion order or the primary keys; the two shapes agree.
+    tenor = daily_closes.CURVE_CLOSE_FIELDS.index("tenor")
+    jan = [row[tenor] for row in ties if row[tenor] != "feb-27"]
+    assert jan == ["month-ahead", "jan-27"] * len(_TIE_DAYS)
+    assert narrow == _as_curve_fields(dicts)
+
+    # Python: the own close is kept, in the read's order and in the reverse order.
+    expected = {(_TIE_HUB, "2027-01"): _OWN_JAN, (_TIE_HUB, "2027-02"): _OWN_FEB}
+    for rows in (ties, ties[::-1]):
+        series = position_inputs.tenor_series_of_closes(rows)
+        assert {key: s.closes for key, s in series.items()} == expected
+    for rows in (dicts, dicts[::-1]):
+        series = position_inputs.tenor_close_series(rows)
+        assert {key: series[key].closes for key in expected} == expected
+
+    # The VaR is the figure of the own closes alone (computed from the seeded prices, not
+    # through the read), and the month-ahead closes would have given another one.
+    by_read = position_inputs.tenor_series_of_closes(narrow)
+    var = _var({key: s.closes for key, s in by_read.items() if key in expected})
+    assert var == _var(expected)
+    assert var[0] is not None and var[0] > 0
+    assert _var({(_TIE_HUB, "2027-01"): _ROLLED_JAN, (_TIE_HUB, "2027-02"): _OWN_FEB}) != var
+
+
+@pytest.mark.parametrize("insert_first", ["tie-B", "tie-a"])
+def test_a_remaining_tie_goes_by_the_primary_key_in_binary_order(store, insert_first) -> None:
+    """Two closes of one contract from one source at one instant (a republished close): the
+    one whose key sorts last in binary order is read last and kept, on SQLite and PostgreSQL
+    alike, whatever the insertion order ("tie-B" < "tie-a" in binary; a linguistic collation
+    would put "tie-a" first)."""
+
+    day = _TIE_DAYS[0]
+    first = _tie_record("tie-B", "ZTP Jan-27", "jan-27", _JAN, day, 30.0)
+    second = _tie_record("tie-a", "ZTP Jan-27", "jan-27", _JAN, day, 30.5)
+    _seed(store, [first, second] if insert_first == "tie-B" else [second, first])
+    caller = Caller(_PRINCIPALS["every_family"])
+
+    narrow = daily_closes.curve_close_rows(caller, day, day, delivery_months=_MONTHS)
+    ties = [row for row in narrow if row[0] == _TIE_HUB]
+    # SQLite reads both, the kept one last; PostgreSQL's one-close-per-contract-and-day read
+    # (DISTINCT ON) returns only that one.
+    postgres = store.dialect.name == "postgresql"
+    assert [row[7] for row in ties] == ([30.5] if postgres else [30.0, 30.5])
+    series = position_inputs.tenor_series_of_closes(narrow)
+    assert series[(_TIE_HUB, "2027-01")].closes == {day: 30.5}
+
+
+#: Stated tenors (metadata, else the product) and whether each is a rolling month label.
+_LABELS = (
+    ({"tenor": "month-ahead"}, "ZTP X", True),
+    ({"tenor": "Month-Ahead"}, "ZTP X", True),
+    ({"tenor": "front-month"}, "ZTP X", True),
+    ({"tenor": "MA"}, "ZTP X", True),
+    ({"tenor": "m+1"}, "ZTP X", True),
+    ({"tenor": ""}, "month-ahead", True),  # an empty tenor: the product is the tenor
+    (None, "month-ahead", True),
+    ({"hub": "ZTP"}, "ZTP Jan-27", False),
+    ({"tenor": "jan-27"}, "month-ahead", False),  # the stated tenor, not the product
+    ({"tenor": "2027-01"}, "ZTP X", False),
+    ({"tenor": "m+2"}, "ZTP X", False),
+)
+
+
+def test_the_sql_order_and_the_python_rule_agree_on_which_labels_are_rolling(store) -> None:
+    day = _TIE_DAYS[0]
+    records = []
+    for index, (metadata, product, _rolling) in enumerate(_LABELS):
+        # One instant; each its own delivery start (minutes apart, still January), so
+        # PostgreSQL's one close per product, window and day keeps every row.
+        window = (_JAN[0] + timedelta(minutes=index), _JAN[1])
+        record = _tie_record(f"label-{index:02d}", product, "", window, day, 30.0 + index)
+        record.metadata_json = None if metadata is None else {"hub": _TIE_HUB, **metadata}
+        records.append(record)
+    _seed(store, records)
+    caller = Caller(_PRINCIPALS["every_family"])
+
+    rows = [
+        row
+        for row in daily_closes.daily_rows(caller, day, day, delivery_months=_MONTHS)
+        if row["source_system"] == _TIE_SOURCE and row["price"] >= 30.0
+    ]
+    by_price = {30.0 + index: rolling for index, (_m, _p, rolling) in enumerate(_LABELS)}
+    assert [daily_closes.is_rolling_month_tenor(row["tenor"]) for row in rows] == [
+        by_price[row["price"]] for row in rows
+    ]
+    # Every rolling label first, then every other row (each group in key order).
+    assert [by_price[row["price"]] for row in rows] == sorted(by_price.values(), reverse=True)
 
 
 def test_the_shared_curve_read_checks_the_deployment_token_on_every_call(store, monkeypatch):
