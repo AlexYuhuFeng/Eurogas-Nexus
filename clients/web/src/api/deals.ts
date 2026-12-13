@@ -67,6 +67,69 @@ export interface DealRowDTO {
   entered_by?: string;
   /** How the deal counts in the position on the blotter's day, and why. */
   position_kind?: DealPositionKindDTO | null;
+  /** The decision behind the trade (Nexus only; the ETRM does not hold it). */
+  decision?: TradeDecisionDTO | null;
+  /** Look-alike trades of the day a trader kept as different trades. */
+  kept_beside?: string[];
+  /** Look-alike live trades nobody kept apart: possibly the same trade twice. */
+  same_as?: string[];
+  /** A screen trade's fields a person assigned ("book", "trader"). */
+  assigned?: string[];
+}
+
+/** A trade's link to the decision behind it: an opportunity, or a contract's hedge band. */
+export interface TradeDecisionDTO {
+  kind: "opportunity" | "hedge_band";
+  ref: string;
+  /** The decision's name in words (no figures); null when it is not visible to the caller. */
+  label?: string | null;
+  linked_by: string | null;
+  linked_at_utc: string | null;
+}
+
+/** A decision a trade may be linked to. */
+export interface TradeDecisionChoiceDTO {
+  kind: "opportunity" | "hedge_band";
+  ref: string;
+  label: string;
+}
+
+/** A venue's trade feed as its connector reports it (none is connected in this release). */
+export interface TradeFeedDTO {
+  name: string;
+  state: "live" | "delayed";
+  last_trade_at_utc: string | null;
+}
+
+/** How trades reach the desk: the trade feeds, the watched folder, the last export file read. */
+export interface TradeFeedsDTO {
+  feeds: TradeFeedDTO[];
+  watched_folder: boolean;
+  last_file_at_utc: string | null;
+}
+
+/** Assign a trade's trader and book, link or clear its decision, or keep look-alikes apart. */
+export interface AssignTradeInput {
+  deal_key: string;
+  trader?: string;
+  book?: string;
+  decision_kind?: "opportunity" | "hedge_band";
+  decision_ref?: string;
+  clear_decision?: boolean;
+  keep_apart_from?: string[];
+}
+
+export interface AssignTradeResultDTO {
+  deal_key: string;
+  outcome: "assigned" | "unchanged";
+  changed: string[];
+  trader: string;
+  book_id: string | null;
+  version: number;
+  decision: TradeDecisionDTO | null;
+  kept_beside: string[];
+  /** The ETRM ticket was made with the earlier trader or book: make it again. */
+  ticket_made_before: boolean;
 }
 
 /** Physical or financial in the position: a choice by hand, the deal's flag, or the rule file. */
@@ -131,10 +194,12 @@ export interface DealBlotterDTO {
   deals: DealRowDTO[];
   unreadable: DealProblemDTO[];
   totals: DealTotalDTO[];
-  counts: { deals: number; live: number; cancelled: number; manual: number; unreadable: number; provisional?: number; phone?: number };
-  choices: { traders: string[]; hubs: string[]; venues: string[]; books: string[] };
+  counts: { deals: number; live: number; cancelled: number; manual: number; unreadable: number; provisional?: number; phone?: number; same_twice?: number };
+  choices: { traders: string[]; hubs: string[]; venues: string[]; books: string[]; decisions?: TradeDecisionChoiceDTO[] };
   status: DayStatusDTO;
   books: { book_id: string; name: string; legal_entity: string }[];
+  /** How trades reach the desk (the Trades page's header). */
+  feeds?: TradeFeedsDTO;
 }
 
 export interface DealBlotterFilters {

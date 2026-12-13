@@ -10,6 +10,8 @@ import type {
 import type { EvaluationDTO, InterpretationDTO, SpreadBoardDTO, StrategySpecDTO } from "./spreads";
 import type { PromptMarketDTO } from "./promptMarket";
 import type {
+  AssignTradeInput,
+  AssignTradeResultDTO,
   CloseDayInput,
   CloseDayResultDTO,
   DealBlotterDTO,
@@ -1004,6 +1006,8 @@ async function postRead<T, M = ApiMeta>(path: string, body: unknown, options: Ap
 // --- Types ---
 
 export type {
+  AssignTradeInput,
+  AssignTradeResultDTO,
   CloseDayInput,
   CloseDayResultDTO,
   DealBlotterDTO,
@@ -2174,6 +2178,8 @@ export const api = {
   /** Make the pre-filled ETRM ticket (etrm.ticket.v1) for provisional phone trades; `again` for a trade ticketed before. */
   makeEtrmTicket: (dealKeys: string[], again = false) =>
     post<EtrmTicketDTO>("/desk/deals/etrm-ticket", { deal_keys: dealKeys, again }),
+  /** Assign a trade's trader and book, link or clear its decision, or keep look-alikes apart (audited). */
+  assignTrade: (body: AssignTradeInput) => post<AssignTradeResultDTO>("/desk/deals/assign", body),
   /** Count a captured deal as physical or financial by hand (null: the rule file decides). */
   setDealPositionKind: (dealKey: string, kind: "physical" | "financial" | null, note?: string) =>
     post<{ deal_key: string; kind: string | null; entered_by: string }>("/desk/deals/position-kind", { deal_key: dealKey, kind, note }),

@@ -9,7 +9,9 @@ own provisional copy of the day's trades; the ETRM stays the sole record (D44):
 and when) or not yet (``provisional``, the default). A phone trade (``origin`` ``phone``) carries
 its call reference, and the ``ticket_*`` fields say when a pre-filled ETRM ticket was made for
 it (``etrm.ticket.v1``), by whom and in which file; a ticket made does not change
-``booking_state``.
+``booking_state``. The ``decision_*`` fields link a trade to the decision behind it (an
+opportunity or a hedge band), and ``kept_beside`` names look-alike trades a trader kept as
+different trades (both only in Nexus; the ETRM does not hold them).
 
 ``etrm_bookings`` holds every booking read from the ETRM (``etrm.bookings.v1``), one row per
 system and ETRM deal number; a cancelled booking keeps its row.
@@ -158,6 +160,17 @@ class CapturedDealRecord(Base):
     #: How many tickets were made for the trade (more than one only when made again).
     tickets_made: Mapped[int] = mapped_column(Integer, nullable=False, default=0,
                                               server_default="0")
+    #: The decision behind the trade, which the ETRM does not hold (D44, item 3):
+    #: ``opportunity`` (an opportunity's id) or ``hedge_band`` (the contract whose approved
+    #: hedge band the trade serves), who linked it and when. Kept on every later version.
+    decision_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    decision_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    decision_linked_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    decision_linked_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True),
+                                                                    nullable=True)
+    #: Trades of the day that look the same as this one and that a trader said are different
+    #: trades (kept both): no longer shown as the same trade twice. Kept on every later version.
+    kept_beside: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
 
 
 class EtrmBookingRecord(Base):

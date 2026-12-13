@@ -41,6 +41,13 @@ MAX_FILE_BYTES = 16 * 1024 * 1024
 #: The fields that record the last ETRM ticket made for a trade (``etrm.ticket.v1``).
 TICKET_FIELDS = ("ticket_id", "ticket_made_at_utc", "ticket_made_by", "ticket_file_name",
                  "tickets_made")
+#: What Nexus adds to a trade that the ETRM does not hold, kept on every later version: the
+#: decision behind it and the look-alikes a trader kept as different trades (ADR 44, item 3).
+LINK_FIELDS = ("decision_kind", "decision_ref", "decision_linked_by", "decision_linked_at_utc",
+               "kept_beside")
+#: A trade's trader and book, once a person assigns them (``application/trade_assignment``):
+#: a later export of the same screen trade keeps them instead of reverting to the file's.
+ASSIGNABLE = ("trader", "book")
 #: What a phone trade must state: the fields the ETRM needs to book it.
 PHONE_REQUIRED = ("book", "counterparty", "side", "hub", "volume", "volume_unit", "price",
                   "price_unit")
@@ -207,6 +214,26 @@ def _hidden_version(session, key: str) -> int:
     return int(held or 0)
 
 
+def keep_assignment(deal: CanonicalDeal, current) -> CanonicalDeal:
+    """A screen trade's trader and book as a person assigned them, kept when the next export
+    of the same trade comes in: the export's own trader and book do not undo the assignment
+    (``entered_by_hand`` lists the fields assigned)."""
+
+    from dataclasses import replace
+
+    if current is None or deal.origin != "file" or current.origin != "file":
+        return deal
+    assigned = set(current.entered_by_hand or []) & set(ASSIGNABLE)
+    if not assigned:
+        return deal
+    return replace(
+        deal,
+        trader=current.trader if "trader" in assigned else deal.trader,
+        book_id=current.book_id if "book" in assigned else deal.book_id,
+        entered_by_hand=tuple(sorted(set(deal.entered_by_hand) | assigned)),
+    )
+
+
 def store_deal(session, deal: CanonicalDeal, *, entered_by: str, now: datetime,
                file_id: str | None = None, reason: str | None = None,
                call_reference: str | None = None) -> str:
@@ -214,20 +241,22 @@ def store_deal(session, deal: CanonicalDeal, *, entered_by: str, now: datetime,
 
     ``new``, ``amended``, ``cancelled`` or ``duplicate``. A key held only in a book the
     caller cannot see is refused (``held_elsewhere``) without saying where. A new version keeps
-    the booking state, the call reference (unless one is given) and the record of the ETRM
-    tickets made, as the earlier version had them.
+    the booking state, the call reference (unless one is given), the record of the ETRM
+    tickets made, the decision linked and the look-alikes kept beside it, as the earlier version
+    had them; a screen trade keeps an assigned trader and book (``keep_assignment``).
     """
 
     from eurogas_nexus.db.models import CapturedDealRecord
 
     key = deal.deal_key
-    digest = deal.digest()
     current = (
         session.query(CapturedDealRecord)
         .filter(CapturedDealRecord.deal_key == key,
                 CapturedDealRecord.superseded_at_utc.is_(None))
         .one_or_none()
     )
+    deal = keep_assignment(deal, current)
+    digest = deal.digest()
     if current is not None and current.content_digest == digest:
         return "duplicate"
     top = _hidden_version(session, key)
@@ -241,11 +270,13 @@ def store_deal(session, deal: CanonicalDeal, *, entered_by: str, now: datetime,
             return "held_elsewhere"
     held_booking = (None, None, None)
     held_ticket: dict[str, Any] = {"tickets_made": 0}
+    held_links: dict[str, Any] = {}
     if current is not None:
         current.superseded_at_utc = now
         held_booking = (current.booking_state, current.etrm_booking_id, current.booked_at_utc)
         held_ticket = {name: getattr(current, name) for name in TICKET_FIELDS}
         held_ticket["tickets_made"] = current.tickets_made or 0
+        held_links = {name: getattr(current, name) for name in LINK_FIELDS}
         if call_reference is None:
             call_reference = current.call_reference
         outcome = "cancelled" if deal.status == "cancelled" else "amended"
@@ -301,6 +332,7 @@ def store_deal(session, deal: CanonicalDeal, *, entered_by: str, now: datetime,
         booked_at_utc=held_booking[2],
         call_reference=(call_reference or None) and call_reference[:200],
         **held_ticket,
+        **held_links,
     ))
     session.flush()
     return outcome
@@ -537,6 +569,11 @@ def enter_manual_deal(session, caller, values: dict[str, Any], *, source: str = 
     if outcome == "held_elsewhere":
         raise DealCaptureError("held_elsewhere", "this trade id is already captured in another "
                                "book", status=409)
+    if duplicates and outcome == "new":
+        # Kept both on purpose: the Trades page no longer shows them as the same trade twice.
+        from eurogas_nexus.application.trade_assignment import keep_apart
+
+        keep_apart(session, deal.deal_key, [record.deal_key for record in duplicates])
     if (outcome == "duplicate" and current is not None and call_reference
             and call_reference != current.call_reference):
         # The call reference is not part of the trade's terms: changed on the current version.
@@ -768,7 +805,26 @@ def deal_row(record, versions: int = 1) -> dict[str, Any]:
         "ticket_made_by": record.ticket_made_by,
         "ticket_file_name": record.ticket_file_name,
         "tickets_made": record.tickets_made or 0,
+        "decision": decision_of(record),
+        "kept_beside": list(record.kept_beside or []),
+        # A screen trade's trader or book a person assigned (a hand-typed trade lists them in
+        # its source's fields instead).
+        "assigned": (sorted(set(record.entered_by_hand or []) & set(ASSIGNABLE))
+                     if record.origin == "file" else []),
     }  # fmt: skip
+
+
+def decision_of(record) -> dict[str, Any] | None:
+    """The decision linked to a trade (an opportunity or a hedge band), or ``None``."""
+
+    if not record.decision_kind:
+        return None
+    return {
+        "kind": record.decision_kind, "ref": record.decision_ref,
+        "linked_by": record.decision_linked_by,
+        "linked_at_utc": (_aware_utc(record.decision_linked_at_utc).isoformat()
+                          if record.decision_linked_at_utc else None),
+    }
 
 
 def sheet_values(record, kind: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1000,20 +1056,26 @@ def deal_history(session, deal_key: str) -> list[dict[str, Any]]:
 
 
 def etrm_sheet(session, *, day: date, file_format: str) -> tuple[bytes, str, str]:
-    """The day's deals in the ETRM entry layout: (content, media type, file name)."""
+    """The day's deals the ETRM has not booked yet, in the ETRM entry layout.
+
+    Returns (content, media type, file name). A ticketed phone trade stays on the sheet, marked
+    in its Source column, until the ETRM's own booking replaces it (D44): a ticket
+    made is not a trade booked, and the sheet is the desk's check that nothing was missed.
+    """
 
     from eurogas_nexus.domain.deals.sheet import sheet_csv, sheet_xlsx
 
     layout = sheet_layout()
-    records = current_deals(session, day=day)
+    records = [record for record in current_deals(session, day=day)
+               if (record.booking_state or "provisional") != "booked"]
     kinds = position_kinds(session, records, day)
     values = [sheet_values(record, kinds.get(record.deal_key)) for record in records]
     name = f"etrm-entry-{day.isoformat()}"
     if file_format == "xlsx":
         about = [("Business date", day.isoformat()), ("Layout", layout.title),
                  ("Layout file", layout.source_path), ("Deals", str(len(values))),
-                 ("Note", "Captured deals for keying into the ETRM; the ETRM is the official "
-                          "record.")]
+                 ("Note", "Captured deals the ETRM has not booked yet, for keying into the "
+                          "ETRM; the ETRM is the official record.")]
         return (sheet_xlsx(layout, values, about),
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 f"{name}.xlsx")

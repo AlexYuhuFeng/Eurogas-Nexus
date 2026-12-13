@@ -4,30 +4,103 @@ import test from "node:test";
 
 import type { OpenDifferenceDTO } from "../src/api/deals.ts";
 import {
+  canAssign,
   canMakeTicket,
   canMakeTicketAgain,
   closeNeedsNote,
   dealSourceText,
+  decisionText,
+  decisionValue,
   differenceText,
+  differingKeys,
   duplicateTrades,
   etrmBadge,
+  etrmColumn,
+  feedState,
   importNoteLines,
   isProvisional,
+  parseDecisionValue,
+  sameTradeTwice,
   shownDecimal,
   ticketableKeys,
   todayIso,
 } from "../src/app/model/dealCaptureModel.ts";
-import { PRODUCT_MODES } from "../src/app/navigation/modeNavigation.ts";
+import { PRODUCT_MODES, redirectSearch } from "../src/app/navigation/modeNavigation.ts";
 
 const t = (key: string, options?: Record<string, unknown>) => `${key}${options ? JSON.stringify(options) : ""}`;
 
-test("the blotter is a task of the book, not a page of its own", () => {
+test("Trades is a task of the book; Close keeps the close and links to it", () => {
   const book = PRODUCT_MODES.find((mode) => mode.id === "book");
-  // The three-area design: the blotter is Book → Close the business day.
-  const blotter = book?.tasks.find((task) => task.id === "close");
-  assert.equal(blotter?.page, "contracts");
-  assert.equal(blotter?.pageTask, "deals");
-  assert.deepEqual(blotter?.permissions, ["portfolio.read"]);
+  assert.deepEqual(book?.tasks.filter((task) => !task.parked).map((task) => task.id), ["position", "limits", "trades", "close"]);
+  const trades = book?.tasks.find((task) => task.id === "trades");
+  assert.equal(trades?.page, "contracts");
+  assert.equal(trades?.pageTask, "trades");
+  assert.deepEqual(trades?.permissions, ["portfolio.read"]);
+  // The blotter's earlier name finds Trades; Close keeps its address (task=deals).
+  assert.ok(trades?.aliasKeys?.includes("nav.mode.book.blotter"));
+  const close = book?.tasks.find((task) => task.id === "close");
+  assert.equal(close?.pageTask, "deals");
+  assert.ok(!close?.aliasKeys?.includes("nav.mode.book.blotter"));
+  // An old link to the blotter lands on Trades.
+  assert.equal(redirectSearch("?mode=book&task=blotter"), "workspace=contracts&task=trades");
+  // One home (rule 9): Close does not render the trades, it links to them; Trades links to Close.
+  const workspace = readFileSync(new URL("../src/components/PortfolioWorkspace.tsx", import.meta.url), "utf8");
+  assert.match(workspace, /task === "trades" && <TradesPanel/);
+  assert.doesNotMatch(workspace, /task === "deals" && <TradesPanel/);
+  const close_ = readFileSync(new URL("../src/components/EndOfDayPanel.tsx", import.meta.url), "utf8");
+  assert.match(close_, /data-open-trades/);
+  assert.doesNotMatch(close_, /dealBlotter\(/);
+});
+
+test("Trades shows no price or position figure: Position and Limits own them", () => {
+  const panel = readFileSync(new URL("../src/components/TradesPanel.tsx", import.meta.url), "utf8");
+  for (const column of ['id: "price"', 'id: "net"', 'id: "avg_buy"', "deal-totals", "totals_title"]) {
+    assert.ok(!panel.includes(column), column);
+  }
+});
+
+test("the ETRM column: provisional, ticket in file, booked, differs", () => {
+  const base = { deal_key: "OTC:P-1", status: "live", origin: "phone", booking_state: "provisional", etrm_state: "provisional", ticket_id: null } as const;
+  assert.equal(etrmColumn(base), "provisional");
+  assert.equal(etrmColumn({ ...base, etrm_state: "ticket_made", ticket_id: "t1" }), "ticket_made");
+  assert.equal(etrmColumn({ ...base, booking_state: "booked", etrm_state: "booked" }), "booked");
+  const differing = differingKeys([
+    { id: "d1", kind: "field_differs", deal_key: "OTC:P-1", etrm_booking_id: "BK-1", hub: "TTF", product: "Dec-26", book_id: "a", matched_by: "nexus_id", fields: [], trade: null, booking: null, can_take: true },
+    { id: "d2", kind: "not_booked", deal_key: "OTC:P-2", etrm_booking_id: null, hub: "TTF", product: "Dec-26", book_id: "a", matched_by: null, fields: [], trade: null, booking: null, can_take: false },
+  ]);
+  // Only a booking with other fields "differs"; a trade not booked yet stays provisional here.
+  assert.deepEqual([...differing], ["OTC:P-1"]);
+  assert.equal(etrmColumn({ ...base, booking_state: "booked", etrm_state: "booked" }, differing), "differs");
+  assert.equal(etrmColumn({ ...base, deal_key: "OTC:P-2" }, differing), "provisional");
+  assert.equal(etrmColumn({ ...base, status: "cancelled" }, differing), null);
+  // Trader and book are assigned only before the ETRM books the trade.
+  assert.equal(canAssign(base), true);
+  assert.equal(canAssign({ ...base, booking_state: "booked" }), false);
+});
+
+test("the feed status is honest: no feed connected, a feed delayed, or live", () => {
+  assert.deepEqual(feedState(undefined), { state: "not_connected", delayed: [] });
+  assert.deepEqual(feedState({ feeds: [], watched_folder: true, last_file_at_utc: null }), { state: "not_connected", delayed: [] });
+  const feeds = [
+    { name: "Exchange A", state: "live", last_trade_at_utc: null },
+    { name: "Broker B", state: "delayed", last_trade_at_utc: null },
+  ] as const;
+  assert.deepEqual(feedState({ feeds: [...feeds], watched_folder: false, last_file_at_utc: null }), { state: "delayed", delayed: ["Broker B"] });
+  assert.equal(feedState({ feeds: [feeds[0]], watched_folder: false, last_file_at_utc: null }).state, "live");
+});
+
+test("the same trade twice, and the decision behind a trade", () => {
+  assert.equal(sameTradeTwice({ status: "live", same_as: ["ICE:1"] }), true);
+  assert.equal(sameTradeTwice({ status: "live", same_as: [] }), false);
+  assert.equal(sameTradeTwice({ status: "cancelled", same_as: ["ICE:1"] }), false);
+  assert.equal(decisionValue({ kind: "hedge_band", ref: "C-7" }), "hedge_band:C-7");
+  assert.equal(decisionValue(null), "");
+  assert.deepEqual(parseDecisionValue("opportunity:opp:1"), { kind: "opportunity", ref: "opp:1" });
+  assert.equal(parseDecisionValue(""), null);
+  assert.equal(parseDecisionValue("order:1"), null);
+  const linked = { kind: "opportunity", ref: "opp-1", label: "TTF Dec over Jan", linked_by: "t", linked_at_utc: null } as const;
+  assert.equal(decisionText(linked, t), 'trades.decision.opportunity{"name":"TTF Dec over Jan"}');
+  assert.equal(decisionText({ ...linked, label: null }, t), 'trades.decision.opportunity{"name":"opp-1"}');
 });
 
 test("each row says where the deal came from: file and line, by hand, or the ETRM's booking", () => {
@@ -116,13 +189,13 @@ test("an open difference reads both sides, and the close needs a note only while
 test("both locales carry every deal capture string", () => {
   const en = JSON.parse(readFileSync(new URL("../src/i18n/en.json", import.meta.url), "utf8")) as Record<string, string>;
   const zh = JSON.parse(readFileSync(new URL("../src/i18n/zh.json", import.meta.url), "utf8")) as Record<string, string>;
-  const ours = Object.keys(en).filter((key) => key.startsWith("deals.") || key.startsWith("eod."));
+  const ours = Object.keys(en).filter((key) => key.startsWith("deals.") || key.startsWith("eod.") || key.startsWith("trades."));
   assert.ok(ours.length > 100);
   for (const key of ours) assert.ok(zh[key], key);
   assert.equal(zh["deals.status_estimate"], "交易台估算，ETRM 日结前");
   for (const kind of ["field_differs", "not_booked", "etrm_only"]) assert.ok(en[`eod.kind.${kind}`] && zh[`eod.kind.${kind}`], kind);
   for (const field of ["status", "book", "side", "hub", "period", "volume", "price", "counterparty"]) assert.ok(zh[`eod.field.${field}`], field);
-  for (const key of ["deals.phone_title", "deals.phone_duplicate", "deals.ticket_make", "deals.ticket_made", "deals.ticket_again"]) {
+  for (const key of ["deals.phone_title", "deals.phone_duplicate", "deals.ticket_make", "deals.ticket_made", "deals.ticket_again", "trades.title", "trades.feed.not_connected", "trades.etrm.ticket_made", "trades.etrm.differs", "trades.same_twice", "nav.area.book.trades"]) {
     assert.ok(en[key] && zh[key] && en[key] !== zh[key], key);
   }
 });

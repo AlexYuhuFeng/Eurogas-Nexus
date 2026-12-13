@@ -167,6 +167,8 @@ ROUTE_PERMISSIONS: tuple[tuple[str, Permission], ...] = (
     ("/api/desk/deals/etrm-bookings/take", Permission.WRITE),
     # ADR 44 slice 2: the pre-filled ETRM ticket for phone trades (portfolio.write, audited).
     ("/api/desk/deals/etrm-ticket", Permission.WRITE),
+    # ADR 44 slice 3: a trade's trader, book and decision assigned (portfolio.write, audited).
+    ("/api/desk/deals/assign", Permission.WRITE),
     ("/api/desk/deals/pack/send", Permission.WRITE),
     ("/api/desk/deals/import", Permission.WRITE),
     ("/api/desk/deals/manual", Permission.WRITE),
@@ -520,6 +522,8 @@ METHOD_ROUTE_PERMISSIONS: tuple[tuple[str, str, Permission], ...] = (
     ("POST", "/api/desk/deals/etrm-bookings/take", Permission.WRITE),
     # Making the ETRM ticket records it on Nexus's own trades; the ETRM's controls book it.
     ("POST", "/api/desk/deals/etrm-ticket", Permission.WRITE),
+    # Assigning a trade changes Nexus's own provisional copy only; the ETRM's booking wins.
+    ("POST", "/api/desk/deals/assign", Permission.WRITE),
     ("POST", "/api/desk/deals/pack/send", Permission.WRITE),
     ("PUT", "/api/desk/deals/pack-schedule", Permission.WRITE),
     # Regas auction cases: open, change, snapshot and close (portfolio.write in the handler,

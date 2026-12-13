@@ -6,8 +6,8 @@ ETRM's books. This module is the export contract (a versioned id and documented 
 style of the import contracts) and the rows and file it describes. It is framework-free; making a
 ticket, recording it on the trades and auditing it is ``application/etrm_ticket``.
 
-The column that matters most is ``external_reference``: our trade id (the deal key shown on the
-blotter, for example ``OTC:P-1A2B3C4D5E``), keyed into the field the ETRM keeps as the external
+The column that matters most is ``external_reference``: our trade id (the deal key shown on
+Trades, for example ``OTC:P-1A2B3C4D5E``), keyed into the field the ETRM keeps as the external
 reference. The ETRM's bookings export carries it back (``etrm.bookings.v1``
 ``external_reference``), and the booking then replaces the provisional trade one to one.
 
@@ -83,7 +83,7 @@ TICKET_CONTRACT = ExportContract(
     key="external_reference (one row per trade)",
     columns=(
         _c("ticket_id", True, "The ticket the row was made in: one file, one id"),
-        _c("external_reference", True, "Our trade id (the deal key on the blotter, for example "
+        _c("external_reference", True, "Our trade id (the deal key on Trades, for example "
            "OTC:P-1A2B3C4D5E), for the ETRM's external reference field. The ETRM's bookings "
            "export carries it back (etrm.bookings.v1 external_reference) and the booking then "
            "replaces the provisional trade one to one"),

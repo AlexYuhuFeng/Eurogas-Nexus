@@ -263,3 +263,25 @@ def test_the_deprecated_end_of_day_check_still_answers_and_says_it_is_deprecated
                            headers={**who["trader.a"], "Content-Type": "text/csv"})
     assert response.status_code == 200, response.text
     assert any(w.startswith("DEPRECATED") for w in response.json()["meta"]["warnings"])
+
+
+def test_the_entry_sheet_keeps_a_trade_until_the_etrm_books_it(desk):  # noqa: F811
+    _engine, who, client = desk
+    _captured(client, who["trader.a"])
+
+    def sheet():
+        response = client.get("/api/desk/deals/etrm-sheet",
+                              params={"day": DAY.isoformat(), "format": "csv"},
+                              headers=who["trader.a"])
+        assert response.status_code == 200, response.text
+        return response.content.decode("utf-8-sig")
+
+    before = sheet()
+    assert all(ref in before for ref in ("9100001", "9100002", "9100004",
+                                         "B-2611-01", "B-2611-02"))
+    assert _read_bookings(client, who["trader.a"]).status_code == 200
+    after = sheet()
+    # Booked by the ETRM (one of them with a difference, settled on Close): off the sheet.
+    assert not any(ref in after for ref in ("9100001", "9100002", "B-2611-01"))
+    # Not booked yet: still on the sheet, so nothing is missed.
+    assert "9100004" in after and "B-2611-02" in after

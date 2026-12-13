@@ -4,8 +4,8 @@ daily pack (SMALL_DESK_PLAN section 4, steps 1-2; D44: trades are provisional un
 books them).
 
 Reads need ``portfolio.read`` and show only the caller's books (the ORM applies book scope);
-writes (an import, a manual or phone deal, an ETRM ticket, a close, sending a pack, the pack
-schedule) need
+writes (an import, a manual or phone deal, an ETRM ticket, assigning a trade's trader, book or
+decision, a close, sending a pack, the pack schedule) need
 ``portfolio.write`` and are audited. The risk pack needs ``risk.limits.read`` as well. Nothing
 here places, sends or pre-fills an order, nominates, settles or books (AGENTS.md rule 8).
 
@@ -39,6 +39,14 @@ def _require(request: Request, permission_name: str) -> Any:
         raise HTTPException(status_code=403, detail={"code": "permission_denied",
                                                      "permission": permission.value})
     return principal
+
+
+def _entitled(principal):
+    """The caller's commercial entitlement per source family (for linking an opportunity)."""
+
+    from eurogas_nexus.application.projections.market_reads import row_allowed
+
+    return lambda family: row_allowed(principal, family)
 
 
 def _session_factory():
@@ -132,30 +140,43 @@ def get_deals(
     book_id: str | None = Query(default=None, max_length=64),
     format: str = Query(default="json", pattern="^(json|csv)$"),
 ):
-    """The day's deal blotter: each deal with where it came from, unread rows, totals.
+    """The day's trades (the Trades page): each with where it came from, its ETRM state, the
+    decision linked and any look-alike (``same_as``: possibly the same trade twice), the unread
+    rows, totals, the decisions a trade may be linked to (``choices.decisions``) and how trades
+    reach the desk (``feeds``).
 
-    当日交易记录簿：每笔交易的来源（文件与行号或手工录入）、无法读取的行、按枢纽与交割期汇总。
+    当日交易：来源、ETRM 状态、关联决策、疑似重复、无法读取的行、汇总、
+    可关联的决策与交易数据源状态。
     """
 
     from eurogas_nexus.application.deal_capture import blotter, books_choice
+    from eurogas_nexus.application.trade_assignment import with_trades_page
 
-    _require(request, "portfolio.read")
+    principal = _require(request, "portfolio.read")
     when = day or _today()
+    entitled = _entitled(principal)
 
     def work(session):
         data = blotter(session, day=when, trader=trader, hub=hub, venue=venue, book_id=book_id)
         data["books"] = books_choice(session)
-        return data
+        return with_trades_page(session, data, day=when, entitled=entitled)
 
     data = _run(work)
     if format == "csv":
         from eurogas_nexus.api.csv_export import csv_response
 
-        rows = [{**{k: v for k, v in row.items() if k != "source"},
-                 "source": (f"{row['source'].get('file_name')} line {row['source'].get('line')}"
-                            if row["source"]["kind"] == "file" else
-                            f"entered by hand by {row['source'].get('entered_by')}")}
-                for row in data["deals"]]
+        def flat(row: dict) -> dict:
+            decision = row.get("decision") or {}
+            out = {k: v for k, v in row.items()
+                   if k not in ("source", "decision", "kept_beside", "same_as", "assigned")}
+            out["source"] = (f"{row['source'].get('file_name')} line {row['source'].get('line')}"
+                             if row["source"]["kind"] == "file" else
+                             f"entered by hand by {row['source'].get('entered_by')}")
+            out["decision"] = (f"{decision.get('kind')} {decision.get('ref')}"
+                               if decision else "")
+            return out
+
+        rows = [flat(row) for row in data["deals"]]
         return csv_response(rows, report=f"deal-blotter-{when.isoformat()}")
     warnings = [] if not data["unreadable"] else [
         f"{len(data['unreadable'])} row(s) of the day's files could not be read"]
@@ -453,6 +474,52 @@ def post_etrm_ticket(body: EtrmTicket, request: Request) -> dict:
     _deals_changed()
     warnings = [] if not data["again"] else [
         "made again: the ETRM may already hold a ticket for these trades (resent YES)"]
+    return _env(data, request, _SOURCE, warnings)
+
+
+class AssignTrade(BaseModel):
+    """Give a trade its trader and book, link the decision behind it, or keep look-alikes
+    apart (each optional; at least one)."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    deal_key: str = Field(min_length=3, max_length=200)
+    trader: str | None = Field(default=None, max_length=128)
+    book: str | None = Field(default=None, max_length=64)
+    #: ``opportunity`` (an opportunity's id) or ``hedge_band`` (the contract's id).
+    decision_kind: str | None = Field(default=None, pattern="^(opportunity|hedge_band)$")
+    decision_ref: str | None = Field(default=None, max_length=128)
+    #: Remove the decision linked.
+    clear_decision: bool = False
+    #: Trades of the same day that look the same and are different trades (kept both).
+    keep_apart_from: list[str] | None = Field(default=None, max_length=20)
+
+
+@router.post("/api/desk/deals/assign")
+def post_assign_trade(body: AssignTrade, request: Request) -> dict:
+    """Assign a live trade's trader and book (only before the ETRM books it: ``409
+    trade_booked_in_etrm``; a new version, kept by later exports), link or clear the decision
+    behind it (an opportunity or a hedge band of the caller's: ``404 decision_not_found``), or
+    record that a look-alike trade of the day is a different trade. Audited. Nothing is
+    written to the ETRM.
+
+    指定交易的交易员与账簿（ETRM 预订前）、关联或取消关联决策、
+    或确认相似交易为不同交易；有审计，不写入 ETRM。
+    """
+
+    from eurogas_nexus.application.caller import caller_of
+    from eurogas_nexus.application.trade_assignment import assign_trade
+
+    principal = _require(request, "portfolio.write")
+    caller = caller_of(request)
+    entitled = _entitled(principal)
+    data = _run(lambda session: assign_trade(
+        session, caller, body.deal_key, trader=body.trader, book=body.book,
+        decision_kind=body.decision_kind, decision_ref=body.decision_ref,
+        clear_decision=body.clear_decision, keep_apart_from=body.keep_apart_from,
+        entitled=entitled), commit=True)
+    _deals_changed()
+    warnings = [] if not data["ticket_made_before"] else [
+        "the ETRM ticket was made with the earlier trader or book: make it again"]
     return _env(data, request, _SOURCE, warnings)
 
 

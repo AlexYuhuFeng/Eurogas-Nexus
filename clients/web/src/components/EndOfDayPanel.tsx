@@ -14,13 +14,15 @@ type Translate = (key: string, options?: Record<string, unknown>) => string;
 const SCHEDULE_TIMES = Array.from({ length: 13 }, (_, index) => `${String(16 + Math.floor(index / 2)).padStart(2, "0")}:${index % 2 ? "30" : "00"}`);
 
 /**
- * Book → Blotter, second part: the close against the ETRM's bookings (D44). Step 1
- * reads the ETRM's bookings export (stored; the latest booking of each id counts); step 2 lists
- * only the open differences (fields differ, not booked, in the ETRM only), each with "Take the
- * ETRM's booking" where there is one to take; step 3 closes the day, with a note while any
- * difference is open. Then the day's P&L as a desk estimate and the daily pack.
+ * Book → Close the business day: the close against the ETRM's bookings (D44). Step 1
+ * reads the ETRM's bookings export (stored; the latest booking of each id counts), each booking
+ * replacing its provisional trade; step 2 lists only the open differences (fields differ, not
+ * booked, in the ETRM only), each with "Take the ETRM's booking" where there is one to take; step
+ * 3 closes the day, with a note while any difference is open. Then the day's P&L as a desk
+ * estimate and the daily pack. The trades themselves are on Book → Trades, which this page links
+ * to and does not repeat (rule 9).
  */
-export function EndOfDayPanel({ t, canWrite, canReadLimits }: { t: Translate; canWrite: boolean; canReadLimits: boolean }) {
+export function EndOfDayPanel({ t, canWrite, canReadLimits, onOpenTrades }: { t: Translate; canWrite: boolean; canReadLimits: boolean; onOpenTrades: () => void }) {
   const { i18n } = useTranslation();
   const language = i18n.language;
   const [day, setDay] = useState(todayIso);
@@ -175,6 +177,8 @@ export function EndOfDayPanel({ t, canWrite, canReadLimits }: { t: Translate; ca
           ? t("eod.bookings_read", { file: read.file_name, at: read.read_at_utc.slice(0, 16).replace("T", " "), count: read.bookings, cancelled: read.cancelled })
           : t("eod.bookings_not_read")}
         {bookings.data && ` ${t("eod.booked_count", { booked: bookings.data.booked, trades: bookings.data.trades, provisional: bookings.data.provisional })}`}
+        {" "}
+        <button type="button" className="link-button" data-open-trades="true" onClick={onOpenTrades}>{t("eod.open_trades")}</button>
       </p>
 
       <h3>{t("eod.step_differences")}</h3>

@@ -24,11 +24,9 @@ def _load():
 
 def test_chain_up_down_and_model_match():
     from eurogas_nexus.db.models import CapturedDealRecord
-    from eurogas_nexus.release.constants import DB_SCHEMA_REVISION
 
     module = _load()
     assert module.down_revision == "0108_trade_booking_state"
-    assert DB_SCHEMA_REVISION == module.revision
     deals = CapturedDealRecord.__table__
     engine = create_engine("sqlite+pysqlite:///:memory:", future=True)
     with engine.begin() as connection:

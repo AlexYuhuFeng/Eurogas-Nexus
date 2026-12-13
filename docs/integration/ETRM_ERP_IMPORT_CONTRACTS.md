@@ -90,7 +90,7 @@ After each read, and after every trade captured, the trades of the days concerne
 one to one with the bookings:
 
 1. a trade taken from a booking earlier stays with that booking;
-2. the booking's `external_reference` is the Nexus trade id (the deal key shown on the blotter,
+2. the booking's `external_reference` is the Nexus trade id (the deal key shown on Trades,
    for example `ICE:9100001` or `BROKER:B-2611-01`), compared without regard to case;
 3. else the booking's `venue_reference` is the trade's venue trade id (and the `venue`, when the
    booking names one).
@@ -291,7 +291,7 @@ counterparty must already be known from the same system's counterparty file
 
 ## Export contract `etrm.ticket.v1`: a pre-filled ETRM ticket for phone trades
 
-A phone trade is recorded once in Nexus (Book → Close the business day, *Record a phone trade*;
+A phone trade is recorded once in Nexus (Book → Trades, *Record a phone trade*;
 `POST /api/desk/deals/manual` with `source` `phone`), with the fields the ETRM books a trade with
 and the call's reference. It is provisional. *Make ETRM ticket* (`POST
 /api/desk/deals/etrm-ticket`) writes it, with any other phone trades chosen, as one ticket in
@@ -328,7 +328,7 @@ a booking in the ETRM.
 | Column | Always filled | Content |
 |---|---|---|
 | `ticket_id` | yes | The ticket the row was made in: one file, one id |
-| `external_reference` | yes | Our trade id, the deal key on the blotter (for example `OTC:P-1A2B3C4D5E`), for the ETRM's external reference field |
+| `external_reference` | yes | Our trade id, the deal key on Trades (for example `OTC:P-1A2B3C4D5E`), for the ETRM's external reference field |
 | `resent` | yes | `YES` when a ticket for this trade was made before and this one was made again on purpose; else `NO` |
 | `source` | yes | `PHONE` |
 | `book_id` | yes | Book (portfolio) the trade belongs in |

@@ -279,6 +279,32 @@ ERROR_CATALOGUE: dict[str, ErrorDefinition] = {
             ErrorFamily.VALIDATION,
             recoverability=Recoverability.AFTER_USER_ACTION,
         ),
+        # Assigning a trade's trader, book and decision (D44, the Trades page).
+        _definition(
+            "assignment_empty",
+            ErrorFamily.VALIDATION,
+            recoverability=Recoverability.AFTER_USER_ACTION,
+        ),
+        _definition(
+            "trade_booked_in_etrm",
+            ErrorFamily.VALIDATION,
+            recoverability=Recoverability.AFTER_USER_ACTION,
+        ),
+        _definition(
+            "trade_not_live",
+            ErrorFamily.VALIDATION,
+            recoverability=Recoverability.AFTER_USER_ACTION,
+        ),
+        _definition(
+            "decision_kind_unknown",
+            ErrorFamily.VALIDATION,
+            recoverability=Recoverability.AFTER_USER_ACTION,
+        ),
+        _definition(
+            "decision_not_found",
+            ErrorFamily.VALIDATION,
+            recoverability=Recoverability.AFTER_USER_ACTION,
+        ),
         # Generic HTTP failures an endpoint may raise without a domain code. They
         # exist so the error envelope never has to label a plain 404 or 409 as an
         # unclassified SYSTEM fault.

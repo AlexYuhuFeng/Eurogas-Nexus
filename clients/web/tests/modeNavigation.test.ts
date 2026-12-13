@@ -41,7 +41,7 @@ test("the primary row is three areas, then the two secondary pages, each with it
   assert.deepEqual(PRODUCT_MODES.map((mode) => mode.tasks.map((task) => task.id)), [
     ["board", "auctions", "netback", "prices", "network", "all"],
     ["gasday", "today", "delivery", "nominations", "storage", "cargoes"],
-    ["position", "limits", "close", "review"],
+    ["position", "limits", "trades", "close", "review"],
     ["contracts"],
     ["fundamentals", "spreads", "reports"],
   ]);
@@ -96,6 +96,8 @@ test("every old task address lands on its new task; nothing reachable became unr
     "contracts.overview": "book/position",
     "contracts.exposure": "book/limits",
     "contracts.delivery": "operations/delivery",
+    // The trades left Close for a task of their own (rule 9); Close keeps its address.
+    "contracts.trades": "book/trades",
     "contracts.deals": "book/close",
     "contracts.resources": "contracts/contracts",
     "scenario.opportunities": "opportunities/all",
@@ -209,13 +211,13 @@ test("a mode or task the role cannot use is absent; a mode never grants anything
   assert.deepEqual(ids(user(["REVIEWER"], reviewer)), [
     "opportunities:board,auctions,netback,prices,network,all",
     "operations:gasday,today,delivery,nominations,storage,cargoes",
-    "book:position,limits,close,review",
+    "book:position,limits,trades,close,review",
     "contracts:contracts",
     "analysis:fundamentals,spreads,reports",
   ]);
   assert.equal(modeLanding("book", user(["REVIEWER"], reviewer))?.id, "position");
-  // An analyst has all 20 tasks (9 on tabs, 11 parked).
-  assert.equal(visibleModes(user(["ANALYST"], analyst)).reduce((sum, mode) => sum + mode.tasks.length, 0), 20);
+  // An analyst has all 21 tasks (10 on tabs, 11 parked).
+  assert.equal(visibleModes(user(["ANALYST"], analyst)).reduce((sum, mode) => sum + mode.tasks.length, 0), 21);
   assert.equal(visibleModes(user(["ANALYST"], analyst)).flatMap((mode) => mode.tasks.filter((task) => task.parked)).length, 11);
   // No identity, or an older server without a permission list: what it had before.
   assert.equal(visibleModes(null).length, 5);

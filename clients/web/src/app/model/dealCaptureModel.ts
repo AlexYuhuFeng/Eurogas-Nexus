@@ -1,9 +1,19 @@
 /**
- * Deal capture on screen (Book → Blotter): the pure helpers the blotter and the end-of-day panel
- * share. The server sends money and volume as exact decimal text; these only format it for
+ * Deal capture on screen (Book → Trades and Book → Close the business day): the pure helpers the
+ * Trades panel and the close share. The server sends money and volume as exact decimal text; these only format it for
  * display in the app's language and never add figures together.
  */
-import type { BookingFieldDTO, DealImportDTO, DealPositionKindDTO, DealRowDTO, DealSourceDTO, OpenDifferenceDTO } from "../../api/deals.ts";
+import type {
+  BookingFieldDTO,
+  DealImportDTO,
+  DealPositionKindDTO,
+  DealRowDTO,
+  DealSourceDTO,
+  OpenDifferenceDTO,
+  TradeDecisionChoiceDTO,
+  TradeDecisionDTO,
+  TradeFeedsDTO,
+} from "../../api/deals.ts";
 import { formatAmount } from "../time/valueFormat.ts";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -126,4 +136,68 @@ export function differenceText(item: OpenDifferenceDTO, t: Translate): string {
 /** The close needs a note while any difference is open; with none, it needs nothing. */
 export function closeNeedsNote(differences: readonly OpenDifferenceDTO[], note: string): boolean {
   return differences.length > 0 && !note.trim();
+}
+
+/* ------------------------------------------------------------------ Trades (ADR 44, slice 3) */
+
+/** The trades a "Differs" difference names: the ETRM booked them with other fields (settled on Close). */
+export function differingKeys(differences: readonly OpenDifferenceDTO[] | null | undefined): ReadonlySet<string> {
+  return new Set((differences ?? []).filter((item) => item.kind === "field_differs" && item.deal_key).map((item) => item.deal_key as string));
+}
+
+export type EtrmColumn = "provisional" | "ticket_made" | "booked" | "differs";
+
+/**
+ * The Trades page's ETRM column for a trade: Provisional, Ticket in file (an ETRM ticket was made,
+ * not booked yet), Booked (with the ETRM's reference) or Differs (the ETRM booked it with other
+ * fields; settled on Close). A cancelled trade has none.
+ */
+export function etrmColumn(row: EtrmRow & { deal_key: string }, differing: ReadonlySet<string> = new Set()): EtrmColumn | null {
+  if (row.status !== "live") return null;
+  if (differing.has(row.deal_key)) return "differs";
+  if ((row.booking_state ?? "provisional") === "booked" || row.etrm_state === "booked") return "booked";
+  return etrmBadge(row);
+}
+
+export type FeedState = "not_connected" | "delayed" | "live";
+
+/**
+ * How trades reach the desk, for the Trades page's header: no trade feed connected (this release's
+ * state: screen trades come from export files), a feed delayed, or every feed live.
+ */
+export function feedState(feeds: TradeFeedsDTO | null | undefined): { state: FeedState; delayed: string[] } {
+  const list = feeds?.feeds ?? [];
+  if (!list.length) return { state: "not_connected", delayed: [] };
+  const delayed = list.filter((feed) => feed.state === "delayed").map((feed) => feed.name);
+  return { state: delayed.length ? "delayed" : "live", delayed };
+}
+
+/** A live trade the ETRM has not booked: its trader and book can be assigned here. */
+export function canAssign(row: { status: string; booking_state?: string | null }): boolean {
+  return isProvisional(row);
+}
+
+/** Look-alike trades nobody kept apart: possibly the same trade twice (on the feed and by phone). */
+export function sameTradeTwice(row: { status: string; same_as?: readonly string[] | null }): boolean {
+  return row.status === "live" && (row.same_as?.length ?? 0) > 0;
+}
+
+/** A decision as one select value ("opportunity:opp-1"); "" for none. */
+export function decisionValue(decision: Pick<TradeDecisionDTO, "kind" | "ref"> | null | undefined): string {
+  return decision ? `${decision.kind}:${decision.ref}` : "";
+}
+
+/** A select value back to a decision, or null for none or a value that names no kind. */
+export function parseDecisionValue(value: string): Pick<TradeDecisionChoiceDTO, "kind" | "ref"> | null {
+  const at = value.indexOf(":");
+  if (at < 0) return null;
+  const kind = value.slice(0, at);
+  const ref = value.slice(at + 1);
+  return (kind === "opportunity" || kind === "hedge_band") && ref ? { kind, ref } : null;
+}
+
+/** The decision's name in words, or its id when the caller cannot see it. */
+export function decisionText(decision: TradeDecisionDTO | null | undefined, t: Translate): string {
+  if (!decision) return "";
+  return t(`trades.decision.${decision.kind}`, { name: decision.label || decision.ref });
 }
