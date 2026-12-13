@@ -10,7 +10,10 @@ from eurogas_nexus.api.routes.public.agents import router as agents_router
 from eurogas_nexus.api.routes.public.analysis import router as analysis_router
 from eurogas_nexus.api.routes.public.assumptions import router as assumptions_router
 from eurogas_nexus.api.routes.public.auth import router as auth_router
+from eurogas_nexus.api.routes.public.beach import router as beach_router
+from eurogas_nexus.api.routes.public.benchmarks import router as benchmarks_router
 from eurogas_nexus.api.routes.public.change_requests import router as change_requests_router
+from eurogas_nexus.api.routes.public.contract_terms import router as contract_terms_router
 from eurogas_nexus.api.routes.public.contracts import router as contracts_router
 from eurogas_nexus.api.routes.public.cost_observations import router as cost_observations_router
 from eurogas_nexus.api.routes.public.credentials import router as credentials_router
@@ -52,6 +55,7 @@ from eurogas_nexus.api.routes.public.review import router as review_router
 from eurogas_nexus.api.routes.public.risk import router as risk_router
 from eurogas_nexus.api.routes.public.route_cost import router as route_cost_router
 from eurogas_nexus.api.routes.public.runtime import router as runtime_router
+from eurogas_nexus.api.routes.public.series_v1 import router as series_v1_router
 from eurogas_nexus.api.routes.public.setup import router as setup_router
 from eurogas_nexus.api.routes.public.source_operations import router as source_operations_router
 from eurogas_nexus.api.routes.public.sources import router as sources_router
@@ -101,6 +105,9 @@ def register_routes(
         app.include_router(desk_router)
         app.include_router(deals_router)
         app.include_router(regas_auctions_router)
+        app.include_router(beach_router)
+        app.include_router(benchmarks_router)
+        app.include_router(contract_terms_router)
         app.include_router(discoveries_router)
         app.include_router(reports_router)
         app.include_router(reference_network_router)
@@ -117,6 +124,7 @@ def register_routes(
         app.include_router(news_router)
         app.include_router(portfolio_router)
         app.include_router(risk_router)
+        app.include_router(series_v1_router)
         app.include_router(change_requests_router)
         app.include_router(support_router)
         app.include_router(fundamentals_router)

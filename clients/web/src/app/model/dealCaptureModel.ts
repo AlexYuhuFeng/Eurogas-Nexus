@@ -1,9 +1,19 @@
 /**
- * Deal capture on screen (Book → Blotter): the pure helpers the blotter and the end-of-day panel
- * share. The server sends money and volume as exact decimal text; these only format it for
+ * Deal capture on screen (Book → Trades and Book → Close the business day): the pure helpers the
+ * Trades panel and the close share. The server sends money and volume as exact decimal text; these only format it for
  * display in the app's language and never add figures together.
  */
-import type { DealImportDTO, DealPositionKindDTO, DealSourceDTO, EodDifferenceDTO } from "../../api/deals.ts";
+import type {
+  BookingFieldDTO,
+  DealImportDTO,
+  DealPositionKindDTO,
+  DealRowDTO,
+  DealSourceDTO,
+  OpenDifferenceDTO,
+  TradeDecisionChoiceDTO,
+  TradeDecisionDTO,
+  TradeFeedsDTO,
+} from "../../api/deals.ts";
 import { formatAmount } from "../time/valueFormat.ts";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -31,9 +41,15 @@ export function shownDecimal(text: string | null | undefined, language: string, 
   return Number.isFinite(value) ? formatAmount(value, language, digits) : text;
 }
 
-/** Where a deal came from, in one short phrase: the file and line, or by hand and by whom. */
+/** Where a deal came from, in one short phrase: the file and line, by hand, or the ETRM's booking. */
 export function dealSourceText(row: { source: DealSourceDTO }, t: Translate): string {
   if (row.source.kind === "manual") return t("deals.source_manual", { who: row.source.entered_by ?? "" });
+  if (row.source.kind === "phone") {
+    return row.source.call_reference
+      ? t("deals.source_phone_call", { who: row.source.entered_by ?? "", call: row.source.call_reference })
+      : t("deals.source_phone", { who: row.source.entered_by ?? "" });
+  }
+  if (row.source.kind === "etrm") return t("deals.source_etrm", { booking: row.source.booking_id ?? "", who: row.source.entered_by ?? "" });
   return t("deals.source_file", { file: row.source.file_name ?? "", line: row.source.line ?? "" });
 }
 
@@ -54,27 +70,134 @@ export function positionKindText(kind: DealPositionKindDTO | null | undefined, t
   }
 }
 
-/** One line for an end-of-day difference: what each side holds (from the check's detail). */
-export function differenceText(item: EodDifferenceDTO, t: Translate): string {
-  const detail = item.detail ?? {};
-  switch (item.kind) {
-    case "volume":
-      return t("eod.detail.volume", { captured: detail.captured_mwh, etrm: detail.etrm_mwh });
-    case "price":
-      return t("eod.detail.price", { captured: detail.captured, etrm: detail.etrm, currency: detail.currency });
-    case "period":
-    case "side":
-    case "hub":
-    case "counterparty":
-      return t("eod.detail.pair", { captured: detail.captured, etrm: detail.etrm });
-    case "etrm_unreadable":
-      return t("eod.detail.unreadable", { line: detail.line, message: detail.message });
-    default:
-      return "";
-  }
+/** A live trade the ETRM has not booked yet: the blotter marks it "Provisional". */
+export function isProvisional(row: { status: string; booking_state?: string | null }): boolean {
+  return row.status === "live" && (row.booking_state ?? "provisional") === "provisional";
 }
 
-/** Differences still without a note: the close is offered only at zero. */
-export function unacknowledged(differences: readonly EodDifferenceDTO[], notes: Record<string, string>): number {
-  return differences.filter((item) => !(notes[item.id] ?? "").trim()).length;
+type EtrmRow = Pick<DealRowDTO, "status" | "origin"> & {
+  booking_state?: string | null;
+  etrm_state?: string | null;
+  ticket_id?: string | null;
+};
+
+/**
+ * What one quiet badge shows about the ETRM for a live trade: "provisional", "ticket_made" (an ETRM
+ * ticket was made, not booked yet), or nothing once booked. A cancelled trade shows nothing.
+ */
+export function etrmBadge(row: EtrmRow): "provisional" | "ticket_made" | null {
+  if (!isProvisional(row)) return null;
+  return row.etrm_state === "ticket_made" || row.ticket_id ? "ticket_made" : "provisional";
+}
+
+/** A live, provisional phone trade with no ETRM ticket yet: "Make ETRM ticket" is offered. */
+export function canMakeTicket(row: EtrmRow): boolean {
+  return row.origin === "phone" && etrmBadge(row) === "provisional";
+}
+
+/** A phone trade whose ticket was made and the ETRM has not booked: it can be made again, on purpose. */
+export function canMakeTicketAgain(row: EtrmRow): boolean {
+  return row.origin === "phone" && etrmBadge(row) === "ticket_made";
+}
+
+/** The day's phone trades that still need a ticket, in the blotter's order. */
+export function ticketableKeys(rows: readonly (EtrmRow & { deal_key: string })[]): string[] {
+  return rows.filter(canMakeTicket).map((row) => row.deal_key);
+}
+
+/**
+ * The trades a "possible duplicate" answer names (409 possible_duplicate_trade), or null when the
+ * failure is another one. The trader then keeps both or cancels.
+ */
+export function duplicateTrades(failure: unknown): DealRowDTO[] | null {
+  const detail = (failure as { detail?: unknown } | null)?.detail as { code?: string; trades?: DealRowDTO[] } | undefined;
+  return detail?.code === "possible_duplicate_trade" && Array.isArray(detail.trades) ? detail.trades : null;
+}
+
+/** One field of an open difference: the field, ours and the ETRM's value. */
+export function fieldText(item: BookingFieldDTO, t: Translate): string {
+  const unit = item.unit ? ` ${item.unit}` : "";
+  return t("eod.detail.field", { field: t(`eod.field.${item.field}`), ours: `${item.ours ?? "–"}${unit}`, etrm: `${item.etrm ?? "–"}${unit}` });
+}
+
+/** One line for an open difference: each differing field, or what the one side holds. */
+export function differenceText(item: OpenDifferenceDTO, t: Translate): string {
+  if (item.kind === "field_differs") return item.fields.map((field) => fieldText(field, t)).join("; ");
+  const side = item.kind === "etrm_only" ? item.booking : item.trade;
+  if (!side) return "";
+  return t("eod.detail.side", {
+    side: String(side.side ?? ""),
+    mwh: String(side.total_mwh ?? ""),
+    price: String(side.price_per_mwh ?? ""),
+    currency: String(side.currency ?? ""),
+  });
+}
+
+/** The close needs a note while any difference is open; with none, it needs nothing. */
+export function closeNeedsNote(differences: readonly OpenDifferenceDTO[], note: string): boolean {
+  return differences.length > 0 && !note.trim();
+}
+
+/* ------------------------------------------------------------------ Trades (ADR 44, slice 3) */
+
+/** The trades a "Differs" difference names: the ETRM booked them with other fields (settled on Close). */
+export function differingKeys(differences: readonly OpenDifferenceDTO[] | null | undefined): ReadonlySet<string> {
+  return new Set((differences ?? []).filter((item) => item.kind === "field_differs" && item.deal_key).map((item) => item.deal_key as string));
+}
+
+export type EtrmColumn = "provisional" | "ticket_made" | "booked" | "differs";
+
+/**
+ * The Trades page's ETRM column for a trade: Provisional, Ticket in file (an ETRM ticket was made,
+ * not booked yet), Booked (with the ETRM's reference) or Differs (the ETRM booked it with other
+ * fields; settled on Close). A cancelled trade has none.
+ */
+export function etrmColumn(row: EtrmRow & { deal_key: string }, differing: ReadonlySet<string> = new Set()): EtrmColumn | null {
+  if (row.status !== "live") return null;
+  if (differing.has(row.deal_key)) return "differs";
+  if ((row.booking_state ?? "provisional") === "booked" || row.etrm_state === "booked") return "booked";
+  return etrmBadge(row);
+}
+
+export type FeedState = "not_connected" | "delayed" | "live";
+
+/**
+ * How trades reach the desk, for the Trades page's header: no trade feed connected (this release's
+ * state: screen trades come from export files), a feed delayed, or every feed live.
+ */
+export function feedState(feeds: TradeFeedsDTO | null | undefined): { state: FeedState; delayed: string[] } {
+  const list = feeds?.feeds ?? [];
+  if (!list.length) return { state: "not_connected", delayed: [] };
+  const delayed = list.filter((feed) => feed.state === "delayed").map((feed) => feed.name);
+  return { state: delayed.length ? "delayed" : "live", delayed };
+}
+
+/** A live trade the ETRM has not booked: its trader and book can be assigned here. */
+export function canAssign(row: { status: string; booking_state?: string | null }): boolean {
+  return isProvisional(row);
+}
+
+/** Look-alike trades nobody kept apart: possibly the same trade twice (on the feed and by phone). */
+export function sameTradeTwice(row: { status: string; same_as?: readonly string[] | null }): boolean {
+  return row.status === "live" && (row.same_as?.length ?? 0) > 0;
+}
+
+/** A decision as one select value ("opportunity:opp-1"); "" for none. */
+export function decisionValue(decision: Pick<TradeDecisionDTO, "kind" | "ref"> | null | undefined): string {
+  return decision ? `${decision.kind}:${decision.ref}` : "";
+}
+
+/** A select value back to a decision, or null for none or a value that names no kind. */
+export function parseDecisionValue(value: string): Pick<TradeDecisionChoiceDTO, "kind" | "ref"> | null {
+  const at = value.indexOf(":");
+  if (at < 0) return null;
+  const kind = value.slice(0, at);
+  const ref = value.slice(at + 1);
+  return (kind === "opportunity" || kind === "hedge_band") && ref ? { kind, ref } : null;
+}
+
+/** The decision's name in words, or its id when the caller cannot see it. */
+export function decisionText(decision: TradeDecisionDTO | null | undefined, t: Translate): string {
+  if (!decision) return "";
+  return t(`trades.decision.${decision.kind}`, { name: decision.label || decision.ref });
 }

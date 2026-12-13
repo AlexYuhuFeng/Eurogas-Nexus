@@ -49,6 +49,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from eurogas_nexus.domain.market.fx_forward import Delivery
+from eurogas_nexus.domain.market.units import ENERGY_UNITS_PER_MWH
 from eurogas_nexus.domain.route_cost.tariff_units import per_mwh
 from eurogas_nexus.domain.tariffs import precedence
 
@@ -826,6 +827,12 @@ def route_cost(
     ).chosen
 
 
+_TARIFF_CACHE_TTL_SECONDS = 30.0
+_TARIFF_CACHE_GUARD = __import__("threading").Lock()
+_TARIFF_CACHE: dict[tuple[str, str, str], tuple[float, list[dict[str, Any]]]] = {}
+_TARIFF_CACHE_LOCKS: dict[tuple[str, str, str], Any] = {}
+
+
 def load_tariff_rows(
     *, product: str = "ANNUAL", firmness: str = "FIRM", as_of: datetime | None = None
 ) -> list[dict[str, Any]]:
@@ -844,10 +851,39 @@ def load_tariff_rows(
 
     from eurogas_nexus.db.session import get_session_factory, resolve_database_url
 
-    if resolve_database_url() is None:
+    db_url = resolve_database_url()
+    if db_url is None:
         return []
-    with get_session_factory()() as session:
-        return tariff_rows(session, product=product, firmness=firmness, as_of=as_of)
+    if as_of is not None or db_url.startswith("sqlite"):
+        with get_session_factory()() as session:
+            return tariff_rows(session, product=product, firmness=firmness, as_of=as_of)
+
+    import threading
+    import time as _time
+
+    cache_key = (db_url, product, firmness)
+    now_mono = _time.monotonic()
+    with _TARIFF_CACHE_GUARD:
+        cached = _TARIFF_CACHE.get(cache_key)
+        if cached is not None and (now_mono - cached[0]) < _TARIFF_CACHE_TTL_SECONDS:
+            return [dict(row) for row in cached[1]]
+        lock = _TARIFF_CACHE_LOCKS.setdefault(cache_key, threading.Lock())
+    with lock:
+        now_mono = _time.monotonic()
+        with _TARIFF_CACHE_GUARD:
+            cached = _TARIFF_CACHE.get(cache_key)
+            if cached is not None and (now_mono - cached[0]) < _TARIFF_CACHE_TTL_SECONDS:
+                return [dict(row) for row in cached[1]]
+        with get_session_factory()() as session:
+            rows = tariff_rows(session, product=product, firmness=firmness, as_of=None)
+        with _TARIFF_CACHE_GUARD:
+            _TARIFF_CACHE[cache_key] = (_time.monotonic(), [dict(row) for row in rows])
+            if len(_TARIFF_CACHE) > 16:
+                evicted = next(iter(_TARIFF_CACHE))
+                _TARIFF_CACHE.pop(evicted, None)
+                if evicted != cache_key:
+                    _TARIFF_CACHE_LOCKS.pop(evicted, None)
+        return rows
 
 
 def load_route_capacity(
@@ -916,9 +952,14 @@ def tariff_rows(
 
 #: The capacity product a trade over a delivery buys at the margin (CAM standard products,
 #: their NC TAR multiplier and any seasonal factor already in the published price): a
-#: day-ahead spread the daily product, a month spread the monthly product. Yearly firm capacity
-#: at 100 % load factor is what a holder has already paid for: sunk, not marginal.
-MARGINAL_PRODUCT = {"day_ahead": "DAILY", "month": "MONTHLY"}
+#: day-ahead spread the daily product, a month spread the monthly product, a quarter spread
+#: the quarterly product. Yearly firm capacity at 100 % load factor is what a holder has
+#: already paid for: sunk, not marginal.
+MARGINAL_PRODUCT = {
+    "day_ahead": "DAILY",
+    "month": "MONTHLY",
+    "quarter": "QUARTERLY",
+}
 #: Register rows for flow-based charges: a commodity charge per MWh flowed, and fuel gas (gas
 #: in kind) as a share of the gas flowed. Entered as ``capacity_product`` COMMODITY or FUEL.
 COMMODITY_PRODUCT, FUEL_PRODUCT = "COMMODITY", "FUEL"
@@ -1015,6 +1056,37 @@ def _flow_rows(rows: Iterable[Mapping[str, Any]], leg: RouteLeg, on: date, produ
         yield row
 
 
+def _parse_flow_unit(unit: str) -> tuple[str, float] | None:
+    """Parse a flow commodity-charge unit into ``(base_currency, multiplier_to_per_mwh)``.
+
+    Supports major European and UK gas tariff conventions including sub-currency units:
+    ``EUR/MWh``, ``EUR/kWh``, ``ct/MWh``, ``ct/kWh``, ``EURc/kWh``, ``GBP/MWh``, ``GBP/kWh``,
+    ``p/kWh``, ``GBp/kWh``, ``p/th``, ``GBp/th``, ``p/therm``, ``GBP/th``.
+    """
+
+    cleaned = unit.replace(" ", "")
+    raw_ccy, sep, raw_per = cleaned.partition("/")
+    if not sep or not raw_ccy or not raw_per:
+        return None
+    if raw_ccy in {"p", "GBp", "GBP_PENCE"} or raw_ccy.lower() == "pence":
+        base_ccy, ccy_scale = "GBP", 0.01
+    elif raw_ccy in {"ct", "EURc", "c"} or raw_ccy.lower() == "cents":
+        base_ccy, ccy_scale = "EUR", 0.01
+    else:
+        base_ccy, ccy_scale = raw_ccy.upper(), 1.0
+    therms_per_mwh = float(ENERGY_UNITS_PER_MWH["therm"])
+    per_scale = {
+        "MWH": 1.0,
+        "KWH": 1000.0,
+        "TH": therms_per_mwh,
+        "THERM": therms_per_mwh,
+        "THERMS": therms_per_mwh,
+    }.get(raw_per.upper())
+    if per_scale is None:
+        return None
+    return base_ccy, ccy_scale * per_scale
+
+
 def flow_charges(
     route: RouteCost,
     rows: Iterable[Mapping[str, Any]],
@@ -1032,18 +1104,21 @@ def flow_charges(
     """
 
     rows = rows if isinstance(rows, list) else list(rows)
+    target_ccy = reporting_currency.upper()
     commodity: float | None = None
     fuel_pct: float | None = None
     issues: list[str] = []
     for leg in route.legs:
         for row in _flow_rows(rows, leg, on, COMMODITY_PRODUCT):
             unit = str(row.get("unit") or "").replace(" ", "")
-            currency, _, per = unit.partition("/")
-            scale = {"MWH": 1.0, "KWH": 1000.0}.get(per.upper())
-            factor = 1.0 if currency.upper() == reporting_currency else (fx or {}).get(
-                currency.upper()
-            )
-            if scale is None or factor is None:
+            parsed = _parse_flow_unit(unit)
+            if parsed is None:
+                issues.append(f"commodity charge at {leg.point_name or leg.point_key} "
+                              f"({row.get('tariff_value')} {unit}) not converted")
+                continue
+            base_ccy, scale = parsed
+            factor = 1.0 if base_ccy == target_ccy else (fx or {}).get(base_ccy)
+            if factor is None:
                 issues.append(f"commodity charge at {leg.point_name or leg.point_key} "
                               f"({row.get('tariff_value')} {unit}) not converted")
                 continue

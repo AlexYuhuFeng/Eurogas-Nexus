@@ -5,21 +5,24 @@ continental hub, hedged on the exchange and bilaterally. Every step below was do
 product as written; the screenshots are what it showed. Your firm's names and figures
 will differ.
 
-Sign in with your company account. The top bar has four modes: **Desk**, **Deals**, **Book**
-and **Research**. You land on Desk. Its first task, **Today**, answers
-"what changed, and does it touch us?" in rows chosen for your job: **My market** (front-month
-prices with their day change), **What needs me** (open alerts, outages and findings, each with
-**Why**), **My book** (position, mark and day P&L change by hub) and **Fundamentals** (storage
-fill and the supply call, with the north-west Europe balance below). Traders and operations
-also see **My gas day** (per hub: what comes in, what goes out and the net still to clear,
-for the books of your mandate, today or tomorrow) and the **Gas day checklist** (each
-source's nomination status, mismatches and LNG terminal steps; the time left turns amber,
-then red, as the deadline nears). A status you set on the checklist is your own record,
-labelled as entered by hand; nothing is nominated from Eurogas Nexus. A figure that is not
-current says so in words beside it ("late 3 h", "stale 2 d"); the link at the right of the
-context line lists every such figure and takes you to it. Simulated figures carry "sim"
-beside the value, and the demo desk says "Demo data" once. Risk figures have a **Method**
-note: what the figure includes and what it leaves out.
+Sign in with your company account. You land on **Opportunities → Board**: your hubs' prices,
+spreads, book and fundamentals on one screen beside your trading screen, with what is due
+elsewhere. **Operations → Gas days** is where the gas day is worked: every physical flow per hub
+on one rolling timeline for today's gas day and the days after it (into the hub +, out of it −,
+in the hub's desk unit), each line's status on today's and tomorrow's gas day (to instruct,
+instructed, confirmed by the scheduling agent, re-nominated) with what the agent nominated where
+it differs, and under the table each hub's balance per day with what is still to buy or sell and
+what leaving it to cash-out would cost. Beside it are the next deadlines, in each hub's own
+zone, and the instruction sheet for the scheduling agent. A status you record there is your own
+record, labelled as entered by hand; nothing is nominated from Eurogas Nexus.
+
+Every figure has one home page, and other pages link to it rather than repeat it: prices on
+Board and Prices, position on Book → Position, limits and P&L on Book → Limits, storage and
+supply on Analysis → Fundamentals. A figure that is not current says so in words beside it
+("late 3 h", "stale 2 d"); the top bar's data status lists every such figure and opens the page
+that shows it. Simulated figures carry "sim" beside the value, and the demo desk says "Demo
+data" once. Risk figures have a **Method** note: what the figure includes and what it leaves
+out.
 
 Under the top bar a single line, the **situational strip**, tells you when something needs you
 now: a large unplanned outage where your book holds a position or at one of your focus hubs, or a
@@ -29,8 +32,8 @@ data-pipeline state. See [the situational strip](../SITUATION_STRIP.md); its thr
 Settings → Personal preferences → Situational strip.
 
 Your work is mostly under **Deals** (Opportunities, Contracts, Review) and **Book**
-(Position, Limits & P&L, Delivery for the daily balance and sell-down, Planning for
-nominations and the storage plan). **Research** holds Fundamentals, Spreads, Cargo & netback
+(Position, Limits & P&L, Trades for the day's trades, Close the business day, Delivery for the
+daily balance and sell-down, Planning for nominations and the storage plan). **Research** holds Fundamentals, Spreads, Cargo & netback
 and Reports. Help & Settings and Administration are in the account menu. A page that is
 empty on a new installation offers **See an example**, and the first time you open a page
 up to three tips point at its main controls (Help & Settings replays them).
@@ -104,8 +107,8 @@ since you opened it, you are asked to reload instead of overwriting their change
 
 ## 4. Monitor the book position
 
-Charts on Today (storage fill against the previous year and the EU target, NW Europe supply
-and call) and on Desk → **Prices** show their unit and as-of time in the head and say
+Charts on Analysis → **Fundamentals** (storage fill against the previous year and the EU
+target, NW Europe supply and call) and on **Prices** show their unit and as-of time in the head and say
 "Simulated" on demo data. Prices has three views: the **Hub board** (each hub in its own
 quotation, NBP in p/th, TTF in EUR/MWh; your reporting currency and unit on hover), the
 **Ladder** (forward curve by delivery month) and **Prompt** (within-day and day-ahead). **Table** shows the same
@@ -131,6 +134,18 @@ trade: largest net per hub-month against your limit, furthest delivery against y
 tenor, your hedge ratio against the policy band, and any breach in words.
 
 ![Credit and mandates](img/tr-16b-mandates.png)
+
+### The day's trades (Book → Trades)
+
+Every trade appears on Book → **Trades** the moment it is done, provisional until the ETRM books
+it, so the position, limits and the board count it at once. Screen trades come from the export
+files (the header says no trade feed is connected yet); record a phone trade once with *Record a
+phone trade*, including the decision behind it, and make its ETRM ticket from its row. Give a
+trade its trader and book with *Assign* until the ETRM books it, link it to the opportunity or
+hedge band behind it, and settle *Same trade twice* when a trade looks the same as another. The
+ETRM column reads *Provisional*, *Ticket in file*, *Booked* (with the ETRM's deal number) or
+*Differs*; differences are settled on Book → **Close the business day**. Trades shows no prices
+or totals: read those on Position and Limits & P&L. See [Deal capture](../DEAL_CAPTURE.md).
 
 ## 5. Balance each gas day
 
@@ -162,8 +177,10 @@ nominated, shortfalls beyond tolerance and the last 7 days.
 
 ### Scheduler: why trades, confirmations and nominations disagree
 
-If you schedule (operations), Today shows a **Reconciliation** row under the gas day
-checklist. For today or tomorrow, each line is one hub (and point, where the scheduling file
+Operations → Gas days shows each line's nomination by the scheduling agent against the expected
+quantity and flags a difference beyond the agent's tolerance. The per-counterparty
+reconciliation described here was a row of the earlier Today page, which Gas days replaced; it
+has no page of its own yet. For today or tomorrow, each line is one hub (and point, where the scheduling file
 names it) and counterparty: what was **Traded** (bilateral deals from the ETRM, signed + into
 the firm), **Confirmed** by the counterparty, **Nominated** and **TSO matched**, in the hub's
 desk unit. A dash means nothing was imported for that column, not zero. Exchange trades are
@@ -215,7 +232,7 @@ over that leg say the price is indicative, and a published ENTSOG row replaces t
 
 ## 8. Draft the morning brief or end-of-day report
 
-Desk → Today → **Desk brief**, or Ctrl K and type "brief". The draft has fixed
+Press Ctrl K and type "brief". The draft has fixed
 sections from the desk's data, each line traceable to its source: alerts, outages in the
 next 36 hours, front-month prices and the day's change, positions today and for the front
 month, credit and mandates near or over their limits, and P&L. Edit it in place, then

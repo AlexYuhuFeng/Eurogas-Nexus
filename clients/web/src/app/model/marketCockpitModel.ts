@@ -1,4 +1,4 @@
-export type MarketTask = "board" | "operations" | "overview" | "curves" | "network" | "cargoes" | "netback" | "auctions";
+export type MarketTask = "board" | "operations" | "curves" | "network" | "cargoes" | "netback" | "auctions";
 
 /**
  * `cargoes`: the LNG cargo board and each cargo's plan (QA-L-05). `board`: the small desk's one
@@ -6,23 +6,23 @@ export type MarketTask = "board" | "operations" | "overview" | "curves" | "netwo
  * book and fundamentals. `netback`: FOB/DES cargo netback & pricing study, unified under Desk →
  * Cargoes beside `cargoes` and `auctions` (the one LNG workspace; AGENTS rule 9). `auctions`:
  * the regas auction desk (reference slot prices for a regas auction). `operations`: Operations
- * (key 2), the one rolling timeline of every physical flow (web client stage 2); `overview`, the
- * earlier Today screen, stays reachable from Ctrl K.
+ * → Gas days (key 2), the one rolling timeline of every physical flow (web client stage 2).
  */
-export const MARKET_TASKS: MarketTask[] = ["board", "operations", "overview", "curves", "network", "cargoes", "netback", "auctions"];
+export const MARKET_TASKS: MarketTask[] = ["board", "operations", "curves", "network", "cargoes", "netback", "auctions"];
 
 /**
- * Task names that no longer have a page of their own and the task that now shows them. The
- * Desk's "Outages & capacity" (`capacity`) became the Network page's panel beside the map
- * (Capacity tab: `networkPanelFromSearch`), so its links keep working.
+ * Task names that no longer have a page of their own and the task that now shows them, so their
+ * links keep working. The Desk's "Outages & capacity" (`capacity`) became the Network page's
+ * panel beside the map (Capacity tab: `networkPanelFromSearch`). Today, "My gas day"
+ * (`overview`), was replaced by Operations → Gas days (owner, 4 Dec 2026): every figure it
+ * repeated has one home page now.
  */
-export const RETIRED_MARKET_TASKS: Readonly<Record<string, MarketTask>> = { capacity: "network" };
+export const RETIRED_MARKET_TASKS: Readonly<Record<string, MarketTask>> = { capacity: "network", overview: "operations" };
 
 /**
  * The two separate market task views: numeric analysis (`curves`) and
  * geographic/network inspection (`network`). Only these are selectable as a
- * persisted per-user landing view; `overview` stays an explicit combined
- * opt-in.
+ * persisted per-user landing view.
  */
 export const MARKET_VIEW_TASKS: MarketTask[] = ["curves", "network"];
 

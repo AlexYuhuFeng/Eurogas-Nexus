@@ -243,7 +243,7 @@
 
 
 @layer ds-components {
-  /* Operations' on-demand screens (Cargoes in transit), linked from the gas day (B10). */
+  /* Operations' on-demand screens (Cargoes in transit), linked from Gas days (B10). */
   .ops-more-links {
     display: flex;
     justify-content: flex-end;

@@ -10,6 +10,8 @@ import type {
 import type { EvaluationDTO, InterpretationDTO, SpreadBoardDTO, StrategySpecDTO } from "./spreads";
 import type { PromptMarketDTO } from "./promptMarket";
 import type {
+  AssignTradeInput,
+  AssignTradeResultDTO,
   CloseDayInput,
   CloseDayResultDTO,
   DealBlotterDTO,
@@ -18,11 +20,14 @@ import type {
   DealImportDTO,
   DealPnlDTO,
   DealRowDTO,
-  EodCheckDTO,
+  EtrmBookingsDTO,
+  EtrmBookingsImportDTO,
+  EtrmTicketDTO,
   ManualDealInput,
   ManualDealResultDTO,
   PackScheduleDTO,
   PackScheduleInput,
+  TakeBookingResultDTO,
 } from "./deals";
 import type {
   RegasCaseAnswerDTO,
@@ -838,6 +843,15 @@ export async function downloadReport(
   URL.revokeObjectURL(link.href);
 }
 
+/** Save text the server answered as a file (an ETRM ticket) under the name it chose. */
+export function saveTextFile(content: string, fileName: string, mediaType = "text/csv;charset=utf-8"): void {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([content], { type: mediaType }));
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
 /** A stored market report's self-contained HTML, read with the caller's credentials. */
 export async function fetchReportHtml(reportId: string): Promise<string> {
   const response = await trackedFetch(apiUrl(`/reports/market/${encodeURIComponent(reportId)}/html`), requestInit());
@@ -992,6 +1006,8 @@ async function postRead<T, M = ApiMeta>(path: string, body: unknown, options: Ap
 // --- Types ---
 
 export type {
+  AssignTradeInput,
+  AssignTradeResultDTO,
   CloseDayInput,
   CloseDayResultDTO,
   DealBlotterDTO,
@@ -1000,11 +1016,15 @@ export type {
   DealImportDTO,
   DealPnlDTO,
   DealRowDTO,
-  EodCheckDTO,
+  EtrmBookingsDTO,
+  EtrmBookingsImportDTO,
+  EtrmTicketDTO,
   ManualDealInput,
   ManualDealResultDTO,
+  OpenDifferenceDTO,
   PackScheduleDTO,
   PackScheduleInput,
+  TakeBookingResultDTO,
 } from "./deals";
 
 const SOURCE_CATEGORY_BY_SYSTEM: Record<string, string> = {
@@ -2145,7 +2165,7 @@ export const api = {
   sellDownPlan: (body: SellDownInput, options?: ApiRequestOptions) =>
     post<SellDownPlanDTO>("/portfolio/sell-down-plan", body, options),
   // Deal capture (SMALL_DESK_PLAN steps 1-2): the blotter, imports, the ETRM entry sheet,
-  // the end-of-day check and close, and the daily pack. Types in ./deals.ts.
+  // the ETRM's bookings, the open differences and the close, and the daily pack. Types in ./deals.ts.
   dealBlotter: (filters: DealBlotterFilters, options?: ApiRequestOptions) =>
     get<DealBlotterDTO>("/desk/deals", dealBlotterParams(filters), options),
   dealFormats: (options?: ApiRequestOptions) => get<DealFormatsDTO>("/desk/deals/formats", undefined, options),
@@ -2155,13 +2175,25 @@ export const api = {
   importDeals: (file: File, bookId: string, format?: string) =>
     postFile<DealImportDTO>("/desk/deals/import", file, { book_id: bookId, file_name: file.name, ...(format ? { format } : {}) }),
   enterManualDeal: (body: ManualDealInput) => post<ManualDealResultDTO>("/desk/deals/manual", body),
+  /** Make the pre-filled ETRM ticket (etrm.ticket.v1) for provisional phone trades; `again` for a trade ticketed before. */
+  makeEtrmTicket: (dealKeys: string[], again = false) =>
+    post<EtrmTicketDTO>("/desk/deals/etrm-ticket", { deal_keys: dealKeys, again }),
+  /** Assign a trade's trader and book, link or clear its decision, or keep look-alikes apart (audited). */
+  assignTrade: (body: AssignTradeInput) => post<AssignTradeResultDTO>("/desk/deals/assign", body),
   /** Count a captured deal as physical or financial by hand (null: the rule file decides). */
   setDealPositionKind: (dealKey: string, kind: "physical" | "financial" | null, note?: string) =>
     post<{ deal_key: string; kind: string | null; entered_by: string }>("/desk/deals/position-kind", { deal_key: dealKey, kind, note }),
   resolveDealProblem: (problemId: string, note: string) =>
     post<{ problem_id: string }>(`/desk/deals/problems/${encodeURIComponent(problemId)}/resolve`, { note }),
-  dealEodCheck: (file: File, day: string) =>
-    postFile<EodCheckDTO>("/desk/deals/eod-check", file, { day, file_name: file.name }),
+  /** The ETRM's bookings for a day: the last read and the open differences, nothing else. */
+  etrmBookings: (day: string, options?: ApiRequestOptions) =>
+    get<EtrmBookingsDTO>("/desk/deals/etrm-bookings", { day }, options),
+  /** Read the ETRM's bookings export (etrm.bookings.v1); each booking is stored by its id. */
+  readEtrmBookings: (file: File) =>
+    postFile<EtrmBookingsImportDTO>("/desk/deals/etrm-bookings", file, { file_name: file.name }),
+  /** Take the ETRM's booking for one open difference (governed, audited). */
+  takeEtrmBooking: (day: string, differenceId: string) =>
+    post<TakeBookingResultDTO>("/desk/deals/etrm-bookings/take", { day, difference_id: differenceId }),
   closeDealDay: (body: CloseDayInput) => post<CloseDayResultDTO>("/desk/deals/close", body),
   sendDailyPack: (body: { day: string; kinds: string[]; languages: string[] }) =>
     post<{ queued: { pack_id: string; kind: string; language: string; warnings: string[] }[] }>("/desk/deals/pack/send", body),

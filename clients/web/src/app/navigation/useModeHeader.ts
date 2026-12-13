@@ -38,13 +38,11 @@ export interface ModeHeader {
 /** Sub-view purpose lines for consolidated tasks behind a level-2 segmented switch. */
 const SUBVIEW_PURPOSE_KEYS: Readonly<Record<string, string>> = {
   "market:board": "purpose.opportunities.board",
-  "market:overview": "purpose.desk.today",
   "market:curves": "purpose.desk.prices",
   "market:netback": "purpose.research.cargo",
   "market:network": "purpose.desk.network",
   "market:cargoes": "purpose.desk.cargoes",
   "contracts:delivery": "purpose.book.delivery",
-  "contracts:deals": "purpose.book.blotter",
   "contracts:resources": "purpose.deals.contracts",
   "scenario:nomination": "purpose.book.planning",
   "scenario:dispatch": "purpose.book.planning",

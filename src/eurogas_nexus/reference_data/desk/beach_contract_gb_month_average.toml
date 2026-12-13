@@ -1,0 +1,104 @@
+# A beach supply contract as the desk declares it. A STARTING POINT the desk edits: a contract
+# started from it keeps its own copy of the terms (domain/beach/terms.py, beach-supply/v1).
+# Names and figures are invented.
+#
+# GB beach, monthly benchmark less a discount, take-or-pay: the price is the NBP month-ahead
+# settlement averaged over the month before delivery, less 0.25 p/th; the desk takes or pays
+# for 85 % of the yearly quantity, with two years to make up. Capacity is booked in three
+# stages; three quarters of the capacity cost, a commodity rate and half the imbalance are
+# passed back.
+
+name = "GB beach: month-ahead average - discount, take-or-pay"
+description = """NBP month-ahead settlement averaged over the month before delivery - 0.25 p/th, \
+th/d with a 15 % tolerance, 85 % take-or-pay a year with two years' make-up; entry capacity \
+booked to 70 % annual, 85 % quarterly and 101 % daily; 75 % of the capacity cost, \
+0.10 GBP/MWh and half the imbalance passed back."""
+
+[terms]
+seller_name = "Brackwater Field Owners"
+desk_role = "shipper"
+nominated_by = "seller"
+quantity_unit = "th/d"
+dcq = "200000"
+tolerance_pct = "15"
+payment_lag_days = 30
+financing_rate_pct = "5"
+
+[terms.take_or_pay]
+pct = "85"
+period = "year"
+
+[terms.make_up]
+allowed = true
+within_years = 2
+
+[terms.entry_point]
+name = "Brackwater terminal"
+key = "GB-BRACKWATER"
+system = "GB"
+hub = "NBP"
+
+[terms.price_terms]
+basis = "index"
+unit = "GBp/th"
+premium = -0.25
+
+[terms.price_terms.index]
+index = "NBP"
+product = "month_ahead"
+averaging = "month_before_delivery"
+
+[terms.benchmark]
+series = "nbp-ma-settlement"
+licence = "public"
+label = "NBP month-ahead settlement, average of the month before delivery"
+
+[terms.capacity]
+capacity_unit = "kWh/d"
+
+[[terms.capacity.stages]]
+key = "annual"
+label = "Annual base"
+target_pct = "70"
+product = "annual"
+booked_by = "desk"
+window = { opens_days_before = 210, opens_at = "09:00", closes_days_before = 180, closes_at = "17:00" }
+
+[[terms.capacity.stages]]
+key = "quarterly"
+label = "Quarterly top-up"
+target_pct = "85"
+product = "quarterly"
+booked_by = "desk"
+window = { opens_days_before = 45, opens_at = "09:00", closes_days_before = 20, closes_at = "17:00" }
+
+[[terms.capacity.stages]]
+key = "daily"
+label = "Day-ahead top-up"
+target_pct = "101"
+product = "daily"
+booked_by = "desk"
+window = { opens_days_before = 3, opens_at = "08:00", closes_days_before = 1, closes_at = "15:00" }
+
+# GB overrun: the allocated input above the entry capacity held, at 3 times the highest price
+# paid for the day's capacity (UNC TPD Section B 2.12; multiplier 3 at entry since UNC 0716).
+[terms.capacity.overrun]
+multiplier = "3"
+of = "highest_capacity_price"
+
+[[terms.pass_back]]
+line = "entry_capacity"
+basis = "share"
+share_pct = "75"
+
+[[terms.pass_back]]
+line = "commodity_charge"
+basis = "rate"
+rate = "0.10"
+rate_unit = "GBP/MWh"
+label = "Handling charge"
+
+[[terms.pass_back]]
+line = "imbalance"
+basis = "share"
+share_pct = "50"

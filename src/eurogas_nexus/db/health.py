@@ -64,7 +64,7 @@ def check_db_connectivity(database_url: str | None = None) -> DbConnectivityStat
     redacted_url = redact_database_url(resolved_url)
     engine = None
     try:
-        engine = get_engine(resolved_url)
+        engine = get_engine(resolved_url, one_off=True)
         with engine.connect() as connection:
             connection.execute(text("SELECT 1")).scalar_one()
         return DbConnectivityStatus(
@@ -84,16 +84,21 @@ def check_db_connectivity(database_url: str | None = None) -> DbConnectivityStat
             engine.dispose()
 
 
-def get_alembic_revision(database_url: str | None = None) -> str | None:
+def get_alembic_revision(
+    database_url: str | None = None,
+    *,
+    engine: Engine | None = None,
+) -> str | None:
     """Read the Alembic revision if the version table exists."""
 
-    resolved_url = database_url.strip() if database_url else resolve_database_url()
-    if not resolved_url:
-        return None
+    owns_engine = engine is None
+    if owns_engine:
+        resolved_url = database_url.strip() if database_url else resolve_database_url()
+        if not resolved_url:
+            return None
+        engine = get_engine(resolved_url, one_off=True)
 
-    engine = None
     try:
-        engine = get_engine(resolved_url)
         with engine.connect() as connection:
             revision = connection.execute(
                 text("SELECT version_num FROM alembic_version LIMIT 1")
@@ -102,7 +107,7 @@ def get_alembic_revision(database_url: str | None = None) -> str | None:
     except Exception:
         return None
     finally:
-        if engine is not None:
+        if owns_engine and engine is not None:
             engine.dispose()
 
 

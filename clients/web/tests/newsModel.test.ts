@@ -2,16 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import type { NewsNoteDTO } from "../src/api/client.ts";
-import {
-  NEWS_EVENT_TYPES,
-  isAiNote,
-  newsKey,
-  noteSentences,
-  noteStatusKey,
-  safeHref,
-  touchesBook,
-} from "../src/app/model/newsModel.ts";
+import type { NewsItemDTO, NewsNoteDTO } from "../src/api/client.ts";
+import { isAiNote, noteSentences, noteStatusKey, safeHref } from "../src/app/model/newsModel.ts";
+import { dueElsewhere } from "../src/app/model/opportunitiesScreenModel.ts";
+import { boardEvents } from "../src/app/model/traderEventsModel.ts";
 import en from "../src/i18n/en.json" with { type: "json" };
 import zh from "../src/i18n/zh.json" with { type: "json" };
 
@@ -60,34 +54,68 @@ test("only a model note carries the AI label, and the reader is told which note 
   assert.equal(noteStatusKey(refused), "news.note.status.refused");
 });
 
-test("filters become query parameters and a stable cache key", () => {
+test("Board's side list carries the news items of the last day that touch the book, each opening its detail", () => {
+  const now = Date.parse("2026-12-04T10:00:00Z");
+  const item = (id: string, hours: number, matches: number, hubs: string[] = []) =>
+    ({
+      item_id: id,
+      title: `Item ${id}`,
+      publisher: "Gassco",
+      published_at_utc: new Date(now - hours * 3_600_000).toISOString(),
+      hubs,
+      countries: [],
+      linked_event_key: null,
+      relevance: { score: matches, matches, roles: [], reasons: [] },
+    }) as unknown as NewsItemDTO;
+  const events = boardEvents([], [item("mine", 2, 1), item("hub", 3, 0, ["NBP"]), item("other", 1, 0, ["TTF"]), item("old", 30, 2)], new Set(["NBP"]));
+  const lines = dueElsewhere([], events, now);
+  assert.deepEqual(lines.map((line) => [line.key, line.where, line.newsItemId, line.happened]), [
+    ["news:mine", "news", "mine", true],
+    ["news:hub", "news", "hub", true],
+  ]);
+  assert.equal(lines[1].timeZone, "Europe/London");
+  // The client still sends the read's filters as query parameters (the API keeps them).
   assert.match(read("api/client.ts"), /if \(filters\.mine\) params\.mine = "true";/);
-  assert.equal(newsKey({ type: "outage", hub: "NBP", mine: false, country: "" }), "/news?hub=NBP&type=outage");
-  assert.equal(newsKey({}), "/news");
-  assert.equal(touchesBook({ relevance: { score: 2, matches: 1, roles: ["trader"], reasons: [] } }), true);
 });
 
-test("every string the panel shows exists in English and Chinese", () => {
-  const source = read("components/NewsPanel.tsx") + read("app/model/newsModel.ts");
-  const keys = new Set<string>();
+test("every string the detail shows exists in English and Chinese, and the list's own strings are gone", () => {
+  const source = read("components/NewsItemDetail.tsx") + read("app/model/newsModel.ts");
+  const keys = new Set<string>(["opp.due.where.news"]);
   for (const match of source.matchAll(/["`](news\.[a-z_.]+)["`]/g)) keys.add(match[1]);
-  for (const kind of NEWS_EVENT_TYPES) keys.add(`news.type.${kind}`);
   for (const role of ["trader", "lng", "scheduler"]) keys.add(`news.role.${role}`);
-  assert.ok(keys.size > 30);
+  assert.ok(keys.size > 20);
   for (const key of keys) {
     assert.ok(key in en, `en: ${key}`);
     assert.ok(key in zh, `zh: ${key}`);
   }
+  for (const gone of ["news.title", "news.scope", "news.filter.hub", "news.type.outage", "news.touches_book", "news.empty"]) {
+    assert.ok(!(gone in en) && !(gone in zh), gone);
+  }
 });
 
-test("the panel uses shared ui components and its styles sit in the design-system layer", () => {
-  const panel = read("components/NewsPanel.tsx");
-  assert.match(panel, /from "@\/components\/ui"/);
-  assert.doesNotMatch(panel, /dangerouslySetInnerHTML/);
-  assert.match(panel, /rel="noopener noreferrer"/);
-  const css = read("components/news-panel.css");
+test("the detail uses shared ui components, links out safely, and its styles sit in the design-system layer", () => {
+  const detail = read("components/NewsItemDetail.tsx");
+  assert.match(detail, /from "@\/components\/ui"/);
+  assert.match(detail, /safeHref\(item\.url\)/);
+  assert.doesNotMatch(detail, /dangerouslySetInnerHTML/);
+  assert.match(detail, /rel="noopener noreferrer"/);
+  const css = read("components/news-item.css");
   assert.match(css, /^\/\*[^]*?\*\/\s*@layer ds-components \{/);
   assert.doesNotMatch(css, /#[0-9a-fA-F]{3,6}\b/);
-  assert.match(read("styles/design-system.css"), /news-panel\.css/);
-  assert.match(read("components/MarketCockpit.tsx"), /<NewsPanel /);
+  assert.match(read("styles/design-system.css"), /news-item\.css/);
+});
+
+test("a news item opens in Board's drawer from its line; the old panel is gone", () => {
+  // Its only page was Today, retired for Gas days (owner, 2026-12-04): the panel's list and
+  // filters went with it; an item's detail is Board's news drawer.
+  assert.throws(() => read("components/NewsPanel.tsx"));
+  assert.throws(() => read("components/news-panel.css"));
+  const board = read("components/opportunities/OpportunitiesScreen.tsx");
+  assert.match(board, /line\.where === "news" && line\.newsItemId\) setDrawer\(\{ kind: "news", itemId: line\.newsItemId, title: line\.text \}\)/);
+  assert.match(board, /<Drawer open=\{drawer\?\.kind === "news"\}[^]*?testId="opp-drawer-news">\s*\{drawer\?\.kind === "news" \? <NewsItemDetail key=\{drawer\.itemId\} itemId=\{drawer\.itemId\}/);
+  // The line is a button (Enter opens it); the shared drawer closes on Escape and gives focus back.
+  assert.match(board, /<button type="button" className="nx-link opp-due-go" onClick=\{\(\) => onOpen\(line\)\}>/);
+  const drawer = read("components/ui/Drawer.tsx");
+  assert.match(drawer, /event\.key !== "Escape"/);
+  assert.match(drawer, /back\.focus\(/);
 });

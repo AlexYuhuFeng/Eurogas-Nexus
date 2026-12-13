@@ -99,9 +99,16 @@ def test_a_model_key_turns_ai_on_and_an_explicit_choice_wins():
     with_key = {**_required(), "EUROGAS_NEXUS_LLM_API_KEY": "placeholder-not-a-key"}
     start.configure_environment(with_key)
     assert with_key["EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED"] == "true"
-    forced_off = {**with_key, "EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED": "false"}
+    assert with_key["EUROGAS_NEXUS_LLM_PROVIDER_NAME"] == "DEEPSEEK"
+    assert with_key["EUROGAS_NEXUS_AI_TIMEOUT_SECONDS"] == "25"
+    forced_off = {
+        **with_key,
+        "EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED": "false",
+        "EUROGAS_NEXUS_AI_TIMEOUT_SECONDS": "8",
+    }
     start.configure_environment(forced_off)
     assert forced_off["EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED"] == "false"
+    assert forced_off["EUROGAS_NEXUS_AI_TIMEOUT_SECONDS"] == "8"
 
 
 def test_testers_cover_every_role_and_job_function():
@@ -531,3 +538,50 @@ def test_demo_runs_the_products_scheduler_by_default() -> None:
     command = demo.scheduler_command()
     assert command[1] == "scripts/ops/run_dataops_scheduler.py"
     assert "--entsog-lookback-gas-days" in command
+
+
+def test_demo_defaults_deployment_token_mode_to_service() -> None:
+    """The closed demo deployment token starts in service mode without a deprecation warning."""
+
+    start = _load()
+    environ = _required()
+    start.configure_environment(environ)
+    assert environ["EUROGAS_NEXUS_PUBLIC_API_TOKEN_MODE"] == "service"
+
+
+def test_certify_public_sources_logs_json_failure_when_stderr_is_empty(
+    session, monkeypatch
+) -> None:
+    """Approval failures in JSON stdout must surface in logs and audit details, not empty '()'."""
+
+    from types import SimpleNamespace
+
+    from sqlalchemy.orm import sessionmaker
+
+    start = _load()
+    factory = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
+    report = {
+        "ok": False,
+        "results": [
+            {
+                "source_id": "src-entsog",
+                "state": "failing",
+                "failure": "live_validation_failed: sample check failed",
+            }
+        ],
+    }
+    monkeypatch.setattr(
+        start.subprocess,
+        "run",
+        lambda *a, **k: SimpleNamespace(returncode=1, stdout=json.dumps(report), stderr=""),
+    )
+    lines: list[str] = []
+    monkeypatch.setattr(start, "log", lines.append)
+
+    start.certify_public_sources(factory, datetime(2026, 12, 7, 14, 0, tzinfo=UTC), environ={})
+
+    assert lines
+    assert "live_validation_failed: sample check failed" in lines[0]
+    assert "()" not in lines[0]
+    audit = session.query(AuditEventRecord).filter_by(action=start.CERTIFY_ACTION).one()
+    assert "live_validation_failed: sample check failed" in (audit.detail or "")

@@ -103,8 +103,8 @@ export const PRODUCT_MODES: readonly ProductMode[] = [
       // One screen (stage 2): every physical flow on one rolling timeline, the balance per hub,
       // the deadlines and the instruction sheet. The earlier screens are parked: Ctrl K finds
       // them and they open with the way back to Operations.
-      { id: "gasday", labelKey: "nav.area.operations.gasday", page: "market", pageTask: "operations", permissions: ["portfolio.read"], aliasKeys: ["ops.alias.timeline", "ops.alias.sheet"] },
-      { id: "today", labelKey: "nav.area.operations.today", page: "market", pageTask: "overview", parked: true, permissions: ["market.read"], aliasKeys: ["nav.mode.desk.today", "market.task.overview"] },
+      // Gas days replaced Today ("My gas day", owner 2026-12-04): its old names find this page.
+      { id: "gasday", labelKey: "nav.area.operations.gasday", page: "market", pageTask: "operations", permissions: ["portfolio.read"], aliasKeys: ["ops.alias.timeline", "ops.alias.sheet", "nav.mode.desk.today", "market.task.overview"] },
       { id: "delivery", labelKey: "nav.area.operations.delivery", page: "contracts", pageTask: "delivery", parked: true, permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.delivery"] },
       { id: "nominations", labelKey: "nav.area.operations.nominations", page: "scenario", pageTask: "nomination", parked: true, permissions: ["portfolio.read", "scenario.create"], aliasKeys: ["decision.task.nomination", "nav.mode.book.nominations", "nav.mode.book.planning"] },
       // On demand: the desk holds no storage and no cargoes today.
@@ -121,8 +121,13 @@ export const PRODUCT_MODES: readonly ProductMode[] = [
       { id: "position", labelKey: "nav.area.book.position", page: "contracts", pageTask: "overview", permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.position", "portfolio.task.overview", "nav.primary.portfolio"] },
       // Limits carries the hedge approvals, the books and the P&L snapshots; `orders` lands here.
       { id: "limits", labelKey: "nav.area.book.limits", shortLabelKey: "nav.mode.book.limits.short", page: "contracts", pageTask: "exposure", alsoPages: ["orders"], permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.limits", "portfolio.task.exposure", "nav.orders"] },
-      // The day's deals, the ETRM entry sheet, the end-of-day check and the daily pack.
-      { id: "close", labelKey: "nav.area.book.close", page: "contracts", pageTask: "deals", permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.blotter", "portfolio.task.deals", "deals.alias_eod", "deals.alias_etrm"] },
+      // Every trade the moment it is done, with its ETRM state (D44): screen trades
+      // from the feeds and files, a phone trade recorded once and its ETRM ticket, the trader,
+      // book and decision of each. The blotter's earlier names find it.
+      { id: "trades", labelKey: "nav.area.book.trades", page: "contracts", pageTask: "trades", permissions: ["portfolio.read"], aliasKeys: ["nav.mode.book.blotter", "deals.alias_etrm", "deals.alias_phone"] },
+      // The close against the ETRM's bookings: bookings taken, open differences, the close note,
+      // the day's P&L and the daily pack. It links to Trades for the trades themselves.
+      { id: "close", labelKey: "nav.area.book.close", page: "contracts", pageTask: "deals", permissions: ["portfolio.read"], aliasKeys: ["portfolio.task.deals", "deals.alias_eod"] },
       // Decision cases left the navigation; Ctrl K "decision cases" still opens them.
       { id: "review", labelKey: "nav.area.book.review", page: "scenario", pageTask: "review", alsoPages: ["review"], parked: true, permissions: ["review.read", "review.record"], aliasKeys: ["nav.mode.deals.review", "decision.task.review", "nav.review"] },
     ],
@@ -311,13 +316,15 @@ const AREA_REDIRECTS: Readonly<Record<string, { page: WorkspacePageId; task?: st
 /**
  * Tasks of a surviving page that were removed (section I.1, B.8), and where their links now
  * land: Deals → Evaluate and Optimise and Routes & netback land on Deals → Opportunities;
- * Research → Data lands on Reports.
+ * Research → Data lands on Reports; Today lands on Operations → Gas days.
  */
 const TASK_REDIRECTS: Readonly<Record<string, { page: WorkspacePageId; task?: string }>> = {
   "scenario:scenario": { page: "scenario", task: "opportunities" },
   "scenario:optimize": { page: "scenario", task: "opportunities" },
   "contracts:routes": { page: "scenario", task: "opportunities" },
   "research:cargo": { page: "market", task: "netback" },
+  // Today ("My gas day") was replaced by Operations → Gas days (owner, 2026-12-04).
+  "market:overview": { page: "market", task: "operations" },
   "research:datasets": { page: "research", task: "reports" },
   "research:products": { page: "research", task: "reports" },
   "research:features": { page: "research", task: "reports" },
@@ -337,12 +344,13 @@ const RETIRED_MODE_TASKS: Readonly<Record<string, { page: WorkspacePageId; task?
   "deals:opportunities": { page: "scenario", task: "opportunities" },
   "deals:contracts": { page: "contracts", task: "resources" },
   "deals:review": { page: "scenario", task: "review" },
-  "book:blotter": { page: "contracts", task: "deals" },
+  // The blotter moved from Close to Trades (rule 9: one home for the day's trades).
+  "book:blotter": { page: "contracts", task: "trades" },
   "book:scheduling": { page: "contracts", task: "delivery" },
   "research:fundamentals": { page: "research", task: "fundamentals" },
   "research:spreads": { page: "research", task: "spreads" },
   "research:reports": { page: "research", task: "reports" },
-  "desk:today": { page: "market", task: "overview" },
+  "desk:today": { page: "market", task: "operations" },
   "desk:prices": { page: "market", task: "curves" },
   "book:delivery": { page: "contracts", task: "delivery" },
   "book:planning": { page: "scenario", task: "nomination" },

@@ -36,6 +36,51 @@ from eurogas_nexus.domain.market.gas_day import (
     DEFAULT_GAS_DAY_CALENDAR,
     gas_day_start_for_date,
 )
+from eurogas_nexus.domain.market.holidays import exchange_holidays, weekend_block
+from eurogas_nexus.domain.ontology.quantity import convert as convert_energy
+
+#: ICE Endex NBP futures deliver a fixed 1,000 therms per gas day regardless of 23h/25h DST.
+NBP_THERMS_PER_LOT_PER_GAS_DAY = 1000.0
+
+
+def nbp_contract_energy_mwh(lots: float, gas_days: int) -> float:
+    """Total energy in MWh for an ICE Endex NBP contract (fixed 1,000 therms/gas-day).
+
+    Unlike continental European gas contracts (TTF/THE/PEG/ZTP/PSV), where a 1 MW flat
+    position delivers 23 MWh on the spring DST day and 25 MWh on the autumn DST day,
+    ICE Endex NBP futures deliver a fixed 1,000 therms per gas day invariant to clock changes.
+    """
+
+    if gas_days < 0:
+        raise ValueError("gas_days must be non-negative")
+    return convert_energy(NBP_THERMS_PER_LOT_PER_GAS_DAY * float(lots) * int(gas_days), "th", "MWh")
+
+
+def contract_energy_mwh(
+    hub: str,
+    quantity: float,
+    period: DeliveryPeriod,
+    *,
+    unit: str = "MW",
+) -> float:
+    """Resolve total delivered MWh for ``quantity`` on ``hub`` over ``period``.
+
+    - For ``hub == "NBP"`` with ``unit in {"lots", "lot", "kth/d"}``: uses the fixed
+      1,000 therms/gas-day rule (DST-invariant).
+    - For ``hub == "NBP"`` with ``unit == "th/d"``: uses fixed daily therms * ``period.gas_days``.
+    - For continental hubs (``TTF``, ``THE``, ``PEG``, ``ZTP``, ``PSV``) or ``unit == "MW"``:
+      uses ``quantity * period.hours`` honoring real 23h/25h UTC DST hours.
+    """
+
+    norm_hub = (hub or "").strip().upper()
+    norm_unit = (unit or "MW").strip().lower()
+    if norm_hub == "NBP" and norm_unit in {"lot", "lots", "kth/d", "1000th/d"}:
+        return nbp_contract_energy_mwh(quantity, period.gas_days)
+    if norm_unit in {"th/d", "therms/day", "therms/d"}:
+        return convert_energy(float(quantity) * period.gas_days, "th", "MWh")
+    if norm_unit in {"mwh/d", "mwh/day"}:
+        return float(quantity) * period.gas_days
+    return float(quantity) * period.hours
 
 PRODUCT_KINDS = (
     "within_day",
@@ -252,6 +297,8 @@ def resolve_product(
     trade_date: date,
     *,
     holidays: Iterable[date] = (),
+    market: str | None = None,
+    extend_weekend_holidays: bool = False,
     calendar: str = DEFAULT_GAS_DAY_CALENDAR,
 ) -> DeliveryPeriod:
     """Resolve one product code against a trade date.
@@ -260,7 +307,11 @@ def resolve_product(
         code: Relative (``DA``, ``M+1``, ``S+1``) or absolute (``Nov-26``,
             ``Q1-27``, ``Win-26``, ``GY-27``, ``Cal-27``) product code.
         trade_date: Trading date the relative code is anchored to.
-        holidays: Extra non-working days skipped by ``DA``.
+        holidays: Extra non-working days skipped by ``DA`` (and extended ``WE``).
+        market: Optional hub/exchange calendar (``NBP``/``UK`` or ``TTF``/``EU``) whose
+            algorithmic bank/exchange holidays are automatically merged with ``holidays``.
+        extend_weekend_holidays: When True, ``WE`` extends over contiguous holiday Fridays
+            and Mondays (producing 3-day Bank Holiday and 4-day Easter weekend blocks).
         calendar: Gas-day calendar version.
 
     Returns:
@@ -269,6 +320,13 @@ def resolve_product(
     Raises:
         ProductCodeError: Unknown code, or no such product on ``trade_date``.
     """
+
+    merged_holidays = set(holidays)
+    if market is not None:
+        merged_holidays.update(
+            exchange_holidays(market, (trade_date.year, trade_date.year + 1))
+        )
+    holiday_set = frozenset(merged_holidays)
 
     raw = (code or "").strip()
     key = raw.upper().replace(" ", "")
@@ -290,12 +348,17 @@ def resolve_product(
     if key == "WD":
         return _period("WD", trade_date.isoformat(), "within_day", trade_date, trade_date, calendar)
     if key == "DA":
-        day = _next_working_day(trade_date, frozenset(holidays))
+        day = _next_working_day(trade_date, holiday_set)
         return _period("DA", day.isoformat(), "day_ahead", day, day, calendar)
     if key == "WE":
-        saturday = trade_date + timedelta(days=(5 - trade_date.weekday()) % 7 or 7)
-        sunday = saturday + timedelta(days=1)
-        return _period("WE", f"WE {saturday.isoformat()}", "weekend", saturday, sunday, calendar)
+        if extend_weekend_holidays and holiday_set:
+            first_day, last_day = weekend_block(trade_date, holiday_set)
+        else:
+            first_day = trade_date + timedelta(days=(5 - trade_date.weekday()) % 7 or 7)
+            last_day = first_day + timedelta(days=1)
+        return _period(
+            "WE", f"WE {first_day.isoformat()}", "weekend", first_day, last_day, calendar
+        )
     if key == "BOM":
         last = _month_end(trade_date.year, trade_date.month)
         if trade_date >= last:

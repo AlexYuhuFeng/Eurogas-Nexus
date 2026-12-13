@@ -8,7 +8,7 @@
 export const MAX_HINTS_PER_PAGE = 3;
 
 export interface FirstUseHint {
-  /** Stable id, `<mode>.<task>.<what>` ("desk.today.brief"). */
+  /** Stable id, `<mode>.<task>.<what>` ("deals.contracts.new"). */
   id: string;
   /** CSS selector of the control the hint is about; a hint whose control is absent is skipped. */
   anchor: string;

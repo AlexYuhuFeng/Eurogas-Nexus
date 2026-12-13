@@ -7,6 +7,7 @@ import { MfaEnrolment } from "@/components/MfaEnrolment";
 import { WorkspaceTopBar } from "@/components/WorkspaceTopBar";
 import { ShellTicker } from "@/components/ShellTicker";
 import { DataProblemNotice } from "@/components/DataProblemNotice";
+import { openFigureHome } from "@/components/FigureFreshness";
 import { ConnectionNotice } from "@/components/ConnectionNotice";
 import { aiAvailabilityOf } from "@/app/model/aiAvailability";
 import { startConnectionWatch, useScreenFreshness } from "@/app/data/connection";
@@ -502,7 +503,7 @@ function AuthenticatedShell({ controller }: AuthenticatedShellProps) {
         onSignOut={() => void api.signOut()}
         onOpenAccess={() => navigation.openWorkspace("access")}
         onOpenSettings={() => navigation.openWorkspace("settings")}
-        onOpenToday={() => navigation.openWorkspace("market", "overview")}
+        onOpenFigure={(key) => openFigureHome(navigation.openWorkspace, key)}
         onOpenCommandPalette={() => palette.setOpen(true)}
         onLanguageChange={chooseLanguage}
         onModeChange={chooseTheme}

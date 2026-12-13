@@ -256,8 +256,12 @@ def test_etrm_sheet_follows_the_layout_file(desk, tmp_path, monkeypatch):
     assert lines[1] == "GAS-01;B;9100001;20261201;31,25"
 
 
-def test_end_of_day_check_lists_every_difference_and_the_close_needs_each_acknowledged(desk):
-    engine, who, client = desk
+def test_the_deprecated_end_of_day_check_still_lists_every_difference_of_a_file(desk):
+    """``POST /api/desk/deals/eod-check`` is deprecated (2026-12-04): the close reads the
+    ETRM's stored bookings (``tests/api/test_etrm_bookings_api.py``). Until its removal it
+    still compares an uploaded export and stores nothing."""
+
+    _engine, who, client = desk
     _import(client, who["trader.a"], "ice_deal_report_day1.csv")
     _import(client, who["trader.a"], "desk_csv_day1.csv")
     etrm = (FIXTURES / "etrm_export_day1.csv").read_bytes()
@@ -278,29 +282,6 @@ def test_end_of_day_check_lists_every_difference_and_the_close_needs_each_acknow
     assert volume["matched_by"] == "terms"
     assert volume["detail"]["difference_mwh"] == "310"  # 250 vs 240 MWh/d over 31 days
     assert data["matched"] == 3 and data["pairs"]["ICE:9100001"] == "E-1"
-
-    refused = client.post("/api/desk/deals/close", json={
-        "day": DAY.isoformat(), "etrm_file_name": "etrm.csv", "etrm_csv": etrm.decode(),
-        "acknowledgements": {data["differences"][0]["id"]: "ok"}}, headers=who["trader.a"])
-    assert refused.status_code == 409
-    assert len(refused.json()["detail"]["missing"]) == 4
-
-    acks = {d["id"]: f"seen: {d['kind']}" for d in data["differences"]}
-    closed = client.post("/api/desk/deals/close", json={
-        "day": DAY.isoformat(), "etrm_file_name": "etrm.csv", "etrm_csv": etrm.decode(),
-        "acknowledgements": acks, "note": "E-9 is a late broker deal"},
-        headers=who["trader.a"])
-    assert closed.status_code == 200, closed.text
-    assert closed.json()["data"]["closed_by"] == "trader.a"
-    status = client.get("/api/desk/deals", params={"day": DAY.isoformat()},
-                        headers=who["trader.a"]).json()["data"]["status"]
-    assert status["closed"] is True and status["label"] is None
-    assert status["closes"][0]["differences"] == 5
-    with Session(engine) as session:
-        events = [row for row in session.query(AuditEventRecord).all()
-                  if row.action == "deals.day.close"]
-        assert len(events) == 1 and events[0].principal == "trader.a"
-        assert "5 difference(s) acknowledged" in events[0].detail
 
 
 def test_daily_pack_in_both_languages_says_what_failed_at_the_top(desk):
@@ -456,16 +437,15 @@ def test_day_pnl_uses_the_ladder_marks_and_carries_values_from_close_to_close(de
     # The Henry Hub deal is priced in USD and nothing marks HH: unvalued, never a EUR figure.
     assert not_valued["ICE:9100003"]["reason"] == "no_mark"
     assert all(row["hub"] != "HH" for row in day1["by_trader_hub"])
-    etrm = ("trade_id,book_id,hub,side,delivery_start,delivery_end,quantity,quantity_unit,"
-            "price,price_unit\n")
-    row = "E-1,desk-a,TTF,BUY,2026-12-01,2026-12-31,5,MW,31.25,EUR/MWh\n"
-    checked = client.post("/api/desk/deals/eod-check", params={"day": DAY.isoformat()},
-                          content=(etrm + row).encode(),
-                          headers={**who["trader.a"], "Content-Type": "text/csv"}).json()["data"]
-    acks = {d["id"]: "known" for d in checked["differences"]}
+    etrm = ("booking_id,trade_date,book_id,hub,side,delivery_start,delivery_end,quantity,"
+            "quantity_unit,price,price_unit,external_reference\n")
+    row = "E-1,2026-11-26,desk-a,TTF,BUY,2026-12-01,2026-12-31,5,MW,31.25,EUR/MWh,ICE:9100001\n"
+    read = client.post("/api/desk/deals/etrm-bookings", params={"file_name": "e.csv"},
+                       content=(etrm + row).encode(),
+                       headers={**who["trader.a"], "Content-Type": "text/csv"})
+    assert read.status_code == 200, read.text
     closed = client.post("/api/desk/deals/close", json={
-        "day": DAY.isoformat(), "etrm_file_name": "e.csv", "acknowledgements": acks,
-        "etrm_csv": etrm + row},
+        "day": DAY.isoformat(), "note": "the Cal-27 sale and the cancelled deal are not booked"},
         headers=who["trader.a"])
     assert closed.status_code == 200, closed.text
     marks[("TTF", "2026-12")] = 31.5

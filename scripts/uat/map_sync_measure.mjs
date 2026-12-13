@@ -8,7 +8,7 @@
  *
  * - cold: sign in, open Desk → Network; time to the map's first paint (`data-map-ready`) and to
  *   its full layers (the situation read drawn and the point labels placed);
- * - desk_return: Desk → Today, then back to Network;
+ * - desk_return: Opportunities → Board, then back to Network;
  * - mode_return: another mode (Deals → Opportunities), then back to Desk → Network;
  * - idle: the page left open on the map for `EUROGAS_UAT_IDLE_MS` (default 65 s): what polls.
  *
@@ -172,9 +172,9 @@ const networkSearch = await page.evaluate(() => window.location.search);
 const coldState = await mapState();
 report.phases.cold.instance = coldState.instance;
 
-// Desk → Today, then back to Network.
+// Opportunities → Board, then back to Network.
 enter("desk_leave");
-await page.evaluate(() => [...document.querySelectorAll("[role=tab]")].find((element) => /^(Today|今日)$/.test(element.textContent.trim()))?.click());
+await page.evaluate(() => [...document.querySelectorAll("[role=tab]")].find((element) => /^(Opportunities|机会)$/.test(element.textContent.trim()))?.click());
 await settle(2000);
 enter("desk_return");
 report.phases.desk_return = await returnTo({ kind: "tab", value: "^(Network|管网)$" });

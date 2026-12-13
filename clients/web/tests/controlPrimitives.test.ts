@@ -312,7 +312,7 @@ test("DataGrid: loading shows skeleton rows, empty shows one line, 500 rows rend
   assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*\.ds-cell-flash\[data-flash="a"\]/, "the flash runs only when motion is allowed");
 });
 
-/* ----------------------------------------------------------------- Today */
+/* ----------------------------------------------------- desk figures and freshness */
 
 const METHOD: RiskMethodNoteDTO = {
   key: "net_position",
@@ -325,10 +325,7 @@ const METHOD: RiskMethodNoteDTO = {
   review_status: "drafted",
 };
 
-function figure(key: string, value: number | null, unit: string, extra: Record<string, unknown> = {}) {
-  return { key, label: key, value, unit, as_of: "2026-11-14", state: "current", simulated: true, source: "Simulated price", ...extra };
-}
-
+/** The desk read as the freshness line reads it: its simulated flag and the figures not current. */
 function todayFixture(): DeskTodayDTO {
   return {
     as_of: "2026-11-15T09:46:00+00:00",
@@ -338,126 +335,41 @@ function todayFixture(): DeskTodayDTO {
     simulated_notice: "Source: simulated figures.",
     stale_figures: [],
     warnings: [],
-    rows: [
-      {
-        key: "key_figures",
-        title: "Key figures",
-        populated: true,
-        prices: [
-          { ...figure("price.NBP", 33.662, "GBP/MWh"), hub: "NBP", product: "Dec-26", tenor: "month-ahead", close_day: "2026-11-14", day_change: -0.082, day_change_vs: "2026-11-13" },
-          { key: "price.PEG", hub: "PEG", empty: { code: "no_close", reason: "No PEG close yet", action: "Import settlements" } },
-        ],
-        prices_empty: null,
-        market: {
-          series_days: 30,
-          hubs: [
-            { hub: "NBP", day_ahead: null, front_month: { ...figure("market.NBP.front_month", 33.662, "GBP/MWh"), hub: "NBP", product: "Dec-26", tenor: "month-ahead", close_day: "2026-11-14", day_change: -0.082, series: [{ day: "2026-11-13", value: 33.744 }, { day: "2026-11-14", value: 33.662 }] }, empty: null },
-            { hub: "PEG", day_ahead: null, front_month: null, empty: { code: "no_close", reason: "No PEG close yet", action: "Import settlements" } },
-          ],
-          spreads: [
-            { ...figure("spread.THE.TTF", 0.905, "EUR/MWh", { label: "THE–TTF Dec-26" }), pair: "THE–TTF", product: "Dec-26", fx: null, route_cost: { value: 0.3, unit: "EUR/MWh", verdict: "in_the_money", via: ["Oude Statenzijl"] } },
-            { pair: "NBP–TTF", empty: { code: "not_convertible", reason: "NBP in GBP/MWh cannot be put in EUR/MWh: no FX held", action: "Admin → Connectors: FX rates" } },
-          ],
-        },
-        position: { today: { ...figure("position.net.today", 46000, "MWh/d", { simulated: false }), method: METHOD }, front_month: figure("position.net.front_month", 28516, "MWh/d", { label: "Net position Dec-26", simulated: false }) },
-        position_empty: null,
-        tightest_limit: null,
-        limit_empty: { code: "LIMITS_NOT_ENTITLED_TO_ALL_BOOKS", reason: "Limits need every book behind them", action: "Ask risk for the limits view" },
-      },
-      {
-        key: "changes",
-        title: "What changed",
-        populated: true,
-        empty: null,
-        alerts: { counts: { open: 0, critical: 0, warning: 0 }, items: [], more: 0, listed_elsewhere: 0 },
-        outages: {
-          counts: { active: 1, scheduled: 0, total: 1 },
-          horizon_days: 14,
-          as_of: "2026-11-15T09:46:00+00:00",
-          state: "current",
-          items: [{ event_id: "u1", facility: "Demo Haldor field", zone: "NBP", status: "active", start_utc: "2026-11-15T06:46:00Z", end_utc: null, unavailable: 563.2, unit: "GWh/d", as_of: null, simulated: true, why: { subject: "outage", id: "u1" } }],
-          more: 0,
-        },
-      },
-      { key: "book", title: "Book", populated: false, empty: { code: "NO_POSITIONS", reason: "No positions in the books you can see", action: "Add a contract" }, hubs: [] },
-      {
-        key: "fundamentals",
-        title: "Fundamentals",
-        populated: true,
-        empty: null,
-        storage: { latest: figure("storage.nwe.fill", 72.61, "%"), inventory_twh: 385.4, unit: "TWh", series: [] },
-        balance: { empty: { code: "no_balance", reason: "No flows ingested", action: "Ingest ENTSOG flows" } },
-      },
-      {
-        key: "needs_me",
-        title: "What needs me",
-        populated: true,
-        empty: null,
-        more: 0,
-        quiet: null,
-        items: [{ kind: "outage", id: "u1", title: "Demo Haldor field", hub: "NBP", touches_book: true, size: { value: 563.2, unit: "GWh/d" }, status: "active", simulated: true, as_of: null, since_utc: "2026-11-15T06:46:00Z", why: { subject: "outage", id: "u1" } }],
-      },
-    ],
+    rows: [],
   } as unknown as DeskTodayDTO;
 }
 
-test("Today: four rows, simulated marked beside each value, empty sections give the reason and next step", async () => {
+test("Freshness: a simulated desk does not shout stale; a live one names each late figure, which opens its home page", async () => {
   const { load } = await loadApiStore();
-  const { TodayScreen, TodayFreshness } = await load<typeof import("../src/components/TodayScreen.tsx")>("/src/components/TodayScreen.tsx");
-  const props = {
-    today: todayFixture(),
-    loading: false,
-    error: null,
-    t,
-    language: "en",
-    nowMs: Date.parse("2026-11-15T10:00:00Z"),
-    onRefresh: () => undefined,
-    onOpenBrief: () => undefined,
-    onOpenLimits: () => undefined,
-    onOpenOutages: () => undefined,
-  };
-  const html = render(h(TodayScreen, props));
-  // Design basis 2, E.2: my market, my book, what needs me, fundamentals; no "changes" panels.
-  for (const row of ["market", "book", "needs_me", "fundamentals"]) assert.match(html, new RegExp(`data-today-row="${row}"`));
-  assert.doesNotMatch(html, /data-today-row="(key_figures|changes)"/);
-  assert.ok(html.indexOf('data-today-row="market"') < html.indexOf('data-today-row="book"'));
-  // The spread: one unit, the route cost and the verdict in words; a missing one says why.
-  assert.match(html, /data-spread="THE–TTF"/);
-  assert.match(html, /today\.market\.in_the_money/);
-  assert.match(html, /data-spread="NBP–TTF" data-empty-code="not_convertible"/);
-  assert.doesNotMatch(html, /Withheld/i);
-  // The NBP price carries its unit and the simulated marker inside the value.
-  // A price is live: its figure sits in the flash span, the glyph's place kept before a tick.
-  assert.match(html, /<strong[^>]*><span class="ds-cell-flash">33\.662<span class="ds-direction" data-direction="none" aria-hidden="true"><\/span><\/span><small class="metric-strip-unit key-figure-unit">GBP\/MWh<\/small><span class="ds-cell-mark" data-state="simulated"/);
-  assert.match(html, /−0\.082/);
-  // A real (not simulated) figure carries no marker. A position reads by its sign in neutral
-  // ink: no long/short (gain-like) colour class on the value.
-  assert.match(html, /<strong[^>]*><span class="ds-cell-flash">\+46,000<span class="ds-direction" data-direction="none" aria-hidden="true"><\/span><\/span><small class="metric-strip-unit key-figure-unit">MWh\/d<\/small><\/strong>/);
-  assert.doesNotMatch(html, /<strong class="is-(long|short)"/);
-  // Method sits on the label line as a quiet link, so the figure keeps one height.
-  assert.match(html, /<span class="key-figure-head"><span id="[^"]+" title="today\.net_today">today\.net_today<\/span><span class="key-figure-notes"><button[^>]*class="ds-inline-link"[^>]*data-method="net_position"/);
-  // Empty sections: the server's reason and action in words; the code only for support.
-  assert.match(html, /data-empty-code="LIMITS_NOT_ENTITLED_TO_ALL_BOOKS" title="LIMITS_NOT_ENTITLED_TO_ALL_BOOKS"/);
-  assert.match(html, /<strong>Limits need every book behind them<\/strong><span> Ask risk for the limits view<\/span>/);
-  assert.doesNotMatch(html.replace(/(title|data-empty-code)="[^"]*"/g, ""), /LIMITS_NOT_ENTITLED|NO_POSITIONS/);
-  assert.match(html, /No positions in the books you can see/);
-  // What needs me: the outage at a hub of the book, its size and unit, simulated, and a Why.
-  assert.match(html, /data-need="outage"/);
-  assert.match(html, /today\.needs\.touches_book\(hub=NBP\) · 563 GWh\/d/);
-  assert.match(html, /aria-label="why\.label\(subject=Demo Haldor field\)"/);
-  // Risk figures carry a Method affordance.
-  assert.match(html, /data-method="net_position"/);
+  const { FigureFreshness, StaleFigureList } = await load<typeof import("../src/components/FigureFreshness.tsx")>("/src/components/FigureFreshness.tsx");
+  const { staleFigureHome } = await import("../src/app/model/staleFigureHome.ts");
+  const nowMs = Date.parse("2026-11-15T10:00:00Z");
   // A simulated desk does not shout stale, and no "demo" chip or label appears in the context
   // line: each simulated figure carries its own source mark.
-  const fresh = render(h(TodayFreshness, { today: todayFixture(), t, nowMs: props.nowMs }));
+  const fresh = render(h(FigureFreshness, { today: todayFixture(), t, nowMs }));
   assert.match(fresh, /data-today-freshness="simulated"/);
   assert.doesNotMatch(fresh, /today\.demo_data/);
   assert.doesNotMatch(fresh, /stale/);
   const live = { ...todayFixture(), simulated: false, stale_figures: [{ key: "price.NBP", label: "NBP Dec-26", state: "stale" as const, as_of: "2026-11-12" }] };
-  const named = render(h(TodayFreshness, { today: live, t, nowMs: props.nowMs }));
+  const named = render(h(FigureFreshness, { today: live, t, nowMs }));
   assert.match(named, /data-today-freshness="stale"/);
   assert.match(named, /today\.stale_link\(count=1\)/);
   assert.match(named, /aria-haspopup="dialog"/);
+  const current = render(h(FigureFreshness, { today: { ...todayFixture(), simulated: false }, t, nowMs }));
+  assert.match(current, /today\.all_current/);
+  const list = render(h(StaleFigureList, { figures: live.stale_figures, t, nowMs, onChoose: () => undefined }));
+  assert.match(list, /NBP Dec-26/);
+  assert.match(list, /data-state="stale"/);
+  // Every figure has one home page (Today is retired): the list leads there.
+  assert.deepEqual(staleFigureHome("price.NBP"), { page: "market", task: "board" });
+  assert.deepEqual(staleFigureHome("spread.NBP.TTF"), { page: "market", task: "board" });
+  assert.deepEqual(staleFigureHome("position.net.today"), { page: "contracts", task: "overview" });
+  assert.deepEqual(staleFigureHome("mark.TTF"), { page: "contracts", task: "overview" });
+  assert.deepEqual(staleFigureHome("pnl.day_change.TTF"), { page: "contracts", task: "overview" });
+  assert.deepEqual(staleFigureHome("limit.credit.cp-1"), { page: "contracts", task: "exposure" });
+  assert.deepEqual(staleFigureHome("outages.active"), { page: "market", task: "network" });
+  assert.deepEqual(staleFigureHome("storage.nwe.fill"), { page: "research", task: "fundamentals", params: { view: "storage" } });
+  assert.deepEqual(staleFigureHome("balance.nwe.supply_call"), { page: "research", task: "fundamentals", params: { view: "balance" } });
 });
 
 test("Method note: the reader's language when the build has the key, the server's sentence when not", async () => {
@@ -472,51 +384,10 @@ test("Method note: the reader's language when the build has the key, the server'
   assert.deepEqual(missing.includes, ["Physical contracts"]);
 });
 
-test("Today: an all-simulated page says it once and drops the per-figure marker; mixed keeps it", async () => {
+test("Simulated scope: all simulated says it once, mixed keeps each figure's marker", async () => {
   const { load } = await loadApiStore();
-  const { TodayScreen } = await load<typeof import("../src/components/TodayScreen.tsx")>("/src/components/TodayScreen.tsx");
   const { simulatedScopeOf } = await load<typeof import("../src/components/ui/SimulatedScope.tsx")>("/src/components/ui/SimulatedScope.tsx");
   assert.equal(simulatedScopeOf([true, true]), "all");
   assert.equal(simulatedScopeOf([true, false]), "mixed");
   assert.equal(simulatedScopeOf([]), "none");
-  const props = {
-    loading: false, error: null, t, language: "en", nowMs: Date.parse("2026-11-15T10:00:00Z"),
-    onRefresh: () => undefined, onOpenBrief: () => undefined, onOpenLimits: () => undefined, onOpenOutages: () => undefined,
-  };
-  const all = render(h(TodayScreen, { ...props, today: { ...todayFixture(), all_simulated: true } }));
-  assert.match(all, /data-simulated-scope="all"[^>]*>today\.all_simulated</);
-  assert.doesNotMatch(all, /class="ds-cell-mark"/);
-  const mixed = render(h(TodayScreen, { ...props, today: todayFixture() }));
-  assert.doesNotMatch(mixed, /data-simulated-scope/);
-  assert.match(mixed, /class="ds-cell-mark" data-state="simulated"/);
-  // Units as the desk writes them, and the gas day through the shell's formatter (no ISO date).
-  assert.doesNotMatch(all, /GBp\/th/);
-  assert.match(all, /today\.as_of\(gasDay=15 Nov,front=Dec-26\)/);
-  // The outage says since when it is out; no news age on a standing limit state.
-  assert.match(all, /today\.needs\.since\(when=/);
-
-  // When composed in MarketCockpit, even before marketContext answers (projection === null),
-  // MarketContextStrip + TodayScreen(headInStrip=true) renders exactly one headline and action row.
-  const { MarketContextStrip } = await load<typeof import("../src/components/MarketContextStrip.tsx")>("/src/components/MarketContextStrip.tsx");
-  const { TodayHeadline, TodayHeadActions } = await load<typeof import("../src/components/TodayScreen.tsx")>("/src/components/TodayScreen.tsx");
-  const composed = render(
-    h(
-      React.Fragment,
-      null,
-      h(
-        MarketContextStrip,
-        {
-          projection: null,
-          t,
-          variant: "line",
-          controls: h(TodayHeadline, { today: todayFixture(), language: "en", t }),
-        },
-        h(TodayHeadActions, { t, loading: false, onOpenBrief: () => undefined, onRefresh: () => undefined }),
-      ),
-      h(TodayScreen, { ...props, today: todayFixture(), headInStrip: true }),
-    ),
-  );
-  assert.equal((composed.match(/data-today-headline=/g) ?? []).length, 1);
-  assert.equal((composed.match(/class="today-head"/g) ?? []).length, 0);
-  assert.equal((composed.match(/class="today-head-actions"/g) ?? []).length, 1);
 });

@@ -12,6 +12,9 @@ form never asks for a column the kind does not have and there is one authority f
 - ``UPSTREAM_TENDER``: producer gas sold by tender; DCQ with a min/max swing, index ± diff.
 - ``LNG_MSPA``: an LNG master agreement; no volume or price of its own, so it feeds no book.
 - ``LNG_CARGO``: a Confirmation Notice under an MSPA: one cargo, FOB or DES, in a window.
+- ``BEACH_SUPPLY``: producer gas taken at a beach terminal's entry point, the desk as shipper:
+  a DCQ, a fixed or benchmark price, a staged entry capacity plan and the costs passed back
+  to the seller (``domain/beach/terms.py``).
 
 Other kinds are named (so the vocabulary is complete) but not authorable yet.
 """
@@ -24,6 +27,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from eurogas_nexus.domain.beach.terms import BeachSupplyTerms
 from eurogas_nexus.domain.contracts.price_terms import PriceTerms, index_from_label
 from eurogas_nexus.domain.ontology.quantity import convert, convert_price
 
@@ -31,6 +35,7 @@ SUPPLY_GSA = "SUPPLY_GSA"
 UPSTREAM_TENDER = "UPSTREAM_TENDER"
 LNG_MSPA = "LNG_MSPA"
 LNG_CARGO = "LNG_CARGO"
+BEACH_SUPPLY = "BEACH_SUPPLY"
 LNG_TERM_SPA = "LNG_TERM_SPA"
 HUB_TRADE = "HUB_TRADE"
 TRANSPORT_CAPACITY = "TRANSPORT_CAPACITY"
@@ -48,11 +53,24 @@ CONTRACT_KINDS = (
     TRANSPORT_CAPACITY,
     LNG_TERMINAL_CAPACITY,
     STORAGE_CAPACITY,
+    BEACH_SUPPLY,
 )
-#: Kinds a person may create or edit in this release.
-AUTHORABLE_KINDS = frozenset({SUPPLY_GSA, UPSTREAM_TENDER, LNG_MSPA, LNG_CARGO})
+#: Kinds a person may create or edit in this release (all institutional kinds unlocked).
+AUTHORABLE_KINDS = frozenset(CONTRACT_KINDS)
 #: Kinds whose base columns are derived from typed terms.
-TYPED_KINDS = frozenset({UPSTREAM_TENDER, LNG_MSPA, LNG_CARGO})
+TYPED_KINDS = frozenset(
+    {
+        UPSTREAM_TENDER,
+        LNG_MSPA,
+        LNG_CARGO,
+        LNG_TERM_SPA,
+        HUB_TRADE,
+        TRANSPORT_CAPACITY,
+        LNG_TERMINAL_CAPACITY,
+        STORAGE_CAPACITY,
+        BEACH_SUPPLY,
+    }
+)
 #: Kinds that frame other contracts and are never a position themselves.
 MASTER_KINDS = frozenset({LNG_MSPA})
 #: The kind a confirmation's master must be.
@@ -306,11 +324,183 @@ class SupplyGsaTerms(_Terms):
         return None if self.quantity is None else mwh_per_day(self.quantity, self.quantity_unit)
 
 
+class StorageCapacityTerms(_Terms):
+    """Underground gas storage capacity booking (salt cavern / depleted field)."""
+
+    schema_: Literal["storage-capacity/v1"] = Field("storage-capacity/v1", alias="schema")
+    counterparty_id: ShortText | None = None
+    operator_name: ShortText
+    facility_name: ShortText
+    hub: ShortText
+    period_start: date
+    period_end: date
+    working_gas_volume_mwh: float = Field(gt=0, le=500_000_000)
+    max_injection_mwh_per_day: float = Field(gt=0, le=50_000_000)
+    max_withdrawal_mwh_per_day: float = Field(gt=0, le=50_000_000)
+    fixed_capacity_fee: float = Field(ge=0, le=10_000)
+    injection_variable_fee: float = Field(default=0.0, ge=0, le=1_000)
+    withdrawal_variable_fee: float = Field(default=0.0, ge=0, le=1_000)
+    fuel_in_kind_pct: float = Field(default=0.0, ge=0, le=20)
+    price_unit: PriceUnit = "EUR/MWh"
+
+    @model_validator(mode="after")
+    def _consistent(self) -> StorageCapacityTerms:
+        if self.period_end < self.period_start:
+            raise ValueError("period_end is before period_start")
+        return self
+
+
+class TransportCapacityTerms(_Terms):
+    """EU/UK pipeline entry/exit transmission capacity booking (PRISMA/CAM)."""
+
+    schema_: Literal["transport-capacity/v1"] = Field("transport-capacity/v1", alias="schema")
+    counterparty_id: ShortText | None = None
+    tso_name: ShortText
+    point_name: ShortText
+    direction: Literal["entry", "exit"] = "entry"
+    cam_product: Literal["YEARLY", "QUARTERLY", "MONTHLY", "DAILY", "WITHIN_DAY"] = "YEARLY"
+    period_start: date
+    period_end: date
+    booked_capacity: float = Field(gt=0, le=100_000_000)
+    quantity_unit: QuantityUnit = "MWh/d"
+    tariff_rate: float = Field(ge=0, le=10_000)
+    commodity_levy: float = Field(default=0.0, ge=0, le=1_000)
+    neutrality_charge: float = Field(default=0.0, ge=0, le=1_000)
+    fuel_gas_pct: float = Field(default=0.0, ge=0, le=20)
+    price_unit: PriceUnit = "EUR/MWh"
+
+    @model_validator(mode="after")
+    def _consistent(self) -> TransportCapacityTerms:
+        if self.period_end < self.period_start:
+            raise ValueError("period_end is before period_start")
+        return self
+
+    def capacity_mwh_per_day(self) -> float:
+        return mwh_per_day(self.booked_capacity, self.quantity_unit)
+
+
+class LngTerminalCapacityTerms(_Terms):
+    """LNG regasification terminal primary/secondary slot & send-out capacity."""
+
+    schema_: Literal["lng-terminal-capacity/v1"] = Field(
+        "lng-terminal-capacity/v1", alias="schema"
+    )
+    counterparty_id: ShortText | None = None
+    operator_name: ShortText
+    terminal_name: ShortText
+    terminal_hub: ShortText
+    period_start: date
+    period_end: date
+    annual_slots: int = Field(ge=1, le=500)
+    send_out_mwh_per_day: float = Field(gt=0, le=50_000_000)
+    tank_storage_mwh: float = Field(default=0.0, ge=0, le=500_000_000)
+    regas_tariff: float = Field(ge=0, le=1_000)
+    gas_in_kind_pct: float = Field(default=0.0, ge=0, le=20)
+    price_unit: PriceUnit = "EUR/MWh"
+
+    @model_validator(mode="after")
+    def _consistent(self) -> LngTerminalCapacityTerms:
+        if self.period_end < self.period_start:
+            raise ValueError("period_end is before period_start")
+        return self
+
+
+class LngTermSpaTerms(_Terms):
+    """Multi-year LNG Term Sale & Purchase Agreement (ACQ, ToP, diversion rights)."""
+
+    schema_: Literal["lng-term-spa/v1"] = Field("lng-term-spa/v1", alias="schema")
+    counterparty_id: ShortText | None = None
+    seller_name: ShortText
+    delivery_term: Literal["FOB", "DES"] = "DES"
+    load_port: ShortText | None = None
+    discharge_terminal: ShortText | None = None
+    terminal_hub: ShortText | None = None
+    period_start: date
+    period_end: date
+    acq_mmbtu_per_year: float = Field(gt=0, le=500_000_000)
+    cargoes_per_year: int = Field(ge=1, le=200)
+    uqt_pct: float = Field(default=5.0, ge=0, le=50)
+    dqt_pct: float = Field(default=5.0, ge=0, le=50)
+    top_pct: float = Field(default=90.0, ge=0, le=100)
+    diversion_rights: bool = True
+    price_formula: Literal["hh", "brent", "hub", "fixed"] = "hh"
+    slope: float | None = Field(default=1.15, ge=0, le=10)
+    constant: float | None = Field(default=2.5, ge=-500, le=500)
+    fixed_price: float | None = Field(default=None, ge=0, le=10_000)
+    price_unit: PriceUnit = "USD/MMBtu"
+    price_terms: PriceTerms | None = None
+
+    @model_validator(mode="after")
+    def _consistent(self) -> LngTermSpaTerms:
+        if self.period_end < self.period_start:
+            raise ValueError("period_end is before period_start")
+        if self.delivery_term == "DES" and not (self.discharge_terminal or self.terminal_hub):
+            raise ValueError("DES term SPA names its discharge terminal or terminal hub")
+        if self.price_formula == "fixed" and self.fixed_price is None:
+            raise ValueError("fixed-price SPA states its fixed_price")
+        return self
+
+    def daily_mwh(self) -> float:
+        return convert(self.acq_mmbtu_per_year, "MMBtu", "MWh") / 365.25
+
+
+class HubTradeTerms(_Terms):
+    """Standardized hub physical/financial forward, 2-leg cross-hub swap, or Black-76 option."""
+
+    schema_: Literal["hub-trade/v1"] = Field("hub-trade/v1", alias="schema")
+    counterparty_id: ShortText | None = None
+    counterparty_name: ShortText
+    side: Literal["BUY", "SELL"] = "BUY"
+    hub: ShortText
+    period_start: date
+    period_end: date
+    quantity: float = Field(gt=0, le=100_000_000)
+    quantity_unit: QuantityUnit = "MWh/d"
+    price_type: Literal["fixed", "index", "spread_swap", "option"] = "fixed"
+    fixed_price: float | None = Field(default=None, ge=0, le=10_000)
+    index: ShortText | None = None
+    differential: float = Field(default=0.0, ge=-1_000, le=1_000)
+    # Optional second leg for 2-leg cross-hub or calendar swaps (e.g. TTF vs NBP).
+    second_leg_hub: ShortText | None = None
+    second_leg_ratio: float = Field(default=1.0, gt=0, le=10.0)
+    # Optional Black-76 option specification.
+    option_kind: Literal["CALL", "PUT"] | None = None
+    strike_price: float | None = Field(default=None, gt=0, le=10_000)
+    option_expiry: date | None = None
+    premium: float | None = Field(default=None, ge=0, le=10_000)
+    clearing_ccp: ShortText | None = None
+    price_unit: PriceUnit = "EUR/MWh"
+    price_terms: PriceTerms | None = None
+
+    @model_validator(mode="after")
+    def _consistent(self) -> HubTradeTerms:
+        if self.period_end < self.period_start:
+            raise ValueError("period_end is before period_start")
+        if self.price_type == "fixed" and self.fixed_price is None:
+            raise ValueError("fixed hub trade states fixed_price")
+        if self.price_type == "spread_swap" and not self.second_leg_hub:
+            raise ValueError("spread_swap states second_leg_hub")
+        if self.price_type == "option" and (
+            self.option_kind is None or self.strike_price is None or self.option_expiry is None
+        ):
+            raise ValueError("option hub trade states option_kind, strike_price and option_expiry")
+        return self
+
+    def dcq_mwh(self) -> float:
+        return mwh_per_day(self.quantity, self.quantity_unit)
+
+
 _TERMS_MODEL: dict[str, type[_Terms]] = {
     SUPPLY_GSA: SupplyGsaTerms,
     UPSTREAM_TENDER: UpstreamTenderTerms,
     LNG_MSPA: LngMspaTerms,
     LNG_CARGO: LngCargoTerms,
+    LNG_TERM_SPA: LngTermSpaTerms,
+    HUB_TRADE: HubTradeTerms,
+    TRANSPORT_CAPACITY: TransportCapacityTerms,
+    LNG_TERMINAL_CAPACITY: LngTerminalCapacityTerms,
+    STORAGE_CAPACITY: StorageCapacityTerms,
+    BEACH_SUPPLY: BeachSupplyTerms,
 }
 
 
@@ -421,6 +611,49 @@ def price_basis(kind: str, terms: _Terms | None) -> dict[str, Any]:
             "basis": "formula",
             "label": f"{terms.slope:g} x {driver} + {terms.constant:g} {terms.price_unit}",
             "currency": _UNIT_CURRENCY[terms.price_unit],
+        }
+    if isinstance(terms, StorageCapacityTerms):
+        fee, currency = price_per_mwh(terms.fixed_capacity_fee, terms.price_unit)
+        return {"basis": "fixed", "price_mwh": fee, "currency": currency}
+    if isinstance(terms, TransportCapacityTerms):
+        rate, currency = price_per_mwh(
+            terms.tariff_rate + terms.commodity_levy + terms.neutrality_charge, terms.price_unit
+        )
+        return {"basis": "fixed", "price_mwh": rate, "currency": currency}
+    if isinstance(terms, LngTerminalCapacityTerms):
+        rate, currency = price_per_mwh(terms.regas_tariff, terms.price_unit)
+        return {"basis": "fixed", "price_mwh": rate, "currency": currency}
+    if isinstance(terms, LngTermSpaTerms):
+        if terms.price_formula == "fixed" and terms.fixed_price is not None:
+            price, currency = price_per_mwh(terms.fixed_price, terms.price_unit)
+            return {"basis": "fixed", "price_mwh": price, "currency": currency}
+        driver = "HH" if terms.price_formula == "hh" else terms.price_formula.upper()
+        slope = terms.slope or 0.0
+        const = terms.constant or 0.0
+        return {
+            "basis": "formula",
+            "label": f"{slope:g} x {driver} + {const:g} {terms.price_unit}",
+            "currency": _UNIT_CURRENCY[terms.price_unit],
+        }
+    if isinstance(terms, HubTradeTerms):
+        if terms.price_type == "fixed" and terms.fixed_price is not None:
+            price, currency = price_per_mwh(terms.fixed_price, terms.price_unit)
+            return {"basis": "fixed", "price_mwh": price, "currency": currency}
+        if terms.price_type == "option":
+            prem, currency = price_per_mwh(terms.premium or 0.0, terms.price_unit)
+            return {
+                "basis": "option",
+                "option_kind": terms.option_kind,
+                "strike_price": terms.strike_price,
+                "price_mwh": prem,
+                "currency": currency,
+            }
+        diff, currency = price_per_mwh(terms.differential, terms.price_unit)
+        return {
+            "basis": "index" if terms.price_type == "index" else "spread_swap",
+            "index": terms.index or terms.second_leg_hub,
+            "differential_mwh": diff,
+            "currency": currency,
         }
     return {"basis": "none"}
 
@@ -559,6 +792,38 @@ def derive_base_fields(
                 "price_basis": basis["basis"],
             },
         }
+    if isinstance(terms, BeachSupplyTerms):
+        basis = price_basis(kind, terms)
+        dcq = mwh_per_day(float(terms.dcq), terms.quantity_unit)
+        tolerance = float(terms.tolerance_pct)
+        price = basis.get("price_mwh", basis.get("differential_mwh", 0.0))
+        return {
+            # The gas day reads this as producer gas landed at a beach terminal.
+            "resource_type": "BEACH_DELIVERY",
+            # Placed at the hub it enters (the boundary check and the gas day resolve it);
+            # the entry point itself is in the terms and the notes.
+            "delivery_point_name": terms.hub,
+            "gas_year": period_label(terms.period_start, terms.period_end),
+            "delivery_quantity_mwh_per_day": round(dcq, 6),
+            "contract_price_gbp_mwh": round(price, 6),
+            "contract_price_currency": basis["currency"],
+            "settlement_frequency": "monthly",
+            "upstream_payment_lag_days": terms.payment_lag_days,
+            "screen_sale_cash_lag_days": 1,
+            "delivery_tolerance_pct": tolerance,
+            "nomination_tolerance_pct": tolerance,
+            "annual_financing_rate_pct": float(terms.financing_rate_pct),
+            "allowed_exit_points": [terms.hub],
+            "eligible_sale_modes": ["LOCAL_MARKET_SALE"],
+            "notes_fields": {
+                "counterparty": terms.seller_name,
+                "index_basis": (
+                    terms.price_terms.index.words() if basis["basis"] == "index" else "fixed"
+                ),
+                "price_basis": basis["basis"],
+                "entry_point": f"{terms.entry_point.name} ({terms.entry_point.key})",
+            },
+        }
     if isinstance(terms, LngMspaTerms):
         end = terms.term_end
         return {
@@ -615,6 +880,132 @@ def derive_base_fields(
                 "price_basis": basis["basis"],
             },
         }
+    if isinstance(terms, StorageCapacityTerms):
+        basis = price_basis(kind, terms)
+        return {
+            "resource_type": "STORAGE_CAPACITY",
+            "delivery_point_name": terms.facility_name,
+            "gas_year": period_label(terms.period_start, terms.period_end),
+            "delivery_quantity_mwh_per_day": round(terms.max_withdrawal_mwh_per_day, 6),
+            "contract_price_gbp_mwh": round(basis.get("price_mwh", 0.0), 6),
+            "contract_price_currency": basis["currency"],
+            "settlement_frequency": "monthly",
+            "upstream_payment_lag_days": 20,
+            "screen_sale_cash_lag_days": 1,
+            "delivery_tolerance_pct": 0.0,
+            "nomination_tolerance_pct": 0.0,
+            "annual_financing_rate_pct": 0.0,
+            "allowed_exit_points": [terms.hub],
+            "eligible_sale_modes": ["LOCAL_MARKET_SALE"],
+            "variable_cost_gbp_mwh": round(
+                terms.injection_variable_fee + terms.withdrawal_variable_fee, 6
+            ),
+            "notes_fields": {
+                "counterparty": terms.operator_name,
+                "hub": terms.hub,
+                "working_gas_volume_mwh": terms.working_gas_volume_mwh,
+                "price_basis": basis["basis"],
+            },
+        }
+    if isinstance(terms, TransportCapacityTerms):
+        basis = price_basis(kind, terms)
+        return {
+            "resource_type": "TRANSPORT_CAPACITY",
+            "delivery_point_name": terms.point_name,
+            "gas_year": period_label(terms.period_start, terms.period_end),
+            "delivery_quantity_mwh_per_day": round(terms.capacity_mwh_per_day(), 6),
+            "contract_price_gbp_mwh": round(basis.get("price_mwh", 0.0), 6),
+            "contract_price_currency": basis["currency"],
+            "settlement_frequency": "monthly",
+            "upstream_payment_lag_days": 20,
+            "screen_sale_cash_lag_days": 1,
+            "delivery_tolerance_pct": 0.0,
+            "nomination_tolerance_pct": 0.0,
+            "annual_financing_rate_pct": 0.0,
+            "allowed_exit_points": [terms.point_name],
+            "eligible_sale_modes": ["REROUTE_SALE"],
+            "notes_fields": {
+                "counterparty": terms.tso_name,
+                "cam_product": terms.cam_product,
+                "direction": terms.direction,
+                "price_basis": basis["basis"],
+            },
+        }
+    if isinstance(terms, LngTerminalCapacityTerms):
+        basis = price_basis(kind, terms)
+        return {
+            "resource_type": "LNG_REGAS",
+            "delivery_point_name": terms.terminal_name,
+            "gas_year": period_label(terms.period_start, terms.period_end),
+            "delivery_quantity_mwh_per_day": round(terms.send_out_mwh_per_day, 6),
+            "contract_price_gbp_mwh": round(basis.get("price_mwh", 0.0), 6),
+            "contract_price_currency": basis["currency"],
+            "settlement_frequency": "monthly",
+            "upstream_payment_lag_days": 20,
+            "screen_sale_cash_lag_days": 1,
+            "delivery_tolerance_pct": 0.0,
+            "nomination_tolerance_pct": 0.0,
+            "annual_financing_rate_pct": 0.0,
+            "allowed_exit_points": [terms.terminal_hub],
+            "eligible_sale_modes": ["LOCAL_MARKET_SALE"],
+            "notes_fields": {
+                "counterparty": terms.operator_name,
+                "annual_slots": terms.annual_slots,
+                "price_basis": basis["basis"],
+            },
+        }
+    if isinstance(terms, LngTermSpaTerms):
+        basis = price_basis(kind, terms)
+        point = terms.discharge_terminal or terms.terminal_hub or terms.load_port or "LNG SPA"
+        return {
+            "resource_type": "LNG_REGAS",
+            "delivery_point_name": point,
+            "gas_year": period_label(terms.period_start, terms.period_end),
+            "delivery_quantity_mwh_per_day": round(terms.daily_mwh(), 6),
+            "contract_price_gbp_mwh": round(basis.get("price_mwh", 0.0), 6),
+            "contract_price_currency": basis["currency"],
+            "settlement_frequency": "per_cargo",
+            "upstream_payment_lag_days": 20,
+            "screen_sale_cash_lag_days": 1,
+            "delivery_tolerance_pct": terms.dqt_pct,
+            "nomination_tolerance_pct": terms.uqt_pct,
+            "annual_financing_rate_pct": 0.0,
+            "allowed_exit_points": [terms.terminal_hub] if terms.terminal_hub else [],
+            "eligible_sale_modes": ["LOCAL_MARKET_SALE"] if terms.delivery_term == "DES" else [],
+            "notes_fields": {
+                "counterparty": terms.seller_name,
+                "index_basis": basis.get("label") or "fixed",
+                "price_basis": basis["basis"],
+                "top_pct": terms.top_pct,
+            },
+        }
+    if isinstance(terms, HubTradeTerms):
+        basis = price_basis(kind, terms)
+        price = basis.get("price_mwh", basis.get("differential_mwh", 0.0))
+        return {
+            "resource_type": "HUB_TRADE",
+            "delivery_point_name": terms.hub,
+            "gas_year": period_label(terms.period_start, terms.period_end),
+            "delivery_quantity_mwh_per_day": round(terms.dcq_mwh(), 6),
+            "contract_price_gbp_mwh": round(price, 6),
+            "contract_price_currency": basis["currency"],
+            "settlement_frequency": "monthly",
+            "upstream_payment_lag_days": 20,
+            "screen_sale_cash_lag_days": 1,
+            "delivery_tolerance_pct": 0.0,
+            "nomination_tolerance_pct": 0.0,
+            "annual_financing_rate_pct": 0.0,
+            "allowed_exit_points": [terms.hub]
+            + ([terms.second_leg_hub] if terms.second_leg_hub else []),
+            "eligible_sale_modes": ["LOCAL_MARKET_SALE"],
+            "notes_fields": {
+                "counterparty": terms.counterparty_name,
+                "side": terms.side,
+                "second_leg_hub": terms.second_leg_hub,
+                "clearing_ccp": terms.clearing_ccp,
+                "price_basis": basis["basis"],
+            },
+        }
     return {}
 
 
@@ -666,7 +1057,18 @@ def position_window(
 ) -> tuple[date, date] | None:
     """The first and last gas day of a typed contract, or ``None`` to read the gas year."""
 
-    if isinstance(terms, UpstreamTenderTerms):
+    if isinstance(
+        terms,
+        (
+            UpstreamTenderTerms,
+            StorageCapacityTerms,
+            TransportCapacityTerms,
+            LngTerminalCapacityTerms,
+            LngTermSpaTerms,
+            HubTradeTerms,
+            BeachSupplyTerms,
+        ),
+    ):
         return terms.period_start, terms.period_end
     if isinstance(terms, LngCargoTerms):
         return terms.delivery_days()
@@ -676,8 +1078,11 @@ def position_window(
 def position_hub_text(kind: str | None, terms: _Terms | None, delivery_point: str) -> str:
     """The text the identity resolver maps to a hub: the terminal's hub for a DES cargo."""
 
-    if isinstance(terms, LngCargoTerms) and terms.terminal_hub:
-        return terms.terminal_hub
+    if isinstance(terms, (LngCargoTerms, LngTermSpaTerms, LngTerminalCapacityTerms)):
+        if terms.terminal_hub:
+            return terms.terminal_hub
+    if isinstance(terms, (StorageCapacityTerms, HubTradeTerms, BeachSupplyTerms)):
+        return terms.hub
     return delivery_point
 
 
@@ -740,6 +1145,15 @@ def headline(kind: str | None, terms: _Terms | None) -> dict[str, Any] | None:
         }
     if isinstance(terms, SupplyGsaTerms) and terms.quantity is not None:
         return {"key": "dcq", "value": terms.quantity, "unit": terms.quantity_unit}
+    if isinstance(terms, BeachSupplyTerms):
+        return {
+            "key": "dcq",
+            "value": float(terms.dcq),
+            "min": float(terms.min_dcq()),
+            "max": float(terms.max_dcq()),
+            "unit": terms.quantity_unit,
+            "entry_point": terms.entry_point.name,
+        }
     if isinstance(terms, LngCargoTerms):
         first, last = terms.delivery_days()
         return {

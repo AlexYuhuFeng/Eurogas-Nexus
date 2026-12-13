@@ -121,6 +121,6 @@ test("positions read by their sign in neutral ink; only P&L takes colour", () =>
   const grid = readFileSync(new URL("../src/components/ui/datagrid.css", import.meta.url), "utf8");
   assert.match(grid, /\.ds-grid \.is-long,\s*\.ds-grid \.is-short \{ color: var\(--ds-text-1\); \}/);
   assert.doesNotMatch(grid, /\.is-long[^{]*\{[^}]*--ds-positive/);
-  const today = readFileSync(new URL("../src/components/today.css", import.meta.url), "utf8");
-  assert.doesNotMatch(today, /\.is-long|\.is-short/);
+  const freshness = readFileSync(new URL("../src/components/figureFreshness.css", import.meta.url), "utf8");
+  assert.doesNotMatch(freshness, /\.is-long|\.is-short/);
 });

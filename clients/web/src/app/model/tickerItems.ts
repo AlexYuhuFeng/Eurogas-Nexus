@@ -915,7 +915,8 @@ function qualifySignals(inputs: SituationInputs, context: SituationContext, focu
         affects: { ...NO_AFFECTS(), hubs: surprise.hub ? [surprise.hub] : [] },
         occurredAt: iso(became),
         source: { name: surprise.source, ref: null },
-        target: { page: "market", task: "overview" },
+        // A fundamentals figure's home is Analysis → Fundamentals.
+        target: { page: "research", task: "fundamentals" },
         audience: "fundamentals",
         simulated: Boolean(surprise.simulated),
         alertId: surprise.alert_id ?? null,
@@ -1127,7 +1128,8 @@ function quietLine(inputs: SituationInputs, context: SituationContext): QuietLin
           ? { key: "strip.quiet.desk_head", values: { pnl: `${today.dayPnl.value >= 0 ? "+" : "−"}${Math.abs(round(today.dayPnl.value)).toLocaleString("en-GB")} ${today.dayPnl.unit}`, breach: today.limitCounts.breach } }
           : { key: "strip.quiet.desk_head_pnl", values: { pnl: `${today.dayPnl.value >= 0 ? "+" : "−"}${Math.abs(round(today.dayPnl.value)).toLocaleString("en-GB")} ${today.dayPnl.unit}` } }
         : { key: "strip.quiet.breaches", values: { breach: today.limitCounts?.breach ?? "" } },
-      target: { page: "market", task: "overview" },
+      // The day's P&L and the limit breaches: Book → Limits, where both are.
+      target: { page: "contracts", task: "exposure" },
       source: "desk-today",
     };
   }

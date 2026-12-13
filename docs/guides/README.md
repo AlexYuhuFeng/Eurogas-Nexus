@@ -57,8 +57,8 @@ search with **Ctrl+K**, or **⌘K** where supported; touch users can select the 
 
 ## Scope and document version
 
-These instructions describe the source behaviour reviewed on 5 November 2026, package
-version 0.7.0. The release supplied to your firm determines the installed capabilities,
+These instructions describe the source behaviour reviewed on 7 December 2026, package
+version 1.0.0-beta. The release supplied to your firm determines the installed capabilities,
 platforms and release status. Record that release during [onboarding](CLIENT_ONBOARDING.md).
 
 The workstation supports analysis and decision recording. Trade execution, nomination

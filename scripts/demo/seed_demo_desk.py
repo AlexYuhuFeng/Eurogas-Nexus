@@ -44,7 +44,9 @@ import sys
 import time
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
+from datetime import time as clock_time
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from eurogas_nexus.application import simulated_tariffs as _simulated_tariffs
 from eurogas_nexus.application.pipeline_supply import LANDING_POINTS
@@ -476,6 +478,7 @@ def _clear(session) -> None:
 
         clear_lng_disruption_case(session)
         ids = [row[0] for row in CONTRACTS] + [CROSS_BORDER_CONTRACT]
+        _clear_demo_beach(session)
         # Confirmations before their master (the master is restricted while one names it).
         session.query(UpstreamResourceContractRecord).filter(
             UpstreamResourceContractRecord.master_contract_id.in_(TYPED_DEMO_CONTRACTS)
@@ -985,6 +988,7 @@ def seed(session, now: datetime, history_days: int = HISTORY_DAYS) -> dict[str, 
     seed_demo_storage_and_assumptions(session, now)
     session.flush()
     seed_demo_gas_day(session, now)
+    seed_demo_beach(session, now)
     seed_demo_market(session, now, history_days)
     if _load_demo_market().d1_planted(today):
         seed_lng_disruption_case(session, now)
@@ -1341,7 +1345,10 @@ def seed_demo_review_case(session, now: datetime) -> int:
 
 
 #: One demo contract of each typed kind; the master is first so its confirmation can name it.
-TYPED_DEMO_CONTRACTS = ("demo-mspa-atlantic", "demo-mspa-atlantic-cn07", "demo-tender-skarv")
+#: The demo's beach supply contract (domain/beach), on the UK book.
+DEMO_BEACH_CONTRACT = "demo-beach-esker"
+TYPED_DEMO_CONTRACTS = ("demo-mspa-atlantic", "demo-mspa-atlantic-cn07", "demo-tender-skarv",
+                        DEMO_BEACH_CONTRACT)
 
 
 def seed_typed_contracts(session, now: datetime, today: date) -> None:
@@ -1369,6 +1376,26 @@ def seed_typed_contracts(session, now: datetime, today: date) -> None:
         "UPSTREAM_TENDER", {**examples.tender_terms(today), **no_line, "dcq": 17_000.0,
                             "min_dcq": 13_600.0, "max_dcq": 20_400.0}
     )
+    # A beach contract on the UK book: twenty thousand therms a day (about 0.6 GWh/d), its
+    # entry capacity in two stages: the annual base, booked, and an overnight top-up booked
+    # each day until 03:00 UK time on the gas day (so tomorrow's is open, closing tomorrow).
+    beach_terms = kinds.parse_terms("BEACH_SUPPLY", {
+        **examples.beach_terms(today), **no_line, "dcq": str(DEMO_BEACH_DCQ_TH),
+        "capacity": {
+            "capacity_unit": "kWh/d",
+            "stages": [
+                {"key": "annual", "label": "Annual base", "target_pct": "70",
+                 "product": "annual", "booked_by": "desk",
+                 "window": {"opens_days_before": 210, "opens_at": "09:00",
+                            "closes_days_before": 180, "closes_at": "17:00"}},
+                {"key": "overnight", "label": "Overnight top-up", "target_pct": "101",
+                 "product": "daily", "booked_by": "desk",
+                 "window": {"opens_days_before": 2, "opens_at": "08:00",
+                            "closes_days_before": 0, "closes_at": "03:00"}},
+            ],
+            "overrun": {"multiplier": "3", "of": "highest_capacity_price"},
+        },
+    })
     demo = CONTRACT_NOTE
     rows = (
         ("demo-mspa-atlantic", "Atlantic LNG MSPA", "LNG_MSPA", master_terms, None,
@@ -1377,6 +1404,8 @@ def seed_typed_contracts(session, now: datetime, today: date) -> None:
          "demo-mspa-atlantic", "demo-nl-ttf", demo),
         ("demo-tender-skarv", "Skarv West tender", "UPSTREAM_TENDER", tender_terms, None,
          "demo-uk-nbp", f"Shortfall: seller pays the difference to NBP day-ahead. {demo}"),
+        (DEMO_BEACH_CONTRACT, "Esker beach", "BEACH_SUPPLY", beach_terms, None, "demo-uk-nbp",
+         f"Take-or-pay and make-up: stored, not computed. {demo}"),
     )
     for cid, name, kind, terms, master, book, unmodelled in rows:
         base = kinds.derive_base_fields(kind, terms, master=master_terms if master else None)
@@ -1405,6 +1434,195 @@ def seed_typed_contracts(session, now: datetime, today: date) -> None:
             )
         )
         session.flush()
+
+
+#: The beach contract's daily contract quantity, in therms a day (about 0.59 GWh/d).
+DEMO_BEACH_DCQ_TH = 20_000
+#: The annual entry capacity booked for it, and the overnight top-up booked each day (kWh/d).
+DEMO_BEACH_ANNUAL_KWH_D = 412_000
+DEMO_BEACH_OVERNIGHT_KWH_D = 180_000
+#: The benchmark series its terms name (``reference_data/desk/beach_contract_*.toml``).
+DEMO_BEACH_SERIES = "nbp-da-assessment"
+
+
+def _beach_nominated_th(day: date) -> int:
+    """The seller's simulated nomination for ``day``: about 19,400 th/d, fixed by the day."""
+
+    return 19_400 + random.Random(f"demo-beach-{day.isoformat()}").randint(-200, 200)
+
+
+def seed_demo_beach(session, now: datetime) -> dict[str, int]:
+    """The beach contract's daily records from the start of the month to tomorrow; idempotent.
+
+    All simulated and marked so, written by fixed id only where absent (a tester's records are
+    kept): the annual capacity (booked), the overnight top-up booked for each day to today
+    (tomorrow's is open, its window closing tomorrow at 03:00 UK time), the seller's
+    nominations and, to yesterday, the allocations, the instruction to the scheduling agent
+    (confirmed to today, marked as sent for tomorrow; the product sends nothing) and
+    simulated values of the benchmark series to today. The benchmark values are simulated,
+    never a published assessment: the licensed series enters only by hand or from the
+    customer's own file.
+    """
+
+    from decimal import Decimal
+
+    from eurogas_nexus.db.models import (
+        BeachBenchmarkValueRecord,
+        BeachDailyQuantityRecord,
+        CapacityBookingRecord,
+        GasDayNominationEventRecord,
+    )
+    from eurogas_nexus.domain.beach.quantities import gas_day_hours, to_mwh
+    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_nexus.domain.market.units import price_per_mwh_factor
+
+    counts = {"beach_capacity": 0, "beach_quantities": 0, "beach_instructions": 0,
+              "beach_benchmarks": 0}
+    contract = session.get(UpstreamResourceContractRecord, DEMO_BEACH_CONTRACT)
+    if contract is None:
+        return counts
+    today = date.fromisoformat(gas_day_label(now))
+    tomorrow = today + timedelta(days=1)
+    first = today.replace(day=1)
+    days = [first + timedelta(days=n) for n in range((tomorrow - first).days + 1)]
+    point, point_key = "Esker Point terminal", "GB-ESKER-POINT"
+    recorded = now - timedelta(hours=2)
+
+    def booking(booking_id: str, stage: str, product: str, start: date, end: date,
+                kwh_d: int, price: str) -> None:
+        if session.get(CapacityBookingRecord, booking_id) is not None:
+            return
+        session.add(CapacityBookingRecord(
+            booking_id=booking_id, source_system="BEACH", external_id=booking_id[6:],
+            book_id=contract.book_id, kind="entry", facility_kind="point",
+            facility_id=point_key, facility_name=point, operator=None, direction="ENTRY",
+            product=product, firmness="firm", acquired_via="auction", first_gas_day=start,
+            last_gas_day=end, quantity=float(kwh_d), quantity_unit="kWh/d",
+            quantity_basis="per_day", price=float(price), price_unit="p/kWh/d",
+            currency="GBP", counterparty=None, source_reference="simulated",
+            content_hash=booking_id, recorded_at_utc=recorded, updated_at_utc=recorded,
+            released_at_utc=None, contract_id=DEMO_BEACH_CONTRACT, stage_key=stage,
+            booked_by="UK trader", booked_at_utc=recorded, recorded_by="UK trader",
+            simulated=True,
+        ))
+        counts["beach_capacity"] += 1
+
+    year_start = date(today.year if today.month >= 10 else today.year - 1, 10, 1)
+    booking(f"BEACH:demo-esker-{year_start:%Y}-annual", "annual", "ANNUAL", year_start,
+            date(year_start.year + 1, 9, 30), DEMO_BEACH_ANNUAL_KWH_D, "0.0100")
+    for day in days:
+        if day <= today:
+            booking(f"BEACH:demo-esker-{day:%Y%m%d}-overnight", "overnight", "DAILY", day, day,
+                    DEMO_BEACH_OVERNIGHT_KWH_D, "0.0150")
+
+    deliveries: dict[date, ContractDeliveryRecord] = {}
+
+    def quantity(kind: str, day: date, therms: int) -> None:
+        quantity_id = f"demo-esker-{day:%Y%m%d}-{kind[:3]}"
+        if session.get(BeachDailyQuantityRecord, quantity_id) is not None:
+            return
+        mwh = to_mwh(Decimal(therms), "th/d", gas_day_hours(day))
+        session.add(BeachDailyQuantityRecord(
+            quantity_id=quantity_id, contract_id=DEMO_BEACH_CONTRACT, kind=kind,
+            book_id=contract.book_id, gas_day=day, revision=1, quantity=Decimal(therms),
+            quantity_unit="th/d", quantity_mwh=mwh.quantize(Decimal("0.000001")),
+            received_at_utc=recorded, origin="import", recorded_by="Scheduling import",
+            recorded_at_utc=recorded, source_reference="simulated", note=None, simulated=True,
+        ))
+        delivery = deliveries.get(day) or session.get(ContractDeliveryRecord,
+                                                      (DEMO_BEACH_CONTRACT, day))
+        if delivery is None:
+            delivery = ContractDeliveryRecord(
+                contract_id=DEMO_BEACH_CONTRACT, gas_day=day, source_system="beach-records",
+                source_reference=f"beach_{kind}:{quantity_id}", point=point,
+                updated_at_utc=recorded,
+            )
+            session.add(delivery)
+        deliveries[day] = delivery
+        if kind == "nomination":
+            delivery.nominated_mwh = float(mwh)
+        else:
+            delivery.allocated_mwh = float(mwh)
+        counts["beach_quantities"] += 1
+
+    for day in days:
+        nominated = _beach_nominated_th(day)
+        quantity("nomination", day, nominated)
+        if day < today:
+            # Metered a little under the nomination, as an allocation usually is.
+            quantity("allocation", day, nominated - 60)
+        # Tomorrow's is marked as sent and not yet confirmed; each step a few minutes after the
+        # last, so the newest record is the furthest step.
+        statuses = ("to_send", "sent") if day == tomorrow else ("to_send", "sent", "confirmed")
+        for step, status in enumerate(statuses):
+            event_id = f"demo-beach-{day:%Y%m%d}-{status}"
+            if session.get(GasDayNominationEventRecord, event_id) is not None:
+                continue
+            confirmed = None
+            if status == "confirmed":
+                confirmed = float(to_mwh(Decimal(nominated), "th/d", gas_day_hours(day)))
+            at = recorded + timedelta(minutes=10 * step)
+            # Sent in the morning before the gas day, before the 14:30 UK nomination deadline;
+            # never later than it was recorded.
+            sent_at = None
+            if status == "sent":
+                sent_at = min(at, datetime.combine(day - timedelta(days=1), clock_time(11, 40),
+                                                   tzinfo=ZoneInfo("Europe/London")))
+            session.add(GasDayNominationEventRecord(
+                event_id=event_id, gas_day=day, line_ref=f"contract:{DEMO_BEACH_CONTRACT}",
+                hub="NBP", book_id=contract.book_id, step="nomination", status=status,
+                quantity_mwh=confirmed, agent="scheduling agent", origin="import",
+                recorded_by="Scheduling import", recorded_at_utc=at, sent_at_utc=sent_at,
+                note=f"[{nominated} th/d] simulated", source_system=SOURCE, direction="in",
+                point=point,
+            ))
+            counts["beach_instructions"] += 1
+
+    _, factor = price_per_mwh_factor("GBp/th")
+    for day in days:
+        if day > today:
+            continue  # tomorrow's day-ahead benchmark is not assessed yet
+        value_id = f"demo-{DEMO_BEACH_SERIES}-{day:%Y%m%d}"
+        if session.get(BeachBenchmarkValueRecord, value_id) is not None:
+            continue
+        per_mwh = Decimal(str(_curve_price("NBP", day.replace(day=1))))
+        wiggle = Decimal(random.Random(f"demo-beach-bm-{day.isoformat()}").randint(-40, 40))
+        pence = (per_mwh / factor + wiggle / 100).quantize(Decimal("0.01"))
+        session.add(BeachBenchmarkValueRecord(
+            value_id=value_id, series=DEMO_BEACH_SERIES, period_kind="gas_day",
+            period=day.isoformat(), revision=1, value=pence, unit="GBp/th", licence="licensed",
+            origin="import", entered_by="Scheduling import", entered_at_utc=recorded,
+            source_file=None, note="simulated", simulated=True,
+        ))
+        counts["beach_benchmarks"] += 1
+    return counts
+
+
+def _clear_demo_beach(session) -> None:
+    """Remove the beach contract's daily records and the simulated benchmark values."""
+
+    from eurogas_nexus.db.models import (
+        BeachBenchmarkValueRecord,
+        BeachDailyQuantityRecord,
+        CapacityBookingRecord,
+        GasDayNominationEventRecord,
+    )
+
+    session.query(BeachDailyQuantityRecord).filter(
+        BeachDailyQuantityRecord.contract_id == DEMO_BEACH_CONTRACT
+    ).delete(synchronize_session=False)
+    session.query(CapacityBookingRecord).filter(
+        CapacityBookingRecord.contract_id == DEMO_BEACH_CONTRACT
+    ).delete(synchronize_session=False)
+    session.query(GasDayNominationEventRecord).filter(
+        GasDayNominationEventRecord.line_ref == f"contract:{DEMO_BEACH_CONTRACT}"
+    ).delete(synchronize_session=False)
+    session.query(ContractDeliveryRecord).filter(
+        ContractDeliveryRecord.contract_id == DEMO_BEACH_CONTRACT
+    ).delete(synchronize_session=False)
+    session.query(BeachBenchmarkValueRecord).filter(
+        BeachBenchmarkValueRecord.simulated.is_(True)
+    ).delete(synchronize_session=False)
 
 
 def _seed_cross_border_position(session, now: datetime, today: date) -> None:
@@ -1602,6 +1820,10 @@ DEMO_GAS_DAY_SCHEDULE = (
      "Teesside industrial offtake", "Teesside", 1_420.0),
     ("uk-bbl-import", "demo-uk-nbp", "NBP", "in", "import",
      "BBL import on held capacity", "Bacton (BBL)", 400.0),
+    # The Esker beach gas (about 19,400 th/d nominated) is sold on at NBP, so the UK book
+    # stays inside its band on an ordinary gas day.
+    ("uk-beach-sale", "demo-uk-nbp", "NBP", "out", "sale",
+     "Esker beach gas sold at NBP", None, 568.6),
     ("uk-bbl-export", "demo-uk-nbp", "TTF", "out", "export",
      "BBL export to NBP on held capacity", "Julianadorp (BBL)", 400.0),
     ("nl-offtake", "demo-nl-ttf", "TTF", "out", "customer_offtake",
@@ -1733,6 +1955,10 @@ def seed_demo_gas_day(session, now: datetime) -> dict[str, int]:
          "nomination", "sent", "bbl-out"),
         (tomorrow, f"schedule:demo-gd-{tomorrow:%Y%m%d}-nl-storage", "TTF", "demo-nl-ttf",
          "nomination", "sent", "storage"),
+        (today, f"schedule:demo-gd-{today:%Y%m%d}-uk-beach-sale", "NBP", "demo-uk-nbp",
+         "nomination", "confirmed", "beach-sale"),
+        (tomorrow, f"schedule:demo-gd-{tomorrow:%Y%m%d}-uk-beach-sale", "NBP", "demo-uk-nbp",
+         "nomination", "sent", "beach-sale"),
     ):
         event_id = f"demo-nom-{day:%Y%m%d}-{suffix}"
         if session.get(GasDayNominationEventRecord, event_id) is not None:
@@ -3987,6 +4213,10 @@ def ensure_demo_fixtures(session, now: datetime) -> dict[str, int]:
         if added:
             counts[f"fixture_{name}"] = added
     for name, added in seed_demo_gas_day(session, now).items():
+        if added:
+            counts[f"fixture_{name}"] = added
+    session.flush()
+    for name, added in seed_demo_beach(session, now).items():
         if added:
             counts[f"fixture_{name}"] = added
     if counts.get("fixture_tariffs"):

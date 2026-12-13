@@ -7,8 +7,8 @@
   "settleMs": 2500,
   "screens": [
     [
-      "today",
-      "?workspace=market&task=overview"
+      "gasdays",
+      "?workspace=market&task=operations"
     ],
     [
       "prices",
