@@ -1300,3 +1300,39 @@ def test_retiring_covered_closes_reads_only_the_demo_window_and_batches(session)
     removed = seed.retire_simulated_series(session)
     assert removed["prices"] >= 5
     assert len(deletes) <= 5, len(deletes)
+
+
+def test_a_paused_demo_catches_up_history_curve_and_board_at_the_real_level(session):
+    """Offline for longer than the real-price lookback: the factor still reads the newest
+    stored close, so the catch-up closes, the curve and the board sit at one level."""
+
+    seed = _load()
+    start = datetime(2026, 11, 20, 9, tzinfo=UTC)
+    seed.seed(session, start, history_days=20)
+    session.commit()
+    stored = seed._last_history(session, "TTF")
+    assert stored is not None
+    now = start + timedelta(days=20)  # past BOARD_ANCHOR_LOOKBACK_DAYS
+    real = float(stored.price) * 2.0
+    session.add(_real_row("TTF", "within-day", real, now))
+    session.commit()
+    assert seed._real_level_factor(session, now) == pytest.approx(2.0, abs=0.05)
+
+    seed.roll_forward(session, now)
+    session.commit()
+
+    history = seed._month_ahead_history(session, "TTF", now.date() - timedelta(days=19))
+    caught_up = [price for day, (price, _at) in sorted(history.items())
+                 if day > start.date()]
+    assert caught_up and all(price == pytest.approx(real, rel=0.2) for price in caught_up)
+    closes = [row.price for row in session.query(MarketObservationRecord).filter(
+        MarketObservationRecord.source_reference == "demo:market",
+        MarketObservationRecord.observation_id.like("demo-mkt-TTF-day-ahead-%"),
+        MarketObservationRecord.observed_at_utc > start)]
+    assert closes and all(price == pytest.approx(real, rel=0.25) for price in closes)
+    curve = [row.price for row in session.query(MarketObservationRecord).filter(
+        MarketObservationRecord.source_reference == "demo:curve",
+        MarketObservationRecord.product == f"TTF {now:%b-%y}",
+        MarketObservationRecord.observed_at_utc > start)]
+    assert curve and curve[-1] == pytest.approx(real, rel=0.2)
+    assert _board_mids(seed, session, now)[("TTF", "M+1")] == pytest.approx(real, rel=0.2)

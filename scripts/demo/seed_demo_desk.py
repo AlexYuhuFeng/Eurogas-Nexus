@@ -3250,8 +3250,10 @@ def _real_level_factor(session, now: datetime,
         if reference is not None:
             held = reference.get(hub)
         else:
-            history = _month_ahead_history(session, hub, since)
-            held = history[max(history)][0] if history else None
+            # The newest stored simulated close, however old: a paused demo still steps
+            # its catch-up from there (only the real prices are limited to the lookback).
+            last = _last_history(session, hub)
+            held = float(last.price) if last is not None else None
         if held and held > 0:
             ratio = real / held
             if low <= ratio <= high:
