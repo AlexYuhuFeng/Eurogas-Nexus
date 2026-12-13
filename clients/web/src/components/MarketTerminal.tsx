@@ -26,6 +26,7 @@ import {
   quoteMid,
   quoteOneSided,
   quoteStaleAfterSeconds,
+  sameSeriesAsNewest,
   type ChangeVsClose,
   type QuoteClose,
 } from "@/app/model/boardQuote";
@@ -370,7 +371,8 @@ const quoteHistoryValues = (quotes: MarketQuoteDTO[]): number[] => quotes
   .slice(-40);
 
 const quoteDelta = (quotes: MarketQuoteDTO[]): number | null => {
-  const values = quoteHistoryValues(quotes);
+  // Same series only: a difference between two contracts or sources is not a tick move.
+  const values = quoteHistoryValues(sameSeriesAsNewest(quotes));
   if (values.length < 2) return null;
   return values[values.length - 1] - values[values.length - 2];
 };

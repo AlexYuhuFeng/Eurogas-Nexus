@@ -278,8 +278,13 @@ export function createQuoteJoin(options: QuoteJoinOptions = {}) {
       return { epoch, seq: nextSeq };
     },
 
-    /** The request ended (answered, failed or superseded); runs the resync a gap during it asked for. */
-    end(): void {
+    /**
+     * The request ended (answered, failed or superseded); runs the resync a gap during it asked
+     * for. Given its own `mark`, a request begun before a `reset()` ends nothing: the reset
+     * already cleared it, and the counter and journal now belong to a newer request.
+     */
+    end(mark?: QuoteMark): void {
+      if (mark && mark.epoch !== epoch) return;
       inFlight = Math.max(0, inFlight - 1);
       if (inFlight > 0) return;
       journal = [];

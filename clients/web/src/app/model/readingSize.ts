@@ -25,6 +25,15 @@ export const READING_SIZES: readonly ReadingSize[] = ["standard", "large"];
 /** `sessionStorage` key of this window's explicit choice. */
 export const READING_SIZE_SESSION_KEY = "eurogas.window.reading.v1";
 
+/**
+ * The URL parameter a pop-out is opened with, like the link channel's: some browsers copy the
+ * opener's `sessionStorage` into a `window.open` child, which would hand the panel the opener's
+ * explicit choice as its own. The parameter says "this window has not chosen yet" and is consumed
+ * on load (`takeFreshReadingSize`).
+ */
+export const READING_SIZE_FRESH_PARAM = "reading";
+const READING_SIZE_FRESH_VALUE = "fresh";
+
 export function isReadingSize(value: unknown): value is ReadingSize {
   return value === "standard" || value === "large";
 }
@@ -88,4 +97,29 @@ export function gridRowPx(grid: "compact" | "regular", density: Density, reading
 export function pxFromToken(value: string | null | undefined): number | null {
   const match = /^\s*(\d+(?:\.\d+)?)px\s*$/.exec(value ?? "");
   return match ? Number(match[1]) : null;
+}
+
+/** The search of a pop-out URL marked as a window that has not chosen a reading size. */
+export function withFreshReadingSize(search: string): string {
+  const params = new URLSearchParams(search);
+  params.set(READING_SIZE_FRESH_PARAM, READING_SIZE_FRESH_VALUE);
+  return params.toString();
+}
+
+/** Whether the address carries the fresh mark, and the search without it. */
+export function takeFreshReadingSize(search: string): { fresh: boolean; search: string } {
+  const params = new URLSearchParams(search);
+  const fresh = params.get(READING_SIZE_FRESH_PARAM) === READING_SIZE_FRESH_VALUE;
+  if (params.has(READING_SIZE_FRESH_PARAM)) params.delete(READING_SIZE_FRESH_PARAM);
+  return { fresh, search: params.toString() };
+}
+
+/** Forget a choice this window inherited rather than made. */
+export function clearStoredReadingSize(storage?: Pick<Storage, "removeItem"> | null): void {
+  try {
+    const target = storage !== undefined ? storage : typeof window !== "undefined" ? window.sessionStorage : null;
+    target?.removeItem(READING_SIZE_SESSION_KEY);
+  } catch {
+    // Storage disabled: nothing was stored.
+  }
 }

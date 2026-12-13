@@ -18,6 +18,7 @@ import {
   quoteMid,
   quoteOneSided,
   quoteStaleAfterSeconds,
+  sameSeriesAsNewest,
 } from "../src/app/model/boardQuote.ts";
 
 const read = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
@@ -141,4 +142,22 @@ test("QA-R-05: the Updated stamp is never later than the server received or read
   );
   assert.equal(latestUpdateStamp([], "2026-11-24T14:10:00Z"), null);
   assert.match(read("stores/api.ts"), /latestUpdateStamp\(/);
+});
+
+test("a tick move compares quotes of one series only, never two contracts or sources", () => {
+  const eex = quote({ quote_id: "a", observed_at_utc: "2026-11-24T13:50:00Z" });
+  const other = quote({ quote_id: "b", source_system: "ICE_Sim", observed_at_utc: "2026-11-24T13:55:00Z" });
+  const window = quote({
+    quote_id: "c",
+    delivery_start_utc: "2026-11-26T05:00:00Z",
+    delivery_end_utc: "2026-11-27T05:00:00Z",
+    observed_at_utc: "2026-11-24T13:56:00Z",
+  });
+  assert.deepEqual(sameSeriesAsNewest([eex, other]).map((row) => row.quote_id), ["b"]);
+  assert.deepEqual(sameSeriesAsNewest([eex, other, window]).map((row) => row.quote_id), ["c"]);
+  const older = quote({ quote_id: "d", observed_at_utc: "2026-11-24T13:40:00Z" });
+  assert.deepEqual(sameSeriesAsNewest([eex, older, other]).map((row) => row.quote_id), ["b"]);
+  assert.deepEqual(sameSeriesAsNewest([older, eex]).map((row) => row.quote_id), ["d", "a"]);
+  assert.deepEqual(sameSeriesAsNewest([]), []);
+  assert.match(read("components/MarketTerminal.tsx"), /quoteHistoryValues\(sameSeriesAsNewest\(quotes\)\)/);
 });

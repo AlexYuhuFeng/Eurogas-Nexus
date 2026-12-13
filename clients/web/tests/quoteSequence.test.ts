@@ -225,6 +225,22 @@ test("a reset (sign-out) drops the journal and a stale request's mark replays no
   assert.deepEqual(reads, []);
 });
 
+test("a request begun before a reset ends nothing of the request begun after it", () => {
+  const join = createQuoteJoin();
+  const old = join.begin();
+  join.reset();
+  const fresh = join.begin();
+  join.record([delta("q5", T3)]);
+  // The old request settles late: it must not decrement the counter or clear the new journal.
+  join.end(old);
+  assert.equal(join.inFlight(), true);
+  assert.equal(join.journalSize(), 1);
+  assert.equal(join.replay([row("q1", T1)], fresh).patchedCount >= 0, true);
+  join.end(fresh);
+  assert.equal(join.inFlight(), false);
+  assert.equal(join.journalSize(), 0);
+});
+
 test("without a bound read nothing is asked for", () => {
   const join = createQuoteJoin();
   join.requestResync("reconnect");

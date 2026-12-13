@@ -97,16 +97,21 @@ function syncConnection() {
   const es = new EventSource(url, { withCredentials: true });
   source = es;
 
+  let opened = false;
   es.onopen = () => {
     if (source !== es) return;
+    opened = true;
     broadcast({ kind: "status", status: "open" });
   };
 
   es.onerror = () => {
     if (source !== es) return;
-    const refused = es.readyState === EventSource.CLOSED;
+    // As the page's own transport (openEventStream in api/client.ts): an answer that is not a
+    // stream (a 429 from the per-principal cap, a 5xx) closes the EventSource for good before it
+    // ever opened and is a refusal; a dropped open connection is a plain error.
+    const refused = !opened && es.readyState === EventSource.CLOSED;
     closeSource();
-    broadcast({ kind: "status", status: refused ? "error" : "error" });
+    broadcast({ kind: "status", status: refused ? "refused" : "error" });
   };
 
   for (const eventName of STREAM_EVENTS) {

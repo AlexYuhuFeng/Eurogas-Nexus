@@ -146,3 +146,33 @@ export function latestUpdateStamp(rows: readonly UpdateStampRow[], serverAsOf: s
   const ceiling = instantMs(serverAsOf);
   return new Date(ceiling === null ? latest : Math.min(latest, ceiling)).toISOString();
 }
+
+/** One contract of one source: the quotes a tick move may compare with each other. */
+function quoteSeriesKey(quote: MarketQuoteDTO): string {
+  return [
+    quote.source_system,
+    quote.venue,
+    quote.instrument_id,
+    quote.hub.toUpperCase(),
+    quote.product.toLowerCase(),
+    quote.delivery_start_utc,
+    quote.delivery_end_utc,
+    quote.currency,
+    quote.unit,
+  ].join("|");
+}
+
+/**
+ * The rows of a hub+product history that belong to the same series as its newest row. The board
+ * groups quotes by hub and product, so a history can mix sources and delivery windows; a tick
+ * move is the difference of two quotes of ONE series, never of two contracts.
+ */
+export function sameSeriesAsNewest(history: readonly MarketQuoteDTO[]): MarketQuoteDTO[] {
+  let newest: MarketQuoteDTO | null = null;
+  for (const row of history) {
+    if (!newest || Date.parse(row.observed_at_utc) > Date.parse(newest.observed_at_utc)) newest = row;
+  }
+  if (!newest) return [];
+  const key = quoteSeriesKey(newest);
+  return history.filter((row) => quoteSeriesKey(row) === key);
+}

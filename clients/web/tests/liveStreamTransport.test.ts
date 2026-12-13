@@ -47,3 +47,38 @@ test("liveStream tries the worker only when the transport allows it, else openEv
   assert.ok(worker.indexOf("canUseSharedLiveStream()") < worker.indexOf("new globalThis.SharedWorker"));
   assert.match(source, /openSharedWorkerStream\(topicsParam, eventHandlers, statusHandler\) \?\?\s*\n\s*opener\(`\/stream\/live\?/);
 });
+
+/** Run the worker against a fake EventSource and return what it broadcast to one port. */
+function runWorker(script: (source: { onopen: () => void; onerror: () => void; readyState: number }) => void) {
+  const posted: Array<{ kind: string; status?: string }> = [];
+  const sources: Array<{ onopen: () => void; onerror: () => void; readyState: number }> = [];
+  class FakeEventSource {
+    static CLOSED = 2;
+    readyState = 0;
+    onopen: () => void = () => undefined;
+    onerror: () => void = () => undefined;
+    constructor() { sources.push(this); }
+    addEventListener() {}
+    close() { this.readyState = 2; }
+  }
+  const sandbox: Record<string, unknown> = {
+    EventSource: FakeEventSource, URLSearchParams, setTimeout, clearTimeout,
+  };
+  sandbox.self = sandbox;
+  const code = readFileSync(new URL("../public/live-stream-worker.js", import.meta.url), "utf8");
+  vm.runInNewContext(code, sandbox, { filename: "live-stream-worker.js" });
+  const port: Record<string, unknown> = { postMessage: (m: { kind: string }) => posted.push(m), start() {} };
+  (sandbox.onconnect as (e: unknown) => void)({ ports: [port] });
+  (port.onmessage as (e: unknown) => void)({ data: { kind: "configure", enabled: true, active: true, basePath: "/api", topics: "quotes" } });
+  script(sources[0]);
+  return posted.filter((m) => m.kind === "status").map((m) => m.status);
+}
+
+test("the worker reports a stream refused before it opened as refused, like openEventStream", () => {
+  assert.deepEqual(runWorker((es) => { es.readyState = 2; es.onerror(); }), ["refused"]);
+});
+
+test("the worker reports a dropped open stream, or a reconnecting one, as error", () => {
+  assert.deepEqual(runWorker((es) => { es.onopen(); es.readyState = 2; es.onerror(); }), ["open", "error"]);
+  assert.deepEqual(runWorker((es) => { es.readyState = 0; es.onerror(); }), ["error"]);
+});
