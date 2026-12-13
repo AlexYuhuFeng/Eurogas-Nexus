@@ -42,8 +42,12 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   Other contracts' tolerances are operational and are not a choice (2026-12-10).
 - The whole book is planned over the two weeks of gas days ahead, the window the desk reads
   outages over. Today and tomorrow have a schedule and a price of their own; a later gas day is
-  planned from what is recorded for it, at the month's price where it has none, said so, and its
-  hub trades are the ones the desk has still to make (2026-12-10).
+  planned from what is recorded for it, at a wider product's price where it has none (next
+  line), said so, and its hub trades are the ones the desk has still to make (2026-12-10).
+- A gas day the plan trades is priced as a desk trades it: its own quote, else the narrowest
+  weekend or balance-of-month strip held that delivers it at the strip's one price, else its
+  calendar month (a month in delivery at its last close); each step names which. Marks, P&L and
+  risk still read the period they value (owner, 2026-12-13; was the month's price).
 - Ending a contract early is valued beside the whole-book plan and never made a step of it: it
   cannot be taken back and rests on prices beyond the plan. A contract states its notice and its
   fee (a lump sum, an amount per MWh not taken); the run plans the book without it from the gas
