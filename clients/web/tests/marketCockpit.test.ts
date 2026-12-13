@@ -130,6 +130,9 @@ test("Gas days replaced Today: no page renders it, and its own figures have thei
   const cockpit = readWebSource("components/MarketCockpit.tsx");
   assert.doesNotMatch(cockpit, /TodayScreen|task === "overview"|NewsPanel/);
   assert.throws(() => readWebSource("components/TodayScreen.tsx"));
+  // Today's news panel went with it: a news item's detail opens in Board's drawer.
+  assert.throws(() => readWebSource("components/NewsPanel.tsx"));
+  assert.match(readWebSource("components/opportunities/OpportunitiesScreen.tsx"), /<NewsItemDetail /);
   // The freshness line names late figures, each leading to its home page, not to Today.
   assert.match(cockpit, /<FigureFreshness[^>]*onOpenFigure=\{\(key\) => openFigureHome\(navigation\.openWorkspace, key\)\}/);
   // Operations' on-demand Cargoes screen is one link away from Gas days (B10).

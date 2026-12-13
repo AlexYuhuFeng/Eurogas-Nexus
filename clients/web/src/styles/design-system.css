@@ -55,7 +55,7 @@
 @import url("../components/regas-auction.css");
 /* Book → Exposure (P-17): changes awaiting a second person, and who set and approved a figure. */
 @import url("../components/pending-changes.css");
-@import url("../components/news-panel.css");
+@import url("../components/news-item.css");
 /* The map scene (MAP-1): site points, flow lines and the map's key. */
 @import url("../components/mapScene/map-scene.css");
 @import url("../components/map-calm.css");
