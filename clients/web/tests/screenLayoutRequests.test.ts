@@ -94,3 +94,77 @@ test("a layout is saved only from the arrange controls, which exist on desktop w
   assert.equal(store.match(/saveMyPreferences/g)?.length, 1, "one place sends");
   assert.doesNotMatch(readFileSync(new URL("../src/app/preferences/remotePreferences.ts", import.meta.url), "utf8"), /screen_layouts:\s*\{/);
 });
+
+test("a sweep of sign-ins: requests stay bounded for every record state, and a 4xx refusal is not resent", async () => {
+  const g = globalThis as { window?: unknown; localStorage?: unknown };
+  const originalWindow = g.window;
+  const originalStorage = g.localStorage;
+  const storage = new Map<string, string>();
+  const stub = {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => void storage.set(key, value),
+    removeItem: (key: string) => void storage.delete(key),
+  };
+  g.localStorage = stub;
+  g.window = { localStorage: stub, location: { origin: "http://localhost", href: "http://localhost/", search: "" } };
+  const realFetch = globalThis.fetch;
+  let status = 200;
+  let puts = 0;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "PUT") puts += 1;
+    return new Response(JSON.stringify(status === 200 ? { data: {}, meta: {} } : { detail: { code: "refused" } }), { status, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  try {
+    const harness = await loadApiStore();
+    const { useApiStore: live } = await harness.load<{ useApiStore: typeof harness.store }>("/src/stores/api.ts");
+    const { setCsrfToken } = await harness.load<{ setCsrfToken: (token: string) => void }>("/src/api/client.ts");
+    const { useScreenLayoutStore: store } = await harness.load<typeof import("../src/stores/screenLayouts.ts")>("/src/stores/screenLayouts.ts");
+    live.setState({ currentUser: { principal_id: "p" } as never });
+    setCsrfToken("token");
+    const signIns = async (server: unknown, times = 12) => {
+      for (let i = 0; i < times; i += 1) {
+        store.getState().hydrate("p", server);
+        await wait(40);
+      }
+      await wait(300);
+    };
+
+    // (i) no local record, (ii) a clean record: twelve sign-ins send nothing.
+    await signIns({});
+    await signIns({ opportunities: layout });
+    assert.equal(puts, 0);
+
+    // (iii-a) an unsent record the server throttles (429): at most one request per sign-in, and
+    // only while it is unsent; it is never sent by anything but a change or a sign-in.
+    status = 429;
+    store.getState().save("opportunities", changed as never);
+    await wait(900);
+    assert.equal(puts, 1);
+    await wait(900);
+    assert.equal(puts, 1, "no timer retries a throttled request");
+    await signIns({ opportunities: layout }, 5);
+    assert.equal(puts, 1 + 5, "one request per sign-in while the throttle lasts, never more");
+    status = 200;
+    await signIns({ opportunities: layout }, 3);
+    assert.equal(puts, 1 + 5 + 1, "the first sign-in after the throttle sends it once, then it is clean");
+    assert.equal(store.getState().local.screens.opportunities.dirty, false);
+
+    // (iii-b) an unsent record the server refuses as invalid (422): sent once, then never again.
+    status = 422;
+    const before = puts;
+    store.getState().save("opportunities", layout as never);
+    await wait(900);
+    assert.equal(puts, before + 1);
+    assert.equal(store.getState().local.screens.opportunities.dirty, false, "a refusal is not retried");
+    await signIns({ opportunities: changed }, 12);
+    assert.equal(puts, before + 1, "twelve more sign-ins send nothing");
+    assert.deepEqual(store.getState().local.screens.opportunities.payload, changed, "the server's copy wins at sign-in");
+  } finally {
+    globalThis.fetch = realFetch;
+    if (originalWindow === undefined) delete g.window;
+    else g.window = originalWindow;
+    if (originalStorage === undefined) delete g.localStorage;
+    else g.localStorage = originalStorage;
+    await closeApiStoreHarness();
+  }
+});

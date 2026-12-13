@@ -80,7 +80,20 @@ export const useScreenLayoutStore = create<ScreenLayoutsState>((set, get) => {
           set({ local: next });
         }
       })
-      .catch(() => undefined)
+      .catch((error: unknown) => {
+        // A refusal the server will give again (validation, permission: 4xx but not 429/408) is
+        // not sent again: the entry stops being "unsent", and the next sign-in takes the server's
+        // copy. A throttle, a timeout or a lost connection leaves it unsent for the next sign-in.
+        const status = (error as { status?: unknown } | null)?.status;
+        if (typeof status !== "number" || status < 400 || status >= 500 || status === 429 || status === 408) return;
+        const now = get().local;
+        if (now.principal !== owner) return;
+        const next = withSynced(now, screen, payload);
+        if (next !== now) {
+          writeLocal(next);
+          set({ local: next });
+        }
+      })
       .finally(() => {
         inFlight.delete(screen);
         const now = get().local;
