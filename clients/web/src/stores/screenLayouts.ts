@@ -6,10 +6,17 @@
  * (`screen_layouts`), which wins when the preferences are read at sign-in. A change is applied
  * and kept locally first, then sent after a short pause; one that never reaches the server is
  * sent again at the next sign-in. Presentation only: it grants nothing.
+ *
+ * Every entry belongs to the person who made it (`LocalLayouts.principal`) and is sent only while
+ * that person's session is the live one; a change of identity cancels what was waiting. Writes
+ * are sequenced per screen: one request in flight, and the newest value is sent after it settles,
+ * so an older request can never finish last and overwrite a newer layout.
  */
 import { create } from "zustand";
 
 import { api, hasCsrfToken } from "../api/client.ts";
+import { useApiStore } from "./api.ts";
+import { useArrangeRequestStore } from "./arrangeRequest.ts";
 import {
   SCREEN_LAYOUTS_STORAGE_KEY,
   emptyLocal,
@@ -46,35 +53,72 @@ interface ScreenLayoutsState {
   hydrate: (principalId: string, server: unknown) => void;
 }
 
+const currentPrincipal = (): string | null => useApiStore.getState().currentUser?.principal_id ?? null;
+
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
+const inFlight = new Set<string>();
 
 export const useScreenLayoutStore = create<ScreenLayoutsState>((set, get) => {
-  const send = (screen: string) => {
-    const entry = get().local.screens[screen];
+  /** Send a screen's newest unsent value, if its owner is the signed-in person. */
+  const send = (screen: string): void => {
+    const { local } = get();
+    const entry = local.screens[screen];
     if (!entry?.dirty || !hasCsrfToken()) return;
+    if (!local.principal || local.principal !== currentPrincipal()) return;
+    if (inFlight.has(screen)) return; // sent again when the one in flight settles
+    inFlight.add(screen);
+    const owner = local.principal;
     const payload = entry.payload;
     void api
       .saveMyPreferences({ screen_layouts: { [screen]: payload } })
       .then(() => {
-        const next = withSynced(get().local, screen, payload);
-        writeLocal(next);
-        set({ local: next });
+        const now = get().local;
+        if (now.principal !== owner) return;
+        const next = withSynced(now, screen, payload);
+        if (next !== now) {
+          writeLocal(next);
+          set({ local: next });
+        }
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        inFlight.delete(screen);
+        const now = get().local;
+        // A newer value was kept while this one was on its way: send it now, in order.
+        if (now.principal === owner && now.screens[screen]?.dirty && JSON.stringify(now.screens[screen].payload) !== JSON.stringify(payload)) send(screen);
+      });
+  };
+  const cancelAll = () => {
+    for (const timer of timers.values()) clearTimeout(timer);
+    timers.clear();
   };
   const schedule = (screen: string, wait: number) => {
     clearTimeout(timers.get(screen));
     timers.set(screen, setTimeout(() => send(screen), wait));
   };
+  // A different person (or none) is signed in: nothing waiting for the last one is sent, and a
+  // request for arrange mode made for them is not left for the next.
+  let lastPrincipal = currentPrincipal();
+  useApiStore.subscribe(() => {
+    const now = currentPrincipal();
+    if (now === lastPrincipal) return;
+    lastPrincipal = now;
+    cancelAll();
+    useArrangeRequestStore.getState().clear();
+  });
   return {
     local: readLocal(),
     save: (screen, payload) => {
-      const next = withChange(get().local, screen, payload);
+      const principal = currentPrincipal();
+      // The record is one person's: another person's is never built on.
+      const base = get().local.principal === principal ? get().local : { principal, screens: {} };
+      const next = withChange(base, screen, payload);
       writeLocal(next);
       set({ local: next });
       schedule(screen, 600);
     },
     hydrate: (principalId, server) => {
+      cancelAll();
       const { local, push } = reconcile(get().local, principalId, server);
       writeLocal(local);
       set({ local });

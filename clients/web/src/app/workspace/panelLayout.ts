@@ -9,8 +9,7 @@
  *
  * Nothing here is financial: a layout is presentation only, it grants nothing and changes no
  * figure. Layouts are saved per person (`stores/screenLayouts.ts`; the server validates them
- * again, `src/eurogas_nexus/domain/settings/screen_layouts.py`, whose panel registry a contract
- * test keeps equal to the declarations in this app).
+ * again against its own panel registry, which a contract test keeps equal to the declarations in this app).
  *
  * To adopt this on another screen: declare its panels in a `ScreenSpec`, render each panel in a
  * `PanelGrid` (components/workspace), and keep the screen's own fixed layout as the default.

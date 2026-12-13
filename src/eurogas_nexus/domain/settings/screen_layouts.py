@@ -15,6 +15,7 @@ keeps them equal.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -66,8 +67,8 @@ SCREEN_PANELS: dict[str, dict[str, PanelLimits]] = {
 
 
 def _span(value: Any, low: int, high: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
-        raise SettingsError("a panel size must be a number")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise SettingsError("a panel size must be a finite number")
     return max(low, min(high, int(round(value))))
 
 

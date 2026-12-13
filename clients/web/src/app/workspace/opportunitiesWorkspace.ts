@@ -4,7 +4,7 @@
  * reads; they are never renamed or reused. Each panel's `cols` / `rows` are `[min, max, built-in]`
  * spans on the 12-column grid, one row being about 112 px: the limits keep a panel usable (a
  * price board needs four columns, a list two). The server holds the same registry and the same
- * limits (`screen_layouts.py`); `tests/contract/test_screen_layouts_registry.py` keeps them equal,
+ * limits; a contract test (`test_screen_layouts_registry.py`) keeps them equal,
  * so keep each declaration on one line.
  *
  * The built-in arrangement is the screen's fixed layout as it was before panels could be moved:

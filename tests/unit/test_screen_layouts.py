@@ -80,6 +80,9 @@ def test_sizes_are_clamped_to_each_panels_limits():
         {"v": 1, "panels": [{"id": "prices", "c": "wide", "r": 3}]},
         {"v": 1, "panels": [{"id": "prices", "c": True, "r": 3}]},
         {"v": 1, "panels": [{"id": "prices", "c": None, "r": 3}]},
+        {"v": 1, "panels": [{"id": "prices", "c": float("inf"), "r": 3}]},
+        {"v": 1, "panels": [{"id": "prices", "c": 6, "r": float("-inf")}]},
+        {"v": 1, "panels": [{"id": "prices", "c": float("nan"), "r": 3}]},
     ],
 )
 def test_a_wrong_shape_or_version_is_refused(bad):

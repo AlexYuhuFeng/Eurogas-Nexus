@@ -592,6 +592,10 @@ export function paletteCommandAvailable(
   if (command.target.utility === "access-identity") {
     return availability.capabilities.includes("access.manage") || availability.capabilities.includes("audit.read");
   }
+  if (command.target.utility === "arrange-panels") {
+    // Only whoever can open the Opportunities board has panels to arrange (its task needs market.read).
+    return availability.capabilities.includes("market.read");
+  }
   if (command.target.utility === "brief-morning" || command.target.utility === "brief-eod") {
     return availability.capabilities.includes("portfolio.read");
   }

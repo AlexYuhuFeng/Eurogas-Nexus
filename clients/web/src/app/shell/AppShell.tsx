@@ -460,8 +460,11 @@ function AuthenticatedShell({ controller }: AuthenticatedShellProps) {
       else if (utility === "unlink-window") sayWindowNotice(linkWindowToChannel("none"));
       else if (utility === "arrange-panels") {
         // The Opportunities screen owns the panels: open it, and it turns arrange mode on.
-        if (navigation.activeMode !== "opportunities") navigation.openMode("opportunities");
-        useArrangeRequestStore.getState().request(OPPORTUNITIES_SCREEN_ID);
+        // Only for a person who can open it: otherwise nothing is requested (nothing is left pending).
+        if (modeLanding("opportunities", api.currentUser)) {
+          if (navigation.activeMode !== "opportunities") navigation.openMode("opportunities");
+          useArrangeRequestStore.getState().request(OPPORTUNITIES_SCREEN_ID);
+        }
       }
       else if (utility === "reading-large" || utility === "reading-standard") {
         const size = utility === "reading-large" ? "large" : "standard";

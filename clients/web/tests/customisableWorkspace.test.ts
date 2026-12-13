@@ -202,3 +202,28 @@ test("every new key is in both languages and the workspace needed no new depende
   const pkg = JSON.parse(read("../package.json")) as { dependencies: Record<string, string> };
   assert.deepEqual(Object.keys(pkg.dependencies).sort(), ["i18next", "lucide-react", "maplibre-gl", "react", "react-dom", "react-i18next", "uplot", "zustand"]);
 });
+
+/* ------------------------------------------------------------------ review findings */
+
+test("the arrange command is offered only to someone who can open Opportunities, and nothing is left pending otherwise", async () => {
+  const { paletteCommandAvailable, commandById } = await import("../src/app/experience/commandPalette.ts");
+  const command = commandById("utility.arrange-panels")!;
+  assert.equal(paletteCommandAvailable(command, { capabilities: ["market.read"], activeContextComplete: false }), true);
+  assert.equal(paletteCommandAvailable(command, { capabilities: ["portfolio.read"], activeContextComplete: false }), false);
+  assert.match(read("../src/app/shell/AppShell.tsx"), /if \(modeLanding\("opportunities", api\.currentUser\)\) \{[\s\S]*?request\(OPPORTUNITIES_SCREEN_ID\)/);
+});
+
+test("saved layouts are sent only for their owner, in order, and a change of person cancels what waits", () => {
+  const store = read("../src/stores/screenLayouts.ts");
+  assert.match(store, /local\.principal !== currentPrincipal\(\)\) return;/, "an entry is sent only while its owner is signed in");
+  assert.match(store, /if \(inFlight\.has\(screen\)\) return;/, "one request in flight per screen");
+  assert.match(store, /send\(screen\);\s*\}\);/, "the newest value is sent after the one in flight settles");
+  assert.match(store, /useApiStore\.subscribe[\s\S]*?cancelAll\(\);[\s\S]*?useArrangeRequestStore\.getState\(\)\.clear\(\)/);
+  assert.match(store, /get\(\)\.local\.principal === principal \? get\(\)\.local : \{ principal, screens: \{\} \}/);
+});
+
+test("the client names no backend internals", () => {
+  for (const file of ["../src/app/workspace/panelLayout.ts", "../src/app/workspace/opportunitiesWorkspace.ts", "../src/stores/screenLayouts.ts"]) {
+    assert.doesNotMatch(read(file), new RegExp(["eurogas", "nexus"].join("_")), file);
+  }
+});
