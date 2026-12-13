@@ -43,7 +43,7 @@ Contract
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # pragma: no cover - import boundary: importing the API must not
@@ -80,6 +80,7 @@ from eurogas_nexus.application.projections.freshness import (
 from eurogas_nexus.application.projections.market_reads import (
     ENTITLEMENT_RULE_LEGACY,
     ENTITLEMENT_RULE_SOURCE_FAMILY,
+    LATEST_QUOTE_LOOKBACK_DAYS,
     MARKET_TABLE_LINEAGE,
     annotate_quotes,
     derive_intraday_spreads,
@@ -228,6 +229,10 @@ def _populated_market_context(
         hub=context.hub,
         product=context.delivery_product,
         limit=quote_limit,
+        # The board reads one quote per series: the newest raw rows would be filled by the
+        # hub that ticks most often and leave the others without a price.
+        latest_per_series=True,
+        since_utc=context.as_of_utc - timedelta(days=LATEST_QUOTE_LOOKBACK_DAYS),
     )
     # The same additive per-quote fields /api/market/quotes carries: as-of, age against the
     # source's cadence, and the previous close from the caller's daily closes.

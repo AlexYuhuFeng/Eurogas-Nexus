@@ -310,7 +310,7 @@ export function DecisionCasePanel({
 
       {/* The new-case form folds under one line (ui/Fold); it closes again once a case opens. */}
       {canPrepare && (
-      <Fold summary={t("decision_case.new")} quiet open={creating} onToggle={setCreating} data-decision-case-new="">
+      <Fold summary={t("decision_case.new")} className="ds-fold-action" open={creating} onToggle={setCreating} data-decision-case-new="">
       <div className="decision-case-create">
         <label>
           <span>{t("decision_case.objective")}</span>

@@ -11,7 +11,7 @@ Every time on screen is an instant the server stored in UTC. You choose how it i
 | Gas-day market time | Central European time, CET in winter and CEST in summer | 01:57 CET |
 
 The preference page shows the current time in all three, so the choice is concrete. It is saved
-with your user, so it follows you to the desktop client and to another office.
+with your user, so it follows you to another browser or device and to another office.
 
 How times read:
 

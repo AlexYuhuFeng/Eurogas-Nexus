@@ -14,6 +14,7 @@ import {
   rankedItems,
   regasRoom,
   screenLayout,
+  screenStacks,
   screenState,
   signedText,
 } from "../src/app/model/opportunitiesScreenModel.ts";
@@ -160,6 +161,12 @@ test("the screen's states and layouts", () => {
   assert.equal(screenLayout(1366), "desk");
   assert.equal(screenLayout(1024), "tablet");
   assert.equal(screenLayout(390), "phone");
+  // 1280 x 800 stacks the desk layout (no sideways clipping); 1366 and up keep the 1440 board.
+  assert.equal(screenStacks(1280), true);
+  assert.equal(screenStacks(1359), true);
+  assert.equal(screenStacks(1366), false);
+  assert.equal(screenStacks(1920), false);
+  assert.equal(screenStacks(1024), false);
 });
 
 test("amendment 4: the desk line's P&L (an estimate), the largest mandate use or a breach, the selected net", () => {

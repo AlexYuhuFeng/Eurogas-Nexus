@@ -1,7 +1,8 @@
 import { PromptDeskPanel } from "@/components/market/PromptDeskPanel";
 import { enumLabel, sourceSystemLabel } from "@/app/model/enumLabels";
 import { useEffect, useMemo, useState } from "react";
-import { useNow } from "@/app/data/connection";
+import { useNow, useNowKey } from "@/app/data/connection";
+import { useApiStore } from "@/stores/api";
 import "@/styles/prices.css";
 import { api } from "@/api/client";
 import { catalogueFromDTO, type PickerCatalogue } from "@/app/model/instrumentPicker";
@@ -41,11 +42,8 @@ import {
   type ResolvedHubSpread,
 } from "@/app/marketSpread";
 import type {
-  FxRateDTO,
   MarketQuoteDTO,
-  MarketSpreadDTO,
   NormalizedMarketObsDTO,
-  SourceSystemDTO,
 } from "@/api/client";
 import { MarketLadder } from "@/components/MarketLadder";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -58,17 +56,10 @@ import { formatMeasure } from "@/app/time/valueFormat";
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 interface MarketTerminalProps {
-  markets: NormalizedMarketObsDTO[];
-  marketSpreads: MarketSpreadDTO[];
-  marketQuotes: MarketQuoteDTO[];
-  fxRates: FxRateDTO[];
-  sources: SourceSystemDTO[];
-  lastUpdatedAtUtc: string | null;
   focusedHub: string | null;
   onHubChange: (hubId: string | null) => void;
   /** Hand a priced hub's observation (quote or normalised observation id) to the inspector. */
   onInspect?: (recordId: string, label: string) => void;
-  onRefresh: () => Promise<void>;
   t: Translate;
 }
 
@@ -110,12 +101,22 @@ interface BoardRow {
   change: ChangeVsClose | null;
   /** The quote's observed time (its as-of) and whether it is older than its source's cadence. */
   observedAt: string | null;
+  /**
+   * Whether the quote is older than its source's cadence on this browser's clock. It is merged
+   * into the row from the clock's own summary (`useNowKey`), so the row data below does not
+   * depend on the time: a clock step that changes no row's staleness does not rebuild the board.
+   */
   stale: boolean;
+  /** The age as words ("8m") for a stale row's mark; null while the row is not stale. */
+  staleAge: string | null;
+  /** The source's cadence from the newest quote that states it (seconds), for the clock. */
+  staleAfterSeconds: number | null;
   delta: number | null;
   premium: number | null;
   simulated: boolean;
   sourceLabel: string;
-  ageSeconds: number | null;
+  /** The quote carries an observed time, so an age can be shown (the leaf owns the clock). */
+  ageable: boolean;
   lane: (number | null)[];
 }
 
@@ -384,22 +385,29 @@ function readBoardView(): BoardView {
   return readBoardLayout();
 }
 
+/**
+ * An age in words ("12s"), counting on its own clock. Only this leaf re-renders on a clock
+ * step, so the board's rows are not rebuilt every five seconds to refresh a label.
+ */
+function QuoteAge({ quote }: { quote: MarketQuoteDTO | null | undefined }) {
+  const nowMs = useNow(5_000);
+  return <>{formatAge(quoteAgeSeconds(quote, nowMs))}</>;
+}
+
 export function MarketTerminal({
-  markets,
-  marketSpreads,
-  marketQuotes,
-  fxRates,
-  sources,
-  lastUpdatedAtUtc,
   focusedHub,
   onHubChange,
   onInspect,
-  onRefresh,
   t,
 }: MarketTerminalProps) {
-  // Quote ages count on while nothing arrives (a stopped feed sends nothing that re-renders the
-  // board), so a quote past its source's cadence turns stale on time (small-desk 3.7).
-  const nowMs = useNow(5_000);
+  // The board's own slices of the store (the shell and the cockpit do not carry them).
+  const markets = useApiStore((state) => state.normalizedMarkets);
+  const marketSpreads = useApiStore((state) => state.marketSpreads);
+  const marketQuotes = useApiStore((state) => state.marketQuotes);
+  const fxRates = useApiStore((state) => state.fxRates);
+  const sources = useApiStore((state) => state.sources);
+  const lastUpdatedAtUtc = useApiStore((state) => state.marketLastUpdatedAtUtc);
+  const onRefresh = useApiStore((state) => state.refreshMarketData);
   // The hubs on the board: the six majors unless this browser chose others with the picker.
   const [boardHubCodes, setBoardHubCodes] = useState<string[]>(() => readBoardHubs());
   const marketMajorHubs = useMemo<HubDefinition[]>(
@@ -671,7 +679,7 @@ export function MarketTerminal({
 
   const activeQuoteCount = sourceQuoteRows.length;
   // One row per major hub for the active tenor, computed once per read, then the board's columns.
-  const boardRows: BoardRow[] = priceRowsForStrip.map((row) => {
+  const boardRowData: BoardRow[] = priceRowsForStrip.map((row) => {
     const quote = latestQuoteByHubTenor.get(`${row.hub}:${row.tenor}`);
     const history = quoteHistoryByHubTenor.get(`${row.hub}:${row.tenor}`) ?? [];
     const priced = quote ?? row.latest;
@@ -689,7 +697,7 @@ export function MarketTerminal({
     const oneSided = quoteOneSided(quote);
     const closeRead = quoteClose(history);
     const closeNative = closeRead ? native(closeRead.price).value : null;
-    const ageSeconds = quoteAgeSeconds(quote, nowMs);
+    const staleAfterSeconds = quoteStaleAfterSeconds(history);
     return {
       hub: row.hub,
       bidAskText: quote
@@ -710,12 +718,15 @@ export function MarketTerminal({
       close: closeRead ? { ...closeRead, native: closeNative } : null,
       change: changeVsClose(mid, closeNative),
       observedAt: quote?.observed_at_utc ?? row.latest?.observed_at_utc ?? null,
-      stale: isQuoteStale(quote, ageSeconds, quoteStaleAfterSeconds(history)),
+      // Merged below from the clock's summary of which rows are stale.
+      stale: false,
+      staleAge: null,
+      staleAfterSeconds,
       delta: quoteDelta(history),
       premium: premiumOverTtf(row.hub, row.tenor, row).value,
       simulated: Boolean(quote?.simulated || row.simulated),
       sourceLabel: quote?.source_system ?? row.sourceLabel,
-      ageSeconds,
+      ageable: Boolean(quote) && Number.isFinite(new Date(quote?.observed_at_utc ?? "").getTime()),
       lane: marketTenorOrder.map((tenor, index) => {
         const laneQuote = latestQuoteByHubTenor.get(`${row.hub}:${tenor}`);
         const laneRow = lane?.tenorRows[index]?.latest ?? null;
@@ -723,6 +734,19 @@ export function MarketTerminal({
         return laneRow ? inNative(row.hub, laneRow.price, laneRow.currency, laneRow.unit).value : null;
       }),
     };
+  });
+  // Which rows are stale, judged against the clock: a quote past its source's cadence turns
+  // stale on time even when nothing arrives (a stopped feed sends nothing that re-renders the
+  // board, small-desk 3.7). The summary is a string - a stale row with its age in words - so
+  // the board re-renders when a row turns stale or a stale row's age label changes, and not on
+  // every clock step. A live row's age text is the leaf `QuoteAge`.
+  const staleSummary = useNowKey(5_000, (nowMs) => boardRowData.map((row) => {
+    const age = quoteAgeSeconds(row.quote, nowMs);
+    return isQuoteStale(row.quote, age, row.staleAfterSeconds) ? `S${formatAge(age)}` : "L";
+  }).join("|"));
+  const boardRows: BoardRow[] = boardRowData.map((row, index) => {
+    const mark = staleSummary.split("|")[index] ?? "L";
+    return mark.startsWith("S") ? { ...row, stale: true, staleAge: mark.slice(1) } : row;
   });
   // The reporting-unit value of each native price, converted on the server (spot for a prompt
   // tenor, the forward for a month), read once per set of prices.
@@ -770,16 +794,16 @@ export function MarketTerminal({
   const twoSided = boardRows.some((row) => row.quote !== null);
   const boardScope = simulatedScopeOf(pricedRows.map((row) => row.simulated));
   const allSimulated = boardScope === "all";
-  const anyAge = boardRows.some((row) => row.ageSeconds !== null);
+  const anyAge = boardRows.some((row) => row.ageable);
   const anyTick = boardRows.some((row) => row.delta !== null);
   const anyLast = boardRows.some((row) => row.last !== null);
   const anyChange = boardRows.some((row) => row.change !== null);
   // QA-T-04: a stale row says so in words (with its age), not by colour alone.
   const staleMark = (row: BoardRow) => ({
     kind: "stale" as const,
-    label: t("market.stale_label", { age: formatAge(row.ageSeconds) }),
+    label: t("market.stale_label", { age: row.staleAge ?? "n/a" }),
     description: t("market.stale_description", {
-      age: formatAge(row.ageSeconds),
+      age: row.staleAge ?? "n/a",
       at: formatTimestamp(row.observedAt),
       source: sourceSystemLabel(row.sourceLabel, t),
     }),
@@ -970,7 +994,7 @@ export function MarketTerminal({
       // On a phone the price keeps its unit beside it (the rest folds into the row's Details).
       priority: "primary",
       // A stale row's mark says its age ("stale 8m"): the age is not written a second time.
-      render: (row) => (row.priced ? (anyAge && !row.stale ? `${row.unit} · ${formatAge(row.ageSeconds)}` : row.unit) : t("market.awaiting_feed")),
+      render: (row) => (row.priced ? (anyAge && !row.stale ? <>{row.unit} · <QuoteAge quote={row.quote} /></> : row.unit) : t("market.awaiting_feed")),
       state: (row) => (row.priced && row.stale ? staleMark(row) : null),
       cellTitle: asOfTitle,
       cellAttributes: (row) => ({ "data-price-meta": "", "data-stale": row.stale ? "true" : undefined }),
@@ -1143,7 +1167,7 @@ export function MarketTerminal({
                 {formatPriceValue(latest.bid_price)} / {formatPriceValue(latest.ask_price)} {latest.currency}/{latest.unit}
               </span>
               <span data-label={t("market.freshness")} role="cell">
-                {formatAge(quoteAgeSeconds(latest, nowMs))} · {enumLabel(latest.freshness, t)}
+                <QuoteAge quote={latest} /> · {enumLabel(latest.freshness, t)}
               </span>
               <span className="market-sparkline-cell" data-label={t("market.trend")} role="cell">
                 <MarketSparkline

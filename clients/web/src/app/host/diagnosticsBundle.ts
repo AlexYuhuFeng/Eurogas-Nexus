@@ -18,7 +18,7 @@
  */
 
 import { CLIENT_RELEASE_METADATA } from "../releaseCompatibility.ts";
-import { hostCapabilities, type HostCapabilities, type HostKind } from "./hostCapabilities.ts";
+import type { HostCapabilities, HostKind } from "./hostCapabilities.ts";
 import { buildDiagnosticsBundle, DIAGNOSTICS_ALLOWED_FIELDS } from "./workstation.ts";
 
 /** The client facts a bundle is composed from. Every one of them is already in memory. */
@@ -96,20 +96,12 @@ export interface DiagnosticsHandover {
 }
 
 /**
- * How the bundle is handed over, per host.
- *
- * Both hosts hand the bundle over as a download from the WebView itself. The desktop host
- * *declares* `diagnosticsExport`, but the native save is not implemented in this build and no
- * allowlisted command exists for it, so this says that rather than offering a control with
- * nothing behind it. When that command arrives, it belongs in `HOST_COMMANDS` with its
- * capability class before any surface calls it.
+ * How the bundle is handed over: always as a browser download from the page itself, in a
+ * browser tab and in the installed PWA window alike. A future host adapter that offers a
+ * native save declares it as a capability first, so no control is offered with nothing behind it.
  */
-export function diagnosticsHandover(kind: HostKind): DiagnosticsHandover {
-  const noteKeys = ["diagnostics.handover.download"];
-  if (hostCapabilities(kind).diagnosticsExport) {
-    noteKeys.push("diagnostics.handover.native_export_pending");
-  }
-  return { method: "browser-download", noteKeys };
+export function diagnosticsHandover(): DiagnosticsHandover {
+  return { method: "browser-download", noteKeys: ["diagnostics.handover.download"] };
 }
 
 /** An ISO-8601 UTC instant, as `generatedAtUtc` is required to be. */

@@ -22,15 +22,7 @@ Writes:
   and the SHA-256 of every file listed here; ``tests/unit/test_brand_icons.py`` fails when the
   mark changes and the files were not rewritten, or when a file was changed by hand;
 * ``clients/web/public/brand/*.svg``: the mark (colour, reverse, mono) and the horizontal
-  lock-up (colour, reverse) as standalone files;
-* under ``clients/desktop/src-tauri/``: ``icons/32x32.png``, ``128x128.png``,
-  ``128x128@2x.png``, ``icon.png`` and ``icon.ico`` (16-256 px), the reverse mark on a navy
-  tile with transparent corners so it sits cleanly on any taskbar or dock; and
-  ``installer/nsis-sidebar.bmp`` (164x314, welcome and finish pages) and
-  ``installer/nsis-header.bmp`` (150x57, every other page), 24-bit as NSIS requires.
-
-The installer text is set in Inter (SIL Open Font License), which permits rendering into
-images for commercial use.
+  lock-up (colour, reverse) as standalone files.
 """
 
 from __future__ import annotations
@@ -51,8 +43,6 @@ WEB_PUBLIC = ROOT / "clients" / "web" / "public"
 WEB_INDEX = ROOT / "clients" / "web" / "index.html"
 ICON_MANIFEST = WEB_PUBLIC / "brand" / "icons.json"
 ICONS_START, ICONS_END = "<!-- brand-icons:start -->", "<!-- brand-icons:end -->"
-TAURI = ROOT / "clients" / "desktop" / "src-tauri"
-FONT_DIR = Path("/usr/share/fonts/opentype/inter")
 
 
 def _rgb(hex_colour: str) -> tuple[int, int, int]:
@@ -62,7 +52,6 @@ def _rgb(hex_colour: str) -> tuple[int, int, int]:
 
 NAVY_TOP, NAVY_BOTTOM = _rgb(brand.NAVY), (11, 19, 36)  # --ds-brand-navy, --ds-brand-navy-deep
 WHITE, BLUE_LIGHT = _rgb(brand.WHITE), _rgb(brand.BLUE_LIGHT)
-TEXT_2, TEXT_3 = (185, 196, 214), (127, 140, 163)  # --ds-on-brand-2, --ds-on-brand-3
 
 
 def write_svgs() -> None:
@@ -158,67 +147,6 @@ def mark(size: int, *, tile: bool = True, square: bool = False, span_share: floa
         right.append((x - nx * half, y - ny * half))
     draw.polygon(left + right[::-1], fill=BLUE_LIGHT)
     return image.resize((size, size), Image.LANCZOS)
-
-
-def _font(weight: str, size: int):
-    from PIL import ImageFont
-
-    for name in (f"Inter-{weight}.otf", f"InterDisplay-{weight}.otf"):
-        path = FONT_DIR / name
-        if path.exists():
-            return ImageFont.truetype(str(path), size)
-    return ImageFont.load_default()
-
-
-def sidebar():
-    """Welcome and finish pages: navy panel, the mark, the product name, a quiet line."""
-
-    from PIL import ImageDraw
-
-    image = _gradient((164, 314), NAVY_TOP, NAVY_BOTTOM)
-    glyph = mark(44, tile=False)
-    image.paste(glyph, (20, 32), glyph)
-    draw = ImageDraw.Draw(image)
-    draw.text((20, 100), "Eurogas", font=_font("SemiBold", 22), fill=WHITE)
-    draw.text((20, 126), "Nexus", font=_font("SemiBold", 22), fill=BLUE_LIGHT)
-    body = _font("Regular", 11)
-    for i, line in enumerate(("European gas", "trading workstation")):
-        draw.text((20, 172 + i * 16), line, font=body, fill=TEXT_2)
-    draw.text((20, 286), "Decision support", font=_font("Regular", 9), fill=TEXT_3)
-    return image
-
-
-def header():
-    """Inner pages: white band with the tiled mark on the right, as Windows installers expect."""
-
-    from PIL import Image
-
-    image = Image.new("RGB", (150, 57), WHITE)
-    glyph = mark(36)
-    image.paste(glyph, (104, 10), glyph)
-    return image
-
-
-def write_rasters() -> None:
-    icons = TAURI / "icons"
-    for name, size in (
-        ("32x32.png", 32),
-        ("128x128.png", 128),
-        ("128x128@2x.png", 256),
-        ("icon.png", 512),
-    ):
-        mark(size).save(icons / name)
-    # Each icon size drawn at its own size (not one image reduced), so small sizes stay sharp.
-    sizes = (16, 24, 32, 48, 64, 128, 256)
-    mark(256).save(
-        icons / "icon.ico",
-        sizes=[(n, n) for n in sizes],
-        append_images=[mark(n) for n in sizes[:-1]],
-    )
-    out = TAURI / "installer"
-    out.mkdir(exist_ok=True)
-    sidebar().save(out / "nsis-sidebar.bmp")
-    header().save(out / "nsis-header.bmp")
 
 
 def icon_version() -> str:

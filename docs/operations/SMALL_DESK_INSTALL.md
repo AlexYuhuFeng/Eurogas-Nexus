@@ -5,8 +5,7 @@ version: [SMALL_DESK_INSTALL-CN.md](SMALL_DESK_INSTALL-CN.md). After installatio
 [helpdesk card](SMALL_DESK_HELPDESK_CARD.md) next to the PC and give the traders the
 [desk fallback card](SMALL_DESK_FALLBACK_CARD.md).
 
-The product runs on one desktop PC in the office. The traders open it in their browser (or the
-desktop client) on their own Windows PCs. It starts by itself when the PC starts, backs itself
+The product runs on one desktop PC in the office. The traders open it in their browser on their own Windows PCs. It starts by itself when the PC starts, backs itself
 up every night to a second disk, and says in plain words what is wrong (`sudo nexus status`).
 About one hour of work, most of it preparing the PC.
 

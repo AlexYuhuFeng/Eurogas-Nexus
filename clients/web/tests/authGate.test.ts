@@ -467,7 +467,8 @@ test("logout clears client-stored credentials and keeps non-secret preferences",
 
   const clearBlock = /export function clearStoredAuth\(\): void \{[\s\S]*?\n\}/.exec(client)?.[0];
   assert.ok(clearBlock, "clearStoredAuth must exist");
-  assert.match(clearBlock, /clearDesktopSession\(\)/);
+  assert.match(clearBlock, /currentCsrfToken = ""/);
+  assert.doesNotMatch(client, /clearDesktopSession|setDesktopSessionToken|X-Eurogas-Session/);
   assert.match(clearBlock, /localStorage\.removeItem\(API_TOKEN_STORAGE_KEY\)/);
   assert.match(clearBlock, /localStorage\.removeItem\(PRINCIPAL_STORAGE_KEY\)/);
   for (const preserved of [
@@ -553,26 +554,17 @@ test("error keys produced by the gate are translation-backed", () => {
   assert.equal(identityFailureKey("identity_absent"), null);
 });
 
-test("the desktop shell is only told to reveal the window after identity resolves", () => {
+test("the identity signal is published for the page itself and nothing native is told", () => {
   const signal = source("app/hooks/useIdentitySignal.ts");
   const client = source("api/client.ts");
-  const host = source("app/host/hostCapabilities.ts");
 
-  // The signal hook stays silent while identity is unresolved, then reports once.
-  assert.match(signal, /if \(authState !== "unknown"\)/);
-  assert.match(signal, /notifyDesktopClientReady\(\)/);
-
-  // The transport keeps the exported bridge, is desktop-only and fails soft...
-  assert.match(client, /export async function notifyDesktopClientReady/);
-  assert.match(client, /if \(!isDesktopShell\) return;/);
-  assert.match(client, /tryHostCommand\(HOST_COMMANDS\.notifyClientReady\)/);
-
-  // ...while the native command name, the desktop detection and the fail-soft
-  // behaviour live in the single HostCapabilities boundary (Architecture V2).
-  assert.match(host, /notifyClientReady: "notify_client_ready"/);
-  assert.match(host, /"__TAURI_INTERNALS__" in window/);
-  assert.match(host, /if \(kind !== "desktop" \|\| !isHostCommand\(command\)\) return null;/);
-  assert.match(host, /catch \{\s*return null;\s*\}/);
+  // The signal hook publishes the non-secret payload and the event, nothing else.
+  assert.match(signal, /window\.__EUROGAS_IDENTITY__ = payload;/);
+  assert.match(signal, /new CustomEvent\(IDENTITY_SIGNAL_NAME/);
+  // The Tauri reveal/clear bridge is retired: no native call remains in the transport or the hook.
+  assert.doesNotMatch(signal, /notifyDesktopClientReady/);
+  assert.doesNotMatch(client, /notifyDesktopClientReady|clearDesktopSessionData|tryHostCommand/);
+  assert.doesNotMatch(client, /isDesktopShell/);
 });
 
 test("a server that refuses everyone for missing configuration points the user to IT", () => {

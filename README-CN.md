@@ -65,8 +65,7 @@ flowchart LR
     end
 
     subgraph CLI["客户端"]
-        WEB["网页"]
-        DSK["桌面端<br/>Windows · Linux"]
+        WEB["网页 · 可安装 PWA"]
         SDK["Python SDK · 命令行"]
         MCP["MCP 工具"]
     end
@@ -79,7 +78,6 @@ flowchart LR
     API <--> ANA
     API -.-> LLM
     API -- HTTPS --> WEB
-    API -- HTTPS --> DSK
     API -- HTTPS --> SDK
     API -- HTTPS --> MCP
 ```
@@ -92,7 +90,7 @@ flowchart LR
 ## 部署
 
 两种角色：**服务器**（PostgreSQL 16、API、HTTPS 网关、采集任务，运行于 Docker Compose）与
-**客户端**（Windows 或 Linux 桌面安装包，或浏览器）。可选服务器扩展：**TimescaleDB Community Edition**
+**客户端**（浏览器，可安装为 PWA；Excel 加载项；Python SDK 与命令行）。可选服务器扩展：**TimescaleDB Community Edition**
 压缩超表（`compose.timescale.yaml`，默认关闭，见 [TIMESCALEDB.md](docs/deployment/TIMESCALEDB.md)）与
 **Valkey** 多进程共享缓存（`compose.scale.yaml`）。
 
@@ -116,12 +114,12 @@ flowchart LR
    再分配角色与数据范围。
 3. 数据：填入 GIE 与 ENTSO-E 密钥，启用公开数据源的调度，接入或导入授权价格
    （[LIVE_PRICE_SOURCES.md](docs/operations/LIVE_PRICE_SOURCES.md)）。
-4. 客户端：安装桌面端并指向 `https://<server>/api`，或直接打开网页地址。
+4. 客户端：直接打开网页地址（浏览器可将其安装为应用）。
 5. 运维：备份与恢复演练、数据保留、健康检查与指标（[docs/operations](docs/operations)）。
 
 ## 开发
 
-固定工具链（`.python-version`、`.nvmrc`、`rust-toolchain.toml`）：Python `3.11.12`（需 3.11+）、Node.js `24.13.1`、PostgreSQL 16；仅构建桌面端时需要 Rust `1.94.0`。
+固定工具链（`.python-version`、`.nvmrc`、`rust-toolchain.toml`）：Python `3.11.12`（需 3.11+）、Node.js `24.13.1`、PostgreSQL 16；仅构建可选的计算内核（`crates/eurogas-compute`）时需要 Rust `1.94.0`。
 
 ```bash
 python3.11 -m venv .venv && source .venv/bin/activate
@@ -141,7 +139,7 @@ pytest -q tests                            # 全量测试
 npm --prefix clients/web run build
 ```
 
-CI 另外运行 PostgreSQL 集成测试、中英文浏览器验收与无障碍检查、原生桌面构建、SDK 验收，以及许可证
+CI 另外运行 PostgreSQL 集成测试、中英文浏览器验收与无障碍检查、SDK 验收，以及许可证
 与漏洞审计。见 [CI and branch protection](docs/engineering/CI_AND_BRANCH_PROTECTION.md)（英文）。
 
 ## 版本与发布

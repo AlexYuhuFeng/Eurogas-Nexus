@@ -291,6 +291,8 @@ export function useSituationLayers({
       });
 
       const hover = new Popup({ closeButton: false, closeOnClick: false, offset: 10, maxWidth: "300px" });
+      let lastHoverKey = "";
+      let hoverFrame = 0;
       const cardFor = (layerId: string, props: Record<string, unknown>): string => {
         const current = situationRef.current;
         if (layerId === "situation-facilities") {
@@ -302,12 +304,29 @@ export function useSituationLayers({
         map.on("mousemove", layerId, (event) => {
           const feature = event.features?.[0];
           if (!feature) return;
-          const html = cardFor(layerId, feature.properties ?? {});
-          if (!html) return;
-          map.getCanvas().style.cursor = "pointer";
-          hover.setLngLat(event.lngLat).setHTML(html).addTo(map);
+          const props = feature.properties ?? {};
+          const hoverKey = `${layerId}:${String(props.id ?? props.name ?? "")}`;
+          const lngLat = event.lngLat;
+          if (hoverFrame) cancelAnimationFrame(hoverFrame);
+          hoverFrame = requestAnimationFrame(() => {
+            hoverFrame = 0;
+            map.getCanvas().style.cursor = "pointer";
+            if (hoverKey !== lastHoverKey) {
+              const html = cardFor(layerId, props);
+              if (!html) return;
+              lastHoverKey = hoverKey;
+              hover.setLngLat(lngLat).setHTML(html).addTo(map);
+            } else {
+              hover.setLngLat(lngLat);
+            }
+          });
         });
         map.on("mouseleave", layerId, () => {
+          if (hoverFrame) {
+            cancelAnimationFrame(hoverFrame);
+            hoverFrame = 0;
+          }
+          lastHoverKey = "";
           map.getCanvas().style.cursor = "";
           hover.remove();
         });

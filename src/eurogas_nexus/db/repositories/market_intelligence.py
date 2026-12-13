@@ -58,8 +58,15 @@ def list_market_quotes(
     source_system: str | None = None,
     limit: int = 500,
     page=None,
+    latest_per_series: bool = False,
+    since_utc: datetime | None = None,
 ) -> list[dict] | tuple[list[dict], dict]:
     """List market quotes with optional filters, newest first.
+
+    ``latest_per_series`` keeps only the newest quote of each series (see
+    ``QUOTE_SERIES_KEY``) inside the window (``page`` bounds, ``since_utc``), so a hub that
+    ticks densely cannot push every other series off a bounded page. The keyset page,
+    its continuation and every filter behave as without it; without it nothing changes.
 
     With ``page`` (``core.keyset_paging.PageRequest``) the read is one keyset page and
     the return is ``(rows, meta.continuation)``.
@@ -74,22 +81,28 @@ def list_market_quotes(
         limit: Max rows when ``page`` is omitted.
         page: Optional ``core.keyset_paging.PageRequest`` to return a keyset page
             and continuation metadata.
+        latest_per_series: Only the newest quote of each series inside the window.
+        since_utc: Oldest ``observed_at_utc`` ranked (with ``latest_per_series``), or None.
 
     Returns:
         List of quote payload dicts, or ``(rows, meta.continuation)`` when
         ``page`` is provided.
     """
 
-    query = session.query(MarketQuoteRecord)
+    filters = []
     if hub:
         from eurogas_nexus.domain.ontology.markets import canonical_hub
 
         # A hub asked for by its other name (GTF, VTP) is read under its registry code.
-        query = query.filter(MarketQuoteRecord.hub == (canonical_hub(hub) or hub.strip().upper()))
+        filters.append(MarketQuoteRecord.hub == (canonical_hub(hub) or hub.strip().upper()))
     if product:
-        query = query.filter(MarketQuoteRecord.product == product.strip().lower())
+        filters.append(MarketQuoteRecord.product == product.strip().lower())
     if source_system:
-        query = query.filter(MarketQuoteRecord.source_system == source_system)
+        filters.append(MarketQuoteRecord.source_system == source_system)
+    if latest_per_series:
+        query = _latest_per_series_query(session, filters, page=page, since_utc=since_utc)
+    else:
+        query = session.query(MarketQuoteRecord).filter(*filters)
     if page is not None:
         from eurogas_nexus.core.keyset_paging import continuation, keyset_query
 
@@ -103,9 +116,61 @@ def list_market_quotes(
             page, returned=len(found), has_more=more,
             last=(found[-1].observed_at_utc, str(found[-1].quote_id)) if found else None,
             first=found[0].observed_at_utc if found else None,
+            since=since_utc if latest_per_series else None,
         )
     rows = query.order_by(MarketQuoteRecord.observed_at_utc.desc()).limit(limit).all()
     return [_quote_dict(row) for row in rows]
+
+
+#: What one board cell is priced by: the hub, the product, the delivery window and the source.
+#: (The board picks its cell from a hub's quotes by contract and prefers a source by unit and
+#: simulation flag, so every source of a cell stays a candidate: the source is part of the key.)
+QUOTE_SERIES_KEY = ("hub", "product", "delivery_start_utc", "delivery_end_utc", "source_system")
+
+
+def _latest_per_series_query(session: Session, filters: list, *, page, since_utc):
+    """Quote rows that are the newest of their series, within the page's window.
+
+    One query on every backend, no window function: a row is kept when no newer row of its
+    series (``QUOTE_SERIES_KEY``) exists inside the window (``NOT EXISTS`` anti-join, probed
+    through ``ix_market_quotes_lookup``). "Newer" is the keyset's own order: a later
+    ``observed_at_utc``, else, on a tie, a greater ``quote_id``. The window is ``since_utc``
+    and the ``from_utc``/``to_utc``/anchor of ``page``; the keyset position is applied by the
+    caller on the kept rows.
+    """
+
+    from sqlalchemy import and_, exists, or_
+    from sqlalchemy.orm import aliased
+
+    def bound(moment: datetime) -> datetime:
+        bind = session.get_bind()
+        return moment.replace(tzinfo=None) if bind.dialect.name == "sqlite" else moment
+
+    newer = aliased(MarketQuoteRecord)
+    current = MarketQuoteRecord
+
+    def in_window(column) -> list:
+        clauses = []
+        if since_utc is not None:
+            clauses.append(column >= bound(since_utc))
+        if page is not None and page.anchor is not None:
+            clauses.append(column <= bound(page.anchor))
+        if page is not None and page.from_utc is not None:
+            clauses.append(column >= bound(page.from_utc))
+        return clauses
+
+    same_series = and_(*(getattr(newer, name) == getattr(current, name)
+                         for name in QUOTE_SERIES_KEY))
+    supersedes = or_(
+        newer.observed_at_utc > current.observed_at_utc,
+        and_(newer.observed_at_utc == current.observed_at_utc,
+             newer.quote_id > current.quote_id),
+    )
+    # A newer row counts only inside the same window (a row after the anchor supersedes nothing).
+    has_newer = exists().where(same_series, supersedes, *in_window(newer.observed_at_utc))
+    return session.query(current).filter(
+        *filters, *in_window(current.observed_at_utc), ~has_newer
+    )
 
 
 def list_intraday_opportunities(

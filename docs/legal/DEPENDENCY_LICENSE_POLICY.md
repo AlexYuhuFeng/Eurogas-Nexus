@@ -32,20 +32,24 @@ term was found in what was scanned, not that the product is cleared.
 `METADATA`, and unreadable or malformed metadata fail the audit. A distribution with no licence
 evidence at all is listed for review.
 
-**npm (lock files).** Reads the exact `package-lock.json` files named (the web and desktop
-clients) through the same lock reader that builds the SBOM. It fails on a missing, blank or
+**npm (lock files).** Reads the exact `package-lock.json` files named (the web client) through the same lock reader that builds the SBOM. It fails on a missing, blank or
 non-string licence, `UNLICENSED`, placeholders (`UNKNOWN`, `NONE`, `NOASSERTION`, `N/A`),
 `LicenseRef-` references, file-only references (`SEE LICENSE IN …`, a bare `LICENSE` file name),
 and any restricted term anywhere in an expression: a permissive branch of an `OR`, `AND` or
 `WITH` never approves an expression that also names a restricted licence. The whole lock is
 covered, dev and optional entries included, which over-covers what ships.
 
-**Rust (desktop crate graph).** Matches every third-party `Cargo.lock` entry by exact name,
+**Rust (crate graph).** Matches every third-party `Cargo.lock` entry by exact name,
 version and source to `cargo metadata --locked --all-features` over the full graph, and applies
 the same licence checks as npm. A stale lock, a crate missing from either side, and a git, path or
 alternate-registry crate (which is listed for provenance review) fail the gate. Failures report
 only a status and an instruction, never raw `cargo` output, which can carry private registry URLs
-or credentials. The only exceptions are the reviewed elections in
+or credentials. A lock that holds only the repository's own crate (today `crates/eurogas-compute`,
+which has no dependencies) has nothing third-party to match: the gate passes it and says so
+(`no third-party crates: nothing to audit`) without running `cargo`, but only after checking that the
+lock is valid, its single package is the sibling `Cargo.toml` root with no `source`, and that manifest
+declares no dependencies. An unreadable or malformed lock, an empty one, any other local package and a
+manifest that declares crates the lock lacks still fail closed. The only exceptions are the reviewed elections in
 [CARGO_LICENSE_CHOICES.md](CARGO_LICENSE_CHOICES.md), bound to exact archives.
 
 ## Licence texts shipped with the product

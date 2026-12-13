@@ -1,0 +1,60 @@
+/* The slim header row of a panel window (PanelWindowHeader.tsx): tokens only, both themes. */
+@layer ds-components {
+  /* Drawers and the alert panel dock under the bar: in a panel window the bar is this row. */
+  .app[data-panel-window] {
+    --ds-topbar-height: calc(var(--ds-control) + var(--ds-space-2));
+  }
+
+  .panel-window-header {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--ds-space-3);
+    height: var(--ds-topbar-height);
+    min-width: 0;
+    padding: 0 var(--ds-space-3);
+    border-bottom: 1px solid var(--ds-border);
+    background: var(--ds-surface);
+    color: var(--ds-text-1);
+  }
+
+  /* The title gives up width first (ellipsis) so the controls never wrap. */
+  .panel-window-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--ds-text-base);
+    font-weight: var(--ds-weight-semibold);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .panel-window-context {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ds-text-2);
+    font-size: var(--ds-text-xs);
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .panel-window-actions {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--ds-space-2);
+  }
+
+  /* A very narrow panel: the context line drops before the title or the controls do (at 640 px
+     all of them fit and the title truncates first). */
+  @media (max-width: 520px) {
+    .panel-window-context {
+      display: none;
+    }
+  }
+}

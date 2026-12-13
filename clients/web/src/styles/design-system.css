@@ -33,6 +33,8 @@
 @import url("../components/ui/instrumentPicker.css");
 /* The live connection's state on the top bar (LiveIndicator). */
 @import url("../components/ui/liveIndicator.css");
+/* The slim header row of a panel window (?window=panel). */
+@import url("../components/PanelWindowHeader.css");
 @import url("../components/ui/nx.css");
 /* The desk's freshness line and its list of figures not current (FRESH-02). */
 @import url("../components/figureFreshness.css");
@@ -4654,6 +4656,22 @@
   .cockpit-app .app-header .topbar-command .topbar-command-label {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* "Search or ask" when the box has room for the whole phrase, else "Search": one or the other,
+     never a phrase cut mid-word. The box is its own container (see .topbar-command above). */
+  .cockpit-app .app-header .topbar-command .topbar-command-label-full {
+    display: none;
+  }
+
+  @container (min-width: 200px) {
+    .cockpit-app .app-header .topbar-command .topbar-command-label-full {
+      display: inline;
+    }
+
+    .cockpit-app .app-header .topbar-command .topbar-command-label-short {
+      display: none;
+    }
   }
 
   @media (max-width: 719px) {

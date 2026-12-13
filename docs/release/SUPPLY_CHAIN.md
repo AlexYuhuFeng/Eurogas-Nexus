@@ -14,8 +14,8 @@
 | Ecosystem | Lock | Install rule |
 | --- | --- | --- |
 | Python | `requirements.lock`, `requirements-runtime.lock`, `requirements-build.lock` | `pip install --require-hashes` |
-| Web/desktop Node | `package-lock.json` (both) | `npm ci` |
-| Rust | `Cargo.lock` | `cargo check --locked` before Tauri build |
+| Web Node | `clients/web/package-lock.json` | `npm ci` |
+| Rust (optional compute kernel) | `crates/eurogas-compute/Cargo.lock` | `cargo build --release --locked` |
 
 Release-time dependency resolution is not allowed to float.
 
@@ -98,8 +98,8 @@ distributed asset plus `release-manifest.json`. Verification:
   `unsigned_pending_external` and stable remains blocked.
 - Linux: checksum/attestation baseline; optional verified GPG detached
   signature. No APT repository is published.
-- Tauri updater signing is separate and not shipped ([DECISIONS.md](../DECISIONS.md), Delivery;
-  `tests/release/test_release_engineering.py::test_no_tauri_updater_is_shipped`).
+- No updater ships: the desktop client is retired ([DECISIONS.md](../DECISIONS.md), Delivery;
+  `tests/release/test_release_engineering.py::test_no_tauri_desktop_is_shipped`).
 
 ## Attestation and provenance
 
@@ -160,6 +160,5 @@ docker buildx imagetools inspect ghcr.io/alexyuhufeng/eurogasnexus-api@sha256:<d
 ## Known external dependencies
 
 - GitHub-hosted runners and action images.
-- Microsoft WebView2 runtime/bootstrapper for Windows first install.
 - PyPI/npm/crates.io/GHCR at build time (pinned/locked inputs).
 - Organization code-signing credential and production GitHub Environment.

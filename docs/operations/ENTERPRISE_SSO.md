@@ -61,8 +61,8 @@ Apache with Kerberos (integrated Windows authentication):
 SAML works the same way with `mod_auth_mellon` or Shibboleth (`MELLON_NAME_ID`,
 `MELLON_groups`), and vendor agents (SiteMinder `SM_USER`, OAM `OAM_REMOTE_USER`) through
 `EUROGAS_NEXUS_GATEWAY_USER_HEADER`. The web client is served from the gateway's origin, so
-the browser session is the SSO session. The desktop client points at the gateway URL and
-uses OIDC or an identity key where the gateway cannot authenticate a native client.
+the browser session is the SSO session. Scripts and the SDK use an identity key where the
+gateway cannot authenticate a non-browser caller.
 
 ## Inheriting company accounts
 

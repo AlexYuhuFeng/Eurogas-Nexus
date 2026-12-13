@@ -52,10 +52,10 @@ from eurogas_nexus.security.oidc import (
 
 OIDC_ACCESS_TOKEN_HEADER = "X-Eurogas-Oidc-Access-Token"
 SESSION_COOKIE = "eurogas_session"
-#: Desktop clients (Tauri: ``http://tauri.localhost`` on Windows, ``tauri://localhost`` on
-#: macOS and Linux) are cross-site to the API, so a ``SameSite`` cookie never reaches it.
-#: They hold the same opaque backend session in memory and present it in this header
-#: (the native-app pattern of RFC 8252: no ambient credential, so no CSRF exposure).
+#: A script or service that is not a browser (``scripts/demo/exchange_feed.py``) signs in with
+#: ``client: "desktop"``, holds the same opaque backend session in memory and presents it in
+#: this header (no ambient credential, so no CSRF exposure). The Tauri desktop client that
+#: introduced the header is retired; the header stays for these callers.
 SESSION_HEADER = "X-Eurogas-Session"
 # Set by ``require_public_api_auth`` once the static deployment token verified.
 PUBLIC_TOKEN_VERIFIED_FLAG = "public_api_token_verified"

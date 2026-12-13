@@ -88,3 +88,27 @@ test("the workspace batch runs a few reads at a time, the visible page's first, 
   assert.deepEqual(order.slice(0, 2), ["referenceNodes", "flows"]);
   assert.ok(retryDelayMs(0, () => 0.5) === 400 && retryDelayMs(2, () => 0.5) === 1600);
 });
+
+test("an aborted read never sets error state, whatever shape the abort takes", async () => {
+  for (const make of [
+    () => new DOMException("Aborted", "AbortError"),
+    () => Object.assign(new Error("The user aborted a request."), { name: "AbortError" }),
+    () => Object.assign(new Error("x"), { code: "ABORT_ERR" }),
+  ]) {
+    clearReadCache();
+    setReadCacheScope("trader-abort");
+    await loadRead("/abort", async () => { throw make(); });
+    const snap = peekRead("/abort");
+    assert.equal(snap.error, null);
+    assert.equal(snap.loading, false);
+    assert.equal(snap.updating, false);
+  }
+  // With a prior good answer: kept, and still no error.
+  clearReadCache();
+  setReadCacheScope("trader-abort");
+  await loadRead("/abort2", async () => "good");
+  await loadRead("/abort2", async () => { throw new DOMException("Aborted", "AbortError"); }, { force: true });
+  const kept = peekRead<string>("/abort2");
+  assert.equal(kept.data, "good");
+  assert.equal(kept.error, null);
+});

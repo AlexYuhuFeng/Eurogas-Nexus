@@ -1,4 +1,4 @@
-"""Every icon a browser, phone, desktop shell or installer shows is drawn from the current mark.
+"""Every icon a browser, phone or installed web app shows is drawn from the current mark.
 
 ``scripts/ui/build_brand_assets.py`` writes the icons and ``clients/web/public/brand/icons.json``
 (the mark's hash, the cache-busting version and every derived file's hash) in one run. These

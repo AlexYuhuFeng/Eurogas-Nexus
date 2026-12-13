@@ -81,3 +81,18 @@ test("the palette offers every registered sub-view under a translated label (#31
   const catalog = commands.find((command) => command.id === "navigate.view.sources.catalog")!;
   assert.equal(paletteLabel(catalog, (key) => en[key] ?? key), "Data Sources · Catalog");
 });
+
+test("selection ids set on Contracts do not leak into pages that do not read them (#6)", () => {
+  const from = "workspace=contracts&task=overview&contract=c1&resource=demo-kestrel-18&route=r1&case=k1&hub=TTF&gasDay=2026-12-01";
+  for (const [page, task] of [["research", "reports"], ["settings", undefined], ["access", undefined], ["sources", undefined], ["glossary", undefined]] as const) {
+    const params = new URLSearchParams(workspaceTaskSearch(from, page, task));
+    for (const name of ["resource", "route", "case", "contract"]) assert.equal(params.get(name), null, `${page} drops ${name}`);
+    assert.equal(params.get("hub"), "TTF", `${page} keeps the trading context`);
+    assert.equal(params.get("gasDay"), "2026-12-01");
+  }
+  // Pages that read the selection (Decision, Review, Prices/Network, Contracts itself) keep it.
+  for (const page of ["scenario", "review", "market", "contracts"] as const) {
+    const params = new URLSearchParams(workspaceTaskSearch(from, page));
+    assert.equal(params.get("resource"), "demo-kestrel-18", `${page} keeps resource`);
+  }
+});

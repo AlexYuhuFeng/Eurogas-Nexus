@@ -437,6 +437,48 @@
   border-left-color: var(--ds-negative);
 }
 
+/* A WebGL failure is stated once, small, and can be put away: the schematic underneath keeps the
+   room, and only the close button takes the pointer. */
+.map-basemap-state.is-unavailable {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--ds-space-2);
+  align-items: start;
+  max-width: calc(var(--ds-space-8) * 6);
+}
+
+.map-basemap-state.is-unavailable strong,
+.map-basemap-state.is-unavailable small {
+  grid-column: 1;
+}
+
+.map-basemap-dismiss {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--ds-control-sm);
+  min-height: var(--ds-control-sm);
+  padding: 0;
+  border: 0;
+  border-radius: var(--ds-radius-sm);
+  background: transparent;
+  color: var(--ds-text-2);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.map-basemap-dismiss:hover {
+  background: var(--ds-surface-2);
+  color: var(--ds-text-1);
+}
+
+.map-basemap-dismiss:focus-visible {
+  box-shadow: var(--ds-focus);
+  outline: var(--ds-focus-outline);
+  outline-offset: var(--ds-focus-offset);
+}
+
 .map-basemap-state strong {
   font-size: var(--ds-text-base);
 }

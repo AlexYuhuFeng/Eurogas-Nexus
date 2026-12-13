@@ -1,7 +1,7 @@
 """Public API surface stability gate (S4.1 contract evolution policy).
 
 The stable unversioned `/api` surface is a product contract shared by Web, SDK,
-CLI and Desktop. Adding or removing a public path is a breaking change for every
+CLI and the Excel add-in. Adding or removing a public path is a breaking change for every
 surface, so it must be declared deliberately: `REVIEWED_PUBLIC_PATHS` in
 `src/eurogas_nexus/security/public_surface.py` is the reviewed list and the only
 record of the surface (no document restates it).

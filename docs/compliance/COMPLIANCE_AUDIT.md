@@ -20,7 +20,7 @@ For the full multi-domain control-by-standard view, see
 | Area | Status | Open items |
 |---|---|---|
 | Product boundary (no orders, nominations, settlement) | Met | — |
-| Security controls & CISO pre-onboarding audit (SIG/CAIQ/TPRM) | Largely met | Deployment disk/volume encryption at rest; external pen-test (G15); code signing; WebAuthn, PostgreSQL RLS, KMS/Vault, Tauri CSP narrowing, continuity/escrow |
+| Security controls & CISO pre-onboarding audit (SIG/CAIQ/TPRM) | Largely met | Deployment disk/volume encryption at rest; external pen-test (G15); code signing; WebAuthn, PostgreSQL RLS, KMS/Vault, continuity/escrow |
 | Operational resilience (EU DORA 2022/2554) | Supported | Customer-operated ICT risk framework, quarterly PITR drills, third-party vendor register |
 | AI governance (EU AI Act 2024/1689) | Supported | External provider off by default; customer-configured EU/local endpoint & per-day LLM budget |
 | Data protection (GDPR / UK GDPR / PIPL / PDPA / PIPEDA) | Largely met | Erasure is a documented admin procedure, not self-service |

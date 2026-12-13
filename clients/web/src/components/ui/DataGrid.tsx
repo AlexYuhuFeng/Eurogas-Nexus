@@ -10,7 +10,7 @@
  * - Rows with an action (or a selection) are a `grid`: one row is the Tab stop, Up/Down,
  *   Home/End and PageUp/PageDown move, Enter or Space runs the row action, the selected row is
  *   `aria-selected`. Controls inside a cell keep their own keys.
- * - Dense rows from tokens (28 compact, 32 regular), Skeleton rows while loading, one
+ * - Dense rows from tokens (28 compact, 32 regular; 36 in a window set to the Large reading size), Skeleton rows while loading, one
  *   EmptyState line when there is nothing.
  * - Optional per-cell state marker (stale, late, simulated, revised, manual): a short visible
  *   word next to the value with its full description for assistive technology, so a simulated
@@ -31,6 +31,7 @@ import {
   Fragment,
   memo,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useId,
   useRef,
@@ -42,8 +43,11 @@ import {
 
 import { useTranslation } from "react-i18next";
 import { useCompactWidth } from "@/app/shell/useShellLayout";
+import { gridRowPx, pxFromToken } from "@/app/model/readingSize";
+import { useDensityStore } from "@/stores/density";
+import { useReadingSizeStore } from "@/stores/readingSize";
 import { EmptyState } from "./EmptyState";
-import { gridRowIndex } from "./keyboard";
+import { gridRowIndex, gridScrollTopForRow } from "./keyboard";
 import { Skeleton } from "./Skeleton";
 import { LiveValue } from "./LiveValue";
 import {
@@ -309,7 +313,25 @@ function RowView<R>({ row, rowId, columns, spans, index, tabbable, interactive, 
   );
 }
 
-const Row = memo(RowView) as typeof RowView;
+/** `rowAttributes(row)` builds a fresh object each render; equal contents are the same attributes. */
+function sameAttributes(a: Record<string, string | undefined> | undefined, b: Record<string, string | undefined> | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const key of keys) if (a[key] !== b[key]) return false;
+  return true;
+}
+
+function sameRowProps(prev: RowProps<unknown>, next: RowProps<unknown>): boolean {
+  for (const key of Object.keys(next) as (keyof RowProps<unknown>)[]) {
+    if (key === "attributes") continue;
+    if (!Object.is(prev[key], next[key])) return false;
+  }
+  return sameAttributes(prev.attributes, next.attributes);
+}
+
+const Row = memo(RowView, sameRowProps as never) as typeof RowView;
 
 /** The columns that open a group after another column (they carry the group's start line). */
 function groupStartIds<R>(columns: readonly DataGridColumn<R>[]): Set<string> {
@@ -417,8 +439,33 @@ export function DataGrid<R>({
     if (next === null) return;
     event.preventDefault();
     setFocusKey(keys[next] ?? null);
-    const target = body.current?.querySelector<HTMLTableRowElement>(`tr[data-row-index="${next}"]`);
-    target?.focus();
+    const wrap = scrollWrapRef.current;
+    if (virtualize && wrap) {
+      // A windowed grid mounts only the rows near the scroll offset: bring the destination into
+      // the window first; the layout effect below focuses it once it is mounted.
+      const scrollTarget = gridScrollTopForRow(next, {
+        scrollTop: wrap.scrollTop,
+        viewportPx: wrap.clientHeight || viewportPx,
+        rowPx,
+        headerPx: wrap.querySelector("thead")?.clientHeight ?? 0,
+        count: sorted.length,
+      });
+      pendingFocusIndex.current = next;
+      if (scrollTarget !== wrap.scrollTop) {
+        wrap.scrollTop = scrollTarget;
+        setScrollTop(scrollTarget);
+      }
+    }
+    focusRowAt(next);
+  };
+
+  // Focus a mounted row; false when the window has not mounted it yet.
+  const focusRowAt = (index: number): boolean => {
+    const target = body.current?.querySelector<HTMLTableRowElement>(`tr[data-row-index="${index}"]`);
+    if (!target) return false;
+    target.focus();
+    if (pendingFocusIndex.current === index) pendingFocusIndex.current = null;
+    return true;
   };
 
   const onClick = (event: MouseEvent<HTMLTableSectionElement>) => {
@@ -435,11 +482,69 @@ export function DataGrid<R>({
   const anySortable = columns.some((column) => column.sortable);
   const headerGroupStarts = groupStartIds(columns);
   const showBody = !loading || rows.length > 0;
+
+  // Lightweight row windowing for large scrollable grids (> 120 rows without rowSpan merges)
+  // keeps 500+ row Flows/Blotter tables under ~35 mounted DOM rows while preserving every
+  // small/paginated UAT table (<= 50 rows) 100% unvirtualized.
+  const scrollWrapRef = useRef<HTMLDivElement | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportPx, setViewportPx] = useState(560);
+  const virtualize = Boolean(maxHeight) && !spans && sorted.length > 120;
+  // The row height is a token (`--ds-row`, or `--ds-row-header` for a compact grid), which the
+  // row density and the window's reading size re-point. It is read from the element once the
+  // table is on screen (never during render) and the estimate follows when either changes; until
+  // then, and where styles are absent, the model's table of the same values stands in.
+  const globalDensity = useDensityStore((store) => store.density);
+  const reading = useReadingSizeStore((store) => store.size);
+  const pendingFocusIndex = useRef<number | null>(null);
+  const [measuredRowPx, setMeasuredRowPx] = useState<number | null>(null);
+  const rowPx = measuredRowPx ?? gridRowPx(density, globalDensity, reading);
+  const overscan = 12;
+  useEffect(() => {
+    if (!virtualize) return undefined;
+    const node = scrollWrapRef.current;
+    if (!node) return undefined;
+    const token = density === "compact" ? "--ds-row-header" : "--ds-row";
+    setMeasuredRowPx(pxFromToken(window.getComputedStyle(node).getPropertyValue(token)));
+    let raf = 0;
+    const sync = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        setScrollTop(node.scrollTop);
+        if (node.clientHeight > 0) setViewportPx(node.clientHeight);
+      });
+    };
+    if (node.clientHeight > 0) setViewportPx(node.clientHeight);
+    node.addEventListener("scroll", sync, { passive: true });
+    return () => {
+      node.removeEventListener("scroll", sync);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [virtualize, density, globalDensity, reading]);
+
+  // A keyboard move that scrolled the window: focus the row once the render has mounted it.
+  useLayoutEffect(() => {
+    const pending = pendingFocusIndex.current;
+    if (pending === null) return;
+    focusRowAt(pending);
+    pendingFocusIndex.current = null; // one attempt per move, mounted or not
+  });
+
+  const startIndex = virtualize ? Math.max(0, Math.floor(scrollTop / rowPx) - overscan) : 0;
+  const endIndex = virtualize
+    ? Math.min(sorted.length, Math.ceil((scrollTop + viewportPx) / rowPx) + overscan)
+    : sorted.length;
+  const topSpacerPx = virtualize ? startIndex * rowPx : 0;
+  const bottomSpacerPx = virtualize ? (sorted.length - endIndex) * rowPx : 0;
+  const totalColSpan = columns.length + (split.folded.length > 0 ? 1 : 0);
+
   const classes = ["ds-grid", `ds-grid-${density}`, interactive ? "ds-grid-interactive" : "", className]
     .filter(Boolean)
     .join(" ");
   return (
     <div
+      ref={scrollWrapRef}
       className={maxHeight ? "ds-grid-wrap ds-grid-scroll" : "ds-grid-wrap"}
       style={maxHeight ? { maxHeight } : undefined}
       // A scrolling region is reachable by keyboard; a grid with focusable rows or sort buttons
@@ -515,7 +620,13 @@ export function DataGrid<R>({
         </thead>
         {showBody && sorted.length > 0 ? (
           <tbody ref={body} onKeyDown={onKeyDown} onClick={onClick}>
-            {sorted.map((row, index) => {
+            {topSpacerPx > 0 ? (
+              <tr aria-hidden="true" className="ds-grid-spacer">
+                <td colSpan={totalColSpan} style={{ height: topSpacerPx, padding: 0, border: 0 }} />
+              </tr>
+            ) : null}
+            {sorted.slice(startIndex, endIndex).map((row, offset) => {
+              const index = startIndex + offset;
               const key = keys[index]!;
               return (
                 <Row
@@ -538,6 +649,11 @@ export function DataGrid<R>({
                 />
               );
             })}
+            {bottomSpacerPx > 0 ? (
+              <tr aria-hidden="true" className="ds-grid-spacer">
+                <td colSpan={totalColSpan} style={{ height: bottomSpacerPx, padding: 0, border: 0 }} />
+              </tr>
+            ) : null}
           </tbody>
         ) : (
           <tbody>

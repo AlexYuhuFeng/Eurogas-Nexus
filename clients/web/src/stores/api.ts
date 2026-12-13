@@ -1,16 +1,13 @@
 import { needsCommercialWorkspaceReads, workspaceReadNeeded, workspaceReadOrder } from "./workspaceReadScope";
 import { create } from "zustand";
-import { onLiveStatus, setLiveEnabled } from "@/app/data/liveStream";
+import { onLiveStatus, setLiveEnabled, type LiveQuoteDelta } from "@/app/data/liveStream";
+import { quoteJoin } from "@/app/data/quoteSequence";
+import { clearQuoteFeed, patchMarketQuotesInPlace } from "@/stores/quoteFeed";
 import {
   CLIENT_RELEASE_METADATA,
   ReleaseCompatibility,
   compatibilityForServer,
 } from "@/app/releaseCompatibility";
-import {
-  HOST_COMMANDS,
-  isDesktopHost,
-  requireHostCommand,
-} from "@/app/host/hostCapabilities";
 import {
   contextAlerts,
   contextIsUsable,
@@ -132,6 +129,8 @@ import {
   type WorkspaceLoader,
 } from "./workspaceLoading";
 import {
+  HTTPS_REQUIRED_KEY,
+  insecureSessionCookieSuspected,
   SESSION_EXPIRED_KEY,
   UNKNOWN_AUTH_STATUS,
   authStatusSnapshot,
@@ -139,7 +138,6 @@ import {
   devLoginCurrentUser,
   devLoginErrorKey,
   identityFailureKey,
-  oidcSignInErrorKey,
   passwordChangeErrorKey,
   mfaErrorKey,
   shouldTryDevAfterLocalFailure,
@@ -226,6 +224,13 @@ function closeDecisionStreams() {
   setLiveEnabled(false);
 }
 
+/** The session's live data ends: the connection closes and the pending quote deltas go with it. */
+function endLiveSession() {
+  closeDecisionStreams();
+  clearQuoteFeed();
+  quoteJoin.reset();
+}
+
 /**
  * Dev-only: a Vite hot replacement creates a new module instance whose closer list is empty,
  * so the replaced instance closes its own streams instead of orphaning them.
@@ -245,7 +250,7 @@ function invalidateIdentitySession() {
   identityReadCoordinator.invalidate();
   readRefreshCoordinator.invalidateLanes();
   workspaceLoadCoordinator.cancel();
-  closeDecisionStreams();
+  endLiveSession();
   // The context and the lanes it asked for belong to the identity that resolved them: the next
   // session resolves its own, nothing queued survives the one that just ended, and no protected
   // read may be issued - or committed - under the context it stood in.
@@ -932,6 +937,10 @@ export interface ApiState {
   fetchWorkspace: () => Promise<void>;
   retryFailedWorkspaceEndpoints: () => Promise<void>;
   refreshMarketData: () => Promise<void>;
+  applyLiveQuotePatch: (batch: ReadonlyMap<string, LiveQuoteDelta>) => {
+    patchedCount: number;
+    unseenCount: number;
+  };
   /**
    * Publish the context the caller is standing in, owned by `useTraderContext`.
    *
@@ -1059,24 +1068,6 @@ export interface ApiState {
 }
 
 
-
-function generatePkceVerifier(): string {
-  const bytes = new Uint8Array(48);
-  crypto.getRandomValues(bytes);
-  return base64Url(bytes);
-}
-
-async function generatePkceChallenge(verifier: string): Promise<string> {
-  const bytes = new TextEncoder().encode(verifier);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return base64Url(new Uint8Array(digest));
-}
-
-function base64Url(bytes: Uint8Array): string {
-  let binary = "";
-  bytes.forEach((value) => { binary += String.fromCharCode(value); });
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
 
 function withoutLegacyFlag<T extends object>(body: T): T {
   const payload = { ...body } as Record<string, unknown>;
@@ -1229,7 +1220,6 @@ interface SignedInData {
   display_name: string;
   role?: string;
   permissions?: string[];
-  session_token?: string;
   csrf_token?: string | null;
   mfa_enrolment_required?: boolean;
 }
@@ -1345,7 +1335,7 @@ export const useApiStore = create<ApiState>((set, get) => ({
       authErrorKey: null,
       authNoticeKey: null,
     }));
-    closeDecisionStreams();
+    endLiveSession();
     const [meOutcome, statusResult] = await Promise.all([
       loadWorkspaceEndpoint(api.me, {
         retries: 0,
@@ -1375,7 +1365,7 @@ export const useApiStore = create<ApiState>((set, get) => ({
       const { setCsrfToken } = await import("@/api/client");
       if (!identityReadCoordinator.isCurrent(requestGeneration)) return;
       // Browser sessions use the cookie; CSRF token is kept in memory for
-      // cookie-authenticated mutations. A desktop session is left as it is.
+      // cookie-authenticated mutations.
       setCsrfToken(csrf);
     }
     set({
@@ -1451,11 +1441,7 @@ export const useApiStore = create<ApiState>((set, get) => ({
     }
 
     async function completeSignIn(data: SignedInData) {
-      if (data.session_token) {
-        // Desktop: the session lives in memory and travels as X-Eurogas-Session.
-        const { setDesktopSessionToken } = await import("@/api/client");
-        setDesktopSessionToken(data.session_token, data.csrf_token ?? "");
-      } else if (data.csrf_token) {
+      if (data.csrf_token) {
         const { setCsrfToken } = await import("@/api/client");
         setCsrfToken?.(data.csrf_token);
       }
@@ -1477,6 +1463,21 @@ export const useApiStore = create<ApiState>((set, get) => ({
       });
       // Replace the provisional projection with the authoritative identity read.
       await get().fetchMe();
+      // Sign-in answered 200 yet the session did not hold: on a plain-http LAN address the browser
+      // dropped the Secure cookie. Say so instead of showing the form again with no reason.
+      if (
+        get().authState !== AUTHENTICATED_AUTH_STATE &&
+        get().authErrorKey === SESSION_EXPIRED_KEY &&
+        typeof window !== "undefined" &&
+        insecureSessionCookieSuspected({
+          loginAccepted: true,
+          identityDenied: true,
+          protocol: window.location.protocol,
+          hostname: window.location.hostname,
+        })
+      ) {
+        set({ authErrorKey: HTTPS_REQUIRED_KEY });
+      }
     }
   },
 
@@ -1496,10 +1497,7 @@ export const useApiStore = create<ApiState>((set, get) => ({
         });
         return;
       }
-      if (response.data.session_token) {
-        const { setDesktopSessionToken } = await import("@/api/client");
-        setDesktopSessionToken(response.data.session_token, response.data.csrf_token ?? "");
-      } else if (response.data.csrf_token) {
+      if (response.data.csrf_token) {
         const { setCsrfToken } = await import("@/api/client");
         setCsrfToken?.(response.data.csrf_token);
       }
@@ -1543,10 +1541,7 @@ export const useApiStore = create<ApiState>((set, get) => ({
         recovery ? { recovery_code: code.trim() } : { code: code.trim() },
       );
       if (!identityReadCoordinator.isCurrent(requestGeneration) || logoutInProgress) return;
-      if (response.data.session_token) {
-        const { setDesktopSessionToken } = await import("@/api/client");
-        setDesktopSessionToken(response.data.session_token, response.data.csrf_token ?? "");
-      } else if (response.data.csrf_token) {
+      if (response.data.csrf_token) {
         const { setCsrfToken } = await import("@/api/client");
         setCsrfToken?.(response.data.csrf_token);
       }
@@ -1855,6 +1850,33 @@ export const useApiStore = create<ApiState>((set, get) => ({
     }
   },
 
+  applyLiveQuotePatch: (batch) => {
+    // While a snapshot is on its way the deltas are journaled too, and replayed over it.
+    quoteJoin.record(batch.values());
+    const joining = quoteJoin.inFlight();
+    let result = { patchedCount: 0, unseenCount: 0 };
+    set((state) => {
+      const patched = patchMarketQuotesInPlace(state.marketQuotes, batch);
+      // A series the board does not hold is the in-flight snapshot's to answer; one an earlier
+      // snapshot already showed absent (outside this board's scope) asks for nothing again.
+      result = {
+        patchedCount: patched.patchedCount,
+        unseenCount: joining ? 0 : quoteJoin.noteUnseen(patched.unseenKeys),
+      };
+      if (patched.patchedCount === 0) return state;
+      const nextObserved =
+        patched.latestObservedAtUtc &&
+        (!state.marketLastUpdatedAtUtc || patched.latestObservedAtUtc > state.marketLastUpdatedAtUtc)
+          ? patched.latestObservedAtUtc
+          : state.marketLastUpdatedAtUtc;
+      return {
+        marketQuotes: patched.quotes,
+        marketLastUpdatedAtUtc: nextObserved,
+      };
+    });
+    return result;
+  },
+
   refreshMarketData: async () => {
     if (logoutInProgress) return;
     if (!needsCommercialWorkspaceReads(get().currentUser)) return;
@@ -1873,6 +1895,9 @@ export const useApiStore = create<ApiState>((set, get) => ({
       retries: 0,
       timeoutMs: DEFAULT_WORKSPACE_READ_TIMEOUT_MS,
     };
+    // The request is issued from here: deltas received until its answer is written are replayed
+    // over it (app/data/quoteSequence.ts), so neither order of arrival can put a row back.
+    const joinMark = quoteJoin.begin();
     try {
       // Architecture V2 Wave 5: the market lane reads ONE coherent projection
       // (one as-of, one time basis, per-slice freshness) instead of joining five
@@ -1897,8 +1922,21 @@ export const useApiStore = create<ApiState>((set, get) => ({
             ...(fxResult.ok ? [] : ["fxRates"]),
           ];
 
+          const applied = applyMarketContext(state, projection, fxRates);
+          const joined = quoteJoin.replay(applied.marketQuotes, joinMark);
           return {
-            ...applyMarketContext(state, projection, fxRates),
+            ...applied,
+            ...(joined.patchedCount > 0
+              ? {
+                  marketQuotes: joined.quotes,
+                  marketLastUpdatedAtUtc:
+                    joined.latestObservedAtUtc &&
+                    (!applied.marketLastUpdatedAtUtc ||
+                      joined.latestObservedAtUtc > applied.marketLastUpdatedAtUtc)
+                      ? joined.latestObservedAtUtc
+                      : applied.marketLastUpdatedAtUtc,
+                }
+              : {}),
             fxRates,
             ...endpointRecordsAfterPass(state, [
               { key: "marketContext", outcome: contextResult },
@@ -1922,6 +1960,8 @@ export const useApiStore = create<ApiState>((set, get) => ({
       }
     } finally {
       refresh.release();
+      // After the lane is free: a gap that arrived meanwhile is answered by ONE more read.
+      quoteJoin.end();
     }
   },
 
@@ -1985,7 +2025,7 @@ export const useApiStore = create<ApiState>((set, get) => ({
     // for an authenticated session and are closed by every identity change.
     if (!isIdentityGateOpen(get().authState)) return;
     if (!needsCommercialWorkspaceReads(get().currentUser)) {
-      closeDecisionStreams();
+      endLiveSession();
       return;
     }
     // Called after every workspace load: an open connection is kept (an identity change has
@@ -2021,7 +2061,7 @@ export const useApiStore = create<ApiState>((set, get) => ({
         const { setCsrfToken } = await import("@/api/client");
         if (!identityReadCoordinator.isCurrent(requestGeneration)) return;
         // Browser sessions use the cookie; CSRF token is kept in memory for
-        // cookie-authenticated mutations. A desktop session is left as it is.
+        // cookie-authenticated mutations.
         setCsrfToken(csrf);
       }
       set({ authState: AUTHENTICATED_AUTH_STATE, authErrorKey: null, currentUser: response.data });
@@ -2042,55 +2082,11 @@ export const useApiStore = create<ApiState>((set, get) => ({
     const signInGeneration = identityReadCoordinator.capture();
     const signInIsCurrent = () =>
       !logoutInProgress && identityReadCoordinator.isCurrent(signInGeneration);
-    const failSignIn = (error: unknown) => {
-      set({
-        authState: UNAUTHENTICATED_AUTH_STATE,
-        authBusy: false,
-        authErrorKey: oidcSignInErrorKey(String(error)),
-      });
-    };
     set({ authBusy: true, authErrorKey: null, authNoticeKey: null });
     const client = await import("@/api/client");
     if (!signInIsCurrent()) return;
-    // Desktop detection and native calls belong to the single HostCapabilities
-    // boundary (Architecture V2 rule 50); this store must not re-implement them.
-    const isDesktop = isDesktopHost();
-    if (!isDesktop) {
-      // Browser SSO leaves the client; the callback re-enters through /me.
-      window.location.assign(`${client.configuredApiBaseUrl()}/auth/oidc/login`);
-      return;
-    }
-    try {
-      const redirectUri = await requireHostCommand<string>(HOST_COMMANDS.startLoopbackAuth);
-      const verifier = generatePkceVerifier();
-      const challenge = await generatePkceChallenge(verifier);
-      const started = await client.api.startDesktopOidcLogin({
-        code_challenge: challenge,
-        code_verifier: verifier,
-        redirect_uri: redirectUri,
-      });
-      const query = await requireHostCommand<string>(HOST_COMMANDS.openBrowserLoginAndWait, {
-        authorizationUrl: started.data.authorization_url,
-        expectedRedirectUri: redirectUri,
-      });
-      const params = new URLSearchParams(query);
-      const code = params.get("code") ?? "";
-      const state = params.get("state") ?? "";
-      if (!code || !state) throw new Error("Desktop login callback was incomplete.");
-      if (!signInIsCurrent()) return;
-      const token = await client.api.desktopOidcToken({
-        code,
-        state,
-        code_verifier: verifier,
-        redirect_uri: redirectUri,
-      });
-      if (!signInIsCurrent()) return;
-      client.setDesktopSessionToken(token.data.access_token);
-      await get().fetchMe();
-      if (signInIsCurrent()) set({ authBusy: false });
-    } catch (error) {
-      if (signInIsCurrent()) failSignIn(error);
-    }
+    // Browser SSO leaves the client; the callback re-enters through /me.
+    window.location.assign(`${client.configuredApiBaseUrl()}/auth/oidc/login`);
   },
 
   signOut: async () => {
@@ -2114,11 +2110,8 @@ export const useApiStore = create<ApiState>((set, get) => ({
       // Server-side session may already be gone; local state is still cleared.
     } finally {
       try {
-        const { clearStoredAuth, clearDesktopSessionData } = await import("@/api/client");
+        const { clearStoredAuth } = await import("@/api/client");
         clearStoredAuth();
-        // Desktop shells additionally drop the WebView's cookies, caches and
-        // local storage, so a shared workstation keeps nothing behind.
-        await clearDesktopSessionData();
         set({ authState: UNAUTHENTICATED_AUTH_STATE, authBusy: false });
       } finally {
         logoutInProgress = false;

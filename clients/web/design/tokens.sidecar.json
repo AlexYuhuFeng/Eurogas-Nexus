@@ -1,0 +1,260 @@
+{
+  "meta": {
+    "name": "Eurogas Nexus",
+    "version": 1,
+    "source": "github",
+    "repo": "AlexYuhuFeng/EurogasNexus",
+    "package": "clients/web",
+    "paths": {
+      "tokens": [
+        "clients/web/src/styles/tokens.css",
+        "clients/web/src/app/mapPalette.ts"
+      ],
+      "fonts": [
+        "clients/web/src/styles/fonts.css",
+        "clients/web/src/assets/fonts/inter/"
+      ],
+      "assets": [
+        "clients/web/public/brand/",
+        "lucide-react (curated in clients/web/src/components/ui/Icon.tsx)"
+      ],
+      "docs": [
+        "docs/product/DESIGN_TOKENS.md",
+        "docs/product/UX_REFERENCE.md"
+      ]
+    },
+    "components": {
+      "AppShell": "clients/web/src/styles/design-system.css",
+      "BrandMark": "clients/web/src/components/ui/BrandMark.tsx",
+      "Button": "clients/web/src/components/ui/Button.tsx",
+      "Chart": "clients/web/src/components/ui/charts/Chart.tsx",
+      "ConnectionNotice": "clients/web/src/components/ConnectionNotice.tsx",
+      "CopyExcelButton": "clients/web/src/components/ui/CopyExcelButton.tsx",
+      "DataGrid": "clients/web/src/components/ui/DataGrid.tsx",
+      "Dialog": "clients/web/src/components/ui/Dialog.tsx",
+      "EmptyState": "clients/web/src/components/ui/EmptyState.tsx",
+      "Field": "clients/web/src/components/ui/Field.tsx",
+      "InstrumentPicker": "clients/web/src/components/ui/InstrumentPicker.tsx",
+      "KeyFigure": "clients/web/src/components/ui/KeyFigure.tsx",
+      "LiveIndicator": "clients/web/src/components/ui/LiveIndicator.tsx",
+      "LiveValue": "clients/web/src/components/ui/LiveValue.tsx",
+      "Panel": "clients/web/src/components/ui/Panel.tsx",
+      "PercentileStrip": "clients/web/src/components/ui/charts/PercentileStrip.tsx",
+      "PeriodPicker": "clients/web/src/components/ui/PeriodPicker.tsx",
+      "Popover": "clients/web/src/components/ui/Popover.tsx",
+      "Provenance": "clients/web/src/components/ui/EvidenceBlock.tsx",
+      "ReadinessChecklist": "clients/web/src/components/ui/ReadinessChecklist.tsx",
+      "Segmented": "clients/web/src/components/ui/Segmented.tsx",
+      "SituationStrip": "clients/web/src/components/situationStrip.css",
+      "Skeleton": "clients/web/src/components/ui/Skeleton.tsx",
+      "Spinner": "clients/web/src/components/ui/Spinner.tsx",
+      "StatusBadge": "clients/web/src/components/ui/StatusBadge.tsx",
+      "Tabs": "clients/web/src/components/ui/Tabs.tsx",
+      "Toolbar": "clients/web/src/components/ui/Toolbar.tsx",
+      "UpdatingMark": "clients/web/src/components/ui/UpdatingMark.tsx",
+      "WorkProgress": "clients/web/src/components/ui/WorkProgress.tsx"
+    }
+  },
+  "scopes": {
+    ":root": {
+      "id": "light",
+      "name": "Light"
+    },
+    ":root.dark": {
+      "id": "dark",
+      "name": "Dark"
+    },
+    ":root[data-pnl=\"red_up\"]": {
+      "id": "pnl-red-up",
+      "name": "P&L convention: red up"
+    },
+    ":root[data-pnl=\"blue_orange\"]": {
+      "id": "light-cvd",
+      "name": "Light, blue/orange P&L"
+    },
+    ":root.dark[data-pnl=\"blue_orange\"]": {
+      "id": "dark-cvd",
+      "name": "Dark, blue/orange P&L"
+    },
+    ":root[data-density=\"compact\"]": {
+      "id": "density-compact",
+      "name": "Compact row density"
+    },
+    ":root:lang(zh), :root:lang(zh-CN)": {
+      "id": "lang-zh",
+      "name": "Chinese line heights"
+    },
+    ":root[data-reading-size=\"large\"]": {
+      "id": "reading-large",
+      "name": "Large reading size"
+    },
+    ":root[data-reading-size=\"large\"]:lang(zh), :root[data-reading-size=\"large\"]:lang(zh-CN)": {
+      "id": "reading-large-lang-zh",
+      "name": "Large reading size, Chinese line heights"
+    }
+  },
+  "groups": {
+    "type": {
+      "note": "Six sizes, no fractions, three weights (400, 500, 600). Tabular numerals everywhere. Ligatures and letter features off."
+    },
+    "space": {
+      "note": "4 px grid. The 20 px step is retired."
+    },
+    "controls": {
+      "note": "Heights of controls, rows, chips and icons. Rows and badges are not controls."
+    },
+    "shape": {
+      "note": "Square-ish: 4 for anything you press or read in a cell, 8 for containers."
+    },
+    "elevation": {
+      "note": "Two elevations only, each paired with its surface; panels use a border. Dark adds a 1 px top highlight (the source writes it with color-mix; here as the equivalent rgb with 6% alpha)."
+    }
+  },
+  "usage": {
+    "ds-accent": "Links, quiet buttons, the focus ring colour, selection. Light theme = brand blue; dark theme = light brand blue.",
+    "ds-accent-hover": "Hover on links and quiet buttons.",
+    "ds-accent-soft": "Selected table row and current item; also the neutral flash of a live cell that ticked.",
+    "ds-badge-allocated-bg": "Route-state badge ground: allocated. ds-badge-ink reads on it at 4.5:1 or better.",
+    "ds-badge-blocked-bg": "Route-state badge ground: blocked. ds-badge-ink reads on it at 4.5:1 or better.",
+    "ds-badge-candidate-bg": "Route-state badge ground: candidate. ds-badge-ink reads on it at 4.5:1 or better.",
+    "ds-badge-ink": "Text on the route-state badges (allocated, candidate, blocked).",
+    "ds-bg": "Page background, the lowest surface. Text roles ds-text-1/2/3 read on it.",
+    "ds-border": "Around surfaces (panels use a border, not a shadow); under the table header.",
+    "ds-border-strong": "Around controls (inputs, selects, secondary buttons). Deliberately not held to 3:1: controls are told by label and fill (a recorded choice in the source).",
+    "ds-border-subtle": "Hairline between table rows.",
+    "ds-brand-blue": "The mark's wave on light grounds (= light-theme accent).",
+    "ds-brand-blue-light": "The mark's wave on navy (= dark-theme accent).",
+    "ds-brand-navy": "The mark's navy; the sign-in ground. Fixed in both themes; colours the mark, not the interface.",
+    "ds-brand-navy-deep": "Deeper navy for the brand panel.",
+    "ds-chip": "Status badges and chips.",
+    "ds-control": "Form controls (Button md, Select md).",
+    "ds-control-pad": "Button side padding.",
+    "ds-control-pad-sm": "Quiet button and select side padding.",
+    "ds-control-sm": "Dense controls: tables, toolbars, panel heads (Button sm).",
+    "ds-control-touch": "Any control under a coarse pointer.",
+    "ds-drawer-lg": "The map drawer.",
+    "ds-drawer-md": "A non-modal drawer docked to the end under the top bar.",
+    "ds-duration-base": "Popover, tab, row expand and page change.",
+    "ds-duration-exit": "Popover and dialog closing (0.75 x base).",
+    "ds-duration-exit-slow": "Sheet closing (0.75 x slow).",
+    "ds-duration-fast": "Hover and press feedback.",
+    "ds-duration-flash": "A live cell's tick, neutral; direction is the up/down glyph.",
+    "ds-duration-loop": "One sweep of a loading shimmer or one turn of the busy ring.",
+    "ds-duration-map": "Map camera moves.",
+    "ds-duration-pulse": "One beat of a busy pulse or a found-pin ping.",
+    "ds-duration-slow": "Inspector and sheet entry.",
+    "ds-ease-in": "Exit easing: accelerates.",
+    "ds-ease-in-out": "Moving between two places.",
+    "ds-ease-out": "Entry easing: decelerates.",
+    "ds-focus": "Keyboard focus: a 2 px ds-surface gap then 2 px ds-focus-ring. Always paired with a 2 px transparent outline (offset 2 px) so forced-colours mode still shows focus.",
+    "ds-focus-offset": "Offset of the focus outline (2px), where the ring is.",
+    "ds-focus-outline": "The transparent outline paired with every focus ring, so forced-colours mode still shows focus.",
+    "ds-focus-ring": "The solid ring in ds-focus; meets 3:1 on every surface.",
+    "ds-font-mono": "Identifiers and code only. Prices use the interface face with tabular numerals.",
+    "ds-font-ui": "The interface face: Inter first, then the Chinese faces and system sans. Everything but identifiers and code.",
+    "ds-icon": "The box an IconButton draws its icon in.",
+    "ds-icon-md": "Icons beside a heading.",
+    "ds-icon-sm": "Icons inside controls.",
+    "ds-icon-stroke": "One stroke weight for every icon.",
+    "ds-icon-xs": "Icons in status chips only.",
+    "ds-ink": "Inverse fill: the primary button, tooltips.",
+    "ds-leading": "Unitless line height for running text.",
+    "ds-leading-tight": "Unitless line height for compact multi-line text.",
+    "ds-line-base": "Line height of ds-text-base (20px; 22px in Chinese).",
+    "ds-line-md": "Line height of ds-text-md (22px; 24px in Chinese).",
+    "ds-line-num": "Line height of ds-text-num (24px; 26px in Chinese).",
+    "ds-line-sm": "Line height of ds-text-sm (16px; 18px in Chinese).",
+    "ds-line-xl": "Line height of ds-text-xl (24px; 26px in Chinese).",
+    "ds-line-xs": "Line height of ds-text-xs (16px; 18px in Chinese).",
+    "ds-map-context": "Network map: context under everything (market areas, a corridor out of service).",
+    "ds-map-hub": "Network map: hub points on the map, their layer chip and key swatch, and the allocated route-state dot.",
+    "ds-map-intensity-1": "Network map intensity ramp, quietest step.",
+    "ds-map-intensity-2": "Network map intensity ramp, second step.",
+    "ds-map-intensity-3": "Network map intensity ramp, third step.",
+    "ds-map-intensity-4": "Network map intensity ramp, busiest step.",
+    "ds-map-interconnector": "Network map: interconnection points, their layer chip and key swatch.",
+    "ds-map-land": "Network map: land on the bundled outline basemap; its coast is ds-border-strong.",
+    "ds-map-lng": "Network map: LNG terminal points, their layer chip and key swatch.",
+    "ds-map-node": "Network map: a generic network point, its layer chip and key swatch. Neutral, because blue on the map means the firm's own positions.",
+    "ds-map-opportunity": "Network map: an opportunity mark. Follows the positive role; the colour-vision friendly scheme gives it a deeper green of its own.",
+    "ds-map-outage-active": "Network map: an active outage mark. Follows the breach status; the colour-vision friendly scheme gives it a vermilion of its own.",
+    "ds-map-outage-scheduled": "Network map: a scheduled outage mark. Follows the third series colour (amber).",
+    "ds-map-pipeline": "Network map: pipeline lines, the verified line swatch and the active Routes layer chip.",
+    "ds-map-power": "Network map: the gas-fired power plant icon family.",
+    "ds-map-route": "Network map: an indicative route, drawn dashed on the map and in the key.",
+    "ds-map-standard": "Network map: the candidate route-state dot in the route panel. Network points use ds-map-node.",
+    "ds-map-water": "Network map: the sea under the bundled outline basemap.",
+    "ds-negative": "Down, the danger button fill.",
+    "ds-numeric": "Tabular numerals for every figure, so digits align in columns.",
+    "ds-on-accent": "Text on an ds-accent fill.",
+    "ds-on-brand": "Text and hexagon on the navy brand panel.",
+    "ds-on-brand-1": "Primary text on navy.",
+    "ds-on-brand-2": "Secondary text on navy.",
+    "ds-on-brand-3": "Tertiary text on navy.",
+    "ds-on-ink": "Text on a ds-ink fill (the primary button label).",
+    "ds-on-negative": "Text on a ds-negative fill (danger button).",
+    "ds-positive": "Up and long when a sign needs colour. Positions themselves stay neutral ink.",
+    "ds-radius-md": "Panels, popovers, dialogs, notices, the segmented track.",
+    "ds-radius-pill": "Status badges, the live indicator, dots.",
+    "ds-radius-sm": "Controls, cells, badges, cell marks.",
+    "ds-row": "Table and list rows (28px when the reader picks compact density).",
+    "ds-row-board": "Rows of the Opportunities price board and rows aligned with it (24px compact).",
+    "ds-row-header": "Table header row (24px compact).",
+    "ds-scrim": "Backdrop behind dialogs and sheets.",
+    "ds-scroll-shadow": "The edge shadow of a box that scrolls sideways.",
+    "ds-series-1": "Chart series 1, in order of use; 3:1 against the surface and distinct under simulated colour-vision deficiency.",
+    "ds-series-2": "Chart series 2, in order of use; 3:1 against the surface and distinct under simulated colour-vision deficiency.",
+    "ds-series-3": "Chart series 3, in order of use; 3:1 against the surface and distinct under simulated colour-vision deficiency.",
+    "ds-series-4": "Chart series 4, in order of use; 3:1 against the surface and distinct under simulated colour-vision deficiency.",
+    "ds-series-5": "Chart series 5, in order of use; 3:1 against the surface and distinct under simulated colour-vision deficiency.",
+    "ds-series-6": "Chart series 6, in order of use; 3:1 against the surface and distinct under simulated colour-vision deficiency.",
+    "ds-series-7": "Chart series 7, in order of use; 3:1 against the surface and distinct under simulated colour-vision deficiency.",
+    "ds-series-8": "Chart series 8, in order of use; 3:1 against the surface and distinct under simulated colour-vision deficiency.",
+    "ds-shadow-modal": "Dialogs, sheets, the command palette, on ds-surface-overlay.",
+    "ds-shadow-pop": "Popovers, menus, docked cards, on ds-surface-raised.",
+    "ds-space-05": "Gap inside a key figure; segmented track padding.",
+    "ds-space-1": "Icon-to-label gap; unit after a value; between badges.",
+    "ds-space-2": "Cell side padding; panel head to body; notice padding (block).",
+    "ds-space-3": "Control padding; gaps between fields; notice padding (inline).",
+    "ds-space-4": "Panel padding; top-bar side padding.",
+    "ds-space-6": "Between sections.",
+    "ds-space-8": "Large separations only.",
+    "ds-status-breach": "Status: breach, limit exceeded, reconnecting. Reads on its -soft.",
+    "ds-status-breach-soft": "Background behind ds-status-breach text.",
+    "ds-status-info": "Status: info, manual entry. Reads on its -soft.",
+    "ds-status-info-soft": "Background behind ds-status-info text.",
+    "ds-status-ok": "Status text and icon: ok. Reads on ds-status-ok-soft.",
+    "ds-status-ok-soft": "Background behind ds-status-ok text.",
+    "ds-status-simulated": "Simulated: never a market price. Violet so it is never read as a warning about a real price.",
+    "ds-status-simulated-soft": "Background behind ds-status-simulated text (the sim mark).",
+    "ds-status-stale": "Stale: old, not wrong. Muted grey, never an alarm colour.",
+    "ds-status-stale-soft": "Background behind ds-status-stale text.",
+    "ds-status-watch": "Status: watch, delayed, late, revised, live updates paused. Reads on its -soft.",
+    "ds-status-watch-soft": "Background behind ds-status-watch text.",
+    "ds-strip-height": "The one-line situation strip under the top bar.",
+    "ds-surface": "Panels, tables and controls at rest. ds-text-1/2/3 read on it in every theme.",
+    "ds-surface-2": "Raised row, hover fill, the table header row, segmented track.",
+    "ds-surface-3": "Pressed or selected neutral (the active top-bar tab).",
+    "ds-surface-overlay": "Dialogs, sheets, the command palette; paired with ds-shadow-modal.",
+    "ds-surface-raised": "Popovers, menus, docked cards; paired with shadow ds-shadow-pop. Same as ds-surface in light, a step lighter in dark.",
+    "ds-text-1": "Primary text and figures, on every surface role.",
+    "ds-text-2": "Secondary text, table header text, field labels; on every surface role.",
+    "ds-text-3": "Tertiary text: units, ages, captions, key-figure labels, muted stale figures; on every surface role.",
+    "ds-text-base": "Body, controls, table cells.",
+    "ds-text-disabled": "Disabled control text only; exempt from contrast and never used for content.",
+    "ds-text-md": "Panel titles; a default KeyFigure value.",
+    "ds-text-num": "Key figures (KeyFigure size lg).",
+    "ds-text-sm": "Secondary text, dense (compact) cells, provenance lines.",
+    "ds-text-table": "Table numerals: 14px in Comfortable, 13px in Compact density.",
+    "ds-text-xl": "Page title.",
+    "ds-text-xs": "Table headers, captions, units, ages, badges.",
+    "ds-topbar-height": "The top bar; drawers and the alert panel open below it. A panel window sets it to 40px.",
+    "ds-weight-medium": "Emphasis weight (500).",
+    "ds-weight-regular": "Body text weight (400).",
+    "ds-weight-semibold": "Titles and key figures weight (600).",
+    "pnl-down": "The red of the green-up convention (raw; use pnl-profit / pnl-loss).",
+    "pnl-loss": "Loss figures; the mirror of pnl-profit.",
+    "pnl-profit": "Profit figures. Follows the reader's convention: green-up (default), red-up (data-pnl=\"red_up\" swaps profit and loss) or blue/orange (the -cvd themes here).",
+    "pnl-up": "The green of the green-up convention (a raw colour; use pnl-profit / pnl-loss in components)."
+  }
+}

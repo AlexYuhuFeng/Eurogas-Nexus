@@ -11,10 +11,10 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "node --test \"tests/*.test.ts\"",
-    "lint:css": "node scripts/cssTokenLint.mjs"
+    "lint:css": "node scripts/cssTokenLint.mjs",
+    "tokens:export": "node scripts/exportDesignTokens.mjs"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.8.0",
     "i18next": "^24.0.0",
     "lucide-react": "1.79.0",
     "maplibre-gl": "^6.10.0",

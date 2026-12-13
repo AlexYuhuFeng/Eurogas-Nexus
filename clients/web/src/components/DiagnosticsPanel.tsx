@@ -64,7 +64,7 @@ export function DiagnosticsPanel({ t }: DiagnosticsPanelProps) {
   const [messageKey, setMessageKey] = useState<string | null>(null);
 
   const hostKind = resolveHostKind();
-  const handover = diagnosticsHandover(hostKind);
+  const handover = diagnosticsHandover();
 
   async function prepare() {
     setBusy(true);
@@ -85,7 +85,7 @@ export function DiagnosticsPanel({ t }: DiagnosticsPanelProps) {
     setComposition(
       composeDiagnosticsBundle({
         hostKind,
-        capabilities: hostCapabilities(hostKind),
+        capabilities: hostCapabilities(),
         language: i18n.language,
         serverVersion: runtimeRelease?.application_version ?? null,
         schemaRevision: runtimeRelease?.database_schema_revision ?? null,

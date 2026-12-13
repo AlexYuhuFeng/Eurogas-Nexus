@@ -50,16 +50,7 @@ function clientHarness() {
   let nextResponse: Response | Error = jsonResponse({ data: [], meta: SAMPLE_META });
   const calls: Array<{ url: URL; init: RequestInit | undefined }> = [];
 
-  const hostStub = [
-    'const HOST_COMMANDS = { readDeploymentConfig: "read", notifyClientReady: "ready", clearSessionData: "clear" };',
-    'const resolveHostKind = () => "browser";',
-    'const tryHostCommand = async () => null;',
-  ].join("\n");
-
-  const withoutAliasImport = CLIENT_SOURCE.replace(
-    /^import \{ HOST_COMMANDS, resolveHostKind, tryHostCommand \} from "@\/app\/host\/hostCapabilities";$/m,
-    hostStub,
-  ).replace("import.meta.env.VITE_EUROGAS_API_BASE_URL", "undefined");
+  const withoutAliasImport = CLIENT_SOURCE.replace("import.meta.env.VITE_EUROGAS_API_BASE_URL", "undefined");
 
   const executable = stripTypeScriptTypes(withoutAliasImport)
     .replace(/^export\s+/gm, "");

@@ -77,5 +77,5 @@ artifact:
   `checksum_attestation_baseline` (SHA-256 + GitHub attestation; no APT
   repository is published).
 
-Tauri updater signing is a separate trust mechanism and is not enabled in this
-release. Do not confuse updater `.sig` files with Windows Authenticode.
+No updater ships (the desktop client is retired), so there are no updater `.sig` files to
+confuse with Windows Authenticode.

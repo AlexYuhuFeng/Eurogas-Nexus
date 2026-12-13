@@ -19,7 +19,7 @@ not a production or GA release; 1.0.0 follows acceptance. The Python package rep
 
 | You want to | Go to |
 |---|---|
-| Use the product in the browser or desktop client | [First sign-in](docs/user/QUICK_START.md), then the [guide for your role](docs/guides/README.md) |
+| Use the product in the browser (installable as a PWA) | [First sign-in](docs/user/QUICK_START.md), then the [guide for your role](docs/guides/README.md) |
 | See it working on your own machine with demo data and call it from Python, in about five minutes | [Python SDK quickstart](docs/sdk/QUICKSTART.md) |
 | Call the API from Python against your firm's server | [Python SDK](packages/python-sdk/README.md) and [Authentication](docs/sdk/AUTHENTICATION.md) |
 | Install a server for your firm | [Deploy](#deploy) |
@@ -76,8 +76,7 @@ flowchart LR
     end
 
     subgraph CLI["Clients"]
-        WEB["Web"]
-        DSK["Desktop<br/>Windows · Linux"]
+        WEB["Web · installable PWA"]
         SDK["Python SDK · CLI"]
         MCP["MCP tools"]
     end
@@ -90,7 +89,6 @@ flowchart LR
     API <--> ANA
     API -.-> LLM
     API -- HTTPS --> WEB
-    API -- HTTPS --> DSK
     API -- HTTPS --> SDK
     API -- HTTPS --> MCP
 ```
@@ -105,8 +103,8 @@ deployment (UK, Canada, Singapore; separate China installation):
 ## Deploy
 
 Two roles: a **server** (PostgreSQL 16, API, HTTPS gateway, ingestion workers, in Docker
-Compose) and **clients** (Windows or Linux desktop installer, the browser, or the Python
-SDK). Optional server extensions: **TimescaleDB Community Edition** for hypertable
+Compose) and **clients** (the browser, optionally installed as a PWA, the Excel add-in, or the
+Python SDK and CLI). Optional server extensions: **TimescaleDB Community Edition** for hypertable
 compression (`compose.timescale.yaml`, off by default; [TimescaleDB](docs/deployment/TIMESCALEDB.md))
 and **Valkey** for multi-worker API scaling (`compose.scale.yaml`).
 
@@ -143,8 +141,7 @@ and **Valkey** for multi-worker API scaling (`compose.scale.yaml`).
    identity keys to SDK users and service accounts ([API keys](docs/operations/API_KEYS.md)).
 3. **Data.** Add GIE and ENTSO-E keys, schedule the public sources, and connect or import
    your licensed prices ([Live price sources](docs/operations/LIVE_PRICE_SOURCES.md)).
-4. **Clients.** Install the desktop client pointing at `https://<server>/api`, or open the
-   web address. SDK users need the server origin (`https://<server>`, without `/api`), the
+4. **Clients.** Open the web address (a browser can install it as an app). SDK users need the server origin (`https://<server>`, without `/api`), the
    deployment token and their identity key; see [Authentication](docs/sdk/AUTHENTICATION.md).
 5. **Operate.** Backups and restore drills, retention, health and metrics
    ([docs/operations](docs/operations)).
@@ -153,7 +150,7 @@ and **Valkey** for multi-worker API scaling (`compose.scale.yaml`).
 
 Pinned toolchains (`.python-version`, `.nvmrc`, `rust-toolchain.toml`): Python `3.11.12`
 (3.11+ required), Node.js `24.13.1`, PostgreSQL 16 for the full path (a SQLite file is enough
-for the SDK quickstart's demo desk), Rust `1.94.0` only for desktop builds.
+for the SDK quickstart's demo desk), Rust `1.94.0` only to build the optional compute kernel (`crates/eurogas-compute`).
 
 ```bash
 python3.11 -m venv .venv && source .venv/bin/activate
@@ -184,7 +181,7 @@ python -c "from apps.api.main import app; print(len(app.openapi()['paths']))"
 ```
 
 CI adds PostgreSQL integration, browser acceptance in English and Chinese with
-accessibility checks, native desktop builds, SDK acceptance and licence/vulnerability
+accessibility checks, SDK acceptance and licence/vulnerability
 audits. See [CI and branch protection](docs/engineering/CI_AND_BRANCH_PROTECTION.md).
 
 ## Versions and releases

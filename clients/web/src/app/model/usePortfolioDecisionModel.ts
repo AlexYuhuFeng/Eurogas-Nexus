@@ -33,11 +33,11 @@ import {
   decisionProvenanceKey,
   decisionProvenanceMismatch,
 } from "@/app/model/decisionResultProvenance";
-import type { ApiState } from "@/stores/api";
+import type { WorkspaceApiState } from "@/app/hooks/apiSlices";
 import { routesInUse } from "@/app/routeEmphasis";
 
 interface PortfolioDecisionModelParams {
-  api: ApiState;
+  api: WorkspaceApiState;
   contract: ContractDraft;
   gasDay: string;
   deliveryProduct: DeliveryProductId;
