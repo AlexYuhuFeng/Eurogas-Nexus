@@ -524,7 +524,7 @@ export interface ForwardBalanceDTO {
   overridden: string[];
   what_if: { temperature_shift_c: number; norway_gwh_d: number | null; lng_gwh_d: number | null; added_outage: { line: string; gwh_d: number; from: string; to: string | null } | null };
   outages_applied: number;
-  forward_curve: { hub: string; for_reference_only: boolean; months: { hub: string; month: string; price: number; method: string; source: string }[] };
+  forward_curve: { hub: string; for_reference_only: boolean; months: { hub: string; month: string; price: number; method: string; source: string; simulated?: boolean }[] };
   weather_reference: { attribution: string; licence: string; months: { from: string; to: string } };
   zone_note: string;
   not_a_price_forecast: string;
@@ -594,6 +594,8 @@ export interface ForwardCurvePointDTO {
   as_of?: string | null;
   age_days?: number | null;
   warning: string | null;
+  /** The price rests on a simulated quote: never a market price (newer servers). */
+  simulated?: boolean;
 }
 
 export interface SpreadSeriesDTO {

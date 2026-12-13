@@ -87,7 +87,6 @@ class IndexLookup:
             CURVE_QUOTE_LOOKBACK_DAYS,
             curve_quotes,
         )
-        from eurogas_nexus.core.config import demo_marks_allowed
         from eurogas_nexus.domain.market.forward_curve import build_forward_curve
         from eurogas_nexus.domain.ontology.markets import quote_currency
 
@@ -109,11 +108,14 @@ class IndexLookup:
         value = marks.get((code, delivery))
         if value is None:
             return None
+        # Simulated only where this month's price rests on a simulated quote: a hub with
+        # real quotes stays indicative even with demo marks on.
+        point = self._curve.point(code, delivery)
         currency = quote_currency(code) or "EUR"
         return IndexPoint(
             value=float(value),
             unit=f"{currency}/MWh",
-            input_class="simulated" if demo_marks_allowed() else "indicative",
+            input_class="simulated" if point is not None and point.simulated else "indicative",
             source_ref=f"forward curve: {code} {delivery} (an estimate, not the index)",
             as_of=(self._curve.as_of.get(code) or self.today).isoformat(),
         )

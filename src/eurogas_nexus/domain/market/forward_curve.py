@@ -62,6 +62,8 @@ class CurveQuote:
     reference: str = ""
     #: The trade date the quote is for (its observation day); ``None`` when not known.
     as_of: date | None = None
+    #: The quote is a simulated (demo) price, not a market price (AGENTS.md rule 17).
+    simulated: bool = False
 
     @property
     def days(self) -> int:
@@ -84,6 +86,9 @@ class CurvePoint:
     #: against the curve's as-of.
     as_of: date | None = None
     age_days: int | None = None
+    #: The price rests on at least one simulated quote (the product it is read from, a month
+    #: fixed beside it, or the shape that spreads a long product); never a market price.
+    simulated: bool = False
 
     @property
     def basis(self) -> str:
@@ -112,6 +117,14 @@ class ForwardCurve:
             if point.price is not None
         }
 
+    def point(self, hub: str, month: str) -> CurvePoint | None:
+        """The curve's point for one hub and delivery month, when it has one."""
+
+        for point in self.points:
+            if point.hub == hub and point.month == month:
+                return point
+        return None
+
     def as_dict(self) -> dict[str, object]:
         return {
             "points": [
@@ -125,6 +138,7 @@ class ForwardCurve:
                     "as_of": p.as_of.isoformat() if p.as_of else None,
                     "age_days": p.age_days,
                     "warning": p.warning,
+                    "simulated": p.simulated,
                 }
                 for p in self.points
             ],
@@ -258,7 +272,8 @@ def build_forward_curve(
         for quote in months:
             key = _month_key(quote.first_day)
             fixed[key] = CurvePoint(
-                hub, key, quote.price, "quoted", quote.label or key, **stamp(quote)
+                hub, key, quote.price, "quoted", quote.label or key,
+                simulated=quote.simulated, **stamp(quote),
             )
         for quote in longer:
             span = _months_in(quote.first_day, quote.end_day)
@@ -284,6 +299,21 @@ def build_forward_curve(
             }
             weighted_days = sum(weights[m] * d for m, d in open_months.items())
             level = residual_value / weighted_days
+            # A derived month rests on the product, the months fixed beside it and, when the
+            # curve's own shape spreads it, the quotes that make the shape.
+            derived_simulated = (
+                quote.simulated
+                or any(fixed[m].simulated for m in known)
+                or (
+                    shaped
+                    and shape is None
+                    and any(
+                        q.simulated
+                        for q in hub_quotes
+                        if _is_whole_month(q) or _is_whole_quarter(q)
+                    )
+                )
+            )
             for month, _days in open_months.items():
                 price = level * weights[month]
                 warning = None
@@ -295,7 +325,7 @@ def build_forward_curve(
                     curve.warnings.append(f"{hub} {warning}")
                 fixed[month] = CurvePoint(
                     hub, month, price, "derived", quote.label or "product", warning,
-                    **stamp(quote),
+                    simulated=derived_simulated, **stamp(quote),
                 )
         if front_month_from_prompt:
             # The current month (whichever month a balance-of-month quote delivers in; the
@@ -310,7 +340,7 @@ def build_forward_curve(
             for key, latest in balance.items():
                 fixed[key] = CurvePoint(
                     hub, key, latest.price, "front", latest.label or "balance of month",
-                    **stamp(latest),
+                    simulated=latest.simulated, **stamp(latest),
                 )
         if last_month is not None:
             month = first_month.replace(day=1)

@@ -121,7 +121,8 @@ def _curve(request: Request, months: list[str], hub: str) -> list[dict[str, Any]
         return []
     return [
         {"hub": point.hub, "month": point.month, "price": round(point.price, 3),
-         "method": point.method, "source": point.source}
+         "method": point.method, "source": point.source,
+         "simulated": point.simulated}
         for point in curve.points
         if point.hub == hub and point.month in months
     ]

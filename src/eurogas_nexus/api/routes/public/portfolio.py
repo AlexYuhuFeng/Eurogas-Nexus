@@ -219,7 +219,7 @@ def get_position_ladder(
     legs, warnings = inputs.legs, inputs.warnings
     marks, mark_method = inputs.marks, inputs.mark_method
     books, closes, curve, eur_rates = inputs.books, inputs.closes, inputs.curve, inputs.eur_rates
-    flat_months, simulated_skipped = inputs.flat_months, inputs.simulated_skipped
+    simulated_skipped = inputs.simulated_skipped
     if reporting_currency is None:
         # One currency across the positions: report in it; otherwise in EUR.
         held = {quote_currency(leg.hub) for leg in legs}
@@ -251,11 +251,6 @@ def get_position_ladder(
         close_contracts_by_hub=inputs.close_contracts,
         valuation=valuation,
     )
-    if flat_months:
-        warnings.append(
-            f"{flat_months} hub-months have no curve quote and are marked flat at the hub's "
-            "latest daily close."
-        )
     warnings += curve.warnings
     if simulated_skipped:
         warnings.append(
@@ -319,9 +314,7 @@ def get_position_ladder(
             # with the previous close's day.
             resolved = row["resolved_price"] or {}
             row["mark_as_of_utc"] = resolved.get("as_of_utc")
-            row["mark_kind"] = resolved.get("kind") or (
-                "flat_close" if row.get("mark_method") == "flat" else None
-            )
+            row["mark_kind"] = resolved.get("kind")
     if group_by != "hub":
         payload["rollup"] = rollup(
             legs,
@@ -398,9 +391,7 @@ def _export_rows(rows: list[dict], resolved: dict) -> list[dict]:
     out = []
     for row in rows:
         price = resolved.get((row["hub"], row["month"])) or {}
-        mark_kind = price.get("kind") or (
-            "flat_close" if row.get("mark_method") == "flat" else None
-        )
+        mark_kind = price.get("kind")
         item: dict = {}
         for key, value in row.items():
             if key == "marks_as_of":
