@@ -20,7 +20,7 @@ advice check lets the model repeat a word the evidence uses.
 
 Nothing here writes data, nominates or trades (AGENTS.md rule 8).
 
-答案栏的"货船"与"今日待办"事实行，以及不依赖模型的确定性回答；建议与计划步骤只展示，不发给模型。
+答案栏的"船货"与"今日待办"事实行，以及不依赖模型的确定性回答；建议与计划步骤只展示，不发给模型。
 """
 
 from __future__ import annotations
@@ -114,9 +114,9 @@ def cargo_lines(plans: list[dict[str, Any]], *, as_of: str) -> tuple[list, str |
     readable.sort(key=lambda item: (item.get("eta_utc") is None, item.get("eta_utc") or ""))
     if not readable:
         text = _t("No cargo of your books is loading, laden or discharging.",
-                  "您的账簿目前没有装货、在途或卸货中的货船。")
+                  "您的账簿目前没有装货、在途或卸货中的船货。")
         return ([_line("cargo", text, "cargo:none", as_of)],
-                _t("No cargo is on the way in your books.", "您的账簿目前没有在途货船。"), skipped)
+                _t("No cargo is on the way in your books.", "您的账簿目前没有在途船货。"), skipped)
     lines = []
     for item in readable[:CARGO_CAP]:
         lines.append(_cargo_line(item, as_of))
@@ -134,12 +134,12 @@ def cargo_lines(plans: list[dict[str, Any]], *, as_of: str) -> tuple[list, str |
     headline = _t(
         f"Next cargo: {first.get('vessel_name')} at {_terminal(first)}, "
         f"ETA {_when(first.get('eta_utc'))} ({_eta_words(first)}); {_slot_words(first)}.",
-        f"下一艘货船：{first.get('vessel_name')}，{_terminal(first)}，"
+        f"下一艘船货：{first.get('vessel_name')}，{_terminal(first)}，"
         f"预计到港 {_when(first.get('eta_utc'))}（{_eta_words(first)}）；{_slot_words(first)}。")
     if more:
         headline += _t(f" {more} more on the way.", f" 另有{more}艘在途。")
     if first.get("simulated"):
-        headline += _t(" Simulated cargo record.", " 模拟货船记录。")
+        headline += _t(" Simulated cargo record.", " 模拟船货记录。")
     return _guard(lines), headline, skipped
 
 
@@ -195,7 +195,7 @@ def _cargo_line(item: dict[str, Any], as_of: str):
                         f"{month['hub']} {month['month']} "
                         f"已对冲 {month['cover_ratio'] * 100:.0f}%"))
     if item.get("simulated"):
-        parts.append(_t("simulated cargo record", "模拟货船记录"))
+        parts.append(_t("simulated cargo record", "模拟船货记录"))
     sep = _t("; ", "；")
     return _line("cargo", sep.join(parts) + _t(".", "。"), f"cargo:{item.get('cargo_id')}",
                  (item.get("eta") or {}).get("recorded_at_utc") or as_of,
@@ -222,12 +222,12 @@ def today_lines(
             "today",
             _t(f"{len(steps)} open steps on the gas day checklist for today and tomorrow, "
                f"{overdue} of them overdue or due within three hours.",
-               f"今明两个气日的清单有{len(steps)}个未完成步骤，其中{overdue}个已逾期或三小时内到期。"),
+               f"今明两个燃气日的清单有{len(steps)}个未完成步骤，其中{overdue}个已逾期或三小时内到期。"),
             "checklist:summary", as_of))
     else:
         lines.append(_line(
             "today", _t("No open step with a cut-off on the gas day checklist for today and "
-                        "tomorrow.", "今明两个气日的清单上没有带截止时间的未完成步骤。"),
+                        "tomorrow.", "今明两个燃气日的清单上没有带截止时间的未完成步骤。"),
             "checklist:summary", as_of))
     for step in steps[:STEP_LINES]:
         lines.append(_step_line(step, now))
@@ -267,8 +267,9 @@ def _step_line(step: dict[str, Any], now: datetime):
         f"{_step_words(step)} for {step.get('label')} at {step.get('hub')}, gas day "
         f"{step.get('gas_day')}: {status_en}; {cut} {_when(step['at'])} "
         f"({_left(step['at'], now)}), {urgency_en}.",
-        f"{step.get('hub')} {step.get('label')} 的{_step_words(step)}，气日 {step.get('gas_day')}："
-        f"{status_zh}；{cut} {_when(step['at'])}（{_left(step['at'], now)}），{urgency_zh}。")
+        f"{step.get('hub')} {step.get('label')} 的{_step_words(step)}，"
+        f"燃气日 {step.get('gas_day')}：{status_zh}；{cut} "
+        f"{_when(step['at'])}（{_left(step['at'], now)}），{urgency_zh}。")
     return _line("today", text, f"checklist:{step.get('gas_day')}:{step.get('ref')}:"
                  f"{step.get('step')}", step["at"].isoformat(), bool(step.get("simulated")))
 
@@ -305,7 +306,7 @@ def _plan_lines(view: dict[str, Any] | None, as_of: str) -> list:
     later = int(now_block.get("later") or 0)
     header = (_t(f"Stored whole-book plan of {planned}: {len(steps)} steps to do now, "
                  f"{later} more on later gas days.",
-                 f"已存的全账簿计划（{planned}）：当前待办{len(steps)}步，后续气日另有{later}步。")
+                 f"已存的全账簿计划（{planned}）：当前待办{len(steps)}步，后续燃气日另有{later}步。")
               if steps else
               _t(f"Stored whole-book plan of {planned}: nothing to do now.",
                  f"已存的全账簿计划（{planned}）：当前无待办步骤。"))

@@ -59,7 +59,7 @@ TOPIC_WORDS: dict[str, tuple[str, ...]] = {
         "cargo", "vessel", "ship|", "ships|", "tanker", "eta|", "etas|", "arriv", "slot", "berth",
         "regas",
         "send-out", "sendout", "discharg", "laden",
-        "货船", "船期", "到港", "靠泊", "槽位", "再气化", "船舶",
+        "货船", "船货", "船期", "到港", "靠泊", "槽位", "再气化", "船舶",
     ),
     "today": (
         "to do|", "todo", "to-do", "need to do", "deadline", "due|", "cut-off", "cutoff",
