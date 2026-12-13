@@ -1,0 +1,147 @@
+/*
+ * The whole-book plan on Gas days (WholeBookPanel.tsx and its pieces): the steps to take now as
+ * one table, then short lists and notes. Tokens only (scripts/cssTokenLint.mjs). The panel frame
+ * is the page's own (`nx-pnl`, `nx-ph`, `nx-pb`); these are the plan's lines inside it.
+ */
+
+@layer ds-components {
+  .wb-body {
+    gap: var(--ds-space-2);
+  }
+
+  .wb-body details {
+    display: grid;
+    gap: var(--ds-space-2);
+    min-width: 0;
+  }
+
+  .wb-body summary {
+    cursor: pointer;
+  }
+
+  .wb-text,
+  .wb-note {
+    margin: 0;
+    max-width: 96ch;
+    overflow-wrap: anywhere;
+  }
+
+  .wb-text {
+    font-size: var(--ds-text-sm);
+    line-height: var(--ds-line-sm);
+  }
+
+  .wb-meta,
+  .wb-note {
+    font-size: var(--ds-text-xs);
+    line-height: var(--ds-line-xs);
+    font-variant-numeric: var(--ds-numeric);
+  }
+
+  .wb-note ul {
+    display: grid;
+    gap: var(--ds-space-1);
+    margin: var(--ds-space-1) 0 0;
+    padding-left: var(--ds-space-4);
+  }
+
+  .wb-note p {
+    margin: var(--ds-space-1) 0 0;
+  }
+
+  .wb-error {
+    margin: 0;
+    color: var(--ds-status-breach);
+    font-size: var(--ds-text-sm);
+  }
+
+  /* Scrolls sideways on a narrow screen rather than squeezing the figures. */
+  .wb-scroll {
+    min-width: 0;
+    overflow-x: auto;
+  }
+
+  .wb-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--ds-text-sm);
+    line-height: var(--ds-line-sm);
+  }
+
+  .wb-table th,
+  .wb-table td {
+    padding: var(--ds-space-1) var(--ds-space-2);
+    border-bottom: 1px solid var(--ds-border-subtle);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .wb-table thead th {
+    background: var(--ds-surface-2);
+    color: var(--ds-text-2);
+    font-size: var(--ds-text-xs);
+    font-weight: var(--ds-weight-semibold);
+    white-space: nowrap;
+  }
+
+  .wb-table .wb-num {
+    text-align: right;
+    font-variant-numeric: var(--ds-numeric);
+    white-space: nowrap;
+  }
+
+  .wb-name {
+    min-width: 10rem;
+    font-weight: var(--ds-weight-regular);
+    overflow-wrap: anywhere;
+  }
+
+  .wb-name > .wb-meta {
+    display: block;
+  }
+
+  .wb-list {
+    display: grid;
+    gap: var(--ds-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .wb-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ds-accent);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .wb-link:hover {
+    text-decoration: underline;
+  }
+
+  .wb-form {
+    flex-wrap: wrap;
+    gap: var(--ds-space-2);
+  }
+
+  .wb-input {
+    min-height: var(--ds-control-sm);
+    max-width: 14rem;
+    padding: 0 var(--ds-space-2);
+    border: 1px solid var(--ds-border);
+    border-radius: var(--ds-radius-sm);
+    background: var(--ds-surface);
+    color: var(--ds-text-1);
+    font-size: var(--ds-text-sm);
+  }
+
+  @media (pointer: coarse) {
+    .wb-link,
+    .wb-input {
+      min-height: var(--ds-control-touch);
+    }
+  }
+}
