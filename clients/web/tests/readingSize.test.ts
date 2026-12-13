@@ -17,7 +17,9 @@ import {
   isReadingSize,
   pxFromToken,
   readStoredReadingSize,
+  READING_SIZE_OWNER_KEY,
   resolveReadingSize,
+  settleFreshReadingSize,
   takeFreshReadingSize,
   withFreshReadingSize,
   writeStoredReadingSize,
@@ -194,4 +196,41 @@ test("a pop-out does not inherit the opener's copied sessionStorage choice", () 
 
   assert.match(code(read("stores/readingSize.ts")), /takeFreshReadingSize\(/);
   assert.match(code(read("app/host/multiWindow.ts")), /withFreshReadingSize\(linked\.toString\(\)\)/);
+});
+
+function windowStorage(initial: Record<string, string> = {}) {
+  return { ...memoryStorage(initial), removeItem(key: string) { this.data.delete(key); } };
+}
+
+test("a new pop-out starts on its default whatever the opener chose; a reused panel keeps its own choice (#163)", () => {
+  // A full window (empty name) chose Standard; the browser copied it, with its empty owner, into the child.
+  const copiedFromFull = windowStorage();
+  writeStoredReadingSize("standard", copiedFromFull, "");
+  assert.equal(settleFreshReadingSize(copiedFromFull, "eurogas-market-main"), null);
+  assert.equal(readStoredReadingSize(copiedFromFull), null);
+  assert.equal(copiedFromFull.data.has(READING_SIZE_OWNER_KEY), false);
+
+  // An unnamed copy (a choice stored before owners were recorded) is not owned either.
+  const legacy = windowStorage({ [READING_SIZE_SESSION_KEY]: "standard" });
+  assert.equal(settleFreshReadingSize(legacy, "eurogas-market-main"), null);
+  assert.equal(readStoredReadingSize(legacy), null);
+
+  // The panel itself chose Standard, then the same name was opened again: it keeps its choice.
+  const reused = windowStorage();
+  writeStoredReadingSize("standard", reused, "eurogas-market-main");
+  assert.equal(settleFreshReadingSize(reused, "eurogas-market-main"), "standard");
+  assert.equal(readStoredReadingSize(reused), "standard");
+
+  // A panel with an owned choice opens another panel: the copy carries the opener's name, not the child's.
+  const copiedFromPanel = windowStorage();
+  writeStoredReadingSize("standard", copiedFromPanel, "eurogas-market-main");
+  assert.equal(settleFreshReadingSize(copiedFromPanel, "eurogas-power-main"), null);
+  assert.equal(readStoredReadingSize(copiedFromPanel), null);
+
+  // A full window with an empty name never matches an empty owner.
+  const emptyBoth = windowStorage();
+  writeStoredReadingSize("large", emptyBoth, "");
+  assert.equal(settleFreshReadingSize(emptyBoth, ""), null);
+
+  assert.match(code(read("stores/readingSize.ts")), /settleFreshReadingSize\(/);
 });
