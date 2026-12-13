@@ -24,6 +24,12 @@ export type WindowKind = "panel" | "full";
 export const READING_SIZES: readonly ReadingSize[] = ["standard", "large"];
 /** `sessionStorage` key of this window's explicit choice. */
 export const READING_SIZE_SESSION_KEY = "eurogas.window.reading.v1";
+/**
+ * `sessionStorage` key of the `window.name` of the window that made the stored choice. A copy made
+ * for a `window.open` child carries the opener's name here, which is how a copy is told from a
+ * choice the reused panel made itself (`settleFreshReadingSize`).
+ */
+export const READING_SIZE_OWNER_KEY = "eurogas.window.reading.owner.v1";
 
 /**
  * The URL parameter a pop-out is opened with, like the link channel's: some browsers copy the
@@ -73,9 +79,19 @@ export function readStoredReadingSize(storage?: Pick<Storage, "getItem"> | null)
   }
 }
 
-export function writeStoredReadingSize(size: ReadingSize, storage?: Pick<Storage, "setItem"> | null): void {
+function ownName(): string {
+  return typeof window !== "undefined" && typeof window.name === "string" ? window.name : "";
+}
+
+export function writeStoredReadingSize(
+  size: ReadingSize,
+  storage?: Pick<Storage, "setItem"> | null,
+  windowName: string = ownName(),
+): void {
   try {
-    session(storage as Pick<Storage, "getItem" | "setItem"> | null | undefined)?.setItem(READING_SIZE_SESSION_KEY, size);
+    const target = session(storage as Pick<Storage, "getItem" | "setItem"> | null | undefined);
+    target?.setItem(READING_SIZE_SESSION_KEY, size);
+    target?.setItem(READING_SIZE_OWNER_KEY, windowName);
   } catch {
     // Storage disabled: the choice lasts until reload.
   }
@@ -114,12 +130,34 @@ export function takeFreshReadingSize(search: string): { fresh: boolean; search: 
   return { fresh, search: params.toString() };
 }
 
-/** Forget a choice this window inherited rather than made. */
+/** Forget a choice this window inherited rather than made (and who made it). */
 export function clearStoredReadingSize(storage?: Pick<Storage, "removeItem"> | null): void {
   try {
     const target = storage !== undefined ? storage : typeof window !== "undefined" ? window.sessionStorage : null;
     target?.removeItem(READING_SIZE_SESSION_KEY);
+    target?.removeItem(READING_SIZE_OWNER_KEY);
   } catch {
     // Storage disabled: nothing was stored.
   }
+}
+
+/**
+ * The window has loaded with the fresh mark: keep the stored choice only if this very window made
+ * it. `window.open` with a name already in use reloads that panel, whose own choice must survive;
+ * a new child may carry a copy of the opener's choice (and the opener's name as owner), which is
+ * dropped. An empty owner or window name (a full window) never counts as a match. Returns the
+ * choice that stands.
+ */
+export function settleFreshReadingSize(
+  storage: Pick<Storage, "getItem" | "removeItem"> | null | undefined,
+  windowName: string,
+): ReadingSize | null {
+  try {
+    const owner = storage?.getItem(READING_SIZE_OWNER_KEY) ?? "";
+    if (owner !== "" && owner === windowName) return readStoredReadingSize(storage);
+  } catch {
+    // Unreadable: treat the choice as inherited.
+  }
+  clearStoredReadingSize(storage);
+  return null;
 }
