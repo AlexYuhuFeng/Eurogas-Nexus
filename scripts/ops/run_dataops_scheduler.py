@@ -121,6 +121,11 @@ _SCRIPT_COMMANDS = {
     # ENTSOG transmission UMMs: the whole dataset is read (about 100 versions); seven days
     # of publications plus every event still running.
     "src-entsog-umm": ("ingest_remit_entsog.py", "--commit", "--json", "--days", "7"),
+    # Gassco UMMs (Norwegian fields, plants and export pipelines) from its web feed, which
+    # lists recent publications only: one small request a run.
+    "src-gassco-umm": (
+        "ingest_remit_web_feed.py", "--platform", "GASSCO_UMM", "--commit", "--json",
+    ),
     "src-boe": ("ingest_interest_rates.py", "--json", "--benchmark", "SONIA", "--days", "10"),
     "src-ecb-estr": ("ingest_interest_rates.py", "--json", "--benchmark", "ESTR", "--days", "10"),
     "src-eia": ("ingest_eia.py", "--json", "--days", "14"),

@@ -7,6 +7,8 @@ REMIT; each platform still sets its own terms of use. This register records what
 verified for each platform the desk may export from. A platform whose terms have not been
 confirmed for commercial reuse can still be imported, but only after the operator confirms
 the terms in writing (``--terms-confirmed``), and the confirmation is stored with the data.
+Where the firm has confirmed reuse with the platform itself, the register records that and
+the date, and its messages are stored with the same ``terms-confirmed-by-operator`` mark.
 """
 
 from __future__ import annotations
@@ -26,6 +28,11 @@ class RemitPlatform:
     reuse_confirmed: bool
     attribution: str
     basis: str
+    #: Date (ISO) the firm recorded its own confirmation of reuse with the platform; "" if
+    #: none. Not a published term: it clears this firm's use only.
+    firm_confirmed_on: str = ""
+    #: The platform's web feed of UMMs in ACER's format (https, on the platform's host).
+    messages_feed_url: str = ""
 
 
 REMIT_PLATFORMS: dict[str, RemitPlatform] = {
@@ -66,7 +73,10 @@ REMIT_PLATFORMS: dict[str, RemitPlatform] = {
             "https://umm.gassco.no/",
             False,
             "Source: Gassco",
-            "Confirm Gassco's terms for commercial reuse in writing.",
+            "Gassco's site terms state nothing on reuse (read 2026-12-10); the desk "
+            "confirmed reuse of the published messages with Gassco directly.",
+            firm_confirmed_on="2026-12-10",
+            messages_feed_url="https://umm.gassco.no/atom.xml",
         ),
         RemitPlatform(
             "PRISMA_IIP",
@@ -93,7 +103,8 @@ def source_reference_for(platform_id: str, file_name: str, *, terms_confirmed: b
 
     platform = REMIT_PLATFORMS[platform_id]
     clearance = "terms-published" if platform.reuse_confirmed else "terms-confirmed-by-operator"
-    if not platform.reuse_confirmed and not terms_confirmed:
+    cleared = platform.reuse_confirmed or bool(platform.firm_confirmed_on) or terms_confirmed
+    if not cleared:
         raise ValueError(
             f"{platform.name}: reuse terms are not confirmed ({platform.basis}) "
             "Pass --terms-confirmed once the platform has confirmed commercial reuse."

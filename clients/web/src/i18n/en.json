@@ -4631,6 +4631,8 @@
   "setup.item.src-remit-umm.purpose": "Planned and unplanned outages from the inside-information platform, on the Desk and the map.",
   "setup.item.src-entsog-umm.name": "ENTSOG urgent market messages",
   "setup.item.src-entsog-umm.purpose": "Transmission outages TSOs publish to ENTSOG.",
+  "setup.item.src-gassco-umm.name": "Gassco urgent market messages",
+  "setup.item.src-gassco-umm.purpose": "Outages of Norwegian fields, processing plants and export pipelines.",
   "setup.item.src-entsoe.name": "ENTSO-E Transparency",
   "setup.item.src-entsoe.purpose": "Day-ahead power prices, load and generation by fuel: gas-for-power and spark spreads.",
   "setup.item.src-elexon.name": "Elexon (GB power)",

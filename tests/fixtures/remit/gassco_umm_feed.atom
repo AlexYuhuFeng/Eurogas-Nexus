@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Constructed for tests. The feed envelope (title, id) is the one https://umm.gassco.no/atom.xml
+     answered on 2026-12-10, when it held no entry; the entries follow ACER's published web feed
+     format (one REMITUrgentMarketMessages document in CDATA per entry) with message identifiers
+     and time offsets written the way Gassco's site writes them. Assets and figures are invented. -->
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Published at umm.gassco.no</title>
+  <id>tag:umm.gassco.no/atom.xml</id>
+  <updated>2026-12-10T06:10:19Z</updated>
+  <entry>
+    <title>2026-901___________________002</title>
+    <author><name>Gassco AS</name></author>
+    <id>urn:uuid:11111111-2222-3333-4444-555555555502</id>
+    <updated>2026-12-09T08:15:00Z</updated>
+    <summary type="text"><![CDATA[<?xml version="1.0" encoding="UTF-8"?>
+<ns1:REMITUrgentMarketMessages xmlns:ns1="http://www.acer.europa.eu/REMIT/REMITUMMGasSchema_V1.xsd"
+    xmlns:ns2="http://www.acer.europa.eu/REMIT/REMITUMMCommonSchema_V1.xsd">
+  <ns1:UMM>
+    <ns2:messageId>2026-901___________________002</ns2:messageId>
+    <ns2:event>
+      <ns2:eventStatus>Active</ns2:eventStatus>
+      <ns1:eventType>Gas production field unavailability</ns1:eventType>
+      <ns2:eventStart>2026-12-12T06:00:00+0100</ns2:eventStart>
+      <ns2:eventStop>2026-12-15T06:00:00+0100</ns2:eventStop>
+    </ns2:event>
+    <ns2:unavailabilityType>Planned</ns2:unavailabilityType>
+    <ns2:publicationDateTime>2026-12-09T09:15:00+0100</ns2:publicationDateTime>
+    <ns1:capacity>
+      <ns1:unitMeasure>MSm3/d</ns1:unitMeasure>
+      <ns1:unavailableCapacity>6.5</ns1:unavailableCapacity>
+      <ns1:availableCapacity>23.5</ns1:availableCapacity>
+      <ns1:technicalCapacity>30.0</ns1:technicalCapacity>
+    </ns1:capacity>
+    <ns2:unavailabilityReason>Yearly maintenance</ns2:unavailabilityReason>
+    <ns2:remarks>Duration is uncertain</ns2:remarks>
+    <ns1:affectedAsset><ns1:name>Northfield A</ns1:name></ns1:affectedAsset>
+    <ns2:marketParticipant><ns2:name>Gassco AS</ns2:name></ns2:marketParticipant>
+  </ns1:UMM>
+</ns1:REMITUrgentMarketMessages>]]></summary>
+  </entry>
+  <entry>
+    <title>2026-901___________________001</title>
+    <author><name>Gassco AS</name></author>
+    <id>urn:uuid:11111111-2222-3333-4444-555555555501</id>
+    <updated>2026-12-08T13:00:00Z</updated>
+    <summary type="text"><![CDATA[<ns1:REMITUrgentMarketMessages xmlns:ns1="http://www.acer.europa.eu/REMIT/REMITUMMGasSchema_V1.xsd"
+    xmlns:ns2="http://www.acer.europa.eu/REMIT/REMITUMMCommonSchema_V1.xsd">
+  <ns1:UMM>
+    <ns2:messageId>2026-901___________________001</ns2:messageId>
+    <ns2:event>
+      <ns2:eventStatus>Active</ns2:eventStatus>
+      <ns1:eventType>Gas production field unavailability</ns1:eventType>
+      <ns2:eventStart>2026-12-12T06:00:00+0100</ns2:eventStart>
+      <ns2:eventStop>2026-12-14T06:00:00+0100</ns2:eventStop>
+    </ns2:event>
+    <ns2:unavailabilityType>Planned</ns2:unavailabilityType>
+    <ns2:publicationDateTime>2026-12-08T14:00:00+0100</ns2:publicationDateTime>
+    <ns1:capacity>
+      <ns1:unitMeasure>MSm3/d</ns1:unitMeasure>
+      <ns1:unavailableCapacity>5.0</ns1:unavailableCapacity>
+      <ns1:availableCapacity>25.0</ns1:availableCapacity>
+      <ns1:technicalCapacity>30.0</ns1:technicalCapacity>
+    </ns1:capacity>
+    <ns2:unavailabilityReason>Yearly maintenance</ns2:unavailabilityReason>
+    <ns1:affectedAsset><ns1:name>Northfield A</ns1:name></ns1:affectedAsset>
+    <ns2:marketParticipant><ns2:name>Gassco AS</ns2:name></ns2:marketParticipant>
+  </ns1:UMM>
+</ns1:REMITUrgentMarketMessages>]]></summary>
+  </entry>
+  <entry>
+    <title>2026-902___________________001</title>
+    <author><name>Gassco AS</name></author>
+    <id>urn:uuid:11111111-2222-3333-4444-555555555503</id>
+    <updated>2026-12-09T21:40:00Z</updated>
+    <summary type="text"><![CDATA[<ns1:REMITUrgentMarketMessages xmlns:ns1="http://www.acer.europa.eu/REMIT/REMITUMMGasSchema_V1.xsd"
+    xmlns:ns2="http://www.acer.europa.eu/REMIT/REMITUMMCommonSchema_V1.xsd">
+  <ns1:UMM>
+    <ns2:messageId>2026-902___________________001</ns2:messageId>
+    <ns2:event>
+      <ns2:eventStatus>Active</ns2:eventStatus>
+      <ns1:eventType>Gas treatment plant unavailability</ns1:eventType>
+      <ns2:eventStart>2026-12-09T22:10:00+0100</ns2:eventStart>
+    </ns2:event>
+    <ns2:unavailabilityType>Unplanned</ns2:unavailabilityType>
+    <ns2:publicationDateTime>2026-12-09T22:40:00+0100</ns2:publicationDateTime>
+    <ns1:capacity>
+      <ns1:unitMeasure>MSm3/d</ns1:unitMeasure>
+      <ns1:unavailableCapacity>12.0</ns1:unavailableCapacity>
+      <ns1:availableCapacity>58.0</ns1:availableCapacity>
+      <ns1:technicalCapacity>70.0</ns1:technicalCapacity>
+    </ns1:capacity>
+    <ns2:unavailabilityReason>Compressor failure</ns2:unavailabilityReason>
+    <ns1:affectedAsset><ns1:name>Westplant</ns1:name></ns1:affectedAsset>
+    <ns2:marketParticipant><ns2:name>Gassco AS</ns2:name></ns2:marketParticipant>
+  </ns1:UMM>
+</ns1:REMITUrgentMarketMessages>]]></summary>
+  </entry>
+</feed>
