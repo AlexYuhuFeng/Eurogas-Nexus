@@ -10,8 +10,9 @@ Where the notices come from:
 * **The market event outbox** (``market_events``, read through ``application.change_feed`` with
   its cursor, its commit horizon and its entitlement): ``price.updated``, ``fx.updated`` and
   ``rate.updated`` are ``prices``; ``outage.published`` is ``outages``; ``tariff.changed`` is
-  ``tariffs``; ``cargo.changed`` is ``cargoes``; ``contract.changed``, ``mark.changed``,
-  ``limit.changed``, ``assumption.changed`` and ``freight.changed`` are ``book``;
+  ``tariffs``; ``cargo.changed`` is ``cargoes``; ``contract.changed``, ``book.changed``,
+  ``mark.changed``, ``limit.changed``, ``assumption.changed`` and ``freight.changed`` are
+  ``book``;
   ``capacity.changed`` is ``capacity``; ``source.ingested`` is ``sources``; ``news.published``
   is ``news``.
 * **Tables the outbox does not carry** (written many times a second, or the firm's own records
@@ -74,6 +75,7 @@ OUTBOX_TOPICS: dict[str, str] = {
     "tariff.changed": "tariffs",
     "cargo.changed": "cargoes",
     "contract.changed": "book",
+    "book.changed": "book",
     "mark.changed": "book",
     "limit.changed": "book",
     "assumption.changed": "book",

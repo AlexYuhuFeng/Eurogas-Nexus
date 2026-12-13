@@ -155,7 +155,11 @@ def _publish(session, *, ingested):
 
 def test_a_dead_letter_names_the_consumer_and_the_event_until_replayed(session) -> None:
     published = _publish(session, ingested=NOW)
-    delivery = session.query(MarketEventDeliveryRecord).one()
+    delivery = (
+        session.query(MarketEventDeliveryRecord)
+        .filter(MarketEventDeliveryRecord.consumer == "opportunities")
+        .one()
+    )
     delivery.status, delivery.attempts, delivery.last_error = outbox.DEAD, 5, "evaluator raised"
     session.commit()
 
@@ -176,14 +180,20 @@ def test_deliveries_left_waiting_raise_a_lag_alert_until_drained(session) -> Non
     _scan(session, NOW + timedelta(minutes=10))
     assert _open(session, "market_event_lag") == []  # within fifteen minutes
 
+    # A price event waits on each consumer that takes it: one alert per consumer.
+    def waiting() -> dict[str, str]:
+        return {alert.entity_id: alert.severity for alert in _open(session, "market_event_lag")}
+
     _scan(session, NOW + timedelta(minutes=20))
-    (alert,) = _open(session, "market_event_lag")
-    assert alert.severity == "warning" and alert.entity_id == "opportunities"
+    assert waiting() == {"opportunities": "warning", "whole_book": "warning"}
     _scan(session, NOW + timedelta(minutes=90))
-    (alert,) = _open(session, "market_event_lag")
-    assert alert.severity == "critical"
+    assert waiting() == {"opportunities": "critical", "whole_book": "critical"}
 
     outbox.process(session, "opportunities", now_utc=NOW + timedelta(minutes=91))
     session.commit()
     _scan(session, NOW + timedelta(minutes=92))
+    assert waiting() == {"whole_book": "critical"}
+    outbox.process(session, "whole_book", now_utc=NOW + timedelta(minutes=93))
+    session.commit()
+    _scan(session, NOW + timedelta(minutes=94))
     assert _open(session, "market_event_lag") == []

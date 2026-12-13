@@ -838,6 +838,11 @@ def _ensure_builtin() -> None:
 
     if lng_disruption.CONSUMER_NAME not in _CONSUMERS:
         _CONSUMERS[lng_disruption.CONSUMER_NAME] = lng_disruption.DisruptionConsumer()
+    # WB-1: a changed constraint re-plans the whole book (``application/whole_book_run.py``).
+    from eurogas_nexus.application import whole_book_run
+
+    if whole_book_run.CONSUMER_NAME not in _CONSUMERS:
+        _CONSUMERS[whole_book_run.CONSUMER_NAME] = whole_book_run.WholeBookConsumer()
 
 
 __all__ = [

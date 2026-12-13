@@ -33,6 +33,10 @@ export interface PriceDraft {
   floor: string;
   quantity: string;
   quantity_unit: string;
+  /** Ending the agreement early: its notice in days and its fees, in the price's currency. */
+  ending_notice_days: string;
+  ending_fee: string;
+  ending_fee_per_mwh: string;
 }
 
 const blankIndex = (index = "TTF"): IndexDraft => ({ index, product: "month_ahead", averaging: "month_before_delivery", n_days: "", publication: "" });
@@ -51,6 +55,9 @@ export function newPriceDraft(nbp: boolean): PriceDraft {
     floor: "",
     quantity: "",
     quantity_unit: nbp ? "th/d" : "MWh/d",
+    ending_notice_days: "",
+    ending_fee: "",
+    ending_fee_per_mwh: "",
   };
 }
 
@@ -74,6 +81,9 @@ export function priceDraftFrom(block: Record<string, unknown> | null | undefined
   const terms = (block.price_terms ?? null) as Record<string, unknown> | null;
   if (block.quantity !== undefined && block.quantity !== null) draft.quantity = text(block.quantity);
   if (block.quantity_unit) draft.quantity_unit = text(block.quantity_unit);
+  draft.ending_notice_days = text(block.ending_notice_days);
+  draft.ending_fee = text(block.ending_fee);
+  draft.ending_fee_per_mwh = text(block.ending_fee_per_mwh);
   if (!terms) return draft;
   draft.basis = (text(terms.basis) as PriceBasis) || "fixed";
   draft.unit = text(terms.unit) || draft.unit;
@@ -132,6 +142,16 @@ export function gsaBlockFromDraft(draft: PriceDraft): { block: Record<string, un
     quantity_unit: draft.quantity_unit,
     price_terms: price,
   };
+  // Ending it early is stated whole or not at all: a notice with its fee (0 for none).
+  const notice = num(draft.ending_notice_days);
+  const fees = [num(draft.ending_fee), num(draft.ending_fee_per_mwh)];
+  if (notice === null && fees.some((fee) => fee !== null)) missing.push("ending_notice_days");
+  if (notice !== null && fees.every((fee) => fee === null)) missing.push("ending_fee");
+  if (notice !== null) {
+    block.ending_notice_days = Math.round(notice);
+    if (fees[0] !== null) block.ending_fee = fees[0];
+    if (fees[1] !== null) block.ending_fee_per_mwh = fees[1];
+  }
   return { block: missing.length ? null : block, missing };
 }
 

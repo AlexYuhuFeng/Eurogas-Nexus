@@ -239,6 +239,18 @@ function GsaPriceEditor({ contract, save, t, onDone }: {
           <span className="ds-field-label">{t("contracts.price.cap")}</span>
           <input id="gsa-cap" type="number" inputMode="decimal" step="any" value={draft.cap} onChange={(event) => set({ cap: event.target.value })} />
         </label>
+        <label className="ds-field" htmlFor="gsa-ending-notice">
+          <span className="ds-field-label">{t("contracts.kind_field.ending_notice_days")}</span>
+          <input id="gsa-ending-notice" type="number" inputMode="numeric" min="0" step="1" value={draft.ending_notice_days} aria-invalid={(tried && missing.includes("ending_notice_days")) || undefined} onChange={(event) => set({ ending_notice_days: event.target.value })} />
+        </label>
+        <label className="ds-field" htmlFor="gsa-ending-fee">
+          <span className="ds-field-label">{t("contracts.kind_field.ending_fee")}</span>
+          <input id="gsa-ending-fee" type="number" inputMode="decimal" min="0" step="any" value={draft.ending_fee} aria-invalid={(tried && missing.includes("ending_fee")) || undefined} onChange={(event) => set({ ending_fee: event.target.value })} />
+        </label>
+        <label className="ds-field" htmlFor="gsa-ending-fee-per-mwh">
+          <span className="ds-field-label">{t("contracts.kind_field.ending_fee_per_mwh")}</span>
+          <input id="gsa-ending-fee-per-mwh" type="number" inputMode="decimal" min="0" step="any" value={draft.ending_fee_per_mwh} onChange={(event) => set({ ending_fee_per_mwh: event.target.value })} />
+        </label>
       </div>
       <div className="contract-kind-actions">
         <button type="button" disabled={busy} aria-busy={busy || undefined} data-page-action="contract-price-save" onClick={() => void submit()}>{t("contracts.price.save")}</button>

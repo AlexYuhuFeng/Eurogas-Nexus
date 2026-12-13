@@ -263,8 +263,12 @@ def read_ai_settings(request: Request) -> dict:
             **state,
             "enabled": ai_enabled(),
             "uses": [
-                {"use": item.use, "title": item.title, "timing": item.timing,
-                 "on": switches.get(item.use, False)}
+                {
+                    "use": item.use,
+                    "title": item.title,
+                    "timing": item.timing,
+                    "on": switches.get(item.use, False),
+                }
                 for item in AI_USES
                 if item.calls_model
             ],
@@ -286,6 +290,28 @@ def read_organisation_settings(request: Request) -> dict:
 
     with _session() as session:
         return _env(_organisation_view(session))
+
+
+@router.get("/api/settings/market-access")
+def read_market_access(request: Request) -> dict:
+    """Where the organisation is registered to act, as the ETRM's list says it (WB-12).
+
+    组织的市场准入清单（TSO、接收站、储气、枢纽、平台、交易对手）：只读，ETRM 为准。
+
+    The read copy the ``etrm.market_access.v1`` import holds: each access with its kind,
+    party, status, dates and its state on today's gas day, the kinds the whole-book plan is
+    limited by and those it is not for want of any row. Nothing is edited here: the list is
+    kept in the ETRM and arrives by import. Read only; nothing registers or onboards anywhere.
+    """
+
+    from datetime import date
+
+    from eurogas_nexus.application.market_access import access_document
+    from eurogas_nexus.domain.market.gas_day import gas_day_label
+
+    today = date.fromisoformat(gas_day_label(datetime.now(UTC)))
+    with _session() as session:
+        return _env(access_document(session, today))
 
 
 def _security_relevant(accepted: dict[str, Any]) -> list[str]:
@@ -353,18 +379,12 @@ def write_organisation_settings(body: dict[str, Any], request: Request) -> dict:
         now = datetime.now(UTC)
         for key, value in accepted.items():
             row = session.get(OrganisationSettingRecord, key)
-            if (
-                key in MERGED_SETTINGS
-                and row is not None
-                and isinstance(row.value_json, dict)
-            ):
+            if key in MERGED_SETTINGS and row is not None and isinstance(row.value_json, dict):
                 # Switches merge: turning one AI use (or one write's four eyes) off leaves the
                 # others as they were.
                 # TAR-2: the source order and the banks merge per kind / institution too; a
                 # bank set to null is removed.
-                value = {
-                    k: v for k, v in {**row.value_json, **value}.items() if v is not None
-                }
+                value = {k: v for k, v in {**row.value_json, **value}.items() if v is not None}
             if isinstance(value, dict) and key in MERGED_SETTINGS:
                 value = {k: v for k, v in value.items() if v is not None}
             if row is None:

@@ -61,6 +61,11 @@ test("a tender draft becomes typed terms with numbers, the credit line and its s
   assert.equal(terms?.counterparty_id, "DEMO-NORDVIK");
   assert.equal(terms?.field_outage_force_majeure, true);
   assert.equal("fixed_price" in (terms ?? {}), false, "a hidden field is not sent");
+  // Terms for ending it early are sent only when written; the notice is whole days.
+  assert.equal("ending_notice_days" in (terms ?? {}), false);
+  const ended = kindTermsFromDraft("UPSTREAM_TENDER", { ...tender, ending_notice_days: "30", ending_fee: "0", ending_fee_per_mwh: "0.25" }).terms;
+  assert.deepEqual([ended?.ending_notice_days, ended?.ending_fee, ended?.ending_fee_per_mwh], [30, 0, 0.25]);
+  assert.equal(draftFromTerms("UPSTREAM_TENDER", ended).ending_notice_days, "30");
 });
 
 test("required terms block the save and are named; a fixed price swaps the index fields", () => {
@@ -213,6 +218,15 @@ test("a supply agreement's price terms and quantity as written become its block 
   });
   assert.equal(block?.quantity, 800000);
   assert.deepEqual(gsaBlockFromDraft({ ...draft, basis: "fixed" }).missing, ["fixed_price"]);
+  // Ending it early: sent only when written, stated whole, and read back, so a later save
+  // of the price keeps what was recorded.
+  assert.equal("ending_notice_days" in (block ?? {}), false);
+  const ending = gsaBlockFromDraft({ ...draft, ending_notice_days: "30", ending_fee: "25000" });
+  assert.deepEqual([ending.block?.ending_notice_days, ending.block?.ending_fee, "ending_fee_per_mwh" in (ending.block ?? {})], [30, 25000, false]);
+  assert.equal(priceDraftFrom(ending.block, true).ending_fee, "25000");
+  assert.deepEqual(gsaBlockFromDraft(priceDraftFrom(ending.block, true)).block, ending.block);
+  assert.deepEqual(gsaBlockFromDraft({ ...draft, ending_fee: "25000" }).missing, ["ending_notice_days"]);
+  assert.deepEqual(gsaBlockFromDraft({ ...draft, ending_notice_days: "30" }).missing, ["ending_fee"]);
   const stored = { contract_id: "h", contract_name: "Haldor", delivery_point_name: "NBP", notes: "{}", edit_token: "sha256:x", variable_cost_gbp_mwh: 0.4, headline: { key: "dcq" } };
   const body = gsaPriceBody(stored, block!);
   assert.equal(body.contract_kind, "SUPPLY_GSA");
