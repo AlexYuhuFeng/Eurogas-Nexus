@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -547,11 +548,13 @@ def test_every_board_hub_has_a_simulated_market_that_a_real_one_replaces(session
     }
     assert all(abs(curve[hub] - curve["TTF"]) < 4 for hub in curve if hub != "NBP")
 
-    # A provider starts pricing THE: the roll-forward writes no simulated THE beside it.
+    # A provider states THE's month-ahead of one day: THE keeps its simulated series, minus
+    # that one product and day (a real row is never repeated as a simulated one).
+    real_day = datetime(2026, 10, 19, 17, tzinfo=UTC)
     session.add(MarketObservationRecord(
         observation_id="eex-the-ma", market_venue="EEX", product="THE month-ahead", price=41.0,
         unit="EUR/MWh", currency="EUR", period_start_utc=datetime(2026, 11, 1, tzinfo=UTC),
-        period_end_utc=datetime(2026, 12, 1, tzinfo=UTC), observed_at_utc=seeded_at,
+        period_end_utc=datetime(2026, 12, 1, tzinfo=UTC), observed_at_utc=real_day,
         source_system="EEX", source_reference="eex:settlement", freshness="end_of_day",
         quality_score=1.0, research_only=True, metadata_json={"hub": "THE", "tenor": "month-ahead"},
     ))
@@ -559,13 +562,19 @@ def test_every_board_hub_has_a_simulated_market_that_a_real_one_replaces(session
     later = datetime(2026, 10, 20, 9, tzinfo=UTC)
     seed.roll_forward(session, later)
     session.commit()
-    rolled = {
-        (row.metadata_json or {}).get("hub")
-        for row in session.query(MarketObservationRecord)
+    rolled = [
+        row for row in session.query(MarketObservationRecord)
         .filter(MarketObservationRecord.source_system == seed.SOURCE)
         .filter(MarketObservationRecord.observed_at_utc > seeded_at)
+    ]
+    assert {(row.metadata_json or {}).get("hub") for row in rolled} >= {"THE", "TTF"}
+    assert all(row.metadata_json.get("simulated") is True for row in rolled)
+    the_ma_days = {
+        row.observed_at_utc.date() for row in rolled
+        if row.metadata_json.get("hub") == "THE" and row.source_reference == "demo:history"
     }
-    assert "THE" not in rolled and "TTF" in rolled
+    assert real_day.date() not in the_ma_days
+
 
 def test_one_case_awaits_review_and_reseeding_keeps_one_copy(session):
     from eurogas_nexus.db.models.decision import DecisionCaseRecord
@@ -610,10 +619,9 @@ def test_a_real_fixing_for_the_same_day_is_not_written_again_as_demo(session):
 
 
 def test_the_real_price_hub_read_runs_on_postgresql() -> None:
-    """The read that keeps simulated prices off a hub a provider prices is DISTINCT over the
-    stated hub text: PostgreSQL has no equality operator for a `json` column, so a DISTINCT on
-    the document itself stopped the demo's start there (SQLite, which these tests use, accepts
-    it)."""
+    """The read of the real price rows states hub and tenor as text (``->>``): PostgreSQL has no
+    equality operator for a `json` column, so a comparison on the document itself stopped the
+    demo's start there (SQLite, which these tests use, accepts it)."""
 
     from sqlalchemy.dialects import postgresql
 
@@ -640,9 +648,8 @@ def test_the_real_price_hub_read_runs_on_postgresql() -> None:
 
     recorder = _Recorder()
     session = type("S", (), {"query": recorder})()
-    assert seed._real_price_hubs(session) == set()
+    assert seed._real_price_rows(session) == []
     sql = str(recorder.query.statement.compile(dialect=postgresql.dialect()))
-    assert "DISTINCT" in sql
     assert "metadata_json ->> " in sql
     assert "DISTINCT market_observations.metadata_json AS" not in sql
 
@@ -1012,3 +1019,167 @@ def test_the_demo_regas_case_is_live_priced_and_marked_simulated(tmp_path, monke
     assert answer["days"] and all(day["class"] == "simulated" for day in answer["days"])
     # A slot weeks ahead has no gas-day price: each day reads its month's one price, said so.
     assert all("the month's price for gas day" in day["source"] for day in answer["days"])
+
+
+_REAL_INDEX_HUBS = ("TTF", "NBP", "THE", "PVB")
+
+
+def _real_daily_index(hub: str, day, price: float = 30.0, source: str = "EEX_PUBLIC"):
+    """One published daily index row, as the public-price ingestion stores it."""
+
+    return MarketObservationRecord(
+        observation_id=f"pub-test-{hub}-{day:%Y%m%d}", market_venue="EEX",
+        product=f"{hub} day-ahead", price=price, unit="EUR/MWh", currency="EUR",
+        period_start_utc=datetime(day.year, day.month, day.day, tzinfo=UTC),
+        period_end_utc=datetime(day.year, day.month, day.day, tzinfo=UTC) + timedelta(days=1),
+        observed_at_utc=datetime(day.year, day.month, day.day, 17, tzinfo=UTC),
+        source_system=source, source_reference="test:index", freshness="daily",
+        quality_score=1.0, research_only=False,
+        metadata_json={"hub": hub, "tenor": "day-ahead", "simulated": False,
+                       "public_price": True},
+    )
+
+
+def _simulated_ladder(session, hub: str) -> set[str]:
+    """The rolling product codes the demo board holds for ``hub`` (simulated quotes)."""
+
+    from eurogas_nexus.db.models import MarketQuoteRecord
+
+    return {
+        (row.metadata_json or {}).get("rolling_code")
+        for row in session.query(MarketQuoteRecord).filter(
+            MarketQuoteRecord.source_system == "DEMO_Sim", MarketQuoteRecord.hub == hub,
+            MarketQuoteRecord.source_reference == "demo:market")
+    }
+
+
+def test_a_real_daily_index_does_not_remove_a_hubs_simulated_ladder(session):
+    """2026-12-13: one real index row each made TTF, NBP, THE and PVB lose the whole
+    simulated ladder (no board quote, no feed anchor). A real row states one product and one
+    day; everything else of the hub stays simulated and labelled so."""
+
+    seed = _load()
+    now = datetime(2026, 12, 13, 9, tzinfo=UTC)
+    seed.seed(session, now, history_days=20)
+    for hub in _REAL_INDEX_HUBS:
+        session.add(_real_daily_index(hub, now.date()))
+    session.commit()
+    full = _simulated_ladder(session, "PEG")
+    assert len(full) >= 20  # within-day to calendar years
+
+    seed.roll_forward(session, now + timedelta(days=1))
+    seed.retire_simulated_series(session)
+    session.commit()
+
+    for hub in _REAL_INDEX_HUBS:
+        assert _simulated_ladder(session, hub) >= full, hub
+    # The retirement removed no hub's series: only the product-and-day a real row states.
+    held = {
+        (row.metadata_json or {}).get("hub")
+        for row in session.query(MarketObservationRecord)
+        .filter(MarketObservationRecord.source_system == seed.SOURCE)
+        .filter(MarketObservationRecord.source_reference == "demo:history")
+    }
+    assert set(_REAL_INDEX_HUBS) <= held
+    # Every simulated row stays marked simulated; the real rows stay real.
+    for row in session.query(MarketObservationRecord):
+        if row.source_system == seed.SOURCE:
+            assert row.metadata_json["simulated"] is True and row.research_only is True
+        else:
+            assert row.metadata_json["simulated"] is False
+    from eurogas_nexus.db.models import MarketQuoteRecord
+
+    quotes = session.query(MarketQuoteRecord).filter(MarketQuoteRecord.source_system == "DEMO_Sim")
+    assert quotes.count() and all(
+        quote.simulated is True and quote.freshness == "simulated" for quote in quotes
+    )
+
+
+def test_a_real_close_replaces_only_the_simulated_close_of_its_own_product_and_day(session):
+    seed = _load()
+    now = datetime(2026, 12, 13, 9, tzinfo=UTC)
+    seed.seed(session, now, history_days=20)
+    session.commit()
+    real_day = (now - timedelta(days=3)).date()
+    session.add(_real_daily_index("TTF", real_day))
+    session.commit()
+
+    def closes(tenor: str, day):
+        return [
+            row for row in session.query(MarketObservationRecord)
+            .filter(MarketObservationRecord.source_system == seed.SOURCE)
+            if (row.metadata_json or {}).get("hub") == "TTF"
+            and (row.metadata_json or {}).get("tenor") == tenor
+            and row.observed_at_utc.date() == day
+        ]
+
+    assert closes("day-ahead", real_day)  # simulated ones exist before
+    day_before = real_day - timedelta(days=1)
+    before_other = len(closes("within-day", real_day)) + len(closes("day-ahead", day_before))
+    removed = seed.retire_simulated_series(session)
+    assert removed.get("prices", 0) >= 1
+    assert closes("day-ahead", real_day) == []
+    after_other = len(closes("within-day", real_day)) + len(closes("day-ahead", day_before))
+    assert after_other == before_other > 0
+    assert seed.retire_simulated_series(session).get("prices", 0) == 0  # idempotent
+
+
+def test_a_store_that_lost_those_ladders_recovers_on_the_next_roll_forward(session):
+    """The live demo's state: the four hubs hold one real row and no simulated quotes."""
+
+    from eurogas_nexus.db.models import MarketQuoteRecord
+
+    seed = _load()
+    now = datetime(2026, 12, 13, 9, tzinfo=UTC)
+    seed.seed(session, now, history_days=20)
+    for hub in _REAL_INDEX_HUBS:
+        session.add(_real_daily_index(hub, now.date()))
+    session.query(MarketQuoteRecord).filter(
+        MarketQuoteRecord.hub.in_(_REAL_INDEX_HUBS), MarketQuoteRecord.source_system == "DEMO_Sim"
+    ).delete(synchronize_session=False)
+    session.query(MarketObservationRecord).filter(
+        MarketObservationRecord.source_system == seed.SOURCE,
+        MarketObservationRecord.source_reference == "demo:market",
+        MarketObservationRecord.product.op("LIKE")("TTF %"),
+    ).delete(synchronize_session=False)
+    session.commit()
+    assert _simulated_ladder(session, "TTF") == set()
+
+    seed.roll_forward(session, now + timedelta(hours=2))
+    session.commit()
+
+    assert len(_simulated_ladder(session, "TTF")) >= 20
+    assert any(
+        row.observation_id.startswith("demo-mkt-TTF-")
+        for row in session.query(MarketObservationRecord).filter(
+            MarketObservationRecord.source_reference == "demo:market")
+    )
+    # The feed anchors every demo hub from the same board, the four real-index hubs included.
+    feed_spec = importlib.util.spec_from_file_location(
+        "exchange_feed_for_seed_test", SCRIPT.with_name("exchange_feed.py"))
+    feed = importlib.util.module_from_spec(feed_spec)
+    sys.modules["exchange_feed_for_seed_test"] = feed
+    feed_spec.loader.exec_module(feed)
+    anchored = {hub for hub, _code in feed.load_anchors(session, now + timedelta(hours=2))}
+    assert anchored == {hub for hub, _currency in seed.DEMO_PRICE_HUBS}
+
+
+def test_a_simulated_board_sits_near_the_real_index_level_and_is_never_real(session):
+    seed = _load()
+    now = datetime(2026, 12, 13, 9, tzinfo=UTC)
+    seed.seed(session, now, history_days=20)
+    session.commit()
+    base = {
+        (row["hub"], row["metadata_json"]["rolling_code"]): row["metadata_json"]["native_mid"]
+        for row in seed.demo_board_now(session, now)
+    }
+    level = base[("TTF", "M+1")] - 2.0
+    session.add(_real_daily_index("TTF", now.date(), price=level))
+    session.commit()
+    moved = seed.demo_board_now(session, now)
+    mids = {(row["hub"], row["metadata_json"]["rolling_code"]): row["metadata_json"]["native_mid"]
+            for row in moved}
+    assert mids[("TTF", "M+1")] == pytest.approx(level, abs=0.6)
+    # The other hubs follow TTF only as far as the demo market's arbitrage band takes them.
+    assert abs(mids[("PEG", "M+1")] - base[("PEG", "M+1")]) < 2.0 + 1e-9
+    assert all(row["simulated"] is True and row["source_system"] == "DEMO_Sim" for row in moved)

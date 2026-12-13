@@ -337,7 +337,7 @@ def _month_start(day: date, offset: int) -> date:
 #: Every hub the board lists gets a simulated curve and month-ahead history, so the board, the
 #: spreads, the answer bar and the reports have a complete demo market. Invented levels: TTF as
 #: the reference, the others at plausible (made-up) premiums or discounts to it, NBP in GBP.
-#: Marked simulated like every DEMO_Sim row; a provider's closes for a hub always win over these.
+#: Marked simulated like every DEMO_Sim row; a real row replaces only the simulated close of its own hub, product and day.
 #: (hub, currency, base per MWh, winter swing)
 DEMO_HUB_CURVES: tuple[tuple[str, str, float, float], ...] = (
     ("TTF", "EUR", 38.0, 2.4),
@@ -2881,8 +2881,33 @@ def retire_simulated_series(session) -> dict[str, int]:
     tariffs = retire_simulated_tariffs(session)
     if tariffs:
         removed["tariffs"] = tariffs
+    duplicated = _retire_duplicated_closes(session)
+    if duplicated:
+        removed["prices"] = duplicated
     session.flush()
     return removed
+
+
+def _retire_duplicated_closes(session) -> int:
+    """Delete the simulated close a real row states again: same hub, same product (tenor),
+    same day. Nothing else of the hub goes: its other products, days and live quotes stay,
+    simulated and labelled so (the demo exchange feed quotes them). Idempotent."""
+
+    count = 0
+    stated_hub = MarketObservationRecord.metadata_json["hub"].as_string()
+    stated_tenor = MarketObservationRecord.metadata_json["tenor"].as_string()
+    for hub, tenor, day in sorted(_real_close_days(session)):
+        first = datetime.combine(day, datetime.min.time(), tzinfo=UTC)
+        count += (
+            session.query(MarketObservationRecord)
+            .filter(MarketObservationRecord.source_system == SOURCE,
+                    MarketObservationRecord.source_reference.in_(("demo:history", "demo:market")),
+                    stated_hub == hub, stated_tenor == tenor,
+                    MarketObservationRecord.observed_at_utc >= first,
+                    MarketObservationRecord.observed_at_utc < first + timedelta(days=1))
+            .delete(synchronize_session=False)
+        )
+    return count
 
 
 # ---------------------------------------------------------------------------
@@ -3014,12 +3039,12 @@ def _roll_curve(session, now: datetime) -> int:
     if newest is not None and now - newest < timedelta(hours=20):
         return 0
     today = now.date()
-    real = _real_price_hubs(session)
     last_closes = {}
     for hub, _currency in DEMO_PRICE_HUBS:
-        last = None if hub in real else _last_history(session, hub)
+        last = _last_history(session, hub)
         if last is not None:
-            last_closes[hub] = (float(last.price), _aware(last.observed_at_utc).date())
+            price = _near_real_level(session, hub, float(last.price), now)
+            last_closes[hub] = (price, _aware(last.observed_at_utc).date())
     currencies = dict(DEMO_PRICE_HUBS)
     rows = [
         _curve_row(hub, currencies[hub], first, price, now,
@@ -3113,22 +3138,71 @@ def _ttf_drift_on(session, day: date) -> float:
     return float(row.price) - _curve_price("TTF", _month_start(day, 1))
 
 
-def _real_price_hubs(session) -> set[str]:
-    """Hubs a provider (anything but the demo) has stored gas prices for."""
+#: The tenors a real daily price can state for a hub, and that the demo's own closes also carry.
+_REAL_PRICE_TENORS = ("month-ahead", "day-ahead", "within-day")
+#: A real level moves a hub's simulated board no further than this share of its own price.
+REAL_LEVEL_BAND = 0.25
 
-    hubs: set[str] = set()
-    # DISTINCT over the hub text, not the JSON document: PostgreSQL has no equality operator
-    # for ``json``, and the demo would not start on its own store (2026-11-18).
+
+def _real_price_rows(session, since: date | None = None):
+    """Real (not demo, not ``*_Sim``) price observations as ``(hub, tenor, observed, price,
+    currency)``, optionally from ``since`` on. The hub and tenor are the row's own statement
+    (metadata), else the first word of its product."""
+
     stated_hub = MarketObservationRecord.metadata_json["hub"].as_string()
-    for hub, product in (
-        session.query(stated_hub, MarketObservationRecord.product)
+    stated_tenor = MarketObservationRecord.metadata_json["tenor"].as_string()
+    query = (
+        session.query(stated_hub, stated_tenor, MarketObservationRecord.product,
+                      MarketObservationRecord.observed_at_utc, MarketObservationRecord.price,
+                      MarketObservationRecord.currency)
         .filter(MarketObservationRecord.source_system != SOURCE)
         .filter(~MarketObservationRecord.source_system.like("%\\_Sim", escape="\\"))
-        .distinct()
-    ):
-        stated = hub or str(product or "").split(" ")[0]
-        hubs.add(str(stated).upper())
-    return hubs & set(_CURVE_SHAPE)
+    )
+    if since is not None:
+        query = query.filter(MarketObservationRecord.observed_at_utc
+                             >= datetime.combine(since, datetime.min.time(), tzinfo=UTC))
+    rows = []
+    for hub, tenor, product, observed, price, currency in query:
+        words = str(product or "").split(" ")
+        hub = str(hub or words[0]).upper()
+        if hub not in _CURVE_SHAPE or observed is None:
+            continue
+        rows.append((hub, str(tenor or " ".join(words[1:])).lower(), _aware(observed),
+                     price, currency))
+    return rows
+
+
+def _real_close_days(session, since: date | None = None) -> set[tuple[str, str, date]]:
+    """``(hub, tenor, UTC day)`` a real row already states: the one simulated close each such
+    row replaces. A real row for one product and day removes nothing else of that hub."""
+
+    return {(hub, tenor, observed.date())
+            for hub, tenor, observed, _price, _currency in _real_price_rows(session, since)
+            if tenor in _REAL_PRICE_TENORS}
+
+
+def _real_level(session, hub: str, now: datetime) -> float | None:
+    """The newest real month-ahead, day-ahead or within-day price of ``hub`` in the last
+    ``BOARD_ANCHOR_LOOKBACK_DAYS`` days, per MWh in the hub's currency; ``None`` without one."""
+
+    currency = dict(DEMO_PRICE_HUBS)[hub]
+    held = [row for row in _real_price_rows(session, now.date() - timedelta(
+        days=BOARD_ANCHOR_LOOKBACK_DAYS))
+        if row[0] == hub and row[1] in _REAL_PRICE_TENORS and row[3] and row[3] > 0
+        and (row[4] or currency) == currency]
+    return float(max(held, key=lambda row: row[2])[3]) if held else None
+
+
+def _near_real_level(session, hub: str, month_ahead: float, now: datetime) -> float:
+    """``month_ahead`` of a hub's simulated board moved to the real price level the hub shows
+    (a published daily index), within :data:`REAL_LEVEL_BAND`; unchanged when none is held.
+    The result is still a simulated price: every row built from it stays marked simulated."""
+
+    level = _real_level(session, hub, now)
+    if level is None:
+        return month_ahead
+    low, high = month_ahead * (1 - REAL_LEVEL_BAND), month_ahead * (1 + REAL_LEVEL_BAND)
+    return min(max(level, low), high)
 
 
 def _banded_month_ahead(market, day: date, walked: dict[str, float]) -> dict[str, float]:
@@ -3168,7 +3242,6 @@ def _history_row(hub: str, price: float, day: date, observed: datetime) -> Marke
 def _roll_month_ahead(session, now: datetime, rng: random.Random) -> int:
     today = now.date()
     rows = []
-    real = _real_price_hubs(session)
     ttf_drift: dict[int, float] = {}
     last_ttf = _last_history(session, "TTF")
     if last_ttf is not None:
@@ -3178,8 +3251,9 @@ def _roll_month_ahead(session, now: datetime, rng: random.Random) -> int:
         )
     walked: dict[int, dict[str, float]] = {}
     for hub, _currency in DEMO_PRICE_HUBS:
-        if hub in real:
-            continue  # a provider prices this hub: no simulated series beside it
+        # Every demo hub keeps its simulated series, a real price or not: a published daily
+        # index states one product on one day, never a whole hub (2026-12-13: TTF, NBP, THE
+        # and PVB had no simulated ladder at all beside one real row each).
         last = _last_history(session, hub)
         if last is None:
             # A hub added to the demo market after this store was seeded: its history from
@@ -3207,7 +3281,13 @@ def _roll_month_ahead(session, now: datetime, rng: random.Random) -> int:
         day = today - timedelta(days=back)
         for hub, price in _banded_month_ahead(market, day, walked[back]).items():
             rows.append(_history_row(hub, price, day, now - timedelta(days=back)))
-    rows = _new_rows_only(session, rows)
+    # Only a day a real month-ahead close already states is left to the real row.
+    covered = _real_close_days(session, today - timedelta(days=HISTORY_DAYS + 1))
+    rows = _new_rows_only(session, [
+        row for row in rows
+        if (row.metadata_json["hub"], "month-ahead", _aware(row.observed_at_utc).date())
+        not in covered
+    ])
     session.add_all(rows)
     return len(rows)
 
@@ -3840,13 +3920,11 @@ def demo_market_rows(session, now: datetime, days: int) -> tuple[list, list]:
     market = _demo_market(market_module)
     today = now.date()
     since = today - timedelta(days=days + 1)
-    real = _real_price_hubs(session)
     outages = _outage_days(session)
     closes: list = []
     histories = {
         (hub, currency): _month_ahead_history(session, hub, since)
         for hub, currency in DEMO_PRICE_HUBS
-        if hub not in real
     }
     histories = {key: value for key, value in histories.items() if value}
     if not histories:
@@ -3894,14 +3972,28 @@ def demo_market_rows(session, now: datetime, days: int) -> tuple[list, list]:
                                              if hub == "CEGH" and period.kind == "season"
                                              else None))
     board_anchors = {
-        (hub, currency): history[max(history)] for (hub, currency), history in histories.items()
+        (hub, currency): _board_anchor(session, hub, history, now)
+        for (hub, currency), history in histories.items()
     }
     fed = demo_exchange_feed_running(session, now)
+    # A close a real row states for the same hub, product and day is the real row's alone.
+    covered = _real_close_days(session, since)
+    closes = [row for row in closes
+              if (row["metadata_json"]["hub"], row["metadata_json"]["tenor"],
+                  _aware(row["observed_at_utc"]).date()) not in covered]
     return closes, demo_board_rows(market_module, market, board_anchors, now, outages, fed=fed)
 
 
 #: How far back the demo exchange feed looks for the month-ahead its board is priced from.
 BOARD_ANCHOR_LOOKBACK_DAYS = 10
+
+
+def _board_anchor(session, hub: str, history: dict, now: datetime) -> tuple[float, datetime]:
+    """The newest stored month-ahead ``(price, observed)``, its price moved to the hub's real
+    level when a real price is held (``_near_real_level``)."""
+
+    price, observed = history[max(history)]
+    return _near_real_level(session, hub, price, now), observed
 
 
 def demo_board_now(session, now: datetime) -> list:
@@ -3916,15 +4008,12 @@ def demo_board_now(session, now: datetime) -> list:
 
     market_module = _load_demo_market()
     market = _demo_market(market_module)
-    real = _real_price_hubs(session)
     since = now.date() - timedelta(days=BOARD_ANCHOR_LOOKBACK_DAYS)
     anchors = {}
     for hub, currency in DEMO_PRICE_HUBS:
-        if hub in real:
-            continue
         history = _month_ahead_history(session, hub, since)
         if history:
-            anchors[(hub, currency)] = history[max(history)]
+            anchors[(hub, currency)] = _board_anchor(session, hub, history, now)
     if not anchors:
         return []
     return demo_board_rows(market_module, market, anchors, now, _outage_days(session), fed=set())
@@ -4119,6 +4208,14 @@ def _demo_market_gap(session, now: datetime) -> int:
                      MarketObservationRecord.source_reference == "demo:market")
     if newest is None:
         return HISTORY_DAYS
+    # A hub whose closes are missing altogether (its ladder was held back, or it joined later)
+    # is written from the start of the history: rows are keyed, so the others are not repeated.
+    for hub, _currency in DEMO_PRICE_HUBS:
+        if session.query(MarketObservationRecord.observation_id).filter(
+                MarketObservationRecord.source_system == SOURCE,
+                MarketObservationRecord.source_reference == "demo:market",
+                MarketObservationRecord.product.like(f"{hub} %")).first() is None:
+            return HISTORY_DAYS
     return min(HISTORY_DAYS, max(1, (now.date() - newest.date()).days + 1))
 
 

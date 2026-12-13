@@ -103,7 +103,7 @@ def test_seed_then_real_rows_then_roll_forward_on_postgresql():
         )
         session.commit()
 
-        assert seed._real_price_hubs(session) == {"TTF"}
+        assert {row[0] for row in seed._real_price_rows(session)} == {"TTF"}
         counts = seed.roll_forward(session, later)
         session.commit()
         assert counts["rate_rows"] > 0
