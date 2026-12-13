@@ -154,6 +154,17 @@ answer does not invent one. The live strip reports `capture_pending` when a stor
 differs from its newest event (a correction stored, capture not yet run). Without `as_of` every
 read is unchanged.
 
+## Norwegian exit nominations: revisions through the gas day (Gassco)
+
+`gassco_exit_nominations` holds a row each time the figure Gassco publishes for an exit point
+and gas day changes; a republished figure that has not changed adds nothing. Readers go
+through `application/gassco_nominations.py`: the latest row per exit point is the day's
+figure, the row before it is what a renomination replaced, and the previous gas day's last
+row is the day-on-day comparison. Gassco's own total is stored as published (`is_total`) and
+never re-added. The figures are nominations in MSm3 at the Norwegian side; they are kept out
+of `flow_observations`, whose rows are the measured flows ENTSOG reports at the landing
+points, so the two are never summed.
+
 ## GB demand: staged publications (National Gas)
 
 `national_gas_actual_demand` is an append-only log: every publication of a gas day is a

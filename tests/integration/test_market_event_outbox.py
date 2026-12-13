@@ -108,7 +108,7 @@ def test_publish_is_idempotent_and_a_correction_supersedes(engine, recorder) -> 
     with Session(engine) as session:
         first = outbox.publish(session, _event())
         assert first.kind is PublishKind.NEW and first.revision == 1
-        assert set(first.deliveries) == {"opportunities", "recorder"}
+        assert set(first.deliveries) == {"opportunities", "recorder", "whole_book"}
         # The same fact again (re-published later) writes nothing.
         again = outbox.publish(session, _event(ingested_at_utc=NOW + timedelta(minutes=5)))
         assert again.kind is PublishKind.DUPLICATE and again.event_id == first.event_id
@@ -130,8 +130,10 @@ def test_publish_is_idempotent_and_a_correction_supersedes(engine, recorder) -> 
         assert states == {
             ("opportunities", rows[0].seq): "superseded",
             ("recorder", rows[0].seq): "superseded",
+            ("whole_book", rows[0].seq): "superseded",
             ("opportunities", rows[1].seq): "pending",
             ("recorder", rows[1].seq): "pending",
+            ("whole_book", rows[1].seq): "pending",
         }
         summary = outbox.process(session, "recorder", now_utc=NOW)
         assert summary["processed"] == 1 and recorder.batches == [[corrected.event_id]]
@@ -388,7 +390,8 @@ def test_the_scheduler_hook_records_and_drains_and_never_fails_the_loop(
         factory, [{"run_id": "tick-1", "status": "SUCCEEDED"}], now_utc=NOW
     )
     assert tick == {
-        "status": "ok", "published": ["new"], "captured": {}, "processed": 1, "failed": 0, "dead": 0
+        # One price event, delivered to the opportunity evaluator and the whole-book run.
+        "status": "ok", "published": ["new"], "captured": {}, "processed": 2, "failed": 0, "dead": 0
     }
 
     def boom(*_a, **_k):

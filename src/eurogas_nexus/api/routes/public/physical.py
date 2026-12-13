@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -275,6 +275,51 @@ def list_outages(
     envelope = _env(rows, source="runtime-postgresql:remit_umm_messages", warnings=warnings)
     envelope["meta"]["unit_summary"] = summary
     return envelope
+
+
+@router.get("/api/physical/exit-nominations")
+def list_exit_nominations(
+    request: Request,
+    gas_day: date | None = Query(None),
+) -> dict:
+    """Gassco's aggregated exit nominations per exit point for a gas day, largest first.
+
+    Gassco 发布的挪威大陆架各出口点当日汇总提名量（默认最新气日）。
+
+    The latest published figure per exit point (default: the newest gas day held), in the
+    published unit (MSm3), with the figure it replaced the same day (``previous_nomination``,
+    ``change``) and the previous gas day's last figure (``previous_day_nomination``,
+    ``day_on_day``). Gassco's own total is the last row (``is_total``); it is not re-added
+    here. These are shippers' nominations at the Norwegian side, not the measured flow at
+    the landing point (``/api/physical/flows``): do not add the two.
+    """
+
+    from eurogas_nexus.application.gassco_nominations import load_exit_nominations
+
+    if not _db_is_configured():
+        return _env(
+            [],
+            source="runtime-db-not-configured",
+            warnings=["Runtime DB is not configured; Gassco exit nominations are unavailable."],
+        )
+    sqlalchemy_error = _sqlalchemy_error_type()
+    try:
+        from eurogas_nexus.db.session import get_session_factory
+
+        with get_session_factory()() as session:
+            rows = load_exit_nominations(session, gas_day=gas_day)
+    except sqlalchemy_error as exc:
+        raise _db_unavailable(exc) from exc
+    rows = filter_rows(request, rows)
+    warnings = (
+        []
+        if rows
+        else [
+            "No Gassco exit nominations stored for that gas day; the scheduler collects them "
+            "with scripts/ops/ingest_gassco_nominations.py."
+        ]
+    )
+    return _env(rows, source="runtime-postgresql:gassco_exit_nominations", warnings=warnings)
 
 
 def _db_flow_observations(

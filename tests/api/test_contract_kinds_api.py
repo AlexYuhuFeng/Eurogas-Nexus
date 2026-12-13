@@ -22,6 +22,7 @@ from eurogas_nexus.db.repositories.identity import (
     create_identity_principal,
 )
 from eurogas_nexus.db.repositories.route_cost import list_upstream_contracts
+from eurogas_nexus.domain.contracts import kinds
 from eurogas_nexus.domain.contracts.examples import cargo_terms, mspa_terms, tender_terms
 
 PATH = "/api/route-cost/upstream-contracts"
@@ -206,6 +207,48 @@ def test_older_client_body_still_saves_a_gsa(tmp_path, monkeypatch) -> None:
         row = session.query(UpstreamContractRevisionRecord).one()
         assert row.schema_version == "upstream-contract-revision/v1"
         assert session.get(UpstreamResourceContractRecord, "gsa-1").kind_terms is None
+
+
+def test_a_supply_agreement_saves_its_terms_for_ending_it_early(tmp_path, monkeypatch) -> None:
+    client, headers, url = _client(tmp_path, monkeypatch)
+    body = {
+        "contract_id": "gsa-end",
+        "contract_name": "GSA with an exit",
+        "contract_kind": "SUPPLY_GSA",
+        "resource_type": "PIPELINE_IMPORT",
+        "delivery_point_name": "TTF",
+        "gas_year": "2026/27",
+        "delivery_quantity_mwh_per_day": 100,
+        "contract_price_gbp_mwh": 30,
+        "contract_price_currency": "EUR",
+        "settlement_frequency": "monthly",
+        "upstream_payment_lag_days": 20,
+        "screen_sale_cash_lag_days": 1,
+        "delivery_tolerance_pct": 2,
+        "nomination_tolerance_pct": 1,
+        "annual_financing_rate_pct": 6,
+        "kind_terms": {
+            "schema": "supply-gsa/v1",
+            "ending_notice_days": 30,
+            "ending_fee": 25000,
+            "ending_fee_per_mwh": 0.5,
+        },
+    }
+    response = client.post(PATH, json=body, headers=headers)
+    assert response.status_code == 200, response.text
+    with Session(create_engine(url, future=True)) as session:
+        row = session.get(UpstreamResourceContractRecord, "gsa-end")
+        ending = kinds.ending_of(
+            kinds.terms_of(row.contract_kind, row.kind_terms),
+            currency=row.contract_price_currency,
+        )
+    assert ending == kinds.Ending(notice_days=30, fee=25000.0, fee_per_mwh=0.5, currency="EUR")
+    # A fee with no notice is refused in words.
+    half = {**body, "contract_id": "gsa-half", "kind_terms": {**body["kind_terms"]}}
+    del half["kind_terms"]["ending_notice_days"]
+    refused = client.post(PATH, json=half, headers=headers)
+    assert refused.status_code == 422, refused.text
+    assert "needs its notice in days" in refused.text
 
 
 def test_tender_and_des_cargo_reach_the_ladder_and_the_master_does_not(

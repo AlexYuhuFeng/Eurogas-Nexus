@@ -25,6 +25,9 @@ Dependency keys are the keys an opportunity stores for the input (see
   marks do). The store's current state is the truth here, so the capture instant is the
   publication time: any state that differs from the latest revision is news, including a
   return to an earlier one;
+- the firm's gas-day lines (WB-1): one ``book.changed`` event, ``book:gas-days``, over a
+  digest of every line of today's and tomorrow's gas day (``application/whole_book_run``).
+  It carries no dependency key: no opportunity stores it, the whole-book run reads it;
 - a public tariff (TAR-1): ``tariff:<point>:<DIR>:<PRODUCT>:<gas year>[:<operator>]``, through
   the tariff book (``application/tariff_book``), which versions the registers and publishes one
   ``tariff.changed`` event per new version.
@@ -53,7 +56,7 @@ DEFAULT_LOOKBACK = timedelta(days=4)
 SIMULATED_SUFFIX = "_Sim"
 
 #: What a capture can read.
-KINDS = ("prices", "fx", "outages", "contracts", "assumptions", "cargoes", "tariffs")
+KINDS = ("prices", "fx", "outages", "contracts", "assumptions", "cargoes", "tariffs", "book")
 
 
 def _aware(value: datetime | None) -> datetime | None:
@@ -689,9 +692,24 @@ def capture(
         events.extend(assumption_set_events(session, now_utc=now))
     if "cargoes" in kinds:
         events.extend(cargo_events(session, now_utc=now))
+    book_failure = None
+    if "book" in kinds:
+        # WB-1: the firm's gas-day lines as one digest, so a writer with no event of its own
+        # (a captured or cancelled deal, an import, a schedule line) still re-plans the book.
+        from eurogas_nexus.application.whole_book_run import book_event
+
+        try:
+            with session.begin_nested():
+                changed = book_event(session, now_utc=now)
+            if changed is not None:
+                events.append(changed)
+        except Exception as exc:  # noqa: BLE001 - the book digest never undoes the other kinds
+            book_failure = exc.__class__.__name__
     result = publish_events(session, events)
     result.skipped += skipped
     out = result.to_json() | {"since_utc": since.isoformat()}
+    if book_failure is not None:
+        out["book"] = {"status": "failed", "error_type": book_failure}
     if "tariffs" in kinds:
         # TAR-1: register rows become tariff versions; each version publishes its own
         # ``tariff.changed`` event (``application/tariff_book.record_versions``).
