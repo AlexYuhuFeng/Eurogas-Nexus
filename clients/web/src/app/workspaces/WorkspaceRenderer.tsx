@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { tabLabels } from "@/components/ui/tabLabels";
 import type { AppController } from "@/app/hooks/useAppController";
+import { useWorkspaceController } from "@/app/hooks/useWorkspaceModels";
 import { primaryWorkspaceForPage } from "@/app/navigation/productNavigation";
 import { headerModeForPage } from "@/app/experience/workspacePatterns";
 import { sourceRunReadiness, sourceRunReason } from "@/app/model/sourceRunModel";
@@ -29,7 +30,13 @@ interface WorkspaceRendererProps {
   controller: AppController;
 }
 
-export function WorkspaceRenderer({ controller }: WorkspaceRendererProps) {
+/**
+ * The workspace boundary. This is the one component that subscribes to the wider API store
+ * (everything but the per-tick keys, app/hooks/apiSlices.ts) and builds the models that read it,
+ * so a workspace read re-renders the page and not the shell above it.
+ */
+export function WorkspaceRenderer({ controller: rootController }: WorkspaceRendererProps) {
+  const controller = useWorkspaceController(rootController);
   const {
     t,
     i18n,

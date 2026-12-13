@@ -49,7 +49,7 @@ test("the inspector region is rendered, not merely declared", () => {
   assert.match(panel, /data-shell-region="inspector"/);
   assert.match(panel, /aria-label=\{t\("experience\.inspector\.title"\)\}/);
   assert.match(panel, /<dl className="inspector-panel-facts">/);
-  assert.match(shell, /inspector\.subject && \(\s*<InspectorPanel/);
+  assert.match(shell, /inspector\.subject && \(\s*<ShellInspector/);
 
   // The Inspector renders the selection it is given: it does not fetch, and it
   // therefore cannot become a second entitlement path.
@@ -85,7 +85,23 @@ test("palette commands are derived from the registries", () => {
   );
   assert.deepEqual(
     utilityCommands().map((command) => command.target.utility),
-    ["access-identity", "brief-morning", "brief-eod", "help", "report-problem", "sign-out"],
+    [
+      "access-identity",
+      "brief-morning",
+      "brief-eod",
+      "help",
+      "pop-out",
+      "multi-monitor-layout",
+      "link-channel-1",
+      "link-channel-2",
+      "link-channel-3",
+      "link-channel-4",
+      "unlink-window",
+      "reading-large",
+      "reading-standard",
+      "report-problem",
+      "sign-out",
+    ],
   );
 });
 

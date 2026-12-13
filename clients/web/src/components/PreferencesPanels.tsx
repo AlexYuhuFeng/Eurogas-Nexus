@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 
 import { api, type OrganisationSettingsDTO, type PreferenceKey, type PreferencesDTO } from "@/api/client";
 import { LOCALES } from "@/i18n/locales";
-import { applyEffectivePreferences } from "@/app/preferences/remotePreferences";
+import { applyEffectivePreferences, refreshEffectivePreferences } from "@/app/preferences/remotePreferences";
+import { clearLanguageChosen, markLanguageChosen } from "@/i18n/language";
 import { FOCUS_HUB_CHOICES, MAX_FOCUS_HUBS, STRIP_BUILT_IN, STRIP_CHOICES } from "@/app/preferences/stripPreferences";
 import { PanelHelp } from "@/components/ui/PanelHelp";
 import { Button } from "@/components/ui/Button";
@@ -248,6 +249,10 @@ export function PersonalPreferencesPanel({ t, principalId, group = "personal" }:
       const response = await api.saveMyPreferences(patch);
       setState(response.data);
       setError(null);
+      // A picked language is this person's own choice on this device; resetting hands it back
+      // to the organisation default.
+      if (typeof patch.language === "string") markLanguageChosen(patch.language);
+      else if (patch.language === null) clearLanguageChosen();
       await applyEffectivePreferences(response.data.effective, principalId);
     } catch {
       setError(t("preferences.save_failed"));
@@ -334,10 +339,11 @@ export function PersonalPreferencesPanel({ t, principalId, group = "personal" }:
 interface OrganisationDefaultsPanelProps {
   t: Translate;
   canManage: boolean;
+  principalId?: string | null;
 }
 
 /** Organisation-wide defaults: editable by platform administrators, visible to everyone. */
-export function OrganisationDefaultsPanel({ t, canManage }: OrganisationDefaultsPanelProps) {
+export function OrganisationDefaultsPanel({ t, canManage, principalId = null }: OrganisationDefaultsPanelProps) {
   const [settings, setSettings] = useState<OrganisationSettingsDTO | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -357,6 +363,9 @@ export function OrganisationDefaultsPanel({ t, canManage }: OrganisationDefaults
       const response = await api.saveOrganisationSettings(patch);
       setSettings(response.data);
       setMessage(t("preferences.organisation_saved"));
+      // The running interface follows the new default (language, units, theme) unless this
+      // person has chosen their own.
+      await refreshEffectivePreferences(principalId);
     } catch {
       setMessage(t("preferences.save_failed"));
     }

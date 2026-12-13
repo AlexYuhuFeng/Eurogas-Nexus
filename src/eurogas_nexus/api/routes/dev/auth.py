@@ -36,10 +36,10 @@ class DevLoginRequest(BaseModel):
 
     username: str = Field(min_length=1, max_length=254)
     password: str = Field(min_length=1, max_length=256)
-    #: "desktop" returns the session token in the body for the app to hold in memory and
-    #: present as ``X-Eurogas-Session``; a desktop WebView is cross-site to the API, so the
-    #: SameSite cookie a browser gets would never be sent. "browser" (default) sets the
-    #: HttpOnly cookie and never exposes the token to script.
+    #: "desktop" returns the session token in the body for a script or service to hold in memory
+    #: and present as ``X-Eurogas-Session`` (the name is kept; the Tauri desktop client is
+    #: retired). "browser" (default) sets the HttpOnly cookie and never exposes the token to
+    #: script.
     client: Literal["browser", "desktop"] = "browser"
 
 
@@ -153,8 +153,8 @@ def dev_login(
         "permissions": payload["permissions"],
     }
     if body.client == "desktop":
-        # Desktop: the same opaque session, handed to the app's memory (as the desktop OIDC
-        # flow does), never written to disk and never set as a cookie.
+        # Header client: the same opaque session, handed to the caller's memory, never written
+        # to disk and never set as a cookie.
         data["session_token"] = result.session_token
         data["token_type"] = "session"
         data["expires_in_seconds"] = SESSION_MAX_AGE_SECONDS

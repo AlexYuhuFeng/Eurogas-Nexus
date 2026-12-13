@@ -7,7 +7,7 @@
 | **Owner** | Product & Documentation |
 | **Last verified** | `1.0.0-beta` (2026-11-30) |
 
-Task-oriented user guides, data interpretation rules, and illustrated walkthroughs for the Eurogas Nexus Web and Desktop workspace. For role-grouped entry points, see the [Role Guide Hub](../guides/README.md) ([中文](../guides/README-CN.md)).
+Task-oriented user guides, data interpretation rules, and illustrated walkthroughs for the Eurogas Nexus Web workspace. For role-grouped entry points, see the [Role Guide Hub](../guides/README.md) ([中文](../guides/README-CN.md)).
 
 ## Getting Started & Core Workflows
 

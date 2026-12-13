@@ -1,0 +1,116 @@
+@layer legacy {
+/* Pop-out and context-link control in the top bar: small, quiet text buttons. */
+.window-link-controls {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+
+.window-link-button {
+  height: var(--ds-control-sm);
+  padding: 0 var(--ds-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--ds-radius-sm);
+  background: transparent;
+  color: var(--ds-text-2);
+  font-size: var(--ds-text-xs);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.window-link-button:hover {
+  border-color: var(--ds-border);
+  color: var(--ds-text-1);
+}
+
+.window-link-button:focus-visible {
+  box-shadow: var(--ds-focus);
+  outline: var(--ds-focus-outline);
+}
+
+/* The link chip: a swatch plus the channel's name; the name carries the state, not the colour. */
+.window-link-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+  border-color: var(--ds-border);
+  border-radius: var(--ds-radius-pill);
+  background: var(--ds-surface-2);
+}
+
+/* A new version is installed: bottom-left so it never covers the toast host (bottom-right). */
+.pwa-update-notice {
+  position: fixed;
+  z-index: 90;
+  bottom: var(--ds-space-4);
+  left: var(--ds-space-4);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-3);
+  min-height: var(--ds-control);
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-surface-raised);
+  box-shadow: var(--ds-shadow-pop);
+  color: var(--ds-text-1);
+  font-size: var(--ds-text-sm);
+}
+
+.pwa-update-notice button {
+  height: var(--ds-control-sm);
+  padding: 0 var(--ds-space-3);
+  border: 1px solid var(--ds-border-strong);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-surface-2);
+  color: var(--ds-text-1);
+  font-size: var(--ds-text-sm);
+  cursor: pointer;
+}
+
+.pwa-update-notice button:focus-visible {
+  box-shadow: var(--ds-focus);
+  outline: var(--ds-focus-outline);
+}
+}
+
+/* The link mark and its menu. The mark is a neutral numeral: no hue (ids in app/host/multiWindow.ts). */
+@layer ds-components {
+  .window-channel-mark {
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    display: inline-grid;
+    place-items: center;
+    width: var(--ds-icon);
+    height: var(--ds-icon);
+    border: 1px solid var(--ds-border-strong);
+    border-radius: var(--ds-radius-sm);
+    background: var(--ds-surface-3);
+    color: var(--ds-text-1);
+    font-size: var(--ds-text-xs);
+    font-weight: var(--ds-weight-semibold);
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* A pressed quiet button (the reading-size switch): the state is the fill, not a colour. */
+  .window-link-button[aria-pressed="true"] {
+    border-color: var(--ds-border-strong);
+    background: var(--ds-surface-3);
+    color: var(--ds-text-1);
+  }
+
+  /* Unlinked is the state a trader must not miss: a different word and a different shape. */
+  .window-link-state[data-window-link="none"] {
+    border-style: dashed;
+    border-color: var(--ds-text-3);
+    background: transparent;
+  }
+
+  .ds-popover.window-channel-menu {
+    width: auto;
+    padding: var(--ds-space-2);
+    background: var(--ds-surface-raised);
+  }
+}

@@ -44,7 +44,7 @@ async def require_public_api_auth(request: Request) -> None:
     if is_credential_exempt(request.url.path):
         return
     if request.cookies.get("eurogas_session") or request.headers.get("x-eurogas-session"):
-        # Interactive browser (cookie) or desktop (header) session: require_identity
+        # Interactive browser (cookie) or header session: require_identity
         # validates it against the session store.
         return
 

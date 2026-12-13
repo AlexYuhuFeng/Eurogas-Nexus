@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "re
 import type { CurrentUserDTO } from "@/api/client";
 import type { ThemeMode } from "@/stores/theme";
 import { isShortcutHelpKey, KeyboardShortcutsDialog } from "./KeyboardShortcutsDialog";
+import { LOCALES } from "@/i18n/locales";
+import { normalizeLanguage } from "@/i18n/language";
 import { showsKeyboardHints, useShellLayout } from "@/app/shell/useShellLayout";
 
 /** "Jane Smith" → "JS"; a single name gives its first two letters. */
@@ -40,8 +42,10 @@ interface HeaderPreferencesMenuProps {
 
 export function HeaderPreferencesMenu({
   currentUser,
+  language,
   mode,
   t,
+  onLanguageChange,
   onModeChange,
   onOpenSettings,
   onOpenAccess,
@@ -235,6 +239,27 @@ export function HeaderPreferencesMenu({
                   onClick={() => select(() => onModeChange(themeMode))}
                 >
                   {t(themeMode === "system" ? "topbar.theme.device" : `theme.${themeMode}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* The fast switch: applies at once, is remembered on this device and saved as the
+              person's own language (the caller persists it). */}
+          <div className="topbar-menu-group is-segmented" role="group" aria-label={t("topbar.language")} data-language-switch="">
+            <span className="topbar-menu-group-label">{t("topbar.language")}</span>
+            <div className="topbar-menu-pill-track">
+              {LOCALES.map((locale) => (
+                <button
+                  key={locale.code}
+                  type="button"
+                  role="menuitemradio"
+                  lang={locale.code}
+                  data-language={locale.code}
+                  aria-checked={normalizeLanguage(language) === locale.code}
+                  onClick={() => select(() => onLanguageChange(locale.code))}
+                >
+                  {locale.nativeName}
                 </button>
               ))}
             </div>

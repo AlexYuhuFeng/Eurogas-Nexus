@@ -4,7 +4,7 @@
  * one process across this gas day and the next: beach entry, terminal send-out, storage, the
  * schedule and hub trades are lines of one table, grouped by hub, each in the hub's desk unit.
  *
- * - **Flows by day**: per hub, every flow with its one expected quantity per gas day (+ into the
+ * - **Gas days**: per hub, every flow with its one expected quantity per gas day (+ into the
  *   hub, − out), its status on today's and tomorrow's gas day (to instruct, instructed, confirmed
  *   by the scheduling agent, re-nominated), what the agent nominated where it differs, and the
  *   capacity the server pairs with it. Gas the desk sends out as agent for a cargo owner is shown
@@ -101,8 +101,6 @@ export interface OperationsScreenProps {
   t: Translate;
   nowMs: number;
   permissions: readonly string[] | null | undefined;
-  /** The desk's quotes (the shell's store): a send-out day's value at its hub's price. */
-  quotes: readonly MarketQuoteDTO[];
   compact?: boolean;
   onOpen: (target: OpsTarget) => void;
 }
@@ -155,7 +153,7 @@ function failureText(error: unknown, t: Translate, key: string): string {
   return reason ? t("ops.error.timeline_reason", { reason }) : t(key);
 }
 
-export function OperationsScreen({ t, nowMs, permissions, quotes, compact = false, onOpen }: OperationsScreenProps) {
+export function OperationsScreen({ t, nowMs, permissions, compact = false, onOpen }: OperationsScreenProps) {
   const layout = useLayout();
   const words = useCountdownWords();
   // The same key and read as the sign-in prefetch (landingPrefetch.ts): one request, kept.
@@ -488,7 +486,7 @@ export function OperationsScreen({ t, nowMs, permissions, quotes, compact = fals
         footer={<span>{t("ops.cargo.foot")}</span>}
       >
         {drawer?.kind === "cargo" ? (
-          lineOpen?.row.cargo_id && data ? <CargoDetail data={data} hub={lineOpen.hub} row={lineOpen.row} cargoId={lineOpen.row.cargo_id} quotes={quotes} nowMs={nowMs} t={t} words={words} /> : <p className="nx-quiet">{t("ops.drawer.gone")}</p>
+          lineOpen?.row.cargo_id && data ? <CargoDetail data={data} hub={lineOpen.hub} row={lineOpen.row} cargoId={lineOpen.row.cargo_id} nowMs={nowMs} t={t} words={words} /> : <p className="nx-quiet">{t("ops.drawer.gone")}</p>
         ) : null}
       </Drawer>
       <Drawer
@@ -1516,7 +1514,10 @@ function quotePrice(quote: MarketQuoteDTO): number | null {
   return null;
 }
 
-function CargoDetail({ data, hub, row, cargoId, quotes, nowMs, t, words }: { data: OperationsTimelineDTO; hub: OperationsHubDTO; row: OperationsRowDTO; cargoId: string; quotes: readonly MarketQuoteDTO[]; nowMs: number; t: Translate; words: CountdownWords }) {
+function CargoDetail({ data, hub, row, cargoId, nowMs, t, words }: { data: OperationsTimelineDTO; hub: OperationsHubDTO; row: OperationsRowDTO; cargoId: string; nowMs: number; t: Translate; words: CountdownWords }) {
+  // A send-out day's value at its hub's price: the desk's quotes, read here (the drawer is the
+  // only part of the screen that needs them, so the screen does not re-render on a tick).
+  const quotes = useApiStore((state) => state.marketQuotes);
   const plan = useCachedRead<CargoPlanDTO>(readKey(`/lng/cargoes/${cargoId}/plan`), (signal) => api.cargoPlan(cargoId, undefined, { signal }).then((r) => r.data));
   const pills = useSimulatedPills();
   const tracked = new Set(data.days.filter((day) => day.tracked).map((day) => day.gas_day));

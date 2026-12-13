@@ -5,6 +5,7 @@ import {
   type PrimaryWorkspace,
   type PrimaryWorkspaceId,
 } from "@/app/navigation/productNavigation";
+import { leavePanelMode, restorePanelFlag } from "@/app/host/panelWindow";
 import { useApiStore } from "@/stores/api";
 import { credentialFreeEntryUrl, shouldScrubEntryUrl } from "@/stores/authGate";
 import { isIdentityGateOpen } from "@/stores/workspaceLoading";
@@ -49,8 +50,10 @@ function marketViewPreferencePrincipalId(): string | null {
  */
 export function applyAddressRedirect(): boolean {
   if (typeof window === "undefined") return false;
+  // A panel window stays a panel when an in-page link was written without the flag.
+  const restored = restorePanelFlag();
   const next = redirectSearch(window.location.search);
-  if (next === null) return false;
+  if (next === null) return restored;
   window.history.replaceState(
     window.history.state,
     "",
@@ -150,6 +153,12 @@ export function useWorkspaceNavigation() {
     setLocationRevision((revision) => revision + 1);
   }
 
+  /** "Open full workspace": this window stops being a panel (same window, no new one). */
+  function exitPanelMode() {
+    leavePanelMode();
+    setLocationRevision((revision) => revision + 1);
+  }
+
   function openPrimaryWorkspace(primary: PrimaryWorkspaceId) {
     // Activating the Market primary respects the persisted view preference so a
     // numeric-preferring user is not dropped on the map; every other primary
@@ -181,5 +190,6 @@ export function useWorkspaceNavigation() {
     locationRevision,
     openWorkspace,
     openPrimaryWorkspace,
+    exitPanelMode,
   };
 }

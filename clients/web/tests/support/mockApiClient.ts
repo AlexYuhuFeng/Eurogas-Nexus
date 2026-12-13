@@ -64,18 +64,12 @@ export function openEventStream(path: string, handlers: Record<string, (payload:
 }
 
 /** Session material belongs to the api client in the product; the store only hands a token over. */
-let mockDesktopSession = false;
 let mockCsrfToken = false;
-
-export function setDesktopSessionToken(token = "", csrfToken = ""): void {
-  mockDesktopSession = Boolean(token.trim());
-  mockCsrfToken = Boolean(csrfToken.trim());
-}
 
 export function setCsrfToken(csrfToken = ""): void {
   mockCsrfToken = Boolean(csrfToken.trim());
 }
 
 export function hasCsrfToken(): boolean {
-  return mockCsrfToken || mockDesktopSession;
+  return mockCsrfToken;
 }

@@ -173,7 +173,7 @@ export function SettingsCenter({
 
         {group === "organisation" && (
           <>
-            <OrganisationDefaultsPanel t={t} canManage={canManageOrganisation} />
+            <OrganisationDefaultsPanel t={t} canManage={canManageOrganisation} principalId={principalId} />
             {canManageOrganisation && <AiSettingsPanel t={t} />}
             {canManageOrganisation && (
               <div className="workspace-panel">
@@ -280,7 +280,7 @@ export function SettingsCenter({
                         autoComplete="new-password"
                         aria-label={t("settings.api_token")}
                         onChange={(event) => setApiToken(event.target.value)}
-                        placeholder="EUROGAS_NEXUS_PUBLIC_API_TOKEN"
+                        placeholder={t("settings.api_token_placeholder")}
                       />
                     </label>
                     <label className="settings-auth-field">

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { StorageEntityDTO } from "../src/api/client.ts";
-import { commonLabel, headline, seasonChart, seasonCodes, sparkOf, versusAverage } from "../src/app/model/storageByCountry.ts";
+import { commonLabel, formatStorageNumber, headline, seasonChart, seasonCodes, sparkOf, versusAverage } from "../src/app/model/storageByCountry.ts";
 
 const axis = Array.from({ length: 365 }, (_, index) => `k${index}`);
 const fill = (value: number) => axis.map(() => value);
@@ -105,4 +105,11 @@ test("small multiples: the history most panels share is said once; none is share
   assert.equal(commonLabel([band, band, "3 prior years held", band]), band);
   assert.equal(commonLabel(["a", "b"]), null);
   assert.equal(commonLabel([]), null);
+});
+
+test("table and small multiples write the same fill the same way (77.35 is 77.4 in both)", () => {
+  const e = { ...entity(), fill_pct: 77.35 };
+  assert.equal(formatStorageNumber(77.35), "77.4");
+  assert.equal(headline(e, (n) => `vs ${n}-yr`, "/d").split(" · ")[0], `${formatStorageNumber(e.fill_pct)} %`);
+  assert.equal(formatStorageNumber(null), "–");
 });

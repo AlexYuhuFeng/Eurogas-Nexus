@@ -227,6 +227,22 @@
       "opps opps opps side";
   }
 
+  /* 1200-1359 (1280 x 800): the desk's fixed columns left the side column ~130px. Prices take
+     the full width, the spreads sit beside the side column, the list is last; the page
+     scrolls vertically rather than clipping panels sideways. */
+  .opp-screen[data-layout="desk"][data-stacked] {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-rows: 432px minmax(320px, auto) minmax(280px, auto);
+    grid-template-areas:
+      "prices prices"
+      "spreads side"
+      "opps opps";
+  }
+
+  .opp-screen[data-layout="desk"][data-stacked]:has(> .nx-errline) {
+    grid-template-rows: auto 432px minmax(320px, auto) minmax(280px, auto);
+  }
+
   .opp-screen[data-layout="tablet"] {
     grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
     grid-template-areas:

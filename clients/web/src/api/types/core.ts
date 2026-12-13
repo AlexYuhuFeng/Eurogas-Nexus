@@ -14,12 +14,6 @@ export interface ApiRequestOptions {
   onDispatch?: () => void;
 }
 
-export interface DesktopDeploymentConfig {
-  schema_version: number;
-  role: "Client";
-  api_base_url: string;
-}
-
 export interface EventStreamHandle {
   close: () => void;
 }
@@ -580,7 +574,6 @@ export interface LocalLoginDTO {
   /** Signed in, but the policy requires a second factor this person has not set up yet. */
   mfa_enrolment_required?: boolean;
   principal_id?: string; display_name: string; role?: string; permissions?: string[];
-  session_token?: string;
   csrf_token?: string | null;
 }
 
@@ -611,26 +604,7 @@ export interface MfaConfirmedDTO {
 export interface DevLoginIdentityDTO {
   authenticated: boolean; principal_id: string; display_name: string;
   role: string; permissions: string[];
-  /** Desktop logins only: the session to hold in memory and present as X-Eurogas-Session. */
-  session_token?: string;
   csrf_token?: string | null;
-}
-
-export interface DesktopOidcLoginInputDTO {
-  code_challenge: string; code_verifier: string; redirect_uri: string;
-}
-
-export interface DesktopOidcLoginDTO {
-  state: string; authorization_url: string;
-}
-
-export interface DesktopOidcTokenInputDTO {
-  code: string; state: string; code_verifier: string; redirect_uri: string;
-}
-
-export interface DesktopOidcTokenDTO {
-  access_token: string; token_type: string; principal_id: string;
-  principal_name: string; expires_in_seconds: number;
 }
 
 export interface AccessUserDTO {

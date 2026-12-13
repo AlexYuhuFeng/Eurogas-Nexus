@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -77,6 +78,8 @@ def test_client_dependency_policy_excludes_disallowed_frameworks() -> None:
     forbidden = {
         "electron",
         "@tauri-apps/cli",
+        # The Tauri JavaScript API went with the desktop shell; it must not come back.
+        "@tauri-apps/api",
         "next",
         "tailwindcss",
         "@mui/material",
@@ -138,21 +141,24 @@ def test_web_client_uses_api_only_and_supports_mandarin_theme() -> None:
 
     assert 'const DEFAULT_BROWSER_BASE = "/api";' in api_client
 
-    assert 'const DEFAULT_DESKTOP_BASE = "http://127.0.0.1:8000/api";' in api_client
+    # The desktop shell is retired: the client has one base URL, the same-origin "/api".
+    assert "DEFAULT_DESKTOP_BASE" not in api_client
 
     assert "VITE_EUROGAS_API_BASE_URL" in api_client
 
-    # Host detection lives in the single HostCapabilities boundary (Architecture
-    # V2 rule 50): the transport and the store read the resolved kind from there.
+    # The HostCapabilities boundary is pure Web / PWA now (Architecture V2 rule 50): it carries no
+    # Tauri marker, and neither does the transport, the store or the Vite environment typing.
     host_capabilities = (
         ROOT / "clients" / "web" / "src" / "app" / "host" / "hostCapabilities.ts"
     ).read_text(encoding="utf-8")
 
-    assert "__TAURI_INTERNALS__" in host_capabilities
+    assert "__TAURI_INTERNALS__" not in host_capabilities
 
-    assert "tauri.localhost" in host_capabilities
+    assert "tauri.localhost" not in host_capabilities
 
-    assert "resolveHostKind" in api_client
+    assert "@tauri-apps" not in host_capabilities
+
+    assert "pwaStandalone" in host_capabilities
 
     assert "__TAURI_INTERNALS__" not in api_client
 
@@ -162,7 +168,7 @@ def test_web_client_uses_api_only_and_supports_mandarin_theme() -> None:
 
     assert "VITE_EUROGAS_API_BASE_URL" in vite_env
 
-    assert "__TAURI_INTERNALS__" in vite_env
+    assert "__TAURI_INTERNALS__" not in vite_env
 
     vite_config = (ROOT / "clients" / "web" / "vite.config.ts").read_text(encoding="utf-8")
 
@@ -329,7 +335,14 @@ def test_web_client_matches_design_reference_cockpit() -> None:
     assert "manual-step-list" in css
     map_component = _read_gas_network_map_source()
 
-    assert "fallback-network-map map-ready" in map_component
+    # The 2D fallback schematic is mounted only while the WebGL map is not ready; once the map is
+    # ready the SVG is not in the DOM (it used to stay mounted, hidden, as "fallback-network-map
+    # map-ready", and kept hundreds of dead nodes alive behind the canvas).
+    assert 'data-map-ready={mapReady ? "true" : undefined}' in map_component
+    assert re.search(
+        r"\{!mapReady && \(\s*<svg className=\"fallback-network-map\"", map_component
+    )
+    assert "fallback-network-map map-ready" not in map_component
     # Zoom sits top-right with the map's own control stack under it (fit our positions, the
     # key); the toolbar is a row above the map and the finder its top left. The map is flat and
     # north-up: no compass, no rotation, no pitch, no 3D (owner, 2026-11-26).
@@ -559,9 +572,12 @@ def test_web_client_market_page_is_trader_terminal_surface() -> None:
 
     assert 'import("@/components/MarketTerminal")' in market_cockpit
     assert "<MarketTerminal" in market_cockpit
-    assert "marketLastUpdatedAtUtc" in market_cockpit
+    # The board reads the market's observations, as-of stamp and refresh from the store by
+    # selector (the cockpit frame holds no per-tick state); the data is still the store's.
     assert "refreshMarketData" in market_cockpit
-    assert "markets={api.normalizedMarkets}" in market_cockpit
+    assert "useApiStore((state) => state.marketLastUpdatedAtUtc)" in market_terminal
+    assert "useApiStore((state) => state.normalizedMarkets)" in market_terminal
+    assert "useApiStore((state) => state.refreshMarketData)" in market_terminal
     assert "MARKET_REFRESH_INTERVAL_MS" in app
     assert "marketLastUpdatedAtUtc: string | null" in store
     assert "refreshMarketData: () => Promise<void>" in store

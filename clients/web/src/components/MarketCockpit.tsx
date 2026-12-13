@@ -8,16 +8,15 @@ import { DESK_NETWORK_KEPT } from "@/components/DeskNetworkTask";
 import { KeptSlot } from "@/app/data/keepAlive";
 import { warmMapAssets } from "@/app/mapAssetWarmup";
 import { MarketContextStrip } from "@/components/MarketContextStrip";
-import { SimulatedScope, simulatedScopeOf } from "@/components/ui/SimulatedScope";
 import { FirstUseHints } from "@/components/ui/FirstUseHints";
 import { FIRST_USE_HINTS } from "@/app/experience/firstUseHints";
 import { SourceApprovalNotice } from "@/components/PublicSourceApprovals";
 import { TodayFreshness, TodayHeadActions, TodayHeadline, TodayScreen } from "@/components/TodayScreen";
-import { OpportunitiesScreen, type OppTarget } from "@/components/opportunities/OpportunitiesScreen";
-import { OperationsScreen, type OpsTarget } from "@/components/operations/OperationsScreen";
-import { readStoredDensity } from "@/app/model/density";
+import type { OppTarget } from "@/components/opportunities/OpportunitiesScreen";
+import type { OpsTarget } from "@/components/operations/OperationsScreen";
+import { OperationsBoardTask, OpportunitiesBoardTask } from "@/components/market/MarketBoardTasks";
 
-const PriceCharts = lazy(() => import("@/components/PriceCharts").then((m) => ({ default: m.PriceCharts })));
+const PriceCurves = lazy(() => import("@/components/market/PriceCurves").then((m) => ({ default: m.PriceCurves })));
 const MarketTerminal = lazy(() => import("@/components/MarketTerminal").then((m) => ({ default: m.MarketTerminal })));
 const CargoBoard = lazy(() => import("@/components/CargoBoard").then((m) => ({ default: m.CargoBoard })));
 const RegasCaseScreen = lazy(() => import("@/components/opportunities/RegasCaseScreen").then((m) => ({ default: m.RegasCaseScreen })));
@@ -32,7 +31,7 @@ import { resolveComposition } from "@/app/experience/roleComposition";
 import { marketObservationSubject } from "@/app/model/inspectorDetail";
 import { useInspectorStore } from "@/stores/inspector";
 import type { TodayPriceDTO } from "@/api/client";
-import type { AppController } from "@/app/hooks/useAppController";
+import type { WorkspaceController } from "@/app/hooks/useWorkspaceModels";
 import "./market-cockpit.css";
 
 import {
@@ -40,18 +39,22 @@ import {
 } from "@/app/model/marketCockpitModel";
 import { networkPanelToSearch } from "@/app/model/networkPanelModel";
 
-export function MarketCockpit({ controller }: { controller: AppController }) {
+/**
+ * The Desk's frame: header, context strip and the task switch. The frame takes what it draws
+ * from the store by selector and holds no per-tick state: the live quotes, the observations and
+ * the five-second clock are read by the board, the terminal and the curve card themselves
+ * (app/hooks/apiSlices.ts), so a quote tick re-renders those and not this component.
+ */
+export function MarketCockpit({ controller }: { controller: Omit<WorkspaceController, "api"> }) {
   const {
     navigation,
     t,
-    api,
-    theme,
-    portfolio,
     traderContext,
-    controls,
-    selection,
     marketView,
   } = controller;
+  const currentUser = useApiStore((state) => state.currentUser);
+  const marketContext = useApiStore((state) => state.marketContext);
+  const sources = useApiStore((state) => state.sources);
   // The landing task is the authenticated user's persisted view preference:
   // URL task > persisted view > numeric default. The numeric (`curves`) and map
   // (`network`) views stay separate tasks, the fused `overview` dashboard is
@@ -80,8 +83,6 @@ export function MarketCockpit({ controller }: { controller: AppController }) {
   const desk = useDeskToday();
   // Age words on Today move on without a refetch: the shared minute clock.
   const nowMs = useNow(60_000);
-  // The board ages each quote against its source's cadence: a five-second clock, as Prices.
-  const boardNowMs = useNow(5_000);
   // Selecting a price hands its observation to the inspector (source, time, state), through
   // the Wave 1 contract: the page may only inspect the subject kinds it declares.
   const inspector = useInspectorStore();
@@ -93,13 +94,14 @@ export function MarketCockpit({ controller }: { controller: AppController }) {
   const priceObservation = (price: TodayPriceDTO): string | null => {
     const hub = price.hub.toUpperCase();
     const tenor = String(price.tenor ?? "").toLowerCase();
-    const latest = api.normalizedMarkets
+    // Read when a price is chosen, not subscribed: the lookup is an event, not a figure on screen.
+    const latest = useApiStore.getState().normalizedMarkets
       .filter((row) => row.is_gas_price && row.hub?.toUpperCase() === hub && row.tenor === tenor)
       .sort((left, right) => String(right.observed_at_utc ?? "").localeCompare(String(left.observed_at_utc ?? "")))[0];
     return latest?.observation_id ?? null;
   };
 
-  const canSeeBook = !Array.isArray(api.currentUser?.permissions) || api.currentUser.permissions.includes("portfolio.read");
+  const canSeeBook = !Array.isArray(currentUser?.permissions) || currentUser.permissions.includes("portfolio.read");
   const effectiveLngTask: MarketTask =
     (task === "cargoes" || task === "auctions") && !canSeeBook ? "netback" : task;
   // A line of the Opportunities screen opens where it is acted on or read (the shell moves).
@@ -171,13 +173,13 @@ export function MarketCockpit({ controller }: { controller: AppController }) {
       }
     }
   };
-  const administers = compositionSeesAdministration(compositionFromProfile(api.currentUser?.experience));
+  const administers = compositionSeesAdministration(compositionFromProfile(currentUser?.experience));
 
   return (
     <div className="market-cockpit">
       <WorkspaceHeader
         // Operations states its own read-only line (the status writes need gas_day.record).
-        readOnlyNote={task !== "operations" && readOnlyForRole(useApiStore.getState().currentUser) ? t("role.read_only") : null}
+        readOnlyNote={task !== "operations" && readOnlyForRole(currentUser) ? t("role.read_only") : null}
         title={mode.parked?.title ?? mode.title ?? t("nav.area.opportunities")}
         taskLabel={t(`market.task.${task}`)}
         back={mode.parked?.back ?? null}
@@ -205,7 +207,7 @@ export function MarketCockpit({ controller }: { controller: AppController }) {
         {/* Desk → Board has no context strip: it shows the desk's five hubs for today, on one
             screen, and every figure carries its own time (SMALL_DESK_PLAN step 4). */}
         {task !== "board" && task !== "operations" && task !== "netback" && task !== "auctions" && <MarketContextStrip
-          projection={api.marketContext}
+          projection={marketContext}
           t={t}
           // No filter strip on Today: it is about today, my hubs and my book (design basis 2, E.1).
           // Its one header line is this strip: gas day and front month, as of, data feeds, brief.
@@ -239,7 +241,7 @@ export function MarketCockpit({ controller }: { controller: AppController }) {
               onOpenBrief={() => openDeskBrief(new Date().getHours() < 12 ? "morning" : "eod")}
               onRefresh={() => {
                 desk.refresh();
-                void api.refreshMarketData();
+                void useApiStore.getState().refreshMarketData();
               }}
             />
           )}
@@ -248,36 +250,21 @@ export function MarketCockpit({ controller }: { controller: AppController }) {
             administrator sees it here and in Data feeds; a desk user does not. */}
         {/* Not on Board: the trader's one screen has no room for operator notices; the
             administrator meets them on the other Desk tasks and in Data feeds. */}
-        {task !== "board" && task !== "operations" && api.currentUser?.permissions.includes("identity.manage") && <SourceApprovalNotice
-          sources={api.sources}
+        {task !== "board" && task !== "operations" && currentUser?.permissions.includes("identity.manage") && <SourceApprovalNotice
+          sources={sources}
           t={t}
           onOpen={() => navigation.openWorkspace("sources", "attention")}
         />}
         {task === "board" && (
-          <OpportunitiesScreen
-            quotes={api.marketQuotes}
-            markets={api.normalizedMarkets}
-            // Until the first workspace read has answered, an empty board is "reading", not "no source".
-            quotesLoading={api.marketQuotes.length === 0 && (api.workspaceLoading || api.workspaceLoadsCommitted === 0)}
-            // The quotes' own read failed (review item 16), not another panel's.
-            quotesFailed={api.marketQuotes.length === 0 && Boolean(api.endpointErrors?.marketQuotes || api.endpointErrors?.marketContext)}
-            nowMs={boardNowMs}
+          <OpportunitiesBoardTask
             t={t}
             canSeeBook={canSeeBook}
-            compact={readStoredDensity() === "compact"}
             administers={administers}
             onOpen={openFromScreen}
           />
         )}
         {task === "operations" && (
-          <OperationsScreen
-            t={t}
-            nowMs={boardNowMs}
-            permissions={api.currentUser?.permissions}
-            quotes={api.marketQuotes}
-            compact={readStoredDensity() === "compact"}
-            onOpen={openFromOperations}
-          />
+          <OperationsBoardTask t={t} onOpen={openFromOperations} />
         )}
         {task === "overview" && (
           <TodayScreen
@@ -289,7 +276,7 @@ export function MarketCockpit({ controller }: { controller: AppController }) {
             nowMs={nowMs}
             onRefresh={() => {
               desk.refresh();
-              void api.refreshMarketData();
+              void useApiStore.getState().refreshMarketData();
             }}
             // Before noon the desk writes its morning brief; after, its end-of-day report.
             onOpenBrief={() => openDeskBrief(new Date().getHours() < 12 ? "morning" : "eod")}
@@ -303,8 +290,8 @@ export function MarketCockpit({ controller }: { controller: AppController }) {
             // MarketContextStrip when task === "overview" (even while marketContext is still
             // loading or null), so TodayScreen must never draw a second `.today-head` strip.
             headInStrip={true}
-            rows={resolveComposition(api.currentUser).composition.todayRows}
-            gasDayStrip={Boolean(resolveComposition(api.currentUser).composition.todayGasDayStrip)}
+            rows={resolveComposition(currentUser).composition.todayRows}
+            gasDayStrip={Boolean(resolveComposition(currentUser).composition.todayGasDayStrip)}
             canSeeBook={canSeeBook}
             onOpenPrices={() => openTask("curves")}
             // The full storage and balance charts are Research → Fundamentals (CP-17).
@@ -316,7 +303,7 @@ export function MarketCockpit({ controller }: { controller: AppController }) {
             }}
             // My gas day: each line opens where it is acted on or evidenced (Book → Scheduling
             // or Position; a prompt trade on Prices with its hub chosen).
-            canRecordGasDay={Array.isArray(api.currentUser?.permissions) && api.currentUser.permissions.includes("gas_day.record")}
+            canRecordGasDay={Array.isArray(currentUser?.permissions) && currentUser.permissions.includes("gas_day.record")}
             onOpenGasDay={(target) => {
               if (target.mode === "desk") {
                 if (target.params.hub) traderContext.setHubId(target.params.hub);
@@ -387,32 +374,22 @@ export function MarketCockpit({ controller }: { controller: AppController }) {
         {task === "curves" && (
           <>
           <MarketTerminal
-            markets={api.normalizedMarkets}
-            marketSpreads={api.marketSpreads}
-            marketQuotes={api.marketQuotes}
-            fxRates={api.fxRates}
-            sources={api.sources}
-            lastUpdatedAtUtc={api.marketLastUpdatedAtUtc}
             focusedHub={traderContext.hubId}
             onHubChange={traderContext.setHubId}
             onInspect={inspectObservation}
-            onRefresh={api.refreshMarketData}
             t={t}
           />
           {/* Term structure and the link into Spreads (CP-20). The price converter is the
               answer bar ("78 p/th in eur/mwh jan27"); a tenor's delivery window is on its
               header; the storage-target trajectory belongs to the storage chart. */}
-          {/* The board above says once that every price is simulated; the curve card shares it. */}
-          <SimulatedScope scope={simulatedScopeOf(api.normalizedMarkets.map((row) => /_sim/i.test(row.source_system ?? "")))}>
-            <PriceCharts markets={api.normalizedMarkets} t={t} />
-          </SimulatedScope>
+          <PriceCurves t={t} />
           </>
         )}
         {effectiveLngTask === "auctions" && (
           <RegasCaseScreen
             t={t}
             language={controller.i18n.language}
-            canWrite={Array.isArray(api.currentUser?.permissions) && api.currentUser.permissions.includes("portfolio.write")}
+            canWrite={Array.isArray(currentUser?.permissions) && currentUser.permissions.includes("portfolio.write")}
           />
         )}
         {effectiveLngTask === "netback" && <CargoStudy />}
@@ -420,7 +397,7 @@ export function MarketCockpit({ controller }: { controller: AppController }) {
           <CargoBoard
             t={t}
             language={controller.i18n.language}
-            canRecordHedges={Array.isArray(api.currentUser?.permissions) && api.currentUser.permissions.includes("portfolio.write")}
+            canRecordHedges={Array.isArray(currentUser?.permissions) && currentUser.permissions.includes("portfolio.write")}
             onOpenNetback={() => openTask("netback")}
           />
         )}

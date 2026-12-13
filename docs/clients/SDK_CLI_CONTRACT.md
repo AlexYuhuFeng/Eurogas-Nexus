@@ -16,7 +16,7 @@ The function catalogue describes analytical surfaces.
 ## Connection and authentication
 
 SDK methods take the service origin, for example `https://nexus.example.com`; the health
-client appends `/api/health`. The desktop deployment setting instead uses an API address
+client appends `/api/health`. The web client's API address setting uses an address
 ending in `/api`. Use the format required by the particular interface.
 
 Configure the credentials issued for the installation. Shared HTTP helpers read

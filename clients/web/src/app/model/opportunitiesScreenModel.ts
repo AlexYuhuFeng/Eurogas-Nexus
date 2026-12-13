@@ -354,6 +354,18 @@ export function screenLayout(width: number): ScreenLayout {
 }
 
 /**
+ * The 1440 board needs about 1360 pixels: its prices, spreads and side column hold fixed widths
+ * that leave the side column a sliver below that (1280 clipped the spreads' Net column and the
+ * Due panel's title). Under it the desk layout stacks (prices, then spreads beside the side
+ * column, then the list) and the page scrolls vertically instead of clipping sideways.
+ */
+export const DESK_STACK_BELOW = 1360;
+
+export function screenStacks(width: number): boolean {
+  return screenLayout(width) === "desk" && width < DESK_STACK_BELOW;
+}
+
+/**
  * Next chart height for a panel with `slack` spare pixels below the chart (negative when the
  * chart overflows), or null to keep the current height. `lastGrowSlack` is the slack measured
  * before the previous grow: if growing did not reduce it, the panel follows its content and a

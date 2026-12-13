@@ -59,7 +59,7 @@ Retry a `TransportError` on a read, too. Never retry a call that records somethi
 | Symptom | Cause | Fix |
 |---|---|---|
 | `ConnectError: [Errno 111] Connection refused` | Nothing listens at that address and port | Start the server, or correct the port |
-| `404` on every call, URL contains `/api/api/` | `base_url` already ends in `/api` (the desktop client's setting uses that form) | Pass the origin only: `https://nexus.example.com` |
+| `404` on every call, URL contains `/api/api/` | `base_url` already ends in `/api` (the web client's API address setting uses that form) | Pass the origin only: `https://nexus.example.com` |
 | `404` from some functions only, URL contains `//api/` | `base_url` ends in `/`; some modules do not strip it | Remove the trailing slash |
 | `ReadTimeout` | The call took longer than its fixed timeout (10 to 30 seconds depending on the function) | Narrow the request where the function has filters; the timeout itself cannot be changed except for `fetch_health`, `stream_events` and `calculate_nwe_balance_scenario` |
 | TLS or certificate errors against an internal server | Your firm's CA is not trusted by Python | `httpx` honours the `SSL_CERT_FILE` and `SSL_CERT_DIR` environment variables and the `HTTPS_PROXY` family. Not tested while this guide was written |

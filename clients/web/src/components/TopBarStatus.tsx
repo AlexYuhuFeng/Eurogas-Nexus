@@ -18,6 +18,7 @@
  * hover for a mouse, on focus for a keyboard and on a tap for touch, and closes on Escape.
  */
 import { useEffect, useRef, useState } from "react";
+import { useApiStore } from "@/stores/api";
 import { Button, Instant, StatusBadge } from "@/components/ui";
 import type { SourceSummary } from "@/app/workspaceDerivedData";
 import type { DeskTodayDTO } from "@/api/client";
@@ -47,6 +48,15 @@ export function dataHealth(sourceSummary: SourceSummary, storeState: string, loa
   return "ok";
 }
 
+/**
+ * The market's as-of stamp in the status panel. It reads the store here, in a leaf, so the top
+ * bar (and the shell above it) does not re-render on each live quote tick.
+ */
+function MarketDataStamp({ t }: { t: Translate }) {
+  const marketLastUpdatedAtUtc = useApiStore((state) => state.marketLastUpdatedAtUtc);
+  return marketLastUpdatedAtUtc ? <Instant value={marketLastUpdatedAtUtc} /> : <>{t("context.no_market_update")}</>;
+}
+
 export function TopBarStatus({
   t,
   health,
@@ -55,7 +65,6 @@ export function TopBarStatus({
   storeDetail,
   storeState,
   streamingActive,
-  marketLastUpdatedAtUtc,
   onReportProblem,
   showSourceCounts = false,
   simulatedPrices = false,
@@ -76,7 +85,6 @@ export function TopBarStatus({
   storeDetail: string;
   storeState: string;
   streamingActive: boolean;
-  marketLastUpdatedAtUtc: string | null;
   onReportProblem?: () => void;
   /** Only whoever administers sources counts them; others see the sources line inside. */
   showSourceCounts?: boolean;
@@ -280,7 +288,7 @@ export function TopBarStatus({
             <div>
               <dt>{t("status.market_data")}</dt>
               <dd>
-                {marketLastUpdatedAtUtc ? <Instant value={marketLastUpdatedAtUtc} /> : t("context.no_market_update")}
+                <MarketDataStamp t={t} />
               </dd>
             </div>
             <div>

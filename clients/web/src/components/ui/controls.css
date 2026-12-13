@@ -168,6 +168,7 @@
     box-sizing: border-box;
     /* One look in every engine: Safari and iPad draw their own framed select otherwise, beside
        our flat boxes. The caret is two token-coloured strokes. */
+    -webkit-appearance: none;
     appearance: none;
     background-image:
       linear-gradient(45deg, transparent 50%, var(--ds-text-2) 50%),

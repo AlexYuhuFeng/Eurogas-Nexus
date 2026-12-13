@@ -21,7 +21,7 @@ entries included: that is conservative lock coverage, not shipped-artifact
 proof, and only the named lock files are read (never an installed
 ``node_modules``).
 
-Rust mode (``--cargo-lock PATH``) audits the desktop crate graph once: the
+Rust mode (``--cargo-lock PATH``) audits the Rust crate graph once: the
 same shared structured ``Cargo.lock`` reader supplies the third-party
 inventory, and ``cargo metadata --locked --format-version 1 --all-features
 --manifest-path <Cargo.toml>`` (no ``--no-deps``) is collected through a
@@ -68,9 +68,8 @@ fails closed, and no mode interprets SPDX ``OR``/``WITH`` expressions legally.
 
 Usage:
     python scripts/ci/audit_dependencies.py [site_packages_dir]
-    python scripts/ci/audit_dependencies.py --npm-lock clients/web/package-lock.json \
-        --npm-lock clients/desktop/package-lock.json
-    python scripts/ci/audit_dependencies.py --cargo-lock clients/desktop/src-tauri/Cargo.lock
+    python scripts/ci/audit_dependencies.py --npm-lock clients/web/package-lock.json
+    python scripts/ci/audit_dependencies.py --cargo-lock crates/eurogas-compute/Cargo.lock
 """
 
 from __future__ import annotations
@@ -1018,7 +1017,7 @@ def main(argv: list[str] | None = None) -> int:
     ``main(["site-packages-dir"])`` keeps the original Python metadata audit,
     including its default of ``.deps``. ``main(["--npm-lock", path, ...])``
     switches to the npm lock audit for the exact lock files given,
-    ``main(["--cargo-lock", path])`` audits the desktop crate graph through
+    ``main(["--cargo-lock", path])`` audits the Rust crate graph through
     ``cargo metadata``; combining the forms is refused instead of guessing
     which audit was meant.
     """

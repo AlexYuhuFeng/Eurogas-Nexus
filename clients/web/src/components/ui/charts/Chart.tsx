@@ -5,8 +5,10 @@
  * - One axis, one unit: the unit is in the head beside the title and on the y axis; tick labels
  *   in tabular (monospaced) numerals; gas-day series tick at gas-day starts, a season axis at
  *   month starts (`chartModel`, `seasonModel`).
- * - Colour: the token palette (`--ds-series-N`), re-read when the theme changes; the subject in
- *   the accent, context in grey: ghost lines (last year, a prior close), the history band and
+ * - Colour: tokens only, re-read when the theme changes (`seriesLooks`): the first two lines are told
+ *   apart without hue (the subject in ink, then grey; blue means our own book, not "the
+ *   subject"), hue starts at the third line from the series tokens that are not status
+ *   colours; context in grey: ghost lines (last year, a prior close), the history band and
  *   its mean. Simulated series are drawn dashed, named "simulated" in the tooltip and the
  *   export, and the chart carries a Simulated badge. A forecast is drawn dashed from its start.
  * - Labels: up to four lines are labelled at their ends (no legend), pushed apart so they never
@@ -34,6 +36,10 @@ import {
   axisTickLabels,
   bandAt,
   chartCsv,
+  chartStructureSignature,
+  DASH,
+  seriesLooks,
+  type SeriesLook,
   compareAt,
   endLabelRoom,
   endLabels,
@@ -98,6 +104,8 @@ export interface ChartProps {
 
 interface Palette {
   series: string[];
+  /** The subject line: `--ds-text-1`. */
+  ink: string;
   text: string;
   muted: string;
   grid: string;
@@ -112,6 +120,7 @@ function readPalette(): Palette {
   const read = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
   return {
     series: Array.from({ length: 8 }, (_, index) => read(`--ds-series-${index + 1}`, "#1d4ed8")),
+    ink: read("--ds-text-1", "#18181b"),
     text: read("--ds-text-2", "#52525b"),
     muted: read("--ds-text-3", "#5f5f68"),
     grid: read("--ds-border-subtle", "#efeff1"),
@@ -149,24 +158,45 @@ interface Plotted {
   label: string;
   colour: string;
   role: "data" | "forecast" | "ghost" | "reference" | "band-low" | "band-high" | "band-mean";
-  /** Position in `data.series` (palette order). */
+  /** Position in `data.series` (its look). */
   order: number;
 }
 
-/** Each series' palette position: data series in order, context lines none of their own. */
-function paletteSlots(series: readonly ChartSeries[]): number[] {
-  let next = 0;
-  return series.map((item) => (item.reference || item.ghost ? -1 : next++));
+/**
+ * What the plot's hooks read at draw time. The uPlot instance outlives a data tick (`setData`
+ * in place), so its closures read the current model from a ref, never the arrays they were
+ * created with.
+ */
+interface PlotModel {
+  data: ChartData;
+  xs: number[];
+  labels: ReturnType<typeof endLabels>;
+  plotted: Plotted[];
+  rules: NonNullable<ChartData["rules"]>;
+  range: [number, number] | null;
 }
 
-function colourOf(item: ChartSeries, order: number, palette: Palette): string {
-  if (item.reference || item.ghost) return palette.muted;
-  return palette.series[((item.colour ?? order + 1) - 1) % palette.series.length];
+/** A built uPlot and what it was built for. */
+interface LivePlot {
+  plot: uPlot;
+  host: HTMLElement;
+  signature: string;
+  themeKey: string;
+  palette: Palette;
+  UPlot: unknown;
+  dispose: () => void;
 }
 
-/** The CSS colour of a series' swatch (tooltip, legend): grey for context, the token otherwise. */
-function swatchOf(item: ChartSeries, order: number): string {
-  return item.reference || item.ghost ? "var(--ds-text-3)" : `var(--ds-series-${item.colour ?? order + 1})`;
+/** The colour a look resolves to in the palette read from the tokens. */
+function colourOf(look: SeriesLook, palette: Palette): string {
+  if (look.token === "text-1") return palette.ink;
+  if (look.token === "text-3") return palette.muted;
+  return palette.series[Number(look.token.slice("series-".length)) - 1] ?? palette.muted;
+}
+
+/** The CSS colour of a series' swatch (tooltip, legend): the same token the line is drawn in. */
+function swatchOf(look: SeriesLook): string {
+  return `var(--ds-${look.token})`;
 }
 
 function asOfText(asOf: string | null | undefined): string | null {
@@ -266,6 +296,8 @@ export function Chart({
   const plotRef = useRef<HTMLDivElement | null>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
   const plotInstance = useRef<uPlot | null>(null);
+  const modelRef = useRef<PlotModel | null>(null);
+  const liveRef = useRef<LivePlot | null>(null);
   const themeKey = useThemeKey();
   const summaryId = `chart-${useId().replace(/:/g, "")}-summary`;
   // Loaded on first use; when it cannot be used the table view carries the data.
@@ -282,7 +314,7 @@ export function Chart({
   const allSimulated = simulated || data.series.filter((item) => !item.reference).every((item) => item.simulated);
   const asOfLabel = asOfText(asOf);
   const endLabelled = usesEndLabels(data);
-  const slots = useMemo(() => paletteSlots(data.series), [data]);
+  const looks = useMemo(() => seriesLooks(data), [data]);
 
   // The plot's x values, stacked tops and end labels depend only on the data.
   const prepared = useMemo(() => {
@@ -299,10 +331,23 @@ export function Chart({
     return { xs, bases, range: valueRange(data), labels: [...labels, ...ruleLabels], room: labelRoom ?? endLabelRoom(gutter) };
   }, [data, endLabelled, labelRoom, compact]);
 
+  /** Destroy the plot (the view changed, the host went away, or the frame must be rebuilt). */
+  const disposePlot = () => {
+    liveRef.current?.dispose();
+    liveRef.current = null;
+    plotInstance.current = null;
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the ref is read at unmount on purpose
+  useEffect(() => () => disposePlot(), []);
+
   useEffect(() => {
     const host = plotRef.current;
-    if (!host || !UPlot || view !== "chart" || !hasData) return undefined;
-    const palette = readPalette();
+    if (!host || !UPlot || view !== "chart" || !hasData) {
+      disposePlot();
+      return undefined;
+    }
+    const earlier = liveRef.current;
+    const palette = earlier && earlier.themeKey === themeKey && earlier.host === host ? earlier.palette : readPalette();
     const plotted: Plotted[] = [];
     const { xs, bases } = prepared;
     // Draw order: band edges and mean first (context under everything), then ghost lines,
@@ -315,13 +360,12 @@ export function Chart({
       bandPairs.push([lowAt + 1, lowAt]);
       if (band.mean) plotted.push({ source: null, values: [...band.mean], label: band.meanLabel ?? band.label, colour: palette.muted, role: "band-mean", order: -1 });
     }
-    // Context (ghost, reference) lines take no palette slot: the subject is always the accent.
-    const slots = paletteSlots(data.series);
-    const ordered = data.series.map((source, position) => ({ source, order: slots[position] }));
+    // Colour and dash come from `seriesLooks`: the subject is ink, never the accent.
+    const ordered = data.series.map((source, position) => ({ source, order: position }));
     const rank = (item: ChartSeries) => (item.ghost ? 0 : item.reference ? 1 : 2);
     ordered.sort((a, b) => rank(a.source) - rank(b.source));
     for (const { source, order } of ordered) {
-      const colour = colourOf(source, order, palette);
+      const colour = colourOf(looks[order], palette);
       const base = bases.get(source.id);
       const lift = (values: readonly (number | null)[]) =>
         values.map((value, at) => (value == null ? null : base ? (base[at] ?? 0) + value : value));
@@ -331,19 +375,37 @@ export function Chart({
       if (forecast) plotted.push({ source, values: lift(forecast.values), label: forecast.label, colour, role: "forecast", order });
     }
 
+    const rules = data.rules ?? [];
+    const labels = prepared.labels;
+    const values = plotted.map((entry) => entry.values);
+    const model: PlotModel = { data, xs, labels, plotted, rules, range: prepared.range as [number, number] | null };
+    modelRef.current = model;
+    // Same structure, new values: draw them into the plot that is there (no canvas teardown).
+    const signature = chartStructureSignature(data, { height, compact, xPad, syncKey, room: labelRoom ?? prepared.room, theme: themeKey, simulated: anySimulated, yRange });
+    if (earlier && signature !== null && earlier.signature === signature && earlier.host === host && earlier.UPlot === UPlot && host.contains(earlier.plot.root)) {
+      earlier.plot.setData([xs, ...values] as uPlot.AlignedData, true);
+      return undefined;
+    }
+    disposePlot();
+    const m = (): PlotModel => modelRef.current ?? model;
+
     const tickFont = `${compact ? 10 : 11}px ${palette.mono}`;
     const labelFont = `${compact ? 10 : 11}px ${palette.ui}`;
     const width = Math.max(120, host.clientWidth);
     const hasBars = data.series.some((item) => item.style === "bar");
-    const xRange: uPlot.Range.MinMax = data.axis === "period"
-      ? [-0.5, Math.max(0.5, xs.length - 0.5)]
-      : data.axis === "season"
-        ? [0, Math.max(1, xs.length - 1)]
-        : (hasBars || xPad) && xs.length > 1
-          ? [xs[0] - (xs[1] - xs[0]) / 2, xs[xs.length - 1] + (xs[1] - xs[0]) / 2]
-          : [xs[0], xs.length > 1 ? xs[xs.length - 1] : xs[0] + 1];
+    const xRangeOf = (): uPlot.Range.MinMax => {
+      const { xs } = m();
+      return data.axis === "period"
+        ? [-0.5, Math.max(0.5, xs.length - 0.5)]
+        : data.axis === "season"
+          ? [0, Math.max(1, xs.length - 1)]
+          : (hasBars || xPad) && xs.length > 1
+            ? [xs[0] - (xs[1] - xs[0]) / 2, xs[xs.length - 1] + (xs[1] - xs[0]) / 2]
+            : [xs[0], xs.length > 1 ? xs[xs.length - 1] : xs[0] + 1];
+    };
 
     const xSplits = (u: uPlot): number[] => {
+      const { data, xs } = m();
       const budget = tickBudget(u.bbox.width / devicePixelRatio, data.axis === "time" ? 72 : compact ? 44 : 56);
       if (data.axis === "gas-day") return gasDayTicks(data.x, budget).map((at) => xs[at]);
       if (data.axis === "period") return periodTicks(data.x.length, budget);
@@ -352,6 +414,7 @@ export function Chart({
       return xs.filter((_, at) => at % step === 0);
     };
     const xLabels = (_u: uPlot, splits: number[]): string[] => splits.map((value) => {
+      const { data, xs } = m();
       if (data.axis === "period") return periodLabel(data.x[Math.round(value)] ?? "");
       if (data.axis === "season") return seasonTicks(data.x, 99).find((tick) => tick.index === value)?.label ?? "";
       const at = xs.indexOf(value);
@@ -361,16 +424,17 @@ export function Chart({
 
     const series: uPlot.Series[] = [
       {},
-      ...plotted.map(({ source, values: _values, label, colour, role }): uPlot.Series => {
+      ...plotted.map(({ source, values: _values, label, colour, role, order }): uPlot.Series => {
         if (role === "band-low" || role === "band-high") {
           return { label, stroke: "transparent", width: 0, spanGaps: false, points: { show: false } };
         }
         if (role === "band-mean") {
-          return { label, stroke: colour, width: 1, dash: [4, 3], spanGaps: false, points: { show: false } };
+          return { label, stroke: colour, width: 1, dash: [...DASH.bandMean], spanGaps: false, points: { show: false } };
         }
         const item = source!;
         const style = item.style ?? "line";
-        const dash = item.reference ? [2, 3] : role === "forecast" ? [6, 4] : item.simulated && !item.ghost ? [3, 3] : undefined;
+        const look = looks[order];
+        const dash = role === "forecast" ? [...DASH.forecast] : look.dash && !item.ghost ? [...look.dash] : undefined;
         const markers = !item.ghost && (style === "points" || (data.axis === "period" && style === "line"));
         const base: uPlot.Series = {
           label,
@@ -394,9 +458,6 @@ export function Chart({
       }),
     ];
 
-    const values = plotted.map((entry) => entry.values);
-    const rules = data.rules ?? [];
-    const labels = prepared.labels;
     // On a narrow chart the label gutter takes at most 30 % of the width; labels are shortened
     // to fit it (F.2 phone: the plot keeps the room).
     const room = labelRoom ?? Math.min(prepared.room, Math.round(width * 0.3));
@@ -412,8 +473,8 @@ export function Chart({
         ...(syncKey ? { sync: { key: syncKey } } : {}),
       },
       scales: {
-        x: { time: false, range: () => xRange },
-        y: { range: () => (yRange ?? prepared.range ?? [0, 1]) as uPlot.Range.MinMax },
+        x: { time: false, range: xRangeOf },
+        y: { range: () => (yRange ?? m().range ?? [0, 1]) as uPlot.Range.MinMax },
       },
       bands: bandPairs.map(([high, low]) => ({ series: [high, low] as [number, number], fill: withAlpha(palette.muted, 0.18) })),
       axes: [
@@ -443,6 +504,7 @@ export function Chart({
         // Rules under the series: a thin neutral line, its label just above it at the left.
         drawAxes: [
           (u) => {
+            const { rules } = m();
             if (rules.length === 0) return;
             const ctx = u.ctx;
             const dpr = devicePixelRatio;
@@ -469,6 +531,7 @@ export function Chart({
           (u) => {
             const dpr = devicePixelRatio;
             const ctx = u.ctx;
+            const { labels, plotted, xs } = m();
             if (labels.length === 0) return;
             const colourFor = (labelId: string) =>
               plotted.find((item) => (item.source?.id ?? "") === labelId && item.role !== "forecast")?.colour ?? palette.muted;
@@ -551,13 +614,21 @@ export function Chart({
       frame = requestAnimationFrame(() => plot.setSize({ width: Math.max(120, next), height }));
     });
     observer?.observe(host);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer?.disconnect();
-      plot.destroy();
-      plotInstance.current = null;
+    liveRef.current = {
+      plot,
+      host,
+      signature: signature ?? "",
+      themeKey,
+      palette,
+      UPlot,
+      dispose: () => {
+        cancelAnimationFrame(frame);
+        observer?.disconnect();
+        plot.destroy();
+      },
     };
-  }, [data, prepared, height, hasData, themeKey, view, UPlot, yRange, compact, syncKey, xPad, labelRoom]);
+    return undefined;
+  }, [data, prepared, height, hasData, themeKey, view, UPlot, yRange, compact, syncKey, xPad, labelRoom, looks, anySimulated]);
 
   /** Move the cursor to a point (keyboard), as a pointer would. */
   function focusPoint(at: number) {
@@ -718,7 +789,7 @@ export function Chart({
         <ul className="ds-chart-legend">
           {data.series.map((item, order) => (
             <li key={item.id} data-series-style={item.reference ? "reference" : item.ghost ? "ghost" : item.simulated ? "simulated" : item.style ?? "line"}>
-              <span className="ds-chart-swatch" style={{ ["--ds-chart-swatch" as string]: swatchOf(item, slots[order]) }} aria-hidden="true" />
+              <span className="ds-chart-swatch" style={{ ["--ds-chart-swatch" as string]: swatchOf(looks[order]) }} aria-hidden="true" />
               {item.label}
               {item.simulated && !allSimulated && <small> {t("chart.simulated")}</small>}
             </li>
@@ -768,7 +839,7 @@ export function Chart({
               {data.series.map((item, order) =>
                 item.values[index] == null && (item.reference || item.ghost) ? null : (
                   <span key={item.id} className={`ds-chart-tip-row${item.ghost ? " is-ghost" : ""}`}>
-                    <span className="ds-chart-swatch" style={{ ["--ds-chart-swatch" as string]: swatchOf(item, slots[order]) }} />
+                    <span className="ds-chart-swatch" style={{ ["--ds-chart-swatch" as string]: swatchOf(looks[order]) }} />
                     <span>{item.label}</span>
                     <span className="ds-chart-tip-value">
                       {formatChartValue(item.values[index] ?? null, item.decimals)} {data.unit}
@@ -831,6 +902,29 @@ export interface SparklineProps {
  * opens the full chart. A light inline SVG with tokens only: no chart library, so it draws
  * before uPlot loads, in both themes.
  */
+/** Shared singleton ResizeObserver so dozens of inline Sparklines share one native observer. */
+const sparkResizeCallbacks = new WeakMap<Element, (width: number) => void>();
+let sharedSparkObserver: ResizeObserver | null = null;
+function observeSparkWidth(element: Element, onWidth: (width: number) => void): () => void {
+  if (typeof ResizeObserver === "undefined") return () => undefined;
+  if (!sharedSparkObserver) {
+    sharedSparkObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const cb = sparkResizeCallbacks.get(entry.target);
+        if (!cb) continue;
+        const w = Math.round(entry.contentRect.width);
+        if (w > 0) cb(w);
+      }
+    });
+  }
+  sparkResizeCallbacks.set(element, onWidth);
+  sharedSparkObserver.observe(element);
+  return () => {
+    sparkResizeCallbacks.delete(element);
+    sharedSparkObserver?.unobserve(element);
+  };
+}
+
 export function Sparkline({
   values,
   days,
@@ -848,15 +942,12 @@ export function Sparkline({
   const [active, setActive] = useState(-1);
   useEffect(() => {
     const element = host.current;
-    if (!element || typeof ResizeObserver === "undefined") return undefined;
-    const measure = () => {
-      const next = Math.round(element.clientWidth);
-      if (next > 0) setWidth((current) => (current === next ? current : next));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
+    if (!element) return undefined;
+    const initial = Math.round(element.clientWidth);
+    if (initial > 0) setWidth((current) => (current === initial ? current : initial));
+    return observeSparkWidth(element, (next) => {
+      setWidth((current) => (current === next ? current : next));
+    });
   }, []);
   const geometry = useMemo(() => sparkGeometry(values, days, { axis, width, height }), [axis, days, height, values, width]);
   const summary = useMemo(() => sparkSummary(geometry, axis, unit, decimals), [axis, decimals, geometry, unit]);

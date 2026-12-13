@@ -8,10 +8,6 @@ import { loadWorkspaceEndpoint } from "../src/stores/workspaceLoading.ts";
 /** The client's read lanes, loaded from its source as the other client tests load it. */
 function loadLanes(): { acquireReadLane: (signal?: AbortSignal) => Promise<() => void>; MAX_READS_IN_FLIGHT: number } {
   const source = readFileSync(new URL("../src/api/client.ts", import.meta.url), "utf8")
-    .replace(
-      /^import \{ HOST_COMMANDS, resolveHostKind, tryHostCommand \} from "@\/app\/host\/hostCapabilities";$/m,
-      'const HOST_COMMANDS = {}; const resolveHostKind = () => "browser"; const tryHostCommand = async () => null;',
-    )
     .replace("import.meta.env.VITE_EUROGAS_API_BASE_URL", "undefined");
   const executable = stripTypeScriptTypes(source).replace(/^export\s+/gm, "");
   const sandbox: Record<string, unknown> = {

@@ -13,6 +13,14 @@ import { LOCALES, type LocaleCode } from "./locales.ts";
 
 export const LANGUAGE_STORAGE_KEY = "eurogas.language.v1";
 
+/**
+ * Set only when the person picked a language on this device (sign-in picker, account menu,
+ * Settings). `LANGUAGE_STORAGE_KEY` alone is just the last language shown, which also receives the
+ * organisation default when it is applied; treating that copy as a personal choice would freeze the
+ * interface on yesterday's organisation default and save it as the person's own.
+ */
+export const LANGUAGE_CHOSEN_KEY = "eurogas.language.chosen.v1";
+
 export const SUPPORTED_LANGUAGES: readonly LocaleCode[] = LOCALES.map((locale) => locale.code);
 
 export type SupportedLanguage = LocaleCode;
@@ -70,6 +78,64 @@ export function storeLanguage(language: unknown, storage?: PreferenceStorage | n
     }
   }
   return normalized;
+}
+
+/** Record that the person picked this language on this device. */
+export function markLanguageChosen(language: unknown, storage?: PreferenceStorage | null): void {
+  const store = storage ?? safeStorage();
+  if (!store) return;
+  try {
+    store.setItem(LANGUAGE_CHOSEN_KEY, normalizeLanguage(language));
+  } catch {
+    // The choice still applies to this session.
+  }
+}
+
+/** Forget the device choice (the person went back to the organisation default). */
+export function clearLanguageChosen(storage?: (PreferenceStorage & { removeItem?(key: string): void }) | null): void {
+  const store = storage ?? (safeStorage() as (PreferenceStorage & { removeItem?(key: string): void }) | null);
+  try {
+    store?.removeItem?.(LANGUAGE_CHOSEN_KEY);
+  } catch {
+    // Nothing to forget.
+  }
+}
+
+/** The language the person picked on this device, or null when none was picked. */
+export function readChosenLanguage(storage?: PreferenceStorage | null): SupportedLanguage | null {
+  const store = storage ?? safeStorage();
+  if (!store) return null;
+  try {
+    const raw = store.getItem(LANGUAGE_CHOSEN_KEY);
+    return raw ? normalizeLanguage(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface EffectiveLanguageInputs {
+  /** Picked on this device (sign-in picker, account menu). */
+  chosenOnDevice?: string | null;
+  /** The person's own saved language. */
+  personal?: string | null;
+  /** The organisation's default. */
+  organisationDefault?: string | null;
+  /** Languages the organisation offers; omitted means all of them. */
+  enabled?: readonly string[] | null;
+}
+
+/**
+ * The language in force: the person's own choice (this device, then their saved one) beats the
+ * organisation default, which beats the shipped fallback. A language the organisation no longer
+ * offers is skipped, never kept.
+ */
+export function resolveEffectiveLanguage(inputs: EffectiveLanguageInputs): SupportedLanguage {
+  for (const candidate of [inputs.chosenOnDevice, inputs.personal, inputs.organisationDefault]) {
+    if (!isSupportedLanguage(candidate)) continue;
+    if (inputs.enabled && !inputs.enabled.includes(candidate)) continue;
+    return candidate;
+  }
+  return DEFAULT_LANGUAGE;
 }
 
 function safeStorage(): PreferenceStorage | null {

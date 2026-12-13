@@ -687,6 +687,9 @@ test("the panel renders resolved facts and never resolves detail itself", () => 
   }
 
   // The shell resolves detail from state the identity already received.
-  assert.match(shell, /detail=\{inspectorDetailFor\(api, inspector\.subject\)\}/);
+  // (The detail is resolved by the shell's Inspector leaf, which reads the store while a subject
+  // is open, so the shell itself does not subscribe to the quotes, alerts and jobs it may cite.)
+  assert.match(shell, /detail=\{inspectorDetailFor\(api, subject\)\}/);
+  assert.match(shell, /function ShellInspector\(/);
 
 });

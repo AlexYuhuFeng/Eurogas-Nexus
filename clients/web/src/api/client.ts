@@ -1,6 +1,5 @@
 /** Typed API client for /api. All data flows through backend API only. */
 
-import { HOST_COMMANDS, resolveHostKind, tryHostCommand } from "@/app/host/hostCapabilities";
 import type {
   FxForwardDTO,
   InstrumentCatalogueDTO,
@@ -86,11 +85,6 @@ import type {
   DeliveryPerformanceDTO,
   DeskBriefDTO,
   DeskTodayDTO,
-  DesktopDeploymentConfig,
-  DesktopOidcLoginDTO,
-  DesktopOidcLoginInputDTO,
-  DesktopOidcTokenDTO,
-  DesktopOidcTokenInputDTO,
   DevLoginIdentityDTO,
   DisruptionDecisionDTO,
   DisruptionFrontierDTO,
@@ -146,6 +140,9 @@ import type {
   MarketDataLicenceInput,
   MarketHubDTO,
   MarketObsDTO,
+  MarketQuoteBarDTO,
+  MarketQuoteBarsMeta,
+  MarketQuotesMeta,
   MarketQuoteDTO,
   MarketSpreadDTO,
   MfaConfirmedDTO,
@@ -264,43 +261,20 @@ export const CASH_VALUATION_LEG_CATEGORIES = [
 
 
 const DEFAULT_BROWSER_BASE = "/api";
-const DEFAULT_DESKTOP_BASE = "http://127.0.0.1:8000/api";
 const REFERENCE_NETWORK_READ_LIMIT = "2000";
 export const API_BASE_STORAGE_KEY = "eurogas.settings.api_base_url";
 export const API_TOKEN_STORAGE_KEY = "eurogas.settings.api_token";
 export const PRINCIPAL_STORAGE_KEY = "eurogas.settings.operator_principal";
 const envBase = import.meta.env.VITE_EUROGAS_API_BASE_URL as string | undefined;
-// Platform detection has exactly one owner: the Architecture V2 HostCapabilities
-// boundary (`clients/web/src/app/host/hostCapabilities.ts`). This module only reads
-// the resolved kind, so the marker checks cannot drift between call sites.
-const isDesktopShell = resolveHostKind() === "desktop";
-
-let desktopSessionToken = "";
 let currentCsrfToken = "";
 
-/**
- * The desktop app's backend session, held in memory only. The desktop WebView's origin is
- * cross-site to the API on every platform (Windows, macOS, Linux), so the browser's
- * SameSite session cookie is never sent; the app presents the same opaque session in
- * `X-Eurogas-Session` instead (the native-app pattern, RFC 8252).
- */
-export function setDesktopSessionToken(token: string, csrfToken = ""): void {
-  desktopSessionToken = token.trim();
-  currentCsrfToken = csrfToken.trim();
-}
-
-/** The CSRF token for cookie-authenticated mutations; leaves a desktop session untouched. */
+/** The CSRF token for cookie-authenticated mutations (the session itself is the HttpOnly cookie). */
 export function setCsrfToken(csrfToken: string): void {
   currentCsrfToken = csrfToken.trim();
 }
 
 export function hasCsrfToken(): boolean {
-  return Boolean(currentCsrfToken || desktopSessionToken);
-}
-
-export function clearDesktopSession(): void {
-  desktopSessionToken = "";
-  currentCsrfToken = "";
+  return Boolean(currentCsrfToken);
 }
 
 export function configuredApiToken(): string {
@@ -340,11 +314,11 @@ export function saveApiAuth(token: string, principal: string): void {
 
 /**
  * Drop every client-held credential: the stored API token, the stored operator
- * principal and the in-memory desktop session/CSRF token. Preferences without
+ * principal and the in-memory CSRF token. Preferences without
  * secrets (theme, language, map tiles, API base URL) are deliberately kept.
  */
 export function clearStoredAuth(): void {
-  clearDesktopSession();
+  currentCsrfToken = "";
   try {
     localStorage.removeItem(API_TOKEN_STORAGE_KEY);
     localStorage.removeItem(PRINCIPAL_STORAGE_KEY);
@@ -355,13 +329,8 @@ export function clearStoredAuth(): void {
 
 export function authHeaders(): Record<string, string> {
   const headers: Record<string, string> = {};
-  // A desktop session is an interactive login: its own header, never confused with the
-  // deployment API token an SDK or a configured workstation sends as a bearer.
-  if (desktopSessionToken) headers["X-Eurogas-Session"] = desktopSessionToken;
-  else {
-    const token = configuredApiToken();
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-  }
+  const token = configuredApiToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
   const principal = configuredOperatorPrincipal();
   if (principal) headers["X-Eurogas-Principal"] = principal;
   if (currentCsrfToken) headers["X-Eurogas-CSRF"] = currentCsrfToken;
@@ -436,7 +405,7 @@ function requestInit(init: RequestInit = {}): RequestInit {
 }
 
 export function defaultApiBaseUrl(): string {
-  return (envBase?.trim() || (isDesktopShell ? DEFAULT_DESKTOP_BASE : DEFAULT_BROWSER_BASE)).replace(/\/$/, "");
+  return (envBase?.trim() || DEFAULT_BROWSER_BASE).replace(/\/$/, "");
 }
 
 export function normalizeApiBaseUrl(value: string): string {
@@ -480,51 +449,6 @@ export function saveApiBaseUrl(value: string): string {
 export function clearApiBaseUrl(): string {
   localStorage.removeItem(API_BASE_STORAGE_KEY);
   return defaultApiBaseUrl();
-}
-
-export async function hydrateApiBaseUrlFromDesktopDeployment(): Promise<string> {
-  if (!isDesktopShell || localStorage.getItem(API_BASE_STORAGE_KEY)) {
-    return configuredApiBaseUrl();
-  }
-  // Best effort through the host boundary: a browser, or a shell that predates the
-  // command, simply keeps the configured base URL.
-  const config = await tryHostCommand<DesktopDeploymentConfig>(
-    HOST_COMMANDS.readDeploymentConfig,
-  );
-  return config?.api_base_url ? saveApiBaseUrl(config.api_base_url) : configuredApiBaseUrl();
-}
-
-export function desktopShellDetected(): boolean {
-  /** Whether the workspace runs inside the Tauri desktop shell. */
-
-  return isDesktopShell;
-}
-
-export async function notifyDesktopClientReady(): Promise<void> {
-  /**
-   * Tell the desktop shell that identity resolution finished, so it can reveal
-   * the main window. The shell keeps its splashscreen until then, which keeps
-   * the terminal hidden from an unauthenticated visitor during startup.
-   *
-   * Browser deployments and shells without the command are ignored: the Web
-   * workspace must stay usable when the native side is absent. The call goes
-   * through the single HostCapabilities boundary, which owns the command allowlist.
-   */
-
-  if (!isDesktopShell) return;
-  await tryHostCommand(HOST_COMMANDS.notifyClientReady);
-}
-
-export async function clearDesktopSessionData(): Promise<void> {
-  /**
-   * Ask the desktop shell to drop its WebView cookies, caches and local storage
-   * after a sign-out, so a shared workstation does not keep the previous
-   * operator's session material. The caller revokes the backend session and
-   * clears the client-stored credentials first; browser deployments are a no-op.
-   */
-
-  if (!isDesktopShell) return;
-  await tryHostCommand(HOST_COMMANDS.clearSessionData);
 }
 
 let serverAnswerObserver: ((ok: boolean) => void) | null = null;
@@ -623,11 +547,10 @@ export function openEventStream(
   handlers: Record<string, (data: unknown) => void>,
   onStatus?: (status: EventStreamStatus) => void,
 ): EventStreamHandle {
-  // A desktop session must travel in a header and never in a URL (URLs are logged), and
-  // EventSource cannot set headers: read the stream with fetch instead.
-  // The deployment API token is refused in a URL as well (security review H3: query strings
-  // reach access logs), so a configured token reads the stream through fetch and a header.
-  if (desktopSessionToken || configuredApiToken()) {
+  // The deployment API token is refused in a URL (security review H3: query strings reach
+  // access logs) and EventSource cannot set headers, so a configured token reads the stream
+  // through fetch and a header.
+  if (configuredApiToken()) {
     return openHeaderEventStream(path, handlers, onStatus);
   }
   // A browser session is a same-origin cookie, which EventSource sends by itself.
@@ -785,6 +708,10 @@ function newsParams(filters: NewsFilterInput): Record<string, string> {
   if (filters.limit) params.limit = String(filters.limit);
   return params;
 }
+
+/** The board's quote read: series per page and the most pages one read follows. */
+const MARKET_QUOTE_PAGE_SIZE = 500;
+const MARKET_QUOTE_PAGES = 6;
 
 async function get<T, M = ApiMeta>(
   path: string,
@@ -1558,7 +1485,46 @@ export const api = {
 
   pipelineHealth: (options?: ApiRequestOptions) => get<PipelineHealthDTO>("/runtime/pipeline-health", undefined, options),
 
-  marketQuotes: (options?: ApiRequestOptions) => get<MarketQuoteDTO[]>("/market/quotes", { limit: "500" }, options),
+  /**
+   * The board's quotes: the newest quote of each series (hub, product, delivery window, source)
+   * of the last days, not the newest raw rows - a hub that ticks densely fills a raw page and
+   * crowds every other hub off the board. Follows `meta.continuation` for up to
+   * `MARKET_QUOTE_PAGES` pages; a walk that stops there says so in the returned
+   * `meta.continuation` (`has_more`) rather than passing for complete.
+   */
+  marketQuotes: async (options?: ApiRequestOptions): Promise<ApiResponse<MarketQuoteDTO[], MarketQuotesMeta>> => {
+    let page = await get<MarketQuoteDTO[], MarketQuotesMeta>(
+      "/market/quotes",
+      { limit: String(MARKET_QUOTE_PAGE_SIZE), latest_per_series: "true" },
+      options,
+    );
+    const rows = [...page.data];
+    for (let read = 1; read < MARKET_QUOTE_PAGES && page.meta.continuation?.has_more && page.meta.continuation.cursor; read += 1) {
+      const next = await get<MarketQuoteDTO[], MarketQuotesMeta>(
+        "/market/quotes",
+        { limit: String(MARKET_QUOTE_PAGE_SIZE), latest_per_series: "true", cursor: page.meta.continuation.cursor },
+        options,
+      );
+      rows.push(...next.data);
+      page = { data: rows, meta: { ...page.meta, continuation: next.meta.continuation } };
+    }
+    return { data: rows, meta: page.meta };
+  },
+  quoteBars: (
+    params: { hub?: string; product?: string; limit?: number; from_utc?: string; to_utc?: string } = {},
+    options?: ApiRequestOptions,
+  ) =>
+    get<MarketQuoteBarDTO[], MarketQuoteBarsMeta>(
+      "/market/quotes/bars",
+      {
+        ...(params.hub ? { hub: params.hub } : {}),
+        ...(params.product ? { product: params.product } : {}),
+        ...(params.limit !== undefined ? { limit: String(params.limit) } : {}),
+        ...(params.from_utc ? { from_utc: params.from_utc } : {}),
+        ...(params.to_utc ? { to_utc: params.to_utc } : {}),
+      },
+      options,
+    ),
 
   intradayOpportunities: (options?: ApiRequestOptions) =>
     get<IntradayOpportunityDTO[]>("/market/opportunities", { limit: "100" }, options),
@@ -2373,13 +2339,12 @@ export const api = {
   me: (options?: ApiRequestOptions) => get<CurrentUserDTO>("/me", undefined, options),
   authStatus: () => get<AuthStatusDTO>("/auth/status"),
   /**
-   * Development-only credential login. A browser gets the HttpOnly session cookie; the
-   * desktop app asks for the session token in the body and keeps it in memory.
+   * Development-only credential login. A browser gets the HttpOnly session cookie.
    */
   login: (username: string, password: string) =>
     post<DevLoginIdentityDTO>(
       "/dev/auth/login",
-      isDesktopShell ? { username, password, client: "desktop" } : { username, password },
+      { username, password },
     ),
   /**
    * Local-account sign-in (firms without SSO). A temporary password answers
@@ -2388,23 +2353,19 @@ export const api = {
   localLogin: (username: string, password: string) =>
     post<LocalLoginDTO>(
       "/auth/login",
-      isDesktopShell ? { username, password, client: "desktop" } : { username, password },
+      { username, password },
     ),
   /** The forced password change after a temporary password; opens the session. */
   completePasswordChange: (changeToken: string, newPassword: string) =>
     post<LocalLoginDTO>(
       "/auth/password-change",
-      isDesktopShell
-        ? { change_token: changeToken, new_password: newPassword, client: "desktop" }
-        : { change_token: changeToken, new_password: newPassword },
+      { change_token: changeToken, new_password: newPassword },
     ),
   /** The code step of a sign-in with a second factor (authenticator or recovery code). */
   verifyMfa: (mfaToken: string, code: { code?: string; recovery_code?: string }) =>
     post<LocalLoginDTO>(
       "/auth/mfa/verify",
-      isDesktopShell
-        ? { mfa_token: mfaToken, ...code, client: "desktop" }
-        : { mfa_token: mfaToken, ...code },
+      { mfa_token: mfaToken, ...code },
     ),
   /** The caller's second factor: enrolled, required by policy. */
   mfaStatus: () => get<MfaStatusDTO>("/me/mfa"),
@@ -2416,10 +2377,6 @@ export const api = {
   changeOwnPassword: (currentPassword: string, newPassword: string) =>
     post<LocalLoginDTO>("/me/password", { current_password: currentPassword, new_password: newPassword }),
   logout: (options?: ApiRequestOptions) => post<{ logged_out: boolean }>("/auth/logout", {}, options),
-  desktopOidcToken: (body: DesktopOidcTokenInputDTO) =>
-    post<DesktopOidcTokenDTO>("/auth/oidc/desktop/token", body),
-  startDesktopOidcLogin: (body: DesktopOidcLoginInputDTO) =>
-    post<DesktopOidcLoginDTO>("/auth/oidc/desktop/login", body),
   accessUsers: () => get<AccessUserDTO[], ApiMeta & { account_options?: AccountOptionsDTO }>("/access/users"),
   createAccessUser: (body: AccessUserCreateInputDTO) =>
     post<AccessUserCreatedDTO>("/access/users", body),

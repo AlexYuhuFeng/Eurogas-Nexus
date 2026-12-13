@@ -16,10 +16,11 @@ import {
 import { BrandMark, UK_TIME_ZONE, WorkspaceTabs, useCountdownWords, zonedClock } from "@/components/ui";
 import { MARKET_TIME_ZONE } from "@/app/time/timeFormat";
 import type { WorkspacePageId } from "@/workspaceNavigation";
-import { useApiStore, type ApiState } from "@/stores/api";
+import { useApiStore } from "@/stores/api";
+import { useShallow } from "zustand/react/shallow";
 import type { ThemeMode } from "@/stores/theme";
 import type { CurrentUserDTO } from "@/api/client";
-import { buildSourceSummary, type SourceStats } from "@/app/workspaceDerivedData";
+import { buildSourceStats, buildSourceSummary } from "@/app/workspaceDerivedData";
 import {
   dataPlaneState,
   runtimeDataAvailability,
@@ -30,6 +31,7 @@ import { AlertCenter } from "./AlertCenter";
 import { heldApprovalSources } from "./PublicSourceApprovals";
 import { HeaderPreferencesMenu } from "./HeaderPreferencesMenu";
 import { ReportProblemDialog } from "./ReportProblemDialog";
+import { WindowLinkControls } from "./WindowLinkControls";
 import { TopBarStatus, dataHealth } from "./TopBarStatus";
 // Registers the response-meta observer the pill's "updating" reads (side effect only).
 import "./ViewFreshnessNote";
@@ -71,6 +73,45 @@ export function TopBarClocks({ t, nowMs }: { t: (key: string) => string; nowMs?:
   );
 }
 
+/**
+ * The alert drawer and its badge. The alert list, summary and per-alert analysis move on every
+ * alert poll, so they are read here, in a leaf: the top bar and the shell do not re-render on
+ * a poll, only the drawer does.
+ */
+function TopBarAlerts({
+  language,
+  canAcknowledge,
+  t,
+}: {
+  language: string;
+  canAcknowledge: boolean;
+  t: WorkspaceTopBarProps["t"];
+}) {
+  const monitoring = useApiStore(
+    useShallow((state) => ({
+      monitoringAlerts: state.monitoringAlerts,
+      monitoringSummary: state.monitoringSummary,
+      monitoringAnalysisByAlert: state.monitoringAnalysisByAlert,
+      monitoringBusyAlertId: state.monitoringBusyAlertId,
+      acknowledgeMonitoringAlert: state.acknowledgeMonitoringAlert,
+      analyzeMonitoringAlert: state.analyzeMonitoringAlert,
+    })),
+  );
+  return (
+    <AlertCenter
+      alerts={monitoring.monitoringAlerts}
+      summary={monitoring.monitoringSummary}
+      analysisByAlert={monitoring.monitoringAnalysisByAlert}
+      busyAlertId={monitoring.monitoringBusyAlertId}
+      language={language}
+      canAcknowledge={canAcknowledge}
+      t={t}
+      onAcknowledge={monitoring.acknowledgeMonitoringAlert}
+      onAnalyze={monitoring.analyzeMonitoringAlert}
+    />
+  );
+}
+
 interface WorkspaceTopBarProps {
   activeWorkspace: WorkspacePageId;
   activePrimaryWorkspace: PrimaryWorkspace;
@@ -82,19 +123,8 @@ interface WorkspaceTopBarProps {
   /** Current interface language; persisted by the shared language writer. */
   language: string;
   mode: ThemeMode;
-  marketLastUpdatedAtUtc: string | null;
-  sourceStats: SourceStats;
   sourceEndpointError?: string;
   currentUser: CurrentUserDTO | null;
-  monitoring: Pick<
-    ApiState,
-    | "monitoringAlerts"
-    | "monitoringSummary"
-    | "monitoringAnalysisByAlert"
-    | "monitoringBusyAlertId"
-    | "acknowledgeMonitoringAlert"
-    | "analyzeMonitoringAlert"
-  >;
   t: (key: string, options?: Record<string, unknown>) => string;
   onOpenPrimaryWorkspace: (primary: PrimaryWorkspaceId) => void;
   /** Open one of the four modes (the primary row). */
@@ -126,11 +156,8 @@ export function WorkspaceTopBar({
   streamingActive,
   language,
   mode,
-  marketLastUpdatedAtUtc,
-  sourceStats,
   sourceEndpointError,
   currentUser,
-  monitoring,
   t,
   onOpenPrimaryWorkspace,
   onOpenMode,
@@ -161,6 +188,9 @@ export function WorkspaceTopBar({
     };
     window.setTimeout(retry, 100);
   };
+  // The source counts come from the store here, so the shell does not carry them.
+  const sourceRows = useApiStore((state) => state.sources);
+  const sourceStats = useMemo(() => buildSourceStats(sourceRows), [sourceRows]);
   const sourceSummary = buildSourceSummary(sourceStats, {
     loading,
     sourceError: sourceEndpointError,
@@ -386,7 +416,12 @@ export function WorkspaceTopBar({
           {/* Search says so in words where the bar has room; at compact width it is the
               magnifier alone (the aria-label keeps its name). */}
           {!compact && (
-            <span className="topbar-command-label">{widthClass === "wide" ? t("topbar.search_or_ask") : t("topbar.search")}</span>
+            <span className="topbar-command-label">
+              {/* The longer words only where the box has the room (container query); never a
+                  word cut in half ("Search or o..."). */}
+              <span className="topbar-command-label-full">{t("topbar.search_or_ask")}</span>
+              <span className="topbar-command-label-short">{t("topbar.search")}</span>
+            </span>
           )}
           {keyboardHints && <kbd aria-hidden="true">{shortcutLabel}</kbd>}
         </button>
@@ -395,18 +430,13 @@ export function WorkspaceTopBar({
           context disclosure is folded, and the account menu (Settings, language, sign out)
           used to fold away with it (#39). */}
           <div className="header-controls">
-          <AlertCenter
-            alerts={monitoring.monitoringAlerts}
-            summary={monitoring.monitoringSummary}
-            analysisByAlert={monitoring.monitoringAnalysisByAlert}
-            busyAlertId={monitoring.monitoringBusyAlertId}
+          <TopBarAlerts
             language={language}
             canAcknowledge={canAcknowledgeAlerts(currentUser)}
             t={t}
-            onAcknowledge={monitoring.acknowledgeMonitoringAlert}
-            onAnalyze={monitoring.analyzeMonitoringAlert}
           />
           {!compact ? <TopBarClocks t={t} /> : null}
+          {currentUser ? <WindowLinkControls activeWorkspace={activeWorkspace} t={t} /> : null}
           {gasDayText && !compact ? (
             <span className="topbar-gas-day" data-gas-day={gasDay ?? undefined}>
               {t("topbar.gas_day", { day: gasDayText })}
@@ -422,7 +452,6 @@ export function WorkspaceTopBar({
             storeLabel={t(runtimeDataAvailabilityLabelKey(runtimeAvailability))}
             storeDetail={t("data.runtime_detail")}
             streamingActive={streamingActive}
-            marketLastUpdatedAtUtc={marketLastUpdatedAtUtc}
             showSourceCounts={compositionSeesAdministration(composition)}
             simulatedPrices={simulatedPrices}
             staleFigures={seesCommercial ? deskToday.today?.stale_figures ?? [] : []}

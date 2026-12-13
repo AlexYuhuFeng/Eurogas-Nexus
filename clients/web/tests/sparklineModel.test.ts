@@ -97,3 +97,12 @@ test("the sparkline is an inline SVG with a readout, keys and a polite live regi
     }
   }
 });
+
+test("the sparkline draws its line in ink (`--ds-text-1`), not the accent or a series token", () => {
+  const css = readFileSync(new URL("../src/components/ui/charts/charts.css", import.meta.url), "utf8");
+  for (const selector of [".ds-sparkline-line {", ".ds-sparkline-last {", ".ds-sparkline-marker {"]) {
+    const block = css.slice(css.indexOf(selector), css.indexOf("}", css.indexOf(selector)));
+    assert.ok(block.includes("var(--ds-text-1)"), selector);
+    assert.doesNotMatch(block, /--ds-series-|--ds-accent/, selector);
+  }
+});

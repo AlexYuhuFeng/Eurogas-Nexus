@@ -36,7 +36,11 @@ export interface ChartSeries {
   forecastFrom?: number;
   /** Stacked with the other stacked series of the chart (bars or areas). */
   stack?: boolean;
-  /** Position in the token palette (`--ds-series-N`, 1-based); defaults to the order given. */
+  /**
+   * A position in the token palette (`--ds-series-N`, 1-based) for a series that needs a hue:
+   * bars, stacked members, and a line beyond the no-hue budget (`seriesLooks`). A plain line
+   * within the budget (the first two) is told apart by ink and grey instead and ignores it.
+   */
   colour?: number;
   /** A reference line (target, zero): drawn thin and neutral, not a data series. */
   reference?: boolean;
@@ -525,4 +529,147 @@ export function percentileRank(value: number, sample: readonly number[]): number
   const below = known.filter((item) => item < value).length;
   const equal = known.filter((item) => item === value).length;
   return ((below + equal / 2) / known.length) * 100;
+}
+
+/* ------------------------------------------------------------------ series looks (colour, dash) */
+
+/**
+ * Dash patterns (canvas px on, off, ...). A dash always means something, and no two mean the same:
+ * a reference line, a history band's mean, a simulated series or the forecast part of a series
+ * (AGENTS rule 17: never read as a market price). A plain line is never dashed (owner decision,
+ * 9 Dec 2026).
+ */
+export const DASH = {
+  /** A zero or target line: fine dots. */
+  reference: [2, 3],
+  /** A history band's mean: thin grey. */
+  bandMean: [4, 3],
+  /** A simulated (demo) series: short dashes. */
+  simulated: [3, 3],
+  /** The forecast part of a series: longer dashes. */
+  forecast: [6, 4],
+} as const;
+
+/** Lines told apart without hue: ink, then grey; hue starts at the third (owner decision, 9 Dec 2026). */
+export const NO_HUE_LINES = 2;
+
+/**
+ * Hue order once more lines are needed: the series tokens that are not status colours first
+ * (teal, wine, olive, sky), then blue (our own book), amber and violet, last the neutral grey.
+ */
+export const HUE_ORDER = [2, 4, 6, 7, 1, 3, 5, 8] as const;
+
+/** The token a series is drawn in: ink, grey, or `--ds-series-N`. */
+export type LookToken = "text-1" | "text-3" | `series-${number}`;
+
+export interface SeriesLook {
+  token: LookToken;
+  /** The dash of the measured part; null is solid. A forecast part is dashed on top of this. */
+  dash: readonly number[] | null;
+}
+
+function validForecast(item: ChartSeries): boolean {
+  return item.forecastFrom != null && item.forecastFrom > 0 && item.forecastFrom < item.values.length;
+}
+
+/**
+ * The colour token and dash of every series, in `data.series` order.
+ *
+ * - Context (ghost, reference) is grey, as it always was.
+ * - Plain lines (not bars or stacked members): the first is ink (`--ds-text-1`, not the accent:
+ *   blue means our own book), the second grey (`--ds-text-3`), both solid. Hue starts at the
+ *   third line, in `HUE_ORDER`. No plain line is ever dashed; a dash only marks a reference,
+ *   band mean, simulated or forecast line, so a simulated or forecast series does not change the
+ *   colours of the others.
+ * - Grey is taken when a ghost line or a band mean already uses it: hue then starts at the
+ *   second line.
+ * - Bars and stacked members always take a hue (a fill must be told apart), the explicit
+ *   `colour` first; so does a line beyond the budget that names one.
+ */
+export function seriesLooks(data: Pick<ChartData, "series" | "bands">): SeriesLook[] {
+  const composition = (item: ChartSeries) => item.style === "bar" || Boolean(item.stack);
+  const context = (item: ChartSeries) => Boolean(item.ghost || item.reference);
+  const hasComposition = data.series.some((item) => !context(item) && composition(item));
+  const greyTaken = data.series.some((item) => item.ghost) || (data.bands ?? []).some((band) => band.mean);
+  const budget = hasComposition ? 0 : greyTaken ? 1 : NO_HUE_LINES;
+  const plain: SeriesLook[] = [
+    { token: "text-1", dash: null },
+    { token: "text-3", dash: null },
+  ];
+  const named = new Set(data.series.filter((item) => !context(item) && item.colour != null).map((item) => ((item.colour as number) - 1 + 8) % 8 + 1));
+  const queue = HUE_ORDER.filter((n) => !named.has(n));
+  let hue = 0;
+  let line = 0;
+  return data.series.map((item) => {
+    if (context(item)) return { token: "text-3", dash: item.reference ? DASH.reference : null };
+    const dash = item.simulated ? DASH.simulated : null;
+    if (!composition(item) && line < budget) {
+      const look = plain[line];
+      line += 1;
+      return { token: look.token, dash };
+    }
+    if (!composition(item)) line += 1;
+    if (item.colour != null) return { token: `series-${((item.colour - 1) % 8 + 8) % 8 + 1}`, dash };
+    const n = queue.length ? queue[hue % queue.length] : HUE_ORDER[hue % HUE_ORDER.length];
+    hue += 1;
+    return { token: `series-${n}`, dash };
+  });
+}
+
+/** What the plot's frame depends on besides the data: a change here rebuilds the canvas. */
+export interface ChartFrame {
+  height: number;
+  compact: boolean;
+  xPad: boolean;
+  syncKey?: string;
+  /** The room right of the plot for end labels (px), before the narrow-width clamp. */
+  room: number;
+  /** The theme the palette was read for. */
+  theme: string;
+  /** The whole chart is declared simulated (the `simulated` prop): a change rebuilds the canvas (the badge). */
+  simulated?: boolean;
+  yRange?: readonly [number, number] | null;
+}
+
+/**
+ * The structural signature of a chart: the same signature means the uPlot instance can take the
+ * next `setData()` in place (a live tick changes values, and a new point only lengthens them);
+ * a different one means it must be rebuilt. Point values, the x keys and labels are not part of
+ * it. Returns null when the chart can never be updated in place: bar and stacked-area paths are
+ * built from the values at construction time.
+ */
+export function chartStructureSignature(data: ChartData, frame: ChartFrame): string | null {
+  if (data.series.some((item) => item.style === "bar" || (item.style === "area" && item.stack))) return null;
+  const looks = seriesLooks(data);
+  const series = data.series.map((item, at) => [
+    item.id,
+    item.style ?? "line",
+    item.colour ?? "",
+    // The resolved colour and dash: the order of the lines, a simulated line next to them or a
+    // changed palette slot changes how they are drawn, so the canvas is rebuilt.
+    looks[at].token,
+    looks[at].dash?.join(".") ?? "",
+    item.ghost ? 1 : 0,
+    item.reference ? 1 : 0,
+    item.simulated ? 1 : 0,
+    item.stack ? 1 : 0,
+    // A forecast adds a plotted series (see `splitForecast`).
+    validForecast(item) ? 1 : 0,
+  ].join(":"));
+  const bands = (data.bands ?? []).map((band) => `${band.id}:${band.mean ? 1 : 0}`);
+  const rules = (data.rules ?? []).map((rule) => `${rule.id}:${rule.kind ?? ""}`);
+  return JSON.stringify([
+    data.axis,
+    frame.height,
+    frame.compact ? 1 : 0,
+    frame.xPad ? 1 : 0,
+    frame.syncKey ?? "",
+    frame.room,
+    frame.theme,
+    frame.simulated ? 1 : 0,
+    frame.yRange ? [frame.yRange[0], frame.yRange[1]] : null,
+    series,
+    bands,
+    rules,
+  ]);
 }

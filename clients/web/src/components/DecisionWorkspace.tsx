@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { WorkspaceHeader } from "@/components/ui";
 import { ReviewWorkspace } from "@/components/ReviewWorkspace";
 import { ReviewContextStrip } from "@/components/ReviewContextStrip";
-import type { AppController } from "@/app/hooks/useAppController";
+import type { WorkspaceController } from "@/app/hooks/useWorkspaceModels";
 import { DecisionCasePanel } from "@/components/DecisionCasePanel";
 import { DayBoardPanel } from "@/components/decision/DayBoardPanel";
 import { NominationWindowPanel } from "@/components/decision/NominationWindowPanel";
@@ -35,7 +35,7 @@ import { PanelHelp } from "@/components/ui/PanelHelp";
 import { OpportunitiesPage } from "@/components/opportunities/OpportunitiesPage";
 import { opportunityFromLocation, withOpportunity } from "@/app/model/opportunitiesModel";
 
-export function DecisionWorkspace({ controller }: { controller: AppController }) {
+export function DecisionWorkspace({ controller }: { controller: WorkspaceController }) {
   const { t, api, portfolio, review, selection, i18n, navigation, traderContext } = controller;
   const inspector = useInspectorStore();
   const [task, setTask] = useState<DecisionTask>(() =>
@@ -112,6 +112,9 @@ export function DecisionWorkspace({ controller }: { controller: AppController })
 
   // The composition lives here, not in the panel: the panel renders the three sections and claims
   // nothing of its own, so the same model is checked by the model tests without a renderer.
+  // The alert poll's slices are read here: this page draws them, and the root controller does not.
+  const monitoringSummary = useApiStore((state) => state.monitoringSummary);
+  const monitoringAlerts = useApiStore((state) => state.monitoringAlerts);
   const dayBoard = useMemo(
     () =>
       dayBoardModel({
@@ -123,9 +126,9 @@ export function DecisionWorkspace({ controller }: { controller: AppController })
         // decisions slice the backend did not serve leaves the previous decisions in the store, so
         // the flag comes from the projection the store judged usable rather than from the list.
         reviewRegisterRead: reviewIsUsable(api.reviewContext),
-        monitoringSummary: api.monitoringSummary,
+        monitoringSummary,
         monitoringMeta: api.endpointMeta.monitoringSummary ?? null,
-        monitoringAlerts: api.monitoringAlerts,
+        monitoringAlerts,
         now: dayBoardNow,
       }),
     [
@@ -134,9 +137,9 @@ export function DecisionWorkspace({ controller }: { controller: AppController })
       api.intradayOpportunities,
       api.reviewDecisions,
       api.reviewContext,
-      api.monitoringSummary,
+      monitoringSummary,
       api.endpointMeta.monitoringSummary,
-      api.monitoringAlerts,
+      monitoringAlerts,
       dayBoardNow,
     ],
   );

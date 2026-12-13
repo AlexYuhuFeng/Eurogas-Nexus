@@ -29,7 +29,7 @@ function readWebSource(relativePath: string): string {
 function facts(overrides: Partial<DiagnosticsFacts> = {}): DiagnosticsFacts {
   return {
     hostKind: "browser",
-    capabilities: hostCapabilities("browser"),
+    capabilities: hostCapabilities({}),
     language: "en",
     serverVersion: "0.5.0",
     schemaRevision: "0036_job_records",
@@ -126,31 +126,22 @@ test("a fact the surface was handed but must not export cannot reach the bundle"
 });
 
 test("the bundle says which host composed it, so a support reader knows what was possible", () => {
-  const desktop = composeDiagnosticsBundle(
-    facts({ hostKind: "desktop", capabilities: hostCapabilities("desktop") }),
+  const installedScope = { standalone: true, hasWindowOpen: true, hasBroadcastChannel: true };
+  const pwa = composeDiagnosticsBundle(
+    facts({ hostKind: "pwa", capabilities: hostCapabilities(installedScope) }),
   ).bundle;
   const browser = composeDiagnosticsBundle(facts()).bundle;
 
-  assert.equal(desktop.hostKind, "desktop");
-  assert.deepEqual(desktop.capabilities, hostCapabilities("desktop"));
-  assert.deepEqual(browser.capabilities, hostCapabilities("browser"));
-  // The two differ, which is why the handover note differs rather than being copy-pasted.
-  assert.notDeepEqual(desktop.capabilities, browser.capabilities);
+  assert.equal(pwa.hostKind, "pwa");
+  assert.deepEqual(pwa.capabilities, hostCapabilities(installedScope));
+  assert.deepEqual(browser.capabilities, hostCapabilities({}));
+  assert.notDeepEqual(pwa.capabilities, browser.capabilities);
 });
 
-test("the handover is a download, and a declared-but-unimplemented native export is said so", () => {
-  const browser = diagnosticsHandover("browser");
-  assert.equal(browser.method, "browser-download");
-  assert.deepEqual(browser.noteKeys, ["diagnostics.handover.download"]);
-
-  // The desktop host declares `diagnosticsExport`, but no allowlisted command implements it,
-  // so the surface states that instead of offering a control with nothing behind it.
-  const desktop = diagnosticsHandover("desktop");
-  assert.equal(desktop.method, "browser-download");
-  assert.deepEqual(desktop.noteKeys, [
-    "diagnostics.handover.download",
-    "diagnostics.handover.native_export_pending",
-  ]);
+test("the handover is always a browser download, in a tab and in the installed app", () => {
+  const handover = diagnosticsHandover();
+  assert.equal(handover.method, "browser-download");
+  assert.deepEqual(handover.noteKeys, ["diagnostics.handover.download"]);
 });
 
 test("the file name identifies when the bundle was taken and nothing else", () => {
@@ -225,7 +216,7 @@ test("every diagnostics string exists in both locales, and says something differ
     "diagnostics.message.copied",
     "diagnostics.message.copy_failed",
     "diagnostics.message.downloaded",
-    ...diagnosticsHandover("desktop").noteKeys,
+    ...diagnosticsHandover().noteKeys,
   ];
 
   for (const key of keys) {

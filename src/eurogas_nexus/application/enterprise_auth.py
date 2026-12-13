@@ -1,8 +1,7 @@
 """Enterprise authentication application service (OIDC + sessions).
 
 Authorization-code + PKCE login resolves issuer+subject to a local principal,
-creates a backend session, and never returns OIDC tokens to the browser. The
-desktop flow returns one short-lived opaque session token for in-memory use.
+creates a backend session, and never returns OIDC tokens to the browser.
 
 Deliberate fail-closed behaviour change (authentication-first entry):
 just-in-time provisioning under ``approved_domain`` mode no longer grants
@@ -139,79 +138,6 @@ def start_browser_login(
     return LoginStart(state=state, verifier=verifier, url=url)
 
 
-def _validate_desktop_redirect_uri(redirect_uri: str) -> str:
-    """Validate that a desktop OIDC redirect_uri targets a loopback HTTP callback."""
-
-    from urllib.parse import urlsplit
-
-    uri = (redirect_uri or "").strip()
-    try:
-        parts = urlsplit(uri)
-        port = parts.port
-    except ValueError as exc:
-        raise OidcValidationError(
-            code="oidc_redirect_invalid",
-            status_code=422,
-            message="Desktop redirect_uri must be a valid loopback http URI.",
-        ) from exc
-    host = (parts.hostname or "").lower()
-    if (
-        parts.scheme.lower() != "http"
-        or host not in {"127.0.0.1", "localhost", "::1"}
-        or port is None
-        or not (1 <= port <= 65535)
-        or parts.username is not None
-        or parts.password is not None
-        or parts.fragment
-    ):
-        raise OidcValidationError(
-            code="oidc_redirect_invalid",
-            status_code=422,
-            message=(
-                "Desktop redirect_uri must use http on 127.0.0.1, localhost, or ::1 "
-                "with an explicit port and no userinfo or fragment."
-            ),
-        )
-    return uri
-
-
-def start_desktop_login(
-    session: Session,
-    *,
-    code_challenge: str,
-    code_verifier: str,
-    redirect_uri: str,
-    http_get: Callable[..., Any] | None = None,
-    now_utc: datetime | None = None,
-) -> LoginStart:
-    """Register a desktop PKCE authorization request and return provider URL."""
-
-    redirect_uri = _validate_desktop_redirect_uri(redirect_uri)
-    state = secrets.token_urlsafe(24)
-    nonce = secrets.token_urlsafe(24)
-    now = as_utc(now_utc or datetime.now(UTC))
-    create_oidc_authorization_state(
-        session,
-        state=state,
-        code_challenge=code_challenge,
-        code_challenge_method="S256",
-        code_verifier=code_verifier,
-        nonce=nonce,
-        redirect_uri=redirect_uri,
-        flow_type="desktop",
-        client_type="desktop",
-        now_utc=now,
-    )
-    url = oidc_authorization_url(
-        state=state,
-        code_challenge=code_challenge,
-        redirect_uri=redirect_uri,
-        nonce=nonce,
-        http_get=http_get,
-    )
-    return LoginStart(state=state, verifier=code_verifier, url=url)
-
-
 def create_principal_session(
     session: Session,
     *,
@@ -222,7 +148,7 @@ def create_principal_session(
 ) -> LoginResult:
     """Issue one backend session for an already-resolved principal.
 
-    Shared by the OIDC browser/desktop flows and the development credential
+    Shared by the OIDC browser flow and the development credential
     login so every interactive login produces the same opaque session record
     and the same cookie contract (``SESSION_COOKIE``).
     """
@@ -271,36 +197,6 @@ def complete_browser_login(
         session,
         principal=principal,
         client_type="browser",
-        now_utc=now_utc,
-    )
-
-
-def complete_desktop_login(
-    session: Session,
-    *,
-    code: str,
-    state: str,
-    verifier: str,
-    redirect_uri: str,
-    http_get: Callable[..., Any] | None = None,
-    http_post: Callable[..., Any] | None = None,
-    now_utc: datetime | None = None,
-) -> LoginResult:
-    identity = _exchange_and_validate(
-        session,
-        code=code,
-        state=state,
-        verifier=verifier,
-        redirect_uri=redirect_uri,
-        http_get=http_get,
-        http_post=http_post,
-        now_utc=now_utc,
-    )
-    principal = _principal_for_identity(session, identity, now_utc=now_utc)
-    return create_principal_session(
-        session,
-        principal=principal,
-        client_type="desktop",
         now_utc=now_utc,
     )
 

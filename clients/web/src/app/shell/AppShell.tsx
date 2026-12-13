@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { CommandPalette } from "@/components/CommandPalette";
 import { InspectorPanel } from "@/components/InspectorPanel";
 import { RestrictedSurface } from "@/components/RestrictedSurface";
 import { SignInScreen } from "@/components/SignInScreen";
 import { MfaEnrolment } from "@/components/MfaEnrolment";
 import { WorkspaceTopBar } from "@/components/WorkspaceTopBar";
+import { PanelWindowHeader } from "@/components/PanelWindowHeader";
 import { ShellTicker } from "@/components/ShellTicker";
 import { DataProblemNotice } from "@/components/DataProblemNotice";
 import { ConnectionNotice } from "@/components/ConnectionNotice";
@@ -12,7 +13,7 @@ import { aiAvailabilityOf } from "@/app/model/aiAvailability";
 import { startConnectionWatch, useScreenFreshness } from "@/app/data/connection";
 import { DeskBriefDialog, openDeskBrief } from "@/components/DeskBriefDialog";
 import type { AppController } from "@/app/hooks/useAppController";
-import { useCommandPalette } from "@/app/hooks/useCommandPalette";
+import { useCommandPalette, type CommandPaletteController } from "@/app/hooks/useCommandPalette";
 import { useAnswerBar } from "@/app/hooks/useAnswerBar";
 import type { AnswerTarget } from "@/app/answer/answerModel";
 import {
@@ -37,6 +38,9 @@ import {
 import { workspaceFromLocation } from "@/app/hooks/useWorkspaceNavigation";
 import { inspectorDetailFor } from "@/app/model/inspectorDetail";
 import { useInspectorStore } from "@/stores/inspector";
+import { useApiStore } from "@/stores/api";
+import { useShallow } from "zustand/react/shallow";
+import type { MarketQuoteDTO } from "@/api/types/market";
 import { WorkspaceRenderer } from "@/app/workspaces/WorkspaceRenderer";
 import { usePageEnter } from "@/app/shell/usePageEnter";
 import { PanelErrorBoundary } from "@/components/PanelErrorBoundary";
@@ -50,6 +54,18 @@ import { useCompactWidth } from "@/app/shell/useShellLayout";
 import { useWideContent } from "@/app/shell/useWideContent";
 import { FirstRunSetupGate } from "@/components/FirstRunSetup";
 import { ToastHost } from "@/components/ui/Toast";
+import { showToast } from "@/components/ui/toastStore";
+import {
+  openMultiMonitorLayout,
+  popOutWorkspace,
+  linkWindowToChannel,
+  type ActionNotice,
+} from "@/app/host/workstationActions";
+import { isPanelWindow } from "@/app/host/panelWindow";
+import { FullWindowPresence, PanelUrgentLine } from "@/components/WindowPresence";
+import { ReadingSizeSync } from "@/components/ReadingSizeControls";
+import { useReadingSizeStore } from "@/stores/readingSize";
+import { parseWindowChannel } from "@/app/host/multiWindow";
 import { DeskLine } from "@/components/DeskLine";
 import { useDeskSelection } from "@/stores/deskSelection";
 import { useTimePreferenceStore } from "@/stores/timePreference";
@@ -81,8 +97,6 @@ export function AppShell({ controller }: AppShellProps) {
     traderContext,
     selection,
     controls,
-    portfolio,
-    sources,
   } = controller;
 
   const compatibility = api.releaseCompatibility;
@@ -184,8 +198,6 @@ function AuthenticatedShell({ controller }: AuthenticatedShellProps) {
     traderContext,
     selection,
     controls,
-    portfolio,
-    sources,
   } = controller;
   // One entrance per page change, on the page container (UX R10).
   const mainRef = useRef<HTMLElement>(null);
@@ -305,6 +317,10 @@ function AuthenticatedShell({ controller }: AuthenticatedShellProps) {
     task: marketView.task,
   });
 
+  // Panel mode (`?window=panel`): the same shell, one slim header row instead of the top bar and
+  // its strips. The sign-in gate, session handling, palette, inspector and toasts are unchanged.
+  const panelMode = isPanelWindow();
+
   // Every instant on screen follows the reader's "Times shown in" choice: re-render on a change.
   useTimePreferenceStore((state) => state.preference);
 
@@ -351,6 +367,9 @@ function AuthenticatedShell({ controller }: AuthenticatedShellProps) {
   // timeline's own cached read (the sign-in prefetch fills it), once the palette has been opened.
   const paletteTimeline = useCachedRead(cargoesWanted && canReadBook ? operationsTimelineKey() : null, readOperationsTimeline);
   const paletteEntryPoints = useMemo(() => operationsEntryPoints(paletteTimeline.data), [paletteTimeline.data]);
+  const sayWindowNotice = (notice: ActionNotice | null) => {
+    if (notice) showToast(t(notice.key, notice.options));
+  };
   const palette = useCommandPalette({
     // AI off (small-desk 3.6): the palette offers no AI command at all.
     includeAiActions: aiAvailabilityOf(currentUser).available,
@@ -428,6 +447,18 @@ function AuthenticatedShell({ controller }: AuthenticatedShellProps) {
       else if (utility === "brief-eod") openDeskBrief("eod");
       else if (utility === "report-problem") requestProblemReport({});
       else if (utility === "help") navigation.openPrimaryWorkspace("system");
+      else if (utility === "pop-out") void popOutWorkspace(navigation.activeWorkspace).then(sayWindowNotice);
+      else if (utility === "multi-monitor-layout") void openMultiMonitorLayout().then(sayWindowNotice);
+      else if (utility === "unlink-window") sayWindowNotice(linkWindowToChannel("none"));
+      else if (utility === "reading-large" || utility === "reading-standard") {
+        const size = utility === "reading-large" ? "large" : "standard";
+        useReadingSizeStore.getState().setSize(size);
+        showToast(size === "large" ? t("window.reading_notice_large") : t("window.reading_notice_standard"));
+      }
+      else if (utility.startsWith("link-channel-")) {
+        const channel = parseWindowChannel(utility.slice("link-channel-".length));
+        if (channel) sayWindowNotice(linkWindowToChannel(channel));
+      }
       else void api.signOut();
     },
   });
@@ -436,85 +467,59 @@ function AuthenticatedShell({ controller }: AuthenticatedShellProps) {
     if (palette.open) setCargoesWanted(true);
   }, [palette.open]);
 
-  // The answer bar inside the palette (instant answers, look-ups, Ask).
-  const answerBar = useAnswerBar({
-    open: palette.open,
-    query: palette.query,
-    glossary: api.glossaryTerms,
-    permissions: currentUser?.permissions ?? [],
-    language: i18n.language,
-    // A live answer (a spread) moves with the session's market updates while a stream is open.
-    liveStamp: api.marketLastUpdatedAtUtc,
-    streaming: api.streamingActive,
-    liveQuotes: api.marketQuotes,
-  });
-  const openAnswerTarget = (target: AnswerTarget) => {
-    const command = target.kind === "glossary"
-      ? glossaryCommands([{ term: target.term }])[0]
-      : commandById(`navigate.mode.${target.mode}.${target.task}`);
-    if (command) palette.run(command);
-    // A target that carries a question for the task (Spreads' description) puts it in the URL,
-    // where the task reads it.
-    if (command && target.kind === "task" && target.params) {
-      const url = new URL(window.location.href);
-      // The page's own task (Research → Spreads is `task=spreads` on the Research page).
-      url.searchParams.set("task", target.task);
-      for (const [key, value] of Object.entries(target.params)) url.searchParams.set(key, value);
-      window.history.replaceState(window.history.state, "", url);
-      window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
-    }
-  };
-  const openAskedReport = (question: string) => {
-    const command = commandById("navigate.mode.analysis.reports");
-    if (!command) return;
-    palette.run(command);
-    // Analysis → Reports reads the question and proposes its plan (its existing Ask flow).
-    const url = new URL(window.location.href);
-    url.searchParams.set("ask", question);
-    window.history.replaceState(window.history.state, "", url);
-    window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
-  };
-
   return (
-    <div className={`app cockpit-app workspace-${layoutPage}`} data-screen-stale={screenFreshness.current ? undefined : screenFreshness.reason}>
-      <WorkspaceTopBar
-        activeWorkspace={navigation.activeWorkspace}
-        activePrimaryWorkspace={navigation.activePrimaryWorkspace}
-        activeMode={navigation.activeMode}
-        dataStatus={api.dataStatus}
-        loading={api.loading}
-        streamingActive={api.streamingActive}
-        language={i18n.language}
-        mode={theme.mode}
-        marketLastUpdatedAtUtc={api.marketLastUpdatedAtUtc}
-        sourceStats={sources.sourceStats}
-        sourceEndpointError={api.endpointErrors.sources}
-        currentUser={api.currentUser}
-        monitoring={api}
-        endpointFailures={endpointFailures}
-        endpointRetry={endpointRetry}
-        onRetryEndpoints={() => void api.retryFailedWorkspaceEndpoints()}
-        onOpenDataSources={() => navigation.openWorkspace("sources")}
-        t={t}
-        onOpenPrimaryWorkspace={navigation.openPrimaryWorkspace}
-        onOpenMode={navigation.openMode}
-        onSignIn={() => void api.signIn()}
-        onSignOut={() => void api.signOut()}
-        onOpenAccess={() => navigation.openWorkspace("access")}
-        onOpenSettings={() => navigation.openWorkspace("settings")}
-        onOpenToday={() => navigation.openWorkspace("market", "overview")}
-        onOpenCommandPalette={() => palette.setOpen(true)}
-        onLanguageChange={chooseLanguage}
-        onModeChange={chooseTheme}
-      />
+    <div className={`app cockpit-app workspace-${layoutPage}`} data-panel-window={panelMode ? "true" : undefined} data-screen-stale={screenFreshness.current ? undefined : screenFreshness.reason}>
+      <ReadingSizeSync panel={panelMode} />
+      {panelMode ? (
+        <PanelWindowHeader
+          activeWorkspace={navigation.activeWorkspace}
+          context={traderContext}
+          language={i18n.language}
+          t={t}
+          onOpenFullWorkspace={navigation.exitPanelMode}
+        />
+      ) : (
+        <WorkspaceTopBar
+          activeWorkspace={navigation.activeWorkspace}
+          activePrimaryWorkspace={navigation.activePrimaryWorkspace}
+          activeMode={navigation.activeMode}
+          dataStatus={api.dataStatus}
+          loading={api.loading}
+          streamingActive={api.streamingActive}
+          language={i18n.language}
+          mode={theme.mode}
+          sourceEndpointError={api.endpointErrors.sources}
+          currentUser={api.currentUser}
+          endpointFailures={endpointFailures}
+          endpointRetry={endpointRetry}
+          onRetryEndpoints={() => void api.retryFailedWorkspaceEndpoints()}
+          onOpenDataSources={() => navigation.openWorkspace("sources")}
+          t={t}
+          onOpenPrimaryWorkspace={navigation.openPrimaryWorkspace}
+          onOpenMode={navigation.openMode}
+          onSignIn={() => void api.signIn()}
+          onSignOut={() => void api.signOut()}
+          onOpenAccess={() => navigation.openWorkspace("access")}
+          onOpenSettings={() => navigation.openWorkspace("settings")}
+          onOpenToday={() => navigation.openWorkspace("market", "overview")}
+          onOpenCommandPalette={() => palette.setOpen(true)}
+          onLanguageChange={chooseLanguage}
+          onModeChange={chooseTheme}
+        />
+      )}
       {/* The desk line (amendment 4): P&L today, the largest mandate use, the selected net. */}
-      <DeskLine
-        t={t}
-        enabled={Boolean(api.currentUser) && needsCommercialWorkspaceReads(api.currentUser) && (api.currentUser?.permissions ?? []).includes("portfolio.read")}
-        onOpenBook={(task) => { const command = commandById(`navigate.mode.book.${task}`); if (command) palette.run(command); }}
-      />
+      {!panelMode && (
+        <DeskLine
+          t={t}
+          enabled={Boolean(api.currentUser) && needsCommercialWorkspaceReads(api.currentUser) && (api.currentUser?.permissions ?? []).includes("portfolio.read")}
+          onOpenBook={(task) => { const command = commandById(`navigate.mode.book.${task}`); if (command) palette.run(command); }}
+        />
+      )}
       {/* The situational strip under the menu: what needs this person now, by role (§5). */}
-      <ShellTicker language={i18n.language} t={t} openWorkspace={navigation.openWorkspace} />
+      {!panelMode && <ShellTicker language={i18n.language} t={t} openWorkspace={navigation.openWorkspace} />}
+      {/* Panel windows: the urgent line only, and only on a screen with no full workspace window
+          (window presence). A full window announces itself so panels can tell. */}
+      {panelMode ? <PanelUrgentLine language={i18n.language} t={t} openWorkspace={navigation.openWorkspace} /> : <FullWindowPresence />}
 
       {/* Reads that did not load: a quiet count on the bar's status indicator, and this line once
           per set of problems (dismissible); a store that does not answer stays (DataProblemNotice). */}
@@ -548,9 +553,8 @@ function AuthenticatedShell({ controller }: AuthenticatedShellProps) {
       </main>
 
       {inspector.subject && (
-        <InspectorPanel
+        <ShellInspector
           subject={inspector.subject}
-          detail={inspectorDetailFor(api, inspector.subject)}
           canGoBack={inspector.history.length > 0}
           t={t}
           onClose={inspector.close}
@@ -575,25 +579,121 @@ function AuthenticatedShell({ controller }: AuthenticatedShellProps) {
         }}
       />
 
-      <CommandPalette
-        open={palette.open}
-        query={palette.query}
-        results={palette.results}
-        activeIndex={palette.activeIndex}
-        unavailable={palette.unavailable}
-        labelFor={(command) => paletteLabel(command, t)}
-        reasonFor={(command) => paletteUnavailableReasonKey(command, palette.availability)}
+      <ShellCommandPalette
+        palette={palette}
+        glossary={api.glossaryTerms}
+        permissions={currentUser?.permissions ?? []}
+        language={i18n.language}
+        streaming={api.streamingActive}
         t={t}
-        onQueryChange={palette.setQuery}
-        onMove={palette.move}
-        onRunActive={palette.runActive}
-        onRun={palette.run}
-        onClose={() => palette.setOpen(false)}
-        answerBar={answerBar}
-        onAnswerOpen={openAnswerTarget}
-        onOpenReport={openAskedReport}
       />
       <ToastHost />
     </div>
   );
+}
+
+const NO_QUOTES: readonly MarketQuoteDTO[] = [];
+
+interface ShellCommandPaletteProps {
+  palette: CommandPaletteController;
+  glossary: Parameters<typeof useAnswerBar>[0]["glossary"];
+  permissions: string[];
+  language: string;
+  streaming: boolean;
+  t: (key: string, options?: Record<string, unknown>) => string;
+}
+
+/**
+ * The palette and its answer bar. The answer bar's live answer (a spread) follows the session's
+ * quotes, so the quotes are read here, and only while the palette is open: a closed palette
+ * does not subscribe, and neither the shell nor the top bar re-renders on a tick.
+ */
+function ShellCommandPalette({ palette, glossary, permissions, language, streaming, t }: ShellCommandPaletteProps) {
+  const liveStamp = useApiStore((state) => (palette.open ? state.marketLastUpdatedAtUtc : null));
+  const liveQuotes = useApiStore((state) => (palette.open ? state.marketQuotes : NO_QUOTES));
+  // The answer bar inside the palette (instant answers, look-ups, Ask).
+  const answerBar = useAnswerBar({
+    open: palette.open,
+    query: palette.query,
+    glossary,
+    permissions,
+    language,
+    // A live answer (a spread) moves with the session's market updates while a stream is open.
+    liveStamp,
+    streaming,
+    liveQuotes,
+  });
+  const openAnswerTarget = (target: AnswerTarget) => {
+    const command = target.kind === "glossary"
+      ? glossaryCommands([{ term: target.term }])[0]
+      : commandById(`navigate.mode.${target.mode}.${target.task}`);
+    if (command) palette.run(command);
+    // A target that carries a question for the task (Spreads' description) puts it in the URL,
+    // where the task reads it.
+    if (command && target.kind === "task" && target.params) {
+      const url = new URL(window.location.href);
+      // The page's own task (Research → Spreads is `task=spreads` on the Research page).
+      url.searchParams.set("task", target.task);
+      for (const [key, value] of Object.entries(target.params)) url.searchParams.set(key, value);
+      window.history.replaceState(window.history.state, "", url);
+      window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
+    }
+  };
+  const openAskedReport = (question: string) => {
+    const command = commandById("navigate.mode.analysis.reports");
+    if (!command) return;
+    palette.run(command);
+    // Analysis → Reports reads the question and proposes its plan (its existing Ask flow).
+    const url = new URL(window.location.href);
+    url.searchParams.set("ask", question);
+    window.history.replaceState(window.history.state, "", url);
+    window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
+  };
+  return (
+    <CommandPalette
+      open={palette.open}
+      query={palette.query}
+      results={palette.results}
+      activeIndex={palette.activeIndex}
+      unavailable={palette.unavailable}
+      labelFor={(command) => paletteLabel(command, t)}
+      reasonFor={(command) => paletteUnavailableReasonKey(command, palette.availability)}
+      t={t}
+      onQueryChange={palette.setQuery}
+      onMove={palette.move}
+      onRunActive={palette.runActive}
+      onRun={palette.run}
+      onClose={() => palette.setOpen(false)}
+      answerBar={answerBar}
+      onAnswerOpen={openAnswerTarget}
+      onOpenReport={openAskedReport}
+    />
+  );
+}
+
+type ShellInspectorProps = Omit<ComponentProps<typeof InspectorPanel>, "detail">;
+
+/**
+ * The Inspector, with its detail resolved from state the identity already received. It reads
+ * the store here, and is mounted only while a subject is open, so the shell does not
+ * subscribe to the quotes, alerts and jobs the detail may cite.
+ */
+function ShellInspector({ subject, ...rest }: ShellInspectorProps) {
+  const api = useApiStore(
+    useShallow((state) => ({
+      nodes: state.nodes,
+      marketQuotes: state.marketQuotes,
+      normalizedMarkets: state.normalizedMarkets,
+      monitoringAlerts: state.monitoringAlerts,
+      intradayOpportunities: state.intradayOpportunities,
+      upstreamContracts: state.upstreamContracts,
+      routeCandidates: state.routeCandidates,
+      resourcePoolOptions: state.resourcePoolOptions,
+      capacity: state.capacity,
+      reviewContext: state.reviewContext,
+      jobs: state.jobs,
+      sources: state.sources,
+    })),
+  );
+  return <InspectorPanel subject={subject} detail={inspectorDetailFor(api, subject)} {...rest} />;
 }

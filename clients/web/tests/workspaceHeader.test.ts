@@ -128,8 +128,10 @@ test("the header preferences menu owns preference and lifecycle actions with key
   // immediately after `Escape`: a frame-deferred move cannot promise it. Opening still moves focus
   // into the menu on a frame, which `preferencesAndStatus.test.ts` holds.
   assert.equal(menu.includes("requestAnimationFrame(() => triggerRef.current?.focus())"), false);
-  // Languages are chosen in Settings (web client design), from the locale registry there.
-  assert.doesNotMatch(menu, /LOCALES\.map\(/);
+  // The full language setting stays in Settings; the menu carries only the fast switch (P0 #2:
+  // a two-way toggle that applies at once), drawn from the same locale registry.
+  assert.match(menu, /LOCALES\.map\(/);
+  assert.match(menu, /onLanguageChange\(locale\.code\)/);
   assert.match(menu, /onModeChange\(themeMode\)/);
   assert.match(menu, /onOpenSettings/);
   assert.match(menu, /onSignOut/);

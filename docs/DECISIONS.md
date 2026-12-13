@@ -27,10 +27,12 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
 
 - Modular monolith: FastAPI backend, PostgreSQL runtime truth, Alembic migrations, React web
   client, Tauri 2 desktop shell, typed Python SDK and CLI; every client goes through `/api`
-  (D1-D4, D7). Electron rejected (D21).
-- Tauri is a thin host: no database, credentials, provider calls or business logic.
+  (D1-D4, D7). Electron rejected (D21). The Tauri shell is superseded 2026-12-09: see Delivery.
+- Tauri is a thin host: no database, credentials, provider calls or business logic
+  (superseded 2026-12-09: there is no Tauri host).
 - One React client serves phone, tablet, browser and desktop; a feature change updates backend,
-  SDK and web client together, with no platform-only business code.
+  SDK and web client together, with no platform-only business code (desktop superseded
+  2026-12-09: the one client is the web client, installable as a PWA).
 - Connectors fetch and parse; they do not analyse (D6). Historical projects are evidence, not source.
 - Trial and release never fall back silently to local files or generated data (D2).
 - Time series stay in PostgreSQL; TimescaleDB Community is an optional extension, off by default
@@ -87,7 +89,11 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
 
 ## Delivery
 
-- The desktop auto-updater is not shipped; the firm installs updates.
+- The desktop auto-updater is not shipped; the firm installs updates (superseded 2026-12-09: no
+  desktop client ships, so no updater).
+- The Tauri desktop shell is retired for good in favour of a pure Web / installable PWA client
+  beside the backend, Excel add-in and Python SDK/CLI; its origins, loopback OIDC endpoints and
+  `EUROGAS_NEXUS_DESKTOP_CLIENTS` are removed (owner, 2026-12-09).
 - A change to a product boundary, a stable API or data contract, or an entitlement rule is
   proposed first; the accepted outcome becomes a line here.
 - No placeholder packages or directories.

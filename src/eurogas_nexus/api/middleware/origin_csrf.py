@@ -48,23 +48,13 @@ CSRF_EXEMPT_PATHS = frozenset(
 #: user's PC could otherwise send credentialed requests (security review M6), so they are
 #: allowed only in development and test.
 LOCAL_ORIGINS = frozenset({"http://localhost", "http://127.0.0.1"})
-#: The desktop client's webview origins. The desktop holds its session in a header, never a
-#: cookie, so they are CORS origins only, never cookie (CSRF) origins outside development.
-DESKTOP_ORIGINS = frozenset({"http://tauri.localhost", "tauri://localhost"})
-_ALLOWED_ORIGINS = set(LOCAL_ORIGINS | DESKTOP_ORIGINS)
-DESKTOP_CLIENTS_ENV = "EUROGAS_NEXUS_DESKTOP_CLIENTS"
+_ALLOWED_ORIGINS = set(LOCAL_ORIGINS)
 
 
 def _development() -> bool:
     from eurogas_nexus.core.config import runtime_environment
 
     return runtime_environment() in {"development", "test"}
-
-
-def desktop_clients_enabled() -> bool:
-    return (os.environ.get(DESKTOP_CLIENTS_ENV) or "on").strip().lower() not in {
-        "off", "false", "0", "no"
-    }
 
 
 def cors_origins() -> list[str]:
@@ -76,8 +66,7 @@ def cors_origins() -> list[str]:
         if value.strip()
     ]
     local = sorted(LOCAL_ORIGINS) if _development() else []
-    desktop = sorted(DESKTOP_ORIGINS) if (_development() or desktop_clients_enabled()) else []
-    return [*local, *desktop, *configured]
+    return [*local, *configured]
 
 
 def csrf_for_session(token: str) -> str:

@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef } from "react";
-import { hydrateApiBaseUrlFromDesktopDeployment } from "@/api/client";
-import { liveStatus } from "@/app/data/liveStream";
+import { liveStatus, subscribeLive, subscribeQuoteDeltas, subscribeStreamGap, type LiveQuoteDelta } from "@/app/data/liveStream";
+import { QUOTE_SOFT_RESYNC_MS, quoteJoin } from "@/app/data/quoteSequence";
 import { useLiveTopics } from "@/app/hooks/useLive";
+import { applyLiveQuoteDeltas, subscribeQuoteFlush } from "@/stores/quoteFeed";
 import { isIdentityGateOpen, type AuthState } from "@/stores/workspaceLoading";
 import type { WorkspacePageId } from "@/workspaceNavigation";
 
 export const MARKET_REFRESH_INTERVAL_MS = 10_000;
 /** While the live stream is up the market is re-read on its notices; this is the safety net. */
 export const MARKET_LIVE_SAFETY_MS = 60_000;
+/** Periodic server reconciliation of derived spreads/FX when quotes stream via <25 ms inline deltas. */
+export const MARKET_DELTA_RECONCILE_MS = 30_000;
 /** The market and the alert count re-read at most this often on a burst of notices. */
-const LIVE_REREAD_MS = 2_000;
+const LIVE_REREAD_MS = QUOTE_SOFT_RESYNC_MS;
 const LIVE_MARKET_WORKSPACES = new Set<WorkspacePageId>([
   "network",
   "market",
@@ -22,6 +25,10 @@ interface WorkspaceRuntimeParams {
   bootstrapIdentity: () => Promise<void>;
   fetchWorkspace: () => Promise<void>;
   refreshMarketData: () => Promise<void>;
+  applyLiveQuotePatch?: (batch: ReadonlyMap<string, LiveQuoteDelta>) => {
+    patchedCount: number;
+    unseenCount: number;
+  };
   refreshMonitoring: () => Promise<void>;
 }
 
@@ -32,19 +39,14 @@ export function useWorkspaceRuntime({
   bootstrapIdentity,
   fetchWorkspace,
   refreshMarketData,
+  applyLiveQuotePatch,
   refreshMonitoring,
 }: WorkspaceRuntimeParams) {
   const authenticated = isIdentityGateOpen(authState);
 
   // Identity resolves first; every protected read below waits for it.
   useEffect(() => {
-    let active = true;
-    void hydrateApiBaseUrlFromDesktopDeployment().then(() => {
-      if (active) void bootstrapIdentity();
-    });
-    return () => {
-      active = false;
-    };
+    void bootstrapIdentity();
   }, [bootstrapIdentity]);
 
   useEffect(() => {
@@ -59,9 +61,39 @@ export function useWorkspaceRuntime({
   }, [refreshMarketData]);
   const marketShown = authenticated && LIVE_MARKET_WORKSPACES.has(activeWorkspace);
 
-  // Prices, FX and sources push a notice when they change (app/data/liveStream.ts): the board
-  // re-reads then, not on a clock. The poll below runs only while the stream is not live.
-  useLiveTopics(["prices", "sources"], readMarket, { enabled: marketShown, minIntervalMs: LIVE_REREAD_MS });
+  // Fast-path Tier 3 <25 ms quote delta pipeline: coalesce per animation frame in quoteFeed and
+  // patch hydrated marketQuotes in place without firing a 3-GET HTTP refetch storm every 2 seconds.
+  useEffect(() => {
+    if (!marketShown) return;
+    // A gap (a reconnect, a batch the event could not carry, a journal that overflowed) and an
+    // unseen series are answered by ONE snapshot read, however many arrive while it is in flight.
+    quoteJoin.bind(readMarket);
+    const stopGap = subscribeStreamGap((reason) => quoteJoin.requestResync(reason));
+    const stopDeltas = subscribeQuoteDeltas((deltas) => {
+      applyLiveQuoteDeltas(deltas);
+    });
+    const stopFlush = subscribeQuoteFlush((batch) => {
+      const outcome = applyLiveQuotePatch?.(batch);
+      const staleDerived = Date.now() - lastMarketRead.current >= MARKET_DELTA_RECONCILE_MS;
+      if (outcome && outcome.unseenCount > 0) quoteJoin.requestResync("unseen");
+      else if (staleDerived) readMarket();
+    });
+    const stopPrices = subscribeLive("prices", (change) => {
+      // A bare notice (no inline quotes: the server saw rows it did not push) is answered by a
+      // read; one that arrives while a read is in flight is answered by one more after it.
+      if (!change.quotes || change.quotes.length === 0) quoteJoin.requestResync("notice");
+    });
+    return () => {
+      stopDeltas();
+      stopFlush();
+      stopPrices();
+      stopGap();
+      quoteJoin.bind(null);
+    };
+  }, [marketShown, applyLiveQuotePatch, readMarket]);
+
+  // Source registry changes always trigger an immediate throttled reread.
+  useLiveTopics(["sources"], readMarket, { enabled: marketShown, minIntervalMs: LIVE_REREAD_MS });
 
   useEffect(() => {
     if (!authenticated) return;

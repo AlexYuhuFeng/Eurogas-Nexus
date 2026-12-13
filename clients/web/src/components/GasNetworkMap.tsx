@@ -447,6 +447,7 @@ export function GasNetworkMap({
   // GPU driver) the constructor throws; without this the throw took the whole page down to a
   // white screen. The page now says why the map is missing and keeps the network lists.
   const [mapStartError, setMapStartError] = useState<string | null>(null);
+  const [mapStartErrorDismissed, setMapStartErrorDismissed] = useState(false);
   const [tier, setTier] = useState<ZoomTier>("overview");
   /** The whole zoom level, for the labels that appear as the view narrows. */
   const [labelZoom, setLabelZoom] = useState(3);
@@ -1408,13 +1409,23 @@ export function GasNetworkMap({
           t={t as (key: string, options?: Record<string, unknown>) => string}
         />
       )}
-      {mapStartError && (
+      {mapStartError && !mapStartErrorDismissed && (
         <p className="map-basemap-state is-unavailable" role="alert">
           <strong>{t("map.start_failed.title")}</strong>
           <small>{t("map.start_failed.body")}</small>
+          <button
+            type="button"
+            className="map-basemap-dismiss"
+            onClick={() => setMapStartErrorDismissed(true)}
+            aria-label={t("map.start_failed.dismiss")}
+            title={t("map.start_failed.dismiss")}
+          >
+            <Icon name="close" size="xs" />
+          </button>
         </p>
       )}
-      <svg className={mapReady ? "fallback-network-map map-ready" : "fallback-network-map"} viewBox="0 0 1000 620" role="presentation">
+      {!mapReady && (
+      <svg className="fallback-network-map" viewBox="0 0 1000 620" role="presentation">
         <path
           className="fallback-landmass"
           d="M100 180 C150 120 235 100 320 120 C390 80 505 90 610 135 C750 135 865 210 900 330 C850 455 720 520 560 500 C440 570 300 540 220 465 C105 445 60 340 100 180 Z"
@@ -1506,6 +1517,7 @@ export function GasNetworkMap({
           </text>
         )}
       </svg>
+      )}
     </div>
   );
 }
