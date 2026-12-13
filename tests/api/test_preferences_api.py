@@ -272,3 +272,71 @@ def test_workspace_choices_outside_the_role_are_refused(tmp_path, monkeypatch):
     assert bad.json()["detail"]["code"] == "setting_invalid"
     personal = clients["admin"].put("/api/settings/organisation", json={"start_place": "access"})
     assert personal.status_code == 422
+
+
+def test_screen_layouts_are_personal_validated_and_follow_the_person(tmp_path, monkeypatch):
+    clients = _clients(tmp_path, monkeypatch)
+    layout = {
+        "v": 1,
+        "panels": [
+            {"id": "news", "c": 4, "r": 3},
+            {"id": "prices", "c": 99, "r": 4},
+            {"id": "not_a_panel", "c": 3, "r": 3},
+            {"id": "due", "c": 2, "r": 2, "h": 1},
+        ],
+    }
+    saved = clients["trader"].put(
+        "/api/me/preferences", json={"screen_layouts": {"opportunities": layout}}
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["data"]["personal"]["screen_layouts"]["opportunities"] == {
+        "v": 1,
+        "panels": [
+            {"id": "news", "c": 4, "r": 3},
+            {"id": "prices", "c": 12, "r": 4},
+            {"id": "due", "c": 2, "r": 2, "h": 1},
+        ],
+    }
+    # Read back on another device (a fresh request), and never shown to another person.
+    assert clients["trader"].get("/api/me/preferences").json()["data"]["personal"]["screen_layouts"]
+    assert (
+        "screen_layouts"
+        not in clients["other"].get("/api/me/preferences").json()["data"]["personal"]
+    )
+    # Other preferences merge alongside it without disturbing it.
+    clients["trader"].put("/api/me/preferences", json={"theme": "dark"})
+    personal = clients["trader"].get("/api/me/preferences").json()["data"]["personal"]
+    assert personal["theme"] == "dark" and "opportunities" in personal["screen_layouts"]
+    # It is not an organisation default.
+    refused = clients["admin"].put("/api/settings/organisation", json={"screen_layouts": {}})
+    assert refused.status_code == 422
+    # null puts the built-in arrangement back.
+    cleared = clients["trader"].put(
+        "/api/me/preferences", json={"screen_layouts": {"opportunities": None}}
+    )
+    assert "screen_layouts" not in cleared.json()["data"]["personal"]
+
+
+def test_a_bad_screen_layout_is_refused_and_changes_nothing(tmp_path, monkeypatch):
+    clients = _clients(tmp_path, monkeypatch)
+    good = {"v": 1, "panels": [{"id": "prices", "c": 6, "r": 4}]}
+    assert (
+        clients["trader"]
+        .put("/api/me/preferences", json={"screen_layouts": {"opportunities": good}})
+        .status_code
+        == 200
+    )
+    for bad in (
+        {"opportunities": {"v": 2, "panels": []}},
+        {"opportunities": {"v": 1, "panels": "prices"}},
+        {"opportunities": {"v": 1, "panels": [{"id": "prices", "c": "x", "r": 1}]}},
+        {"opportunities": {"v": 1, "panels": [{"id": "prices", "c": 6, "r": 4}] * 40}},
+        ["opportunities"],
+    ):
+        response = clients["trader"].put("/api/me/preferences", json={"screen_layouts": bad})
+        assert response.status_code == 422, (bad, response.text)
+        assert response.json()["detail"]["code"] == "preference_invalid"
+    stored = (
+        clients["trader"].get("/api/me/preferences").json()["data"]["personal"]["screen_layouts"]
+    )
+    assert stored["opportunities"]["panels"] == [{"id": "prices", "c": 6, "r": 4}]

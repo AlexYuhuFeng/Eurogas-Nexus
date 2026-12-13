@@ -25,6 +25,7 @@ from eurogas_nexus.domain.settings.preferences import (
     validate_organisation_defaults,
     validate_preferences,
 )
+from eurogas_nexus.domain.settings.screen_layouts import SCREEN_LAYOUTS_KEY, merge_screen_layouts
 from eurogas_nexus.governance.four_eyes import FOUR_EYES_SETTING
 from eurogas_nexus.security.authorization import Permission, authorize
 from eurogas_nexus.security.workspace import (
@@ -180,6 +181,8 @@ def write_preferences(body: dict[str, Any], request: Request) -> dict:
 
     ``start_place`` and ``workspace_places`` (an ordered list) are the person's workspace: every
     page must be one they can open, and the start page one of the workspace's pages.
+    ``screen_layouts`` maps a screen to the person's panel arrangement on it (a versioned,
+    bounded value, validated again here; ``null`` puts the built-in arrangement back).
 
     Raises:
         HTTPException: 422 ``preference_invalid`` for an unknown key or value.
@@ -192,9 +195,10 @@ def write_preferences(body: dict[str, Any], request: Request) -> dict:
     workspace_patch = {
         key: value for key, value in body.items() if key in WORKSPACE_PREFERENCE_KEYS
     }
+    own_keys = WORKSPACE_PREFERENCE_KEYS | {SCREEN_LAYOUTS_KEY}
     try:
         accepted = validate_preferences(
-            {key: value for key, value in body.items() if key not in WORKSPACE_PREFERENCE_KEYS}
+            {key: value for key, value in body.items() if key not in own_keys}
         )
     except SettingsError as exc:
         raise HTTPException(
@@ -221,6 +225,18 @@ def write_preferences(body: dict[str, Any], request: Request) -> dict:
             accepted.update({key: value for key, value in checked.items() if value is not None})
         merged = {**(row.preferences_json if row else {}), **accepted}
         merged = {key: value for key, value in merged.items() if key not in cleared}
+        if SCREEN_LAYOUTS_KEY in body:
+            try:
+                layouts = merge_screen_layouts(
+                    merged.get(SCREEN_LAYOUTS_KEY), body[SCREEN_LAYOUTS_KEY]
+                )
+            except SettingsError as exc:
+                raise HTTPException(
+                    status_code=422, detail={"code": "preference_invalid", "message": str(exc)}
+                ) from exc
+            merged.pop(SCREEN_LAYOUTS_KEY, None)
+            if layouts is not None:
+                merged[SCREEN_LAYOUTS_KEY] = layouts
         now = datetime.now(UTC)
         if row is None:
             session.add(
