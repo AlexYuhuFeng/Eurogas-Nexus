@@ -45,12 +45,6 @@ class FourEyesWrite:
 #: The writes under maker-checker, default on: each moves money or risk.
 FOUR_EYES_WRITES: tuple[FourEyesWrite, ...] = (
     FourEyesWrite(
-        "risk.credit_line.update", "credit_line", "Credit line", "信用额度", RISK_FUNCTION
-    ),
-    FourEyesWrite(
-        "risk.mandate.update", "trader_mandate", "Trader mandate", "交易员授权", RISK_FUNCTION
-    ),
-    FourEyesWrite(
         "risk.hedge_approval.update",
         "hedge_approval",
         "Deal hedge band",

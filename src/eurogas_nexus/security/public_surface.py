@@ -260,8 +260,6 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/portfolio/map-situation",
         "/api/portfolio/credit-exposure",
         "/api/portfolio/mandate-usage",
-        "/api/portfolio/credit-lines/{counterparty_id}",
-        "/api/portfolio/trader-mandates/{mandate_id}",
         "/api/portfolio/lng-terminal-terms",
         "/api/portfolio/lng-terminal-terms/{terminal_id}",
         "/api/portfolio/lng-cargo-bid",

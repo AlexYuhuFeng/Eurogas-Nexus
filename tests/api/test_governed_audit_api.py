@@ -11,6 +11,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
 from sqlalchemy.exc import OperationalError
@@ -153,28 +154,6 @@ def _writes():
         (
             "risk",
             "PUT",
-            "/api/portfolio/credit-lines/CNA",
-            {"name": "Centrica plc", "limit_amount": 1_000_000, "currency": "GBP"},
-            CreditLineRecord,
-            "risk.credit_line.update",
-        ),
-        (
-            "risk",
-            "PUT",
-            "/api/portfolio/trader-mandates/M1",
-            {
-                "trader": "jdoe",
-                "display_name": "J. Doe",
-                "hubs": ["NBP"],
-                "max_net_mwh_per_month": 10_000,
-                "max_tenor_months": 12,
-            },
-            TraderMandateRecord,
-            "risk.mandate.update",
-        ),
-        (
-            "risk",
-            "PUT",
             "/api/portfolio/hedge-approvals/nbp-supply",
             {"max_hedge_ratio_pct": 50, "approval_ref": "CC-1"},
             HedgeApprovalRecord,
@@ -246,6 +225,54 @@ def test_a_governed_write_fails_and_leaves_nothing_when_its_audit_row_cannot_be_
         with Session(engine) as session:
             assert session.query(record).count() >= 1, path
             assert session.query(AuditEventRecord).filter_by(action=action).count() == 1, path
+
+
+def test_an_etrm_import_of_lines_or_mandates_stores_nothing_without_its_audit_rows(
+    tmp_path, monkeypatch
+):
+    """Credit lines and mandates change only by the ETRM import (owner decision, 4 Dec 2026);
+    each changed row is a governed write, so the file stores nothing when its audit rows
+    cannot be written.
+    """
+
+    from eurogas_nexus.application.import_contracts import run_import
+    from eurogas_nexus.governance.audit import GovernedAuditError
+
+    engine, _who = _setup(tmp_path, monkeypatch)
+    files = (
+        (
+            "etrm.credit_lines.v1",
+            "counterparty_id,name,limit_amount,currency\nCNA,Centrica plc,1000000,GBP\n",
+            CreditLineRecord,
+            "risk.credit_line.import",
+        ),
+        (
+            "etrm.trader_mandates.v1",
+            "mandate_id,trader,display_name,hubs,max_net_mwh_per_month,max_tenor_months\n"
+            "M1,jdoe,J. Doe,NBP,10000,12\n",
+            TraderMandateRecord,
+            "risk.mandate.import",
+        ),
+    )
+    for contract_id, text, record, action in files:
+        with Session(engine) as session, _audit_store_refuses():
+            with pytest.raises(GovernedAuditError) as raised:
+                run_import(contract_id, text, system="ETRM", session=session, commit=True)
+                session.commit()
+            session.rollback()
+        assert raised.value.action == action
+        assert raised.value.code == "audit_unavailable"
+        with Session(engine) as session:
+            assert session.query(record).count() == 0, contract_id
+            assert session.query(AuditEventRecord).filter_by(action=action).count() == 0
+
+        with Session(engine) as session:
+            report = run_import(contract_id, text, system="ETRM", session=session, commit=True)
+            session.commit()
+        assert report.created == 1, contract_id
+        with Session(engine) as session:
+            assert session.query(record).count() == 1, contract_id
+            assert session.query(AuditEventRecord).filter_by(action=action).count() == 1
 
 
 def test_a_read_still_answers_when_its_audit_row_cannot_be_written(tmp_path, monkeypatch):

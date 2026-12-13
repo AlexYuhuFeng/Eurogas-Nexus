@@ -350,6 +350,8 @@ export interface FigureProvenanceDTO {
   approved_at_utc: string | null;
   change_id: string | null;
   reason: string | null;
+  /** Set by the ETRM import (credit lines and mandates arrive only that way). */
+  from_etrm?: boolean;
 }
 
 /** One field of a proposed change, before and after (`null` before for a new record). */

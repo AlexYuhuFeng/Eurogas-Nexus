@@ -37,9 +37,9 @@ PROVENANCE_TABLES = {
 
 def test_the_money_and_risk_writes_need_two_people_by_default():
     in_force = four_eyes_in_force(None)
+    # Credit lines and mandates are not listed: risk keeps them in the ETRM and they arrive
+    # by import (owner decision, 4 Dec 2026), so nobody proposes or approves one here.
     assert in_force == {
-        "risk.credit_line.update": True,
-        "risk.mandate.update": True,
         "risk.hedge_approval.update": True,
         "market.firm_marks.update": True,
         "lng.terminal_terms.update": True,
@@ -56,17 +56,21 @@ def test_the_money_and_risk_writes_need_two_people_by_default():
     } <= governed_actions()
     # Limits, bands and marks are approved by the risk function; desk data by the desk.
     approvers = {write.action: write.approver for write in FOUR_EYES_WRITES}
+    assert approvers["risk.hedge_approval.update"] == "risk_function"
     assert approvers["market.firm_marks.update"] == "risk_function"
     assert approvers["lng.terminal_terms.update"] == "desk"
 
 
 def test_a_bad_stored_setting_never_switches_the_control_off():
-    assert four_eyes_in_force({"risk.credit_line.update": "no"})["risk.credit_line.update"]
-    assert four_eyes_in_force(["risk.credit_line.update"])["risk.credit_line.update"]
-    assert four_eyes_in_force({"risk.credit_line.update": False})["risk.credit_line.update"] is (
-        False
-    )
+    band = "risk.hedge_approval.update"
+    assert four_eyes_in_force({band: "no"})[band]
+    assert four_eyes_in_force([band])[band]
+    assert four_eyes_in_force({band: False})[band] is False
     assert "access.user.create" not in four_eyes_in_force({"access.user.create": True})
+    # A row stored before the credit-line and mandate edits were removed is ignored.
+    stale = four_eyes_in_force({"risk.credit_line.update": False, "risk.mandate.update": False})
+    assert "risk.credit_line.update" not in stale and "risk.mandate.update" not in stale
+    assert all(stale.values())
 
 
 def test_the_setting_names_listed_writes_with_true_or_false():

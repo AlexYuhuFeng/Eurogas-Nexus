@@ -51,14 +51,14 @@ class GovernedWrite:
 #: this list fails when its audit row cannot be written.
 GOVERNED_WRITES: tuple[GovernedWrite, ...] = (
     GovernedWrite(
-        "limits and credit lines",
-        ("risk.credit_line.update",),
-        "api/routes/public/risk.py (PUT /api/portfolio/credit-lines/{counterparty_id})",
+        "credit lines, from the ETRM",
+        ("risk.credit_line.import",),
+        "application/import_contracts.py (etrm.credit_lines.v1)",
     ),
     GovernedWrite(
-        "trader mandates",
-        ("risk.mandate.update",),
-        "api/routes/public/risk.py (PUT /api/portfolio/trader-mandates/{mandate_id})",
+        "trader mandates, from the ETRM",
+        ("risk.mandate.import",),
+        "application/import_contracts.py (etrm.trader_mandates.v1)",
     ),
     GovernedWrite(
         "hedge bands",

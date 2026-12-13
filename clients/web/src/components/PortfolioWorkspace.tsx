@@ -341,7 +341,7 @@ export function PortfolioWorkspace({ controller }: { controller: AppController }
         {task === "delivery" && <SellDownPanel t={t} />}
         {/* P-17: changes to limits and reference data waiting for a second person. */}
         {task === "exposure" && currentUser && <PendingChangesPanel t={t} />}
-        {task === "exposure" && <RiskLimitsPanel t={t} canMaintainRisk={canMaintainRisk} />}
+        {task === "exposure" && <RiskLimitsPanel t={t} />}
         {task === "exposure" && <DealHedgeApprovalsPanel t={t} canMaintainRisk={canMaintainRisk} />}
         {task === "exposure" && <TradingBooksPanel t={t} />}
         {task === "exposure" && (

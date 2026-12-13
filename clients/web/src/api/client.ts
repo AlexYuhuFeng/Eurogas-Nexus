@@ -78,8 +78,6 @@ import type {
   ContractPriceDTO,
   CredentialProviderDTO,
   CreditExposureRowDTO,
-  CreditLineDTO,
-  CreditLineInput,
   CurrentUserDTO,
   DailyBalanceDTO,
   DataScopeCatalogueDTO,
@@ -142,7 +140,6 @@ import type {
   LngTerminalTermsDTO,
   LngTerminalTermsInput,
   LocalLoginDTO,
-  MandateInput,
   MandateUsageRowDTO,
   MapSituationDTO,
   MarketContextProjectionDTO,
@@ -1899,16 +1896,9 @@ export const api = {
     return get<PositionLadderDTO>("/portfolio/position-ladder", params, options);
   },
   creditExposure: (options?: ApiRequestOptions) =>
-    get<{ rows: CreditExposureRowDTO[]; as_of: string; estimate_label?: string | null }>("/portfolio/credit-exposure", undefined, options),
+    get<{ rows: CreditExposureRowDTO[]; as_of: string; estimate_label?: string | null; last_import_at_utc?: string | null }>("/portfolio/credit-exposure", undefined, options),
   mandateUsage: (options?: ApiRequestOptions) =>
-    get<{ rows: MandateUsageRowDTO[]; as_of: string; estimate_label?: string | null }>("/portfolio/mandate-usage", undefined, options),
-  /** One stored credit line, every field, for the risk function's edit form (QA-R-01). */
-  creditLine: (counterpartyId: string) =>
-    get<CreditLineDTO>(`/portfolio/credit-lines/${encodeURIComponent(counterpartyId)}`),
-  saveCreditLine: (counterpartyId: string, body: CreditLineInput) =>
-    put<GovernedSaveDTO>(`/portfolio/credit-lines/${encodeURIComponent(counterpartyId)}`, body),
-  saveTraderMandate: (mandateId: string, body: MandateInput) =>
-    put<GovernedSaveDTO>(`/portfolio/trader-mandates/${encodeURIComponent(mandateId)}`, body),
+    get<{ rows: MandateUsageRowDTO[]; as_of: string; estimate_label?: string | null; last_import_at_utc?: string | null }>("/portfolio/mandate-usage", undefined, options),
   deliveryPerformance: (days = 90, contractId?: string, options?: ApiRequestOptions) =>
     get<DeliveryPerformanceDTO>(
       "/contracts/delivery-performance",

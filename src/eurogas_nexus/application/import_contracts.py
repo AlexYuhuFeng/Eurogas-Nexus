@@ -2,7 +2,7 @@
 
 A contract is a named, versioned file shape (``etrm.deals.v1``): its columns, which are
 required, what each holds, the key that makes a row the same row on re-import, and where the
-rows land. The contracts:
+rows land. The contracts include:
 
 - ``etrm.deals.v1``: gas trades by trade id, cancellations too; into the books.
 - ``etrm.bookings.v1``: the ETRM's bookings, the record of the desk's trades (D44);
@@ -14,6 +14,9 @@ rows land. The contracts:
 - ``etrm.cargo_schedule.v1``: the firm's LNG cargoes and their ETAs; into ``lng_cargoes``.
 - ``erp.counterparties.v1`` and ``erp.invoices.v1``: the ERP's counterparties and invoice
   references; into ``erp_references``.
+- ``etrm.credit_lines.v1`` and ``etrm.trader_mandates.v1``: the credit lines and trader
+  mandates risk keeps in the ETRM; into ``credit_lines`` and ``trader_mandates``. This import
+  is the only way either changes here: nobody edits one in the product.
 
 Every row is checked on its own, and a refused row is reported with its line, a reason code
 and a message (``RowRefusal``), so a file with one bad row tells the sender exactly what to fix.
@@ -489,11 +492,74 @@ _BANK_RATES = ImportContract(
     "connector (src-bank-socgen) writes its rows through this same contract.",
 )
 
+_CREDIT_LINES = ImportContract(
+    name="etrm.credit_lines",
+    version=1,
+    title="Approved credit lines per counterparty, as risk keeps them in the ETRM",
+    lands_in="credit_lines (credit exposure and its breaches read them)",
+    key="counterparty_id",
+    columns=(
+        _c("counterparty_id", True, "The counterparty's id, the same on every import (the ERP "
+           "mapping's counterparty_id where there is one)"),
+        _c("name", True, "Counterparty name"),
+        _c("limit_amount", True, "Approved line, zero or more"),
+        _c("currency", True, "ISO 4217"),
+        _c("aliases", False, "Other spellings of the name the ETRM's trades carry, separated "
+           "by ;"),
+        _c("legal_entity", False, "Legal entity that faces the counterparty"),
+        _c("collateral_amount", False, "Letters of credit, guarantees and cash held against the "
+           "exposure (default 0)"),
+        _c("guarantee_amount", False, "The guarantee held, in the line's currency, exact"),
+        _c("guarantee_expiry", False, "Day the guarantee expires, YYYY-MM-DD"),
+        _c("rating", False, "Internal or agency rating"),
+        _c("contract_ids", False, "Supply contracts facing the counterparty, as this product "
+           "names them, separated by ;"),
+        _c("receivable_days", False, "Days of deliveries at risk before payment (default 50)"),
+        _c("valid_until", False, "Last day the line is approved for, YYYY-MM-DD"),
+        _c("status", False, "CLOSED, ENDED or VOID removes the line"),
+    ),
+    notes="Risk keeps credit lines in the ETRM; this import is the only way they change here, "
+    "and nobody edits one in this product. A column the file leaves out keeps what is stored; "
+    "a blank cell clears the field (or sets its default). Every changed line is audited with "
+    "each field's value before and after.",
+)
+
+_TRADER_MANDATES = ImportContract(
+    name="etrm.trader_mandates",
+    version=1,
+    title="Trader mandates, as risk keeps them in the ETRM",
+    lands_in="trader_mandates (mandate use and its breaches read them)",
+    key="mandate_id",
+    columns=(
+        _c("mandate_id", True, "The mandate's id, the same on every import"),
+        _c("trader", True, "The trader's sign-in name or the account label their trades carry"),
+        _c("display_name", True, "Name shown for the mandate"),
+        _c("book_ids", False, "Books the mandate covers, separated by ; (blank: every book); "
+           "each must exist here"),
+        _c("hubs", False, "Hubs the trader may trade, separated by ; (blank: any)"),
+        _c("max_net_mwh_per_month", False, "Largest net position per hub and month, MWh"),
+        _c("max_tenor_months", False, "Furthest delivery month, in months from now"),
+        _c("physical_allowed", False, "true or false (default true)"),
+        _c("financial_allowed", False, "true or false (default true)"),
+        _c("min_hedge_ratio_pct", False, "Hedge band floor: financial cover as a percentage of "
+           "the physical position, 0 to 200"),
+        _c("max_hedge_ratio_pct", False, "Hedge band ceiling, 0 to 200"),
+        _c("instruments", False, "physical, future, forward, swap, option, separated by ; "
+           "(blank: any)"),
+        _c("valid_until", False, "Last day the mandate holds, YYYY-MM-DD"),
+        _c("status", False, "CLOSED, ENDED or VOID removes the mandate"),
+    ),
+    notes="Risk keeps mandates in the ETRM; this import is the only way they change here, and "
+    "nobody edits one in this product. A column the file leaves out keeps what is stored; a "
+    "blank cell clears the field (or sets its default). Every changed mandate is audited with "
+    "each field's value before and after.",
+)
+
 CONTRACTS: dict[str, ImportContract] = {
     contract.contract_id: contract
     for contract in (
         _DEALS, _BOOKINGS, _POSITIONS, _NOMINATIONS, _CARGOES, _COUNTERPARTIES, _INVOICES,
-        _CAPACITY_BOOKINGS, _BANK_FX, _BANK_RATES,
+        _CAPACITY_BOOKINGS, _BANK_FX, _BANK_RATES, _CREDIT_LINES, _TRADER_MANDATES,
     )
 }
 
@@ -1224,6 +1290,172 @@ def _parse_booking(context: _Context, header, raw, cells) -> _Row:
     return _Row(0, f"{context.system_key}:{booking_id}"[:96], record)
 
 
+_RISK_ENDED = ("closed", "ended", "void")
+_MANDATE_INSTRUMENTS = ("physical", "future", "forward", "swap", "option")
+_TRUE = ("true", "1", "yes", "y", "x")
+_FALSE = ("false", "0", "no", "n")
+
+
+def _list(text: str) -> list[str]:
+    return [item.strip() for item in re.split(r"[;|]", text) if item.strip()]
+
+
+def _flag(text: str, name: str) -> bool:
+    folded = text.strip().lower()
+    if folded in _TRUE:
+        return True
+    if folded in _FALSE:
+        return False
+    raise RowError("flag_invalid", f"{name} {text!r} is not true or false")
+
+
+def _optional(cells: dict[str, str], name: str, read: Callable[[str], Any],
+              blank: Any = None) -> tuple[bool, Any]:
+    """Whether the file carries the column, and its value: a blank cell gives ``blank``."""
+
+    if name not in cells:
+        return False, None
+    text = cells[name]
+    return True, (read(text) if text else blank)
+
+
+def _percent(text: str, name: str) -> float:
+    value = _number(text, name)
+    if not 0.0 <= value <= 200.0:
+        raise RowError("number_invalid", f"{name} must be between 0 and 200")
+    return value
+
+
+def _parse_credit_line(context: _Context, header, raw, cells) -> _Row:
+    from decimal import Decimal, InvalidOperation
+
+    key = cells["counterparty_id"]
+    if not key or len(key) > 64:
+        raise RowError("value_required", "counterparty_id is required (at most 64 characters)")
+    if (cells.get("status") or "").strip().lower() in _RISK_ENDED:
+        return _Row(0, key, {}, action="remove")
+    if not cells["name"]:
+        raise RowError("value_required", "name is required")
+    limit = _number(cells["limit_amount"], "limit_amount")
+    if limit < 0:
+        raise RowError("number_invalid", "limit_amount must be zero or more")
+    values: dict[str, Any] = {
+        "name": cells["name"][:160],
+        "limit_amount": limit,
+        "currency": _currency(cells["currency"].upper()),
+    }
+
+    def amount(text: str, name: str) -> float:
+        number = _number(text, name)
+        if number < 0:
+            raise RowError("number_invalid", f"{name} must be zero or more")
+        return number
+
+    def exact(text: str) -> Decimal:
+        try:
+            number = Decimal(text.replace(",", "").strip())
+        except InvalidOperation:
+            raise RowError("number_invalid", f"guarantee_amount {text!r} is not a number") from None
+        if not number.is_finite() or number < 0:
+            raise RowError("number_invalid", "guarantee_amount must be zero or more")
+        return number
+
+    def days(text: str) -> int:
+        number = _number(text, "receivable_days")
+        if number < 0 or number > 120 or number != int(number):
+            raise RowError("number_invalid", "receivable_days must be a whole number, 0 to 120")
+        return int(number)
+
+    def listed(text: str, name: str, most: int) -> list[str]:
+        items = _list(text)
+        if len(items) > most:
+            raise RowError("too_many", f"{name} holds more than {most} entries")
+        return items
+
+    optional = {
+        "aliases": (lambda text: listed(text, "aliases", 20), None),
+        "legal_entity": (lambda text: text[:64], None),
+        "collateral_amount": (lambda text: amount(text, "collateral_amount"), 0.0),
+        "guarantee_amount": (exact, None),
+        "guarantee_expiry": (lambda text: _date(text, "guarantee_expiry"), None),
+        "rating": (lambda text: text[:16], None),
+        "contract_ids": (lambda text: listed(text, "contract_ids", 500), None),
+        "receivable_days": (days, 50),
+        "valid_until": (lambda text: _date(text, "valid_until"), None),
+    }
+    for name, (read, blank) in optional.items():
+        present, value = _optional(cells, name, read, blank)
+        if present:
+            values[name] = value
+    return _Row(0, key, values)
+
+
+def _parse_trader_mandate(context: _Context, header, raw, cells) -> _Row:
+    key = cells["mandate_id"]
+    if not key or len(key) > 64:
+        raise RowError("value_required", "mandate_id is required (at most 64 characters)")
+    if (cells.get("status") or "").strip().lower() in _RISK_ENDED:
+        return _Row(0, key, {}, action="remove")
+    if not cells["trader"] or len(cells["trader"]) > 128:
+        raise RowError("value_required", "trader is required (at most 128 characters)")
+    if not cells["display_name"]:
+        raise RowError("value_required", "display_name is required")
+    values: dict[str, Any] = {
+        "trader": cells["trader"],
+        "display_name": cells["display_name"][:160],
+    }
+
+    def books(text: str) -> list[str]:
+        ids = _list(text)
+        for book_id in ids:
+            _check_book(context, book_id)
+        return ids
+
+    def hubs(text: str) -> list[str]:
+        return [_hub(item) for item in _list(text)]
+
+    def instruments(text: str) -> list[str]:
+        items = [item.lower() for item in _list(text)]
+        unknown = [item for item in items if item not in _MANDATE_INSTRUMENTS]
+        if unknown:
+            raise RowError("instrument_unknown", f"instruments {', '.join(unknown)} not one of "
+                           f"{', '.join(_MANDATE_INSTRUMENTS)}")
+        return items
+
+    def volume(text: str) -> float:
+        number = _number(text, "max_net_mwh_per_month")
+        if number <= 0:
+            raise RowError("number_invalid", "max_net_mwh_per_month must be more than zero")
+        return number
+
+    def tenor(text: str) -> int:
+        number = _number(text, "max_tenor_months")
+        if number < 0 or number > 120 or number != int(number):
+            raise RowError("number_invalid", "max_tenor_months must be a whole number, 0 to 120")
+        return int(number)
+
+    optional = {
+        "book_ids": (books, None),
+        "hubs": (hubs, None),
+        "max_net_mwh_per_month": (volume, None),
+        "max_tenor_months": (tenor, None),
+        "physical_allowed": (lambda text: _flag(text, "physical_allowed"), True),
+        "financial_allowed": (lambda text: _flag(text, "financial_allowed"), True),
+        "min_hedge_ratio_pct": (lambda text: _percent(text, "min_hedge_ratio_pct"), None),
+        "max_hedge_ratio_pct": (lambda text: _percent(text, "max_hedge_ratio_pct"), None),
+        "instruments": (instruments, None),
+        "valid_until": (lambda text: _date(text, "valid_until"), None),
+    }
+    for name, (read, blank) in optional.items():
+        present, value = _optional(cells, name, read, blank)
+        if present:
+            values[name] = value
+    low, high = values.get("min_hedge_ratio_pct"), values.get("max_hedge_ratio_pct")
+    if low is not None and high is not None and low > high:
+        raise RowError("hedge_band_inverted", "min_hedge_ratio_pct is above max_hedge_ratio_pct")
+    return _Row(0, key, values)
+
+
 _PARSERS: dict[str, Callable[..., _Row]] = {
     "etrm.deals": _parse_deal,
     "etrm.bookings": _parse_booking,
@@ -1235,6 +1467,8 @@ _PARSERS: dict[str, Callable[..., _Row]] = {
     "etrm.capacity_bookings": _parse_capacity_booking,
     "bank.fx_rates": _parse_bank_fx,
     "bank.interest_rates": _parse_bank_rate,
+    "etrm.credit_lines": _parse_credit_line,
+    "etrm.trader_mandates": _parse_trader_mandate,
 }
 
 
@@ -1544,6 +1778,70 @@ def _store_bank_rates(context: _Context, rows: list[_Row], report: ImportReport,
                         setattr(held, name, value)
 
 
+#: Defaults a new credit line or mandate takes for a column the file leaves out.
+_RISK_DEFAULTS: dict[str, dict[str, Any]] = {
+    "CreditLineRecord": {"collateral_amount": 0.0, "receivable_days": 50},
+    "TraderMandateRecord": {"physical_allowed": True, "financial_allowed": True},
+}
+
+
+def _store_risk_rows(model_name: str, action: str, resource: str):
+    """Credit lines and mandates: risk keeps them in the ETRM, and this import is how they
+    change here. Each changed row is a governed write, audited with every field's value
+    before and after, and makes an opportunity evaluation due (as an edit used to)."""
+
+    def store(context: _Context, rows: list[_Row], report: ImportReport, write: bool):
+        from eurogas_nexus.application.audit_service import record_governed_audit
+        from eurogas_nexus.application.opportunities.schedule import note_input_changed
+        from eurogas_nexus.application.reference_rows import json_safe, plan_row, write_row
+        from eurogas_nexus.db import models
+
+        model = getattr(models, model_name)
+        session = context.session
+        actor = f"import:{context.system}"[:128]
+        changed = False
+        for row in rows:
+            held = session.get(model, row.key)
+            if row.action == "remove":
+                if held is None:
+                    report.unchanged += 1
+                    continue
+                report.removed += 1
+                if write:
+                    before = {
+                        column.key: json_safe(getattr(held, column.key))
+                        for column in model.__table__.columns
+                    }
+                    session.delete(held)
+                    record_governed_audit(
+                        session, event_type="risk.limits", principal=actor, action=action,
+                        resource=f"{resource}:{row.key}", outcome="removed", severity="info",
+                        detail=f"removed by the ETRM import ({report.file_sha256[:12]})",
+                        before_summary=before, after_summary=None, now_utc=context.now,
+                    )
+                    changed = True
+                continue
+            defaults = {**_RISK_DEFAULTS.get(model_name, {}), **row.values}
+            planned = plan_row(session, model, row.key, row.values, defaults)
+            if not planned.created and not planned.changes:
+                report.unchanged += 1
+                continue
+            if planned.created:
+                report.created += 1
+            else:
+                report.updated += 1
+            if write:
+                write_row(
+                    session, record_type=model, key=row.key, values=row.values,
+                    defaults=defaults, action=action, resource=f"{resource}:{row.key}",
+                    actor=actor, event_type="risk.limits", now_utc=context.now,
+                )
+        if changed:
+            note_input_changed(session, "limits", reason=action)
+
+    return store
+
+
 _STORES: dict[str, Callable[..., None]] = {
     "etrm.deals": _store_deals,
     "etrm.bookings": _store_bookings,
@@ -1557,6 +1855,10 @@ _STORES: dict[str, Callable[..., None]] = {
     "etrm.capacity_bookings": _store_capacity_bookings,
     "bank.fx_rates": _store_by_key("FxObservationRecord", ("source_reference",)),
     "bank.interest_rates": _store_bank_rates,
+    "etrm.credit_lines": _store_risk_rows("CreditLineRecord", "risk.credit_line.import",
+                                          "credit_line"),
+    "etrm.trader_mandates": _store_risk_rows("TraderMandateRecord", "risk.mandate.import",
+                                             "trader_mandate"),
 }
 
 

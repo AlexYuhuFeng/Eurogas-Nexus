@@ -27,7 +27,9 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   answer; a terminal's berth access rule is a hard constraint (D36, D37, 2026-11-25).
 - Role grants permissions, data scopes grant licensed rows, job function and office only choose the
   home screen; nothing is self-granted (D30, 2026-11-24).
-- Limits and reference data change by proposal and four-eyes approval in one table (D32).
+- Limits and reference data change by proposal and four-eyes approval in one table (D32); credit
+  lines and mandates left that table on 2026-12-04 (next line).
+- Risk keeps limits, credit lines and mandates in the ETRM; they reach the product by ETRM import only and nobody edits them here (owner, 2026-12-04).
 
 ## Architecture
 

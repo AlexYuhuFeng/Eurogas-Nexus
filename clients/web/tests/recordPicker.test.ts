@@ -84,11 +84,10 @@ test("records are offered by name: contracts in execution, active books, counter
 
 test("forms that asked for typed ids now choose (the audit's conversions)", () => {
   const read = (file: string) => readFileSync(new URL(`../src/components/${file}`, import.meta.url), "utf8");
+  // The credit-line and mandate forms are gone (lines and mandates come from the ETRM), so
+  // nothing on the limits page asks for an id, typed or chosen.
   const limits = read("RiskLimitsPanel.tsx");
-  assert.doesNotMatch(limits, /t\("limits\.counterparty_id"\)|t\("limits\.mandate_id"\)/);
-  for (const id of ["credit-counterparty", "credit-contracts", "mandate", "mandate-trader", "mandate-books", "mandate-hubs", "mandate-instruments"]) {
-    assert.match(limits, new RegExp(`id="${id}"`), id);
-  }
+  assert.doesNotMatch(limits, /t\("limits\.counterparty_id"\)|t\("limits\.mandate_id"\)|<RecordPicker/);
   assert.doesNotMatch(read("ReviewWorkspace.tsx"), /review\.entity_id_placeholder/);
   assert.match(read("ReviewWorkspace.tsx"), /id="review-entity"/);
   assert.match(read("DecisionCasePanel.tsx"), /id="decision-case-evidence"/);

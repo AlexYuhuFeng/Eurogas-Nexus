@@ -195,6 +195,43 @@ released at a TSO or terminal from here.
 | `price`, `price_unit`, `currency` | no | The contracted price in a tariff unit (`EUR/(kWh/h)/y`, `p/kWh/d`, `EUR/MWh`, ...) or `<CCY>/slot` for slots; the currency defaults to the unit's |
 | `operator`, `facility_name`, `product`, `firmness`, `book_id`, `counterparty`, `status` | no | `firmness` `FIRM` (default) or `INTERRUPTIBLE` (`firmness_invalid`); a blank `book_id` holds the capacity at firm level |
 
+### `etrm.credit_lines.v1` and `etrm.trader_mandates.v1`: credit lines and mandates
+
+Risk keeps credit lines and trader mandates in the ETRM. These two imports are the only way
+either changes in Eurogas Nexus: nobody edits a line or a mandate in the product, the
+administrator included (owner decision of 4 Dec 2026). They land in
+`credit_lines` and `trader_mandates`, which credit exposure, mandate use and their breach
+alerts read. The key is `counterparty_id` or `mandate_id` alone, the same id on every import,
+so a line keeps its history whichever system sends it.
+
+Each row that changes something is a governed write: it is audited as
+`risk.credit_line.import` or `risk.mandate.import` with each changed field before and after,
+it is set by `import:<system>`, and it makes an opportunity evaluation due. If its audit row
+cannot be written, nothing in the file is stored. A column the file leaves out keeps what is
+stored, so an extract without `contract_ids` does not unlink a line's contracts. A blank cell
+clears the field, or sets its default (`collateral_amount` 0, `receivable_days` 50,
+`physical_allowed` and `financial_allowed` true). A row with `status` `CLOSED`, `ENDED` or
+`VOID` removes the line or the mandate, audited with every field it held. Lists are separated
+by `;`. The limits pages show when the last import changed one
+(`data.last_import_at_utc` on `GET /api/portfolio/credit-exposure` and
+`GET /api/portfolio/mandate-usage`).
+
+`etrm.credit_lines.v1`:
+
+| Column | Required | Content |
+|---|---|---|
+| `counterparty_id`, `name`, `limit_amount`, `currency` | yes | The counterparty's id (the ERP mapping's `counterparty_id` where there is one), its name, the approved line (zero or more, `number_invalid`) and its ISO 4217 currency |
+| `aliases`, `contract_ids` | no | Other spellings of the name the ETRM's trades carry (at most 20); the supply contracts facing the counterparty, as Eurogas Nexus names them (at most 500) |
+| `legal_entity`, `collateral_amount`, `guarantee_amount`, `guarantee_expiry`, `rating`, `receivable_days`, `valid_until`, `status` | no | `guarantee_amount` is kept exact, in the line's currency; `receivable_days` is a whole number from 0 to 120 |
+
+`etrm.trader_mandates.v1`:
+
+| Column | Required | Content |
+|---|---|---|
+| `mandate_id`, `trader`, `display_name` | yes | `trader` is the trader's sign-in name or the account label their trades carry |
+| `book_ids`, `hubs`, `instruments` | no | Books must exist here (`book_unknown`); hubs are checked as gas hubs; instruments are `physical`, `future`, `forward`, `swap`, `option` (`instrument_unknown`). Blank means every book, any hub, any instrument |
+| `max_net_mwh_per_month`, `max_tenor_months`, `physical_allowed`, `financial_allowed`, `min_hedge_ratio_pct`, `max_hedge_ratio_pct`, `valid_until`, `status` | no | The volume is more than zero; the tenor is a whole number of months from 0 to 120; the hedge band is a percentage from 0 to 200, floor not above ceiling (`hedge_band_inverted`) |
+
 ### `bank.fx_rates.v1` and `bank.interest_rates.v1`: the firm's own bank (TAR-2)
 
 The firm's clearing or account bank's FX and interest rates, from the bank's own export or typed

@@ -546,10 +546,6 @@ METHOD_ROUTE_PERMISSIONS: tuple[tuple[str, str, Permission], ...] = (
     ("PUT", "/api/opportunities/settings", Permission.REVIEW),
     # Book structure and assignment is middle-office configuration, not a market read.
     ("PUT", "/api/portfolio/books/{book_id}", Permission.OPERATOR),
-    # Approved limits are the risk function's (reviewer) maintenance, audited.
-    ("PUT", "/api/portfolio/credit-lines/{counterparty_id}", Permission.REVIEW),
-    ("GET", "/api/portfolio/credit-lines/{counterparty_id}", Permission.REVIEW),
-    ("PUT", "/api/portfolio/trader-mandates/{mandate_id}", Permission.REVIEW),
     # Terminal landing costs are LNG desk reference data (analyst, audited).
     ("PUT", "/api/portfolio/lng-terminal-terms/{terminal_id}", Permission.GOVERNED),
     # P-17 maker-checker: deciding a proposal needs at least the risk function's floor; the
