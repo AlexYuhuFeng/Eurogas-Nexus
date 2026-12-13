@@ -22,6 +22,7 @@ from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from eurogas_nexus.optimization.run_currency import RunCurrency, label_run_currency
 from eurogas_nexus.optimization.storage_extrinsic import (
     MAX_BACKGROUND_ROLLING_INTRINSIC_SOLVES,
     MAX_ROLLING_INTRINSIC_SOLVES,
@@ -40,7 +41,8 @@ class StoragePeriodRequest(BaseModel):
 
     Attributes:
         period_id: Stable period id.
-        market_price_gbp_mwh: Market price for the period, GBP/MWh.
+        market_price_gbp_mwh: Market price for the period per MWh, in the request's
+            ``currency`` (the ``_gbp`` suffix is historical; ``optimization/run_currency.py``).
     """
 
     period_id: str = Field(min_length=1, max_length=128)
@@ -90,6 +92,11 @@ class StorageExtrinsicRequest(BaseModel):
     ``ROLLING_INTRINSIC_BUDGET`` is the most rolling-intrinsic dispatch solves one valuation of
     this model may make: the live route's :data:`MAX_ROLLING_INTRINSIC_SOLVES` here, the
     background run's larger budget in :class:`StorageExtrinsicRunInputs`.
+
+    ``currency`` is the ISO 4217 currency of the period prices and facility costs, and so of
+    every ``*_gbp`` figure of the result; ``None`` when not stated (the result then says
+    ``currency: null`` with a note, as the request names no hub). A label: it never reaches
+    the engine.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -106,6 +113,7 @@ class StorageExtrinsicRequest(BaseModel):
     inventory_grid_points: int = Field(default=15, ge=5, le=51)
     seed: int = Field(default=42, ge=0, le=2_147_483_647)
     decision_context: DecisionContext = "SANDBOX_SCENARIO"
+    currency: RunCurrency | None = None
 
     @model_validator(mode="after")
     def _bound_rolling_intrinsic_work(self) -> StorageExtrinsicRequest:
@@ -187,6 +195,27 @@ def value_storage_extrinsic_request(
         seed=body.seed,
         checkpoint=checkpoint,
     )
+
+
+def storage_extrinsic_result_dict(
+    body: StorageExtrinsicRequest, result: StorageExtrinsicResult
+) -> dict[str, Any]:
+    """The result as the live route and the background run return it: the engine's
+    ``as_dict()`` plus ``currency`` and ``currency_note`` (``optimization/run_currency.py``).
+
+    One function for both, so the same input gives the same label in either place and on
+    replay. The request names no hub, so an unstated currency is ``None`` with the note.
+    """
+
+    return {**result.as_dict(), **label_run_currency(body.currency).as_dict()}
+
+
+def run_storage_extrinsic_request(
+    body: StorageExtrinsicRequest, checkpoint: Callable[[], None] | None = None
+) -> dict[str, Any]:
+    """Value the request and return :func:`storage_extrinsic_result_dict` (live and run)."""
+
+    return storage_extrinsic_result_dict(body, value_storage_extrinsic_request(body, checkpoint))
 
 
 def storage_extrinsic_warnings(result: dict[str, Any] | None) -> tuple[str, ...]:

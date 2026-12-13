@@ -149,8 +149,12 @@ def _storage_extrinsic_payload(
     rolling_intrinsic_paths: int,
     inventory_grid_points: int,
     seed: int,
+    currency: str | None = None,
 ) -> dict[str, Any]:
-    """The storage extrinsic request, the same for the live call and the background run."""
+    """The storage extrinsic request, the same for the live call and the background run.
+
+    ``currency`` (ISO 4217, the prices' currency) is sent only when given.
+    """
 
     payload: dict[str, Any] = {
         "facility": facility,
@@ -163,6 +167,8 @@ def _storage_extrinsic_payload(
     }
     if curve_params is not None:
         payload["curve_params"] = curve_params
+    if currency is not None:
+        payload["currency"] = currency
     return payload
 
 
@@ -174,6 +180,7 @@ class _OptimizationNamespace(_SyncNamespace):
         periods: list[dict[str, Any]],
         inventory_step_mwh: float | None = None,
         timeout: float = 30.0,
+        currency: str | None = None,
     ) -> SdkResult[dict[str, Any]]:
         payload: dict[str, Any] = {
             "facility": facility,
@@ -182,6 +189,8 @@ class _OptimizationNamespace(_SyncNamespace):
         }
         if inventory_step_mwh is not None:
             payload["inventory_step_mwh"] = inventory_step_mwh
+        if currency is not None:
+            payload["currency"] = currency
         data, meta = self._client.post_envelope(
             "optimization/storage-dispatch", payload, timeout=timeout
         )
@@ -198,18 +207,12 @@ class _OptimizationNamespace(_SyncNamespace):
         inventory_grid_points: int = 15,
         seed: int = 42,
         timeout: float = 30.0,
+        currency: str | None = None,
     ) -> SdkResult[StorageExtrinsicResultDTO]:
-        payload: dict[str, Any] = {
-            "facility": facility,
-            "periods": periods,
-            "lsmc_paths": lsmc_paths,
-            "rolling_intrinsic_paths": rolling_intrinsic_paths,
-            "inventory_grid_points": inventory_grid_points,
-            "seed": seed,
-            "decision_context": "SANDBOX_SCENARIO",
-        }
-        if curve_params is not None:
-            payload["curve_params"] = curve_params
+        payload = _storage_extrinsic_payload(
+            facility, periods, curve_params, lsmc_paths, rolling_intrinsic_paths,
+            inventory_grid_points, seed, currency,
+        )
         data, meta = self._client.post_envelope(
             "optimization/storage-extrinsic", payload, timeout=timeout
         )
@@ -228,10 +231,11 @@ class _OptimizationNamespace(_SyncNamespace):
         seed: int = 42,
         deadline_seconds: int = 60,
         timeout: float = 30.0,
+        currency: str | None = None,
     ) -> SdkResult[StorageExtrinsicRunDTO]:
         payload = _storage_extrinsic_payload(
             facility, periods, curve_params, lsmc_paths, rolling_intrinsic_paths,
-            inventory_grid_points, seed,
+            inventory_grid_points, seed, currency,
         )
         payload["idempotency_key"] = idempotency_key
         payload["deadline_seconds"] = deadline_seconds
@@ -746,18 +750,12 @@ class _AsyncOptimizationNamespace(_AsyncNamespace):
         inventory_grid_points: int = 15,
         seed: int = 42,
         timeout: float = 30.0,
+        currency: str | None = None,
     ) -> SdkResult[StorageExtrinsicResultDTO]:
-        payload: dict[str, Any] = {
-            "facility": facility,
-            "periods": periods,
-            "lsmc_paths": lsmc_paths,
-            "rolling_intrinsic_paths": rolling_intrinsic_paths,
-            "inventory_grid_points": inventory_grid_points,
-            "seed": seed,
-            "decision_context": "SANDBOX_SCENARIO",
-        }
-        if curve_params is not None:
-            payload["curve_params"] = curve_params
+        payload = _storage_extrinsic_payload(
+            facility, periods, curve_params, lsmc_paths, rolling_intrinsic_paths,
+            inventory_grid_points, seed, currency,
+        )
         data, meta = await self._client.post_envelope(
             "optimization/storage-extrinsic", payload, timeout=timeout
         )
@@ -776,10 +774,11 @@ class _AsyncOptimizationNamespace(_AsyncNamespace):
         seed: int = 42,
         deadline_seconds: int = 60,
         timeout: float = 30.0,
+        currency: str | None = None,
     ) -> SdkResult[StorageExtrinsicRunDTO]:
         payload = _storage_extrinsic_payload(
             facility, periods, curve_params, lsmc_paths, rolling_intrinsic_paths,
-            inventory_grid_points, seed,
+            inventory_grid_points, seed, currency,
         )
         payload["idempotency_key"] = idempotency_key
         payload["deadline_seconds"] = deadline_seconds

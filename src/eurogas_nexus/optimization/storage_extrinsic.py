@@ -23,7 +23,9 @@ HiGHS LP storage engine (``optimization.storage``):
    flag (it must reproduce intrinsic within 0.5 %).
 
 The headline (``total_value_gbp``) is the rolling-intrinsic value, stated in
-``headline_method``; it is never the larger of the legs.
+``headline_method``; it is never the larger of the legs. Every ``*_gbp`` figure is in the
+currency of the prices supplied (the suffix is historical); the request layer states it
+beside the result (``optimization/storage_extrinsic_request.py``, ``run_currency.py``).
 
 Pure domain analytics: no DB, no HTTP, advisory only.
 """

@@ -4,6 +4,12 @@ Covers ``/api/optimization/route|resource-pool|capacity|contracts`` and the
 ``/api/optimization/runs/{run_id}`` evidence endpoint. All requests go
 through the release-profile auth headers (``sdk._http``); runtime-decision
 contexts are passed through verbatim.
+
+Money fields named ``*_gbp`` / ``*_gbp_mwh`` carry money in the run's currency, the currency
+of the prices supplied; the suffix is historical. Each request that takes prices accepts an
+optional ``currency`` (ISO 4217; sent only when given) and each result DTO carries
+``currency`` and ``currency_note`` (``None`` from an older server). A label: nothing is
+converted.
 """
 
 from __future__ import annotations
@@ -114,6 +120,9 @@ class RouteResultDTO(BaseModel):
         bottleneck_capacity_mwh: Capacity limiting the route; None when unknown.
         warnings: Non-blocking warnings about the result.
         human_review_required: Whether the result needs human review.
+        currency: ISO 4217 currency of every money figure (``*_gbp`` names are
+            historical); None when the server could not tell, or an older server.
+        currency_note: Why ``currency`` is what it is, when it was not simply stated.
     """
 
     status: str
@@ -123,6 +132,8 @@ class RouteResultDTO(BaseModel):
     bottleneck_capacity_mwh: float | None = None
     warnings: list[str] = Field(default_factory=list)
     human_review_required: bool = True
+    currency: str | None = None
+    currency_note: str | None = None
 
 
 class ResourcePoolResultDTO(BaseModel):
@@ -138,6 +149,9 @@ class ResourcePoolResultDTO(BaseModel):
         warnings: Non-blocking warnings about the result.
         diagnostics: Diagnostic details of the run.
         human_review_required: Whether the result needs human review.
+        currency: ISO 4217 currency of every money figure (``*_gbp`` names are
+            historical); None when the server could not tell, or an older server.
+        currency_note: Why ``currency`` is what it is, when it was not simply stated.
     """
 
     status: str
@@ -149,6 +163,8 @@ class ResourcePoolResultDTO(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     diagnostics: dict = Field(default_factory=dict)
     human_review_required: bool = True
+    currency: str | None = None
+    currency_note: str | None = None
 
 
 class CapacityResultDTO(BaseModel):
@@ -162,6 +178,9 @@ class CapacityResultDTO(BaseModel):
         excess_capacity_mwh: Capacity acquired beyond the requirement.
         warnings: Non-blocking warnings about the result.
         human_review_required: Whether the result needs human review.
+        currency: ISO 4217 currency of every money figure (``*_gbp`` names are
+            historical); None when the server could not tell, or an older server.
+        currency_note: Why ``currency`` is what it is, when it was not simply stated.
     """
 
     status: str
@@ -171,6 +190,8 @@ class CapacityResultDTO(BaseModel):
     excess_capacity_mwh: float = 0.0
     warnings: list[str] = Field(default_factory=list)
     human_review_required: bool = True
+    currency: str | None = None
+    currency_note: str | None = None
 
 
 class ContractResultDTO(BaseModel):
@@ -186,6 +207,9 @@ class ContractResultDTO(BaseModel):
         warnings: Non-blocking warnings about the result.
         diagnostics: Diagnostic details of the run.
         human_review_required: Whether the result needs human review.
+        currency: ISO 4217 currency of every money figure (``*_gbp`` names are
+            historical); None when the server could not tell, or an older server.
+        currency_note: Why ``currency`` is what it is, when it was not simply stated.
     """
 
     status: str
@@ -197,6 +221,8 @@ class ContractResultDTO(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     diagnostics: dict = Field(default_factory=dict)
     human_review_required: bool = True
+    currency: str | None = None
+    currency_note: str | None = None
 
 
 class StoragePeriodInput(BaseModel):
@@ -227,7 +253,11 @@ class StorageFacilityInput(BaseModel):
 
 
 class StorageDispatchResultDTO(BaseModel):
-    """Output of the multi-period storage dispatch assessment."""
+    """Output of the multi-period storage dispatch assessment.
+
+    ``currency`` / ``currency_note``: the currency of the money figures (None from an older
+    server); RUNTIME_DECISION runs are priced in GBP.
+    """
 
     status: str
     #: ``None`` unless ``status`` is ``optimal``: an unsolved run has no objective.
@@ -237,6 +267,8 @@ class StorageDispatchResultDTO(BaseModel):
     terminal_inventory_mwh: float | None = None
     warnings: list[str] = Field(default_factory=list)
     human_review_required: bool = True
+    currency: str | None = None
+    currency_note: str | None = None
 
 
 class NominationWindowInput(BaseModel):
@@ -286,9 +318,13 @@ class PortfolioNetworkResultDTO(BaseModel):
         warnings: Non-blocking warnings about the run.
         diagnostics: Diagnostic details of the run.
         human_review_required: Whether the result needs human review.
+        currency: Always GBP from a current server (the composition translates to GBP).
+        currency_note: How the inputs came to be in GBP.
     """
 
     status: str
+    currency: str | None = None
+    currency_note: str | None = None
     objective_value_gbp: float = 0.0
     served_demand_mwh: float = 0.0
     unserved_demand_mwh: float = 0.0
@@ -358,21 +394,29 @@ def optimize_route(
     edges: list[NetworkEdgeInput] | list[dict],
     accessible_tsos: list[str] | None = None,
     decision_context: DecisionContext = "SANDBOX_SCENARIO",
+    currency: str | None = None,
 ) -> SdkResult[RouteResultDTO]:
-    """Return a minimum-cost route satisfying capacity and TSO constraints."""
+    """Return a minimum-cost route satisfying capacity and TSO constraints.
+
+    ``currency`` is the ISO 4217 currency of the tariffs; omitted, the server states the
+    single hub currency of the nodes, or None.
+    """
 
     data, meta = _post_envelope(
         _url(base_url, "optimization/route"),
-        {
-            "source": source,
-            "target": target,
-            "required_capacity_mwh": required_capacity_mwh,
-            "accessible_tsos": accessible_tsos,
-            "edges": [_as_dict(edge) for edge in edges],
-            # 默认沙箱场景：RUNTIME_DECISION 只应在调用方显式要求时使用，
-            # 避免日常调用意外进入运行时决策语义。
-            "decision_context": decision_context,
-        },
+        _with_currency(
+            {
+                "source": source,
+                "target": target,
+                "required_capacity_mwh": required_capacity_mwh,
+                "accessible_tsos": accessible_tsos,
+                "edges": [_as_dict(edge) for edge in edges],
+                # 默认沙箱场景：RUNTIME_DECISION 只应在调用方显式要求时使用，
+                # 避免日常调用意外进入运行时决策语义。
+                "decision_context": decision_context,
+            },
+            currency,
+        ),
     )
     return SdkResult(data=RouteResultDTO.model_validate(data), meta=meta)
 
@@ -386,6 +430,7 @@ def optimize_resource_pool(
     decision_context: DecisionContext = "SANDBOX_SCENARIO",
     portfolio_id: str | None = None,
     gas_day: date | str | None = None,
+    currency: str | None = None,
 ) -> SdkResult[ResourcePoolResultDTO]:
     """Allocate upstream resources across sale options (sandbox or DB snapshot).
 
@@ -405,7 +450,7 @@ def optimize_resource_pool(
         body["gas_day"] = gas_day.isoformat() if isinstance(gas_day, date) else gas_day
     data, meta = _post_envelope(
         _url(base_url, "optimization/resource-pool"),
-        body,
+        _with_currency(body, currency),
     )
     return SdkResult(data=ResourcePoolResultDTO.model_validate(data), meta=meta)
 
@@ -418,18 +463,22 @@ def optimize_capacity(
     expected_throughput_mwh: float | None = None,
     allow_interruptible: bool = True,
     decision_context: DecisionContext = "SANDBOX_SCENARIO",
+    currency: str | None = None,
 ) -> SdkResult[CapacityResultDTO]:
     """Choose the lowest-cost capacity product combination."""
 
     data, meta = _post_envelope(
         _url(base_url, "optimization/capacity"),
-        {
-            "products": [_as_dict(product) for product in products],
-            "required_capacity_mwh": required_capacity_mwh,
-            "expected_throughput_mwh": expected_throughput_mwh,
-            "allow_interruptible": allow_interruptible,
-            "decision_context": decision_context,
-        },
+        _with_currency(
+            {
+                "products": [_as_dict(product) for product in products],
+                "required_capacity_mwh": required_capacity_mwh,
+                "expected_throughput_mwh": expected_throughput_mwh,
+                "allow_interruptible": allow_interruptible,
+                "decision_context": decision_context,
+            },
+            currency,
+        ),
     )
     return SdkResult(data=CapacityResultDTO.model_validate(data), meta=meta)
 
@@ -441,17 +490,21 @@ def optimize_contracts(
     market_price_gbp_mwh: float,
     demand_limit_mwh: float,
     decision_context: DecisionContext = "SANDBOX_SCENARIO",
+    currency: str | None = None,
 ) -> SdkResult[ContractResultDTO]:
     """Recommend mandatory and discretionary daily contract takes."""
 
     data, meta = _post_envelope(
         _url(base_url, "optimization/contracts"),
-        {
-            "resources": [_as_dict(resource) for resource in resources],
-            "market_price_gbp_mwh": market_price_gbp_mwh,
-            "demand_limit_mwh": demand_limit_mwh,
-            "decision_context": decision_context,
-        },
+        _with_currency(
+            {
+                "resources": [_as_dict(resource) for resource in resources],
+                "market_price_gbp_mwh": market_price_gbp_mwh,
+                "demand_limit_mwh": demand_limit_mwh,
+                "decision_context": decision_context,
+            },
+            currency,
+        ),
     )
     return SdkResult(data=ContractResultDTO.model_validate(data), meta=meta)
 
@@ -466,6 +519,7 @@ def optimize_storage_dispatch(
     facility_id: str | None = None,
     gas_day: date | str | None = None,
     max_periods: int = 5,
+    currency: str | None = None,
 ) -> SdkResult[StorageDispatchResultDTO]:
     """Assess multi-period storage dispatch (no booking action)."""
 
@@ -484,7 +538,7 @@ def optimize_storage_dispatch(
         body["gas_day"] = gas_day.isoformat() if isinstance(gas_day, date) else gas_day
     data, meta = _post_envelope(
         _url(base_url, "optimization/storage-dispatch"),
-        body,
+        _with_currency(body, currency),
     )
     return SdkResult(data=StorageDispatchResultDTO.model_validate(data), meta=meta)
 
@@ -614,6 +668,10 @@ class StorageExtrinsicResultDTO(BaseModel):
     #: The leg ``total_value_gbp`` is; ``None`` when the server does not say (an older server).
     headline_method: str | None = None
     method: str = "highs_rolling_intrinsic_headline_lsmc_check_v2"
+    #: ISO 4217 currency of every ``*_gbp`` figure, as the request stated it; ``None`` when not
+    #: stated (``currency_note`` says so) or from an older server.
+    currency: str | None = None
+    currency_note: str | None = None
 
 
 def optimize_storage_extrinsic(
@@ -627,8 +685,12 @@ def optimize_storage_extrinsic(
     inventory_grid_points: int = 15,
     seed: int = 42,
     timeout: float = 30.0,
+    currency: str | None = None,
 ) -> SdkResult[StorageExtrinsicResultDTO]:
-    """Compute Intrinsic, Rolling Intrinsic (HiGHS LP), and LSMC storage extrinsic value."""
+    """Compute Intrinsic, Rolling Intrinsic (HiGHS LP), and LSMC storage extrinsic value.
+
+    ``currency`` is the ISO 4217 currency of the prices and costs, echoed on the result.
+    """
 
     payload: dict = {
         "facility": _as_dict(facility),
@@ -643,7 +705,7 @@ def optimize_storage_extrinsic(
         payload["curve_params"] = _as_dict(curve_params)
     data, meta = _post_envelope(
         _url(base_url, "optimization/storage-extrinsic"),
-        payload,
+        _with_currency(payload, currency),
         timeout=timeout,
     )
     return SdkResult(data=StorageExtrinsicResultDTO.model_validate(data), meta=meta)
@@ -685,6 +747,7 @@ def submit_storage_extrinsic_run(
     seed: int = 42,
     deadline_seconds: int = 60,
     timeout: float = 30.0,
+    currency: str | None = None,
 ) -> SdkResult[StorageExtrinsicRunDTO]:
     """Queue a storage extrinsic valuation too large for :func:`optimize_storage_extrinsic`.
 
@@ -708,7 +771,7 @@ def submit_storage_extrinsic_run(
         payload["curve_params"] = _as_dict(curve_params)
     data, meta = _post_envelope(
         _url(base_url, "optimization/storage-extrinsic/runs"),
-        payload,
+        _with_currency(payload, currency),
         timeout=timeout,
     )
     return SdkResult(data=StorageExtrinsicRunDTO.model_validate(data), meta=meta)
@@ -732,6 +795,17 @@ def fetch_storage_extrinsic_run(
         data=StorageExtrinsicRunDTO.model_validate(payload["data"]),
         meta=ResponseMeta.model_validate(payload["meta"]),
     )
+
+def _with_currency(body: dict, currency: str | None) -> dict:
+    """``body`` with ``currency`` when the caller states one; unchanged otherwise.
+
+    Sent only when given, so a call without it is the same request as before.
+    """
+
+    if currency is not None:
+        body["currency"] = currency
+    return body
+
 
 def _as_dict(value: object) -> dict:
     """Serialize a raw dict or pydantic model to a JSON object."""

@@ -1,4 +1,7 @@
-"""Time-expanded physical resource/network/storage decisions in native MWh/GBP.
+"""Time-expanded physical resource/network/storage decisions in native MWh and money.
+
+Money is in the request's ``currency`` (the ``*_gbp`` names are historical); the result
+states it as ``currency`` and ``currency_note`` (``optimization/run_currency.py``).
 
 Storage carries conserved energy between periods. Multiplicative losses are
 outside this circulation model and explicitly rejected, not approximated away.
@@ -12,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from eurogas_nexus.domain.economics.financing import simple_interest
 from eurogas_nexus.optimization.circulation import MAX_ARCS, MAX_NODES, Arc, solve_circulation
+from eurogas_nexus.optimization.run_currency import CurrencyLabel, RunCurrency, label_run_currency
 
 
 class StrictModel(BaseModel):
@@ -73,6 +77,8 @@ class JointRequest(StrictModel):
     sales: tuple[Sale, ...] = Field(max_length=128)
     transports: tuple[Transport, ...] = Field(default=(), max_length=32)
     stores: tuple[Store, ...] = Field(default=(), max_length=8)
+    #: ISO 4217 currency of every price and value above; a label, never read by the solve.
+    currency: RunCurrency | None = None
 
     @model_validator(mode="after")
     def valid_constraints(self):
@@ -136,6 +142,13 @@ class JointRequest(StrictModel):
         # "before" nodes.
         nodes = 2 + len(hubs) + len(self.stores) * (2 * n_days + 1)
         return arcs, nodes
+
+    def currency_label(self) -> CurrencyLabel:
+        """The stated currency, else the single registry currency of the hubs its nodes name."""
+
+        nodes = [row.node for row in (*self.supplies, *self.sales, *self.stores)]
+        nodes += [node for edge in self.transports for node in (edge.source, edge.target)]
+        return label_run_currency(self.currency, nodes)
 
 
 def optimize_joint(payload: JointRequest, checkpoint: Callable[[], None] = lambda: None) -> dict:
@@ -302,7 +315,8 @@ def optimize_joint(payload: JointRequest, checkpoint: Callable[[], None] = lambd
         ]
     result["model"] = "multi-day-energy-conserving-network/1"
     result["assumptions"] = [
-        "GBP/MWh prices; MWh quantities; unit storage efficiencies",
+        "prices per MWh in the run's currency (currency; *_gbp names are historical); "
+        "MWh quantities; unit storage efficiencies",
         "terminal value and contract-specific financing explicitly supplied",
     ]
     if payload.analyze_bottlenecks and result["status"] == "optimal":
@@ -331,4 +345,5 @@ def optimize_joint(payload: JointRequest, checkpoint: Callable[[], None] = lambd
             )
         result["capacity_sensitivity"] = sensitivity
         result["capacity_sensitivity_complete"] = len(result["binding_capacity"]) <= 8
+    result.update(payload.currency_label().as_dict())
     return result

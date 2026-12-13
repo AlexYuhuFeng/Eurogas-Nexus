@@ -311,10 +311,11 @@ def compute(kind, inputs, checkpoint=lambda: None):
         return optimize_joint(payload, checkpoint)
     if kind == "STORAGE_EXTRINSIC":
         from eurogas_nexus.optimization.storage_extrinsic_request import (
-            value_storage_extrinsic_request,
+            run_storage_extrinsic_request,
         )
 
-        return value_storage_extrinsic_request(payload, checkpoint).as_dict()
+        # The live route's ``data`` for the same input, its currency label included.
+        return run_storage_extrinsic_request(payload, checkpoint)
     if kind == "READINESS":
         from eurogas_nexus.domain.analysis_contracts import evaluate_readiness
 

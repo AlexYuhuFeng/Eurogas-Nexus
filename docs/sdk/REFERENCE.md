@@ -515,16 +515,16 @@ SDK client for the phase-two optimization and evidence APIs.
 Signatures:
 
 ```python
-optimize_route(base_url: str, *, source: str, target: str, required_capacity_mwh: float, edges: list[NetworkEdgeInput] | list[dict], accessible_tsos: list[str] | None = None, decision_context: Literal[SANDBOX_SCENARIO, RUNTIME_DECISION] = SANDBOX_SCENARIO) -> SdkResult[RouteResultDTO]
-optimize_resource_pool(base_url: str, *, resources: list[SupplyResourceInput] | list[dict], sale_options: list[SaleOptionInput] | list[dict], accessible_tsos: list[str] | None = None, decision_context: Literal[SANDBOX_SCENARIO, RUNTIME_DECISION] = SANDBOX_SCENARIO, portfolio_id: str | None = None, gas_day: datetime.date | str | None = None) -> SdkResult[ResourcePoolResultDTO]
-optimize_capacity(base_url: str, *, products: list[CapacityProductInput] | list[dict], required_capacity_mwh: float, expected_throughput_mwh: float | None = None, allow_interruptible: bool = True, decision_context: Literal[SANDBOX_SCENARIO, RUNTIME_DECISION] = SANDBOX_SCENARIO) -> SdkResult[CapacityResultDTO]
-optimize_contracts(base_url: str, *, resources: list[SupplyResourceInput] | list[dict], market_price_gbp_mwh: float, demand_limit_mwh: float, decision_context: Literal[SANDBOX_SCENARIO, RUNTIME_DECISION] = SANDBOX_SCENARIO) -> SdkResult[ContractResultDTO]
-optimize_storage_dispatch(base_url: str, *, facility: StorageFacilityInput | dict | None = None, periods: list[StoragePeriodInput] | list[dict] | None = None, inventory_step_mwh: float = 1.0, decision_context: Literal[SANDBOX_SCENARIO, RUNTIME_DECISION] = SANDBOX_SCENARIO, facility_id: str | None = None, gas_day: datetime.date | str | None = None, max_periods: int = 5) -> SdkResult[StorageDispatchResultDTO]
+optimize_route(base_url: str, *, source: str, target: str, required_capacity_mwh: float, edges: list[NetworkEdgeInput] | list[dict], accessible_tsos: list[str] | None = None, decision_context: Literal[SANDBOX_SCENARIO, RUNTIME_DECISION] = SANDBOX_SCENARIO, currency: str | None = None) -> SdkResult[RouteResultDTO]
+optimize_resource_pool(base_url: str, *, resources: list[SupplyResourceInput] | list[dict], sale_options: list[SaleOptionInput] | list[dict], accessible_tsos: list[str] | None = None, decision_context: Literal[SANDBOX_SCENARIO, RUNTIME_DECISION] = SANDBOX_SCENARIO, portfolio_id: str | None = None, gas_day: datetime.date | str | None = None, currency: str | None = None) -> SdkResult[ResourcePoolResultDTO]
+optimize_capacity(base_url: str, *, products: list[CapacityProductInput] | list[dict], required_capacity_mwh: float, expected_throughput_mwh: float | None = None, allow_interruptible: bool = True, decision_context: Literal[SANDBOX_SCENARIO, RUNTIME_DECISION] = SANDBOX_SCENARIO, currency: str | None = None) -> SdkResult[CapacityResultDTO]
+optimize_contracts(base_url: str, *, resources: list[SupplyResourceInput] | list[dict], market_price_gbp_mwh: float, demand_limit_mwh: float, decision_context: Literal[SANDBOX_SCENARIO, RUNTIME_DECISION] = SANDBOX_SCENARIO, currency: str | None = None) -> SdkResult[ContractResultDTO]
+optimize_storage_dispatch(base_url: str, *, facility: StorageFacilityInput | dict | None = None, periods: list[StoragePeriodInput] | list[dict] | None = None, inventory_step_mwh: float = 1.0, decision_context: Literal[SANDBOX_SCENARIO, RUNTIME_DECISION] = SANDBOX_SCENARIO, facility_id: str | None = None, gas_day: datetime.date | str | None = None, max_periods: int = 5, currency: str | None = None) -> SdkResult[StorageDispatchResultDTO]
 optimize_nomination_window(base_url: str, *, initial_quantity_mwh: float, instructions: list[NominationInstructionInput] | list[dict], windows: list[NominationWindowInput] | list[dict] | None = None, decision_context: Literal[SANDBOX_SCENARIO, RUNTIME_DECISION] = SANDBOX_SCENARIO, gas_day: datetime.date | str | None = None) -> SdkResult[NominationWindowResultDTO]
 optimize_portfolio_network(base_url: str, *, portfolio_id: str, gas_day: datetime.date | str, capacity_product: str = ANNUAL, firmness: str = FIRM, max_market_price_age_hours: float = 72.0) -> SdkResult[PortfolioNetworkResultDTO]
 fetch_optimization_run(base_url: str, run_id: str) -> SdkResult[OptimizationRunDTO]
-optimize_storage_extrinsic(base_url: str, *, facility: dict | pydantic.main.BaseModel, periods: collections.abc.Sequence[dict | pydantic.main.BaseModel], curve_params: dict | pydantic.main.BaseModel | None = None, lsmc_paths: int = 512, rolling_intrinsic_paths: int = 64, inventory_grid_points: int = 15, seed: int = 42, timeout: float = 30.0) -> SdkResult[StorageExtrinsicResultDTO]
-submit_storage_extrinsic_run(base_url: str, *, facility: dict | pydantic.main.BaseModel, periods: collections.abc.Sequence[dict | pydantic.main.BaseModel], idempotency_key: str, curve_params: dict | pydantic.main.BaseModel | None = None, lsmc_paths: int = 512, rolling_intrinsic_paths: int = 64, inventory_grid_points: int = 15, seed: int = 42, deadline_seconds: int = 60, timeout: float = 30.0) -> SdkResult[StorageExtrinsicRunDTO]
+optimize_storage_extrinsic(base_url: str, *, facility: dict | pydantic.main.BaseModel, periods: collections.abc.Sequence[dict | pydantic.main.BaseModel], curve_params: dict | pydantic.main.BaseModel | None = None, lsmc_paths: int = 512, rolling_intrinsic_paths: int = 64, inventory_grid_points: int = 15, seed: int = 42, timeout: float = 30.0, currency: str | None = None) -> SdkResult[StorageExtrinsicResultDTO]
+submit_storage_extrinsic_run(base_url: str, *, facility: dict | pydantic.main.BaseModel, periods: collections.abc.Sequence[dict | pydantic.main.BaseModel], idempotency_key: str, curve_params: dict | pydantic.main.BaseModel | None = None, lsmc_paths: int = 512, rolling_intrinsic_paths: int = 64, inventory_grid_points: int = 15, seed: int = 42, deadline_seconds: int = 60, timeout: float = 30.0, currency: str | None = None) -> SdkResult[StorageExtrinsicRunDTO]
 fetch_storage_extrinsic_run(base_url: str, run_id: str) -> SdkResult[StorageExtrinsicRunDTO]
 ```
 
@@ -534,20 +534,20 @@ Models:
 - `SaleOptionInput` (6 fields). Input describing one possible sale destination for allocated volume.
 - `NetworkEdgeInput` (7 fields). Input describing one transport edge of the network graph.
 - `CapacityProductInput` (5 fields). Input describing one capacity product offered by a TSO.
-- `RouteResultDTO` (7 fields). Output of a minimum-cost route optimization.
-- `ResourcePoolResultDTO` (9 fields). Output of a resource-pool allocation optimization.
-- `CapacityResultDTO` (7 fields). Output of a capacity product selection optimization.
-- `ContractResultDTO` (9 fields). Output of a daily contract take recommendation.
+- `RouteResultDTO` (9 fields). Output of a minimum-cost route optimization.
+- `ResourcePoolResultDTO` (11 fields). Output of a resource-pool allocation optimization.
+- `CapacityResultDTO` (9 fields). Output of a capacity product selection optimization.
+- `ContractResultDTO` (11 fields). Output of a daily contract take recommendation.
 - `StoragePeriodInput` (2 fields). One storage dispatch period.
 - `StorageFacilityInput` (10 fields). Storage facility parameters for dispatch assessment.
-- `StorageDispatchResultDTO` (6 fields). Output of the multi-period storage dispatch assessment.
+- `StorageDispatchResultDTO` (8 fields). Output of the multi-period storage dispatch assessment.
 - `NominationWindowInput` (5 fields). One nomination/renomination window rule.
 - `NominationInstructionInput` (2 fields). One nomination/renomination instruction under assessment.
 - `NominationWindowResultDTO` (5 fields). Output of the nomination-window assessment.
-- `PortfolioNetworkResultDTO` (13 fields). Output of the DB-composed portfolio network optimization.
+- `PortfolioNetworkResultDTO` (15 fields). Output of the DB-composed portfolio network optimization.
 - `OptimizationRunDTO` (11 fields). Evidence record of one persisted optimization run.
 - `StorageExtrinsicDeltaDTO` (2 fields). Per-period initial delta hedge recommendation from extrinsic storage valuation.
-- `StorageExtrinsicResultDTO` (30 fields). Intrinsic, Rolling Intrinsic (HiGHS LP), and LSMC extrinsic storage valuation.
+- `StorageExtrinsicResultDTO` (32 fields). Intrinsic, Rolling Intrinsic (HiGHS LP), and LSMC extrinsic storage valuation.
 - `StorageExtrinsicRunDTO` (10 fields). A storage extrinsic valuation run in the background (a functional run).
 
 ## physical

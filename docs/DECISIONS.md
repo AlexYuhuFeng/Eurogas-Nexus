@@ -57,6 +57,9 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
 - A computation too large for a request runs as a functional run (queue, idempotency key,
   deadline, worker recovery), never a new job service; storage extrinsic runs there above the
   live route's 4,096 solves, up to 15,104 (2026-12-04).
+- Optimisation money is labelled, never renamed or converted: `*_gbp` fields mean money in the
+  run's currency, which each result states as `currency` (stated, else the registry currency of
+  the hubs it names, else none, with a note) (2026-12-04).
 - One UK-hosted installation for the UK, Canada and Singapore offices and a separate one in
   mainland China, sharing no database (D22); region labels are not a residency claim.
 - The ontology is the typed reference-data backbone, not a runtime graph (D25); several
