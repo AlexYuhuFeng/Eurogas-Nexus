@@ -239,6 +239,28 @@ def test_snapshot_what_if_and_close_won_book_nothing(desk):
     assert actions == ["regas_auction.close", "regas_auction.create", "regas_auction.snapshot"]
 
 
+def test_a_stored_case_without_its_terminal_is_a_409_not_a_500(desk):
+    """The demo's placeholder agency case holds ``inputs={"demo": True}`` (``seed_demo_desk``);
+    a case stored by an older build may lack sections too. Reading it raised KeyError 'terminal'
+    (HTTP 500 in the 13 Dec 2026 demo log). It now says the case must be entered again, and
+    nothing is guessed for it."""
+
+    engine, who, client = desk
+    case = _open(client, who["trader.a"])
+    with Session(engine) as session:
+        row = session.get(RegasAuctionCaseRecord, case["case_id"])
+        row.inputs = {"demo": True}
+        session.commit()
+    read = client.get(f"/api/desk/regas-auctions/{case['case_id']}", headers=who["trader.a"])
+    assert read.status_code == 409, read.text
+    detail = read.json()["detail"]
+    assert detail["code"] == "case_inputs_incomplete"
+    assert "terminal" in detail["message"] and "enter the case again" in detail["message"]
+    # The listing and the case's own record still read.
+    listing = client.get("/api/desk/regas-auctions", headers=who["trader.a"]).json()["data"]
+    assert [r["case_id"] for r in listing["cases"]] == [case["case_id"]]
+
+
 def test_book_isolation(desk):
     _engine, who, client = desk
     case = _open(client, who["trader.a"])

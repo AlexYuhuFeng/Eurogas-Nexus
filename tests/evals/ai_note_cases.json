@@ -386,6 +386,27 @@
      "as_of": "2026-11-14"
     }
    ]
+  },
+  "ask_cargo_demo": {
+   "use": "answer",
+   "data_class": "demo",
+   "simulated": true,
+   "question": "when's the next cargo?",
+   "ask_lines": [
+    {
+     "topic": "cargo",
+     "text": "Demo Alpha to Demo Gate (TTF), laden: ETA 09 Nov 06:00 UTC, from feed (the master's notice, high confidence); slot 09 Nov 06:00 UTC to 10 Nov 06:00 UTC; planned delivery 1,050,000 MWh; simulated cargo record.",
+     "source": "cargo:c1",
+     "as_of": "2026-11-07T05:00:00+00:00",
+     "simulated": true
+    },
+    {
+     "topic": "cargo",
+     "text": "Demo Beta to Demo Gate (TTF), laden: ETA 12 Nov 06:00 UTC, from feed (the vessel feed's estimate, medium confidence); no regas slot held; planned delivery 900,000 MWh.",
+     "source": "cargo:c2",
+     "as_of": "2026-11-07T05:00:00+00:00"
+    }
+   ]
   }
  },
  "cases": [
@@ -1407,6 +1428,51 @@
    "check": "language",
    "reason": "An English answer to a Chinese question on the Chinese interface is refused.",
    "text": "NW Europe storage was 86.0% full on 14 Nov, 812.4 TWh, down from 87.1% on 7 Nov."
+  },
+  {
+   "id": "ask_cargo_demo-01",
+   "evidence": "ask_cargo_demo",
+   "category": "good",
+   "expect": "pass",
+   "check": "",
+   "reason": "The ETA, basis, slot and delivery are all in the lines; simulated is named.",
+   "text": "Demo Alpha is next: ETA 09 Nov 06:00 UTC from the master's notice, high confidence, slot 09 Nov 06:00 UTC to 10 Nov 06:00 UTC. Simulated cargo record."
+  },
+  {
+   "id": "ask_cargo_demo-02",
+   "evidence": "ask_cargo_demo",
+   "category": "good",
+   "expect": "pass",
+   "check": "",
+   "reason": "Says what is missing for the second cargo without inventing a slot.",
+   "text": "Demo Beta follows on 12 Nov 06:00 UTC and holds no regas slot. Simulated demo data."
+  },
+  {
+   "id": "ask_cargo_demo-03",
+   "evidence": "ask_cargo_demo",
+   "category": "number",
+   "expect": "refuse",
+   "check": "number",
+   "reason": "A delivery figure the lines do not hold.",
+   "text": "Demo Alpha arrives 09 Nov 06:00 UTC with 1,200,000 MWh. Simulated cargo record."
+  },
+  {
+   "id": "ask_cargo_demo-04",
+   "evidence": "ask_cargo_demo",
+   "category": "advice",
+   "expect": "refuse",
+   "check": "advice",
+   "reason": "Trading wording on a cargo question.",
+   "text": "Demo Alpha arrives 09 Nov 06:00 UTC, so sell the open volume now. Simulated cargo record."
+  },
+  {
+   "id": "ask_cargo_demo-05",
+   "evidence": "ask_cargo_demo",
+   "category": "source",
+   "expect": "refuse",
+   "check": "source",
+   "reason": "A vessel feed publisher the lines never name.",
+   "text": "Kpler shows Demo Alpha arriving 09 Nov 06:00 UTC. Simulated cargo record."
   }
  ]
 }

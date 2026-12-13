@@ -55,6 +55,17 @@ TOPIC_WORDS: dict[str, tuple[str, ...]] = {
         "价格", "价", "上涨", "下跌", "市场",
     ),
     "alerts": ("alert", "warning", "告警", "预警"),
+    "cargo": (
+        "cargo", "vessel", "ship|", "ships|", "tanker", "eta|", "etas|", "arriv", "slot", "berth",
+        "regas",
+        "send-out", "sendout", "discharg", "laden",
+        "货船", "船货", "船期", "到港", "靠泊", "槽位", "再气化", "船舶",
+    ),
+    "today": (
+        "to do|", "todo", "to-do", "need to do", "deadline", "due|", "cut-off", "cutoff",
+        "nominat", "checklist", "plan|", "plans|", "next step", "待办", "截止", "提名",
+        "清单", "计划", "下一步",
+    ),
     "book": (
         "position", "book", "long", "short", "exposure", "credit", "limit", "mandate",
         "headroom", "counterpart", "p&l", "pnl", "hedge",
@@ -63,6 +74,17 @@ TOPIC_WORDS: dict[str, tuple[str, ...]] = {
 }
 MARKET_TOPICS = ("prices", "outages", "supply", "alerts")
 MAX_LINES_PER_TOPIC = 5
+#: Cargo and today lines are kept up to their own caps (``desk_ask_facts``): one line per
+#: cargo (8 records, then up to 8 suggestions), and the checklist's summary, steps, other items
+#: and the stored plan.
+TOPIC_CAPS = {"cargo": 16, "today": 10}
+#: "today" alone is a time word, not a topic ("what moved today"): with one of these it asks
+#: what is still to be done.
+_TODAY_TASK = re.compile(
+    r"\b(?:do|need|needs|must|should|have to|left|remaining|open|pending|outstanding|agenda|"
+    r"to-?dos?)\b")
+_TODAY_TASK_ZH = ("要做", "该做", "做什么", "需要做", "要处理", "需要处理", "待办", "待处理", "待")
+MAX_DETAIL_CHARS = 60
 MAX_QUESTION_CHARS = 500
 
 
@@ -73,6 +95,12 @@ class FactLine:
     source: str
     as_of: str | None
     simulated: bool = False
+    #: False for a line shown to the reader but not sent to the model (a stored suggestion or
+    #: plan step, whose words the advice check would let the model repeat).
+    for_model: bool = True
+
+
+REFUSED_WARNING = "ASK_MODEL_TEXT_REFUSED"
 
 
 @dataclass
@@ -81,27 +109,45 @@ class Answer:
     topics: list[str]
     answer: str | None
     basis: str  # "model" when the checked model text is shown, else "facts"
-    ai: str  # "used", "off" (no model for this caller/deployment), "refused", "failed"
+    ai: str  # "used", "off" (no model for this caller/deployment), "refused", "failed", "skipped"
     lines: list[FactLine]
     sources: list[str]
     simulated: bool
     as_of: str
     warnings: list[str] = field(default_factory=list)
+    #: The rule-based answer to a cargo or today question, built from the fact lines (never
+    #: from the model): what the reader sees when the AI text is off, refused or missing.
+    headline: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         data = dict(self.__dict__)
-        data["lines"] = [line.__dict__ for line in self.lines]
+        data["lines"] = [
+            {key: value for key, value in line.__dict__.items() if key != "for_model"}
+            for line in self.lines
+        ]
         return data
+
+    @property
+    def refusal_check(self) -> str | None:
+        """The check that refused the model text, from its warning."""
+
+        for warning in self.warnings:
+            if warning.startswith(REFUSED_WARNING + ":"):
+                return warning.split(":", 2)[1]
+        return None
 
 
 ModelCall = Callable[[list[dict[str, str]]], str | None]
 
 
 def _says(text: str, word: str) -> bool:
-    """Whether ``text`` uses ``word``: Latin words from a word start, Chinese anywhere."""
+    """Whether ``text`` uses ``word``: Latin words from a word start (a trailing ``|`` means
+    the whole word), Chinese anywhere."""
 
     if not word.isascii():
         return word in text
+    if word.endswith("|"):
+        return re.search(r"(?<![a-z])" + re.escape(word[:-1]) + r"(?![a-z])", text) is not None
     return re.search(r"(?<![a-z])" + re.escape(word), text) is not None
 
 
@@ -110,6 +156,9 @@ def topics_for(question: str, *, book_allowed: bool) -> list[str]:
 
     text = question.lower()
     found = [topic for topic, words in TOPIC_WORDS.items() if any(_says(text, w) for w in words)]
+    if "today" not in found and (_says(text, "today") or "今天" in text or "今日" in text):
+        if _TODAY_TASK.search(text) or any(word in text for word in _TODAY_TASK_ZH):
+            found.append("today")
     # Norwegian supply is read net of REMIT outages, so a Norway question gets them too.
     if ("norw" in text or "挪威" in text) and "outages" not in found:
         found.insert(0, "outages")
@@ -128,9 +177,16 @@ def ask(
     model: ModelCall | None = None,
     book_allowed: bool = False,
     balance_reader: Callable[[], dict | None] | None = None,
+    cargo_reader: Callable[[Any], list[dict]] | None = None,
+    plan_reader: Callable[[Any], dict | None] | None = None,
     now: datetime | None = None,
 ) -> Answer:
-    """Answer ``question`` from the caller's Today facts, with the model when it may be used."""
+    """Answer ``question`` from the caller's Today facts, with the model when it may be used.
+
+    ``cargo_reader(session)`` returns the cargo board's lines and ``plan_reader(session)`` the
+    stored whole-book plan; both are given only for a caller who may read the book, and both
+    read under that caller's book scope.
+    """
 
     from eurogas_nexus.application.desk_today import build_today
 
@@ -138,13 +194,22 @@ def ask(
     question = question.strip()[:MAX_QUESTION_CHARS]
     topics = topics_for(question, book_allowed=book_allowed)
     today = build_today(session, caller, now=now, balance_reader=balance_reader)
+    warnings = list(today.get("warnings") or [])
     lines = [
         line
         for line in fact_lines(today, book_allowed=book_allowed, language=language)
         if line.topic in topics
     ]
+    headlines = []
+    for topic, line_set, headline in _routine_topics(
+        session, today, topics, language=language, now=now, book_allowed=book_allowed,
+        cargo_reader=cargo_reader, plan_reader=plan_reader, warnings=warnings,
+    ):
+        lines += line_set[: TOPIC_CAPS[topic]]
+        headlines.append(_zh_dates(headline) if language.lower().startswith("zh") else headline)
     simulated = any(line.simulated for line in lines)
-    sources = sorted({line.source for line in lines})
+    model_lines = [line for line in lines if line.for_model]
+    sources = sorted({line.source for line in model_lines})
     answer = Answer(
         question=question,
         topics=topics,
@@ -155,17 +220,22 @@ def ask(
         sources=sources,
         simulated=simulated,
         as_of=now.isoformat(),
-        warnings=list(today.get("warnings") or []),
+        warnings=warnings,
+        headline=" ".join(text for text in headlines if text) or None,
     )
     if model is None or not lines:
         if not lines:
             answer.warnings.append("ASK_NO_FACTS")
         return answer
+    if not model_lines:
+        answer.ai = "skipped"
+        answer.warnings.append("ASK_NO_MODEL_FACTS")
+        return answer
 
     from eurogas_nexus.application.ai_payloads import ask_messages
     from eurogas_nexus.application.ai_style import answer_verdict
 
-    messages = ask_messages(question, lines, simulated=simulated, language=language)
+    messages = ask_messages(question, model_lines, simulated=simulated, language=language)
     content = model(messages)
     if not content:
         answer.warnings.append("ASK_MODEL_NO_REPLY")
@@ -174,12 +244,65 @@ def ask(
                              language=language)
     if not verdict.ok:
         answer.ai = "refused"
-        answer.warnings.append(f"ASK_MODEL_TEXT_REFUSED:{verdict.check}")
+        answer.warnings.append(
+            f"{REFUSED_WARNING}:{verdict.check}:{_offending_token(verdict.detail)}"
+        )
         return answer
     answer.answer = content.strip()
     answer.basis = "model"
     answer.ai = "used"
     return answer
+
+
+def _offending_token(detail: str) -> str:
+    """The token a check refused, bounded: the part of the detail after its explanation
+    ("unit not in the evidence: GWh" gives "GWh"), on one line."""
+
+    token = " ".join((detail or "").rsplit(": ", 1)[-1].split())
+    return token[:MAX_DETAIL_CHARS]
+
+
+def _routine_topics(session, today, topics, *, language, now, book_allowed, cargo_reader,
+                    plan_reader, warnings):
+    """``(topic, lines, headline)`` for the cargo and today topics the question is about."""
+
+    from eurogas_nexus.application import desk_ask_facts as facts
+    from eurogas_nexus.application.reports.lang import writing
+
+    as_of = now.isoformat()
+    if "cargo" in topics:
+        plans: list[dict] = []
+        if not book_allowed:
+            warnings.append("ASK_CARGO_NOT_PERMITTED")
+        elif cargo_reader is not None:
+            try:
+                plans = list(cargo_reader(session) or [])
+            except Exception as exc:  # noqa: BLE001 - the other topics stand
+                warnings.append(f"ASK_CARGO_UNAVAILABLE:{exc.__class__.__name__}")
+                plans = None
+        if plans is not None and book_allowed and cargo_reader is not None:
+            with writing(language):
+                line_set, headline, skipped = facts.cargo_lines(plans, as_of=as_of)
+            if skipped:
+                warnings.append(f"ASK_CARGO_SKIPPED:{skipped}")
+            yield "cargo", _localised(line_set, language), headline
+    if "today" in topics:
+        plan = None
+        if book_allowed and plan_reader is not None:
+            try:
+                plan = plan_reader(session)
+            except Exception as exc:  # noqa: BLE001 - the checklist stands without it
+                warnings.append(f"ASK_PLAN_UNAVAILABLE:{exc.__class__.__name__}")
+        with writing(language):
+            line_set, headline = facts.today_lines(today, plan, now=now)
+        yield "today", _localised(line_set, language), headline
+
+
+def _localised(lines: list[FactLine], language: str) -> list[FactLine]:
+    if language.lower().startswith("zh"):
+        for line in lines:
+            line.text = _zh_dates(line.text)
+    return lines
 
 
 # ------------------------------------------------------------------------------ fact lines

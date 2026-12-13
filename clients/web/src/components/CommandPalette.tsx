@@ -345,6 +345,7 @@ export function CommandPalette({
             onRetry={() => answerBar.runAsk(ask.question)}
             onOpen={(target) => onAnswerOpen?.(target)}
             onOpenReport={(question) => onOpenReport?.(question)}
+            canOpen={answerBar.canOpen}
           />
         ) : (
         <ul

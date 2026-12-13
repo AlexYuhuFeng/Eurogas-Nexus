@@ -441,10 +441,11 @@ def window_label(delta: timedelta) -> str:
 def _simulated_rules(now: datetime, windows: Mapping[str, timedelta]) -> list[Rule]:
     """The feed's own high-frequency rows, its retention horizon applied as a backstop."""
 
-    from sqlalchemy import and_
+    from sqlalchemy import and_, select
 
     from eurogas_nexus.db.models import (
         GasDayNominationEventRecord,
+        IngestionRunIssueRecord,
         IngestionRunRecord,
         MarketQuoteRecord,
         MarketTradeRecord,
@@ -482,6 +483,22 @@ def _simulated_rules(now: datetime, windows: Mapping[str, timedelta]) -> list[Ru
             label,
             "simulated prints older than the feed's retention",
             values={"older_than": older_than},
+            window_key="simulated",
+        ),
+        Rule(
+            # Issues first: the foreign key from ``ingestion_run_issues`` (migration 0028)
+            # stops PostgreSQL deleting a run that still has one.
+            "simulated",
+            IngestionRunIssueRecord.__tablename__,
+            IngestionRunIssueRecord,
+            IngestionRunIssueRecord.run_id.in_(
+                select(IngestionRunRecord.run_id).where(and_(
+                    IngestionRunRecord.started_at_utc < cutoff,
+                    IngestionRunRecord.source_id == feed(),
+                ))
+            ),
+            label,
+            "issues of the simulated feed's own status runs",
             window_key="simulated",
         ),
         Rule(
@@ -549,28 +566,37 @@ def _operational_rules(now: datetime, windows: Mapping[str, timedelta]) -> list[
     rules: list[Rule] = []
     pending = stored_statuses_for(IngestionRunStatus.QUEUED, IngestionRunStatus.RUNNING)
     ingestion_cutoff = now - windows["ingestion"]
+    finished_old_runs = and_(
+        IngestionRunRecord.started_at_utc < ingestion_cutoff,
+        IngestionRunRecord.status.notin_(pending),
+    )
+    # The issues go first: ``ingestion_run_issues.run_id`` is a foreign key to
+    # ``ingestion_runs`` (migration 0028; the model declares none, so a SQLite test store has
+    # none), and PostgreSQL refuses to delete a run that still has an issue.
     rules.append(
         Rule(
             "operations",
-            IngestionRunRecord.__tablename__,
-            IngestionRunRecord,
-            and_(
-                IngestionRunRecord.started_at_utc < ingestion_cutoff,
-                IngestionRunRecord.status.notin_(pending),
+            IngestionRunIssueRecord.__tablename__,
+            IngestionRunIssueRecord,
+            or_(
+                IngestionRunIssueRecord.created_at_utc < ingestion_cutoff,
+                IngestionRunIssueRecord.run_id.in_(
+                    select(IngestionRunRecord.run_id).where(finished_old_runs)
+                ),
             ),
             f"ingestion {windows['ingestion'].days} days",
-            "finished ingestion runs (a queued or running run is never touched)",
+            "issues of old ingestion runs (and of the runs about to be removed)",
             window_key="ingestion",
         )
     )
     rules.append(
         Rule(
             "operations",
-            IngestionRunIssueRecord.__tablename__,
-            IngestionRunIssueRecord,
-            IngestionRunIssueRecord.created_at_utc < ingestion_cutoff,
+            IngestionRunRecord.__tablename__,
+            IngestionRunRecord,
+            finished_old_runs,
             f"ingestion {windows['ingestion'].days} days",
-            "issues of old ingestion runs",
+            "finished ingestion runs (a queued or running run is never touched)",
             window_key="ingestion",
         )
     )

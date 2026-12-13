@@ -21,6 +21,8 @@ CJK = re.compile("[一-鿿]")
 #: avoided ones included, and never shows them. (path, avoided word) -> reason.
 INPUT_RECOGNISERS: dict[tuple[str, str], str] = {
     ("src/eurogas_nexus/application/desk_ask.py", "盈亏"): "topic words a question may contain",
+    ("src/eurogas_nexus/application/desk_ask.py", "货船"): "cargo topic words: a trader may type "
+    "货船; the answer says 船货",
     ("src/eurogas_nexus/application/reports/catalogue.py", "气化"): "section keywords a "
     "question may contain (气化窗口)",
     ("src/eurogas_nexus/application/reports/editor.py", "PnL"): "BOOK_WORDS: catches book talk "
