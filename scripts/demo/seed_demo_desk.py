@@ -641,6 +641,14 @@ def seed(session, now: datetime, history_days: int = HISTORY_DAYS) -> dict[str, 
     # and feed hold them, so the stored settlement close is the price the feed starts the next
     # day from (acceptance 2026-12-03: NBP's close 99.5 p/th against a feed at 105.8).
     market = _demo_market(_load_demo_market())
+    # A real price held already puts the whole fresh history, curve and board at its level:
+    # there is no stored history to step against, so the factor is taken against the newest
+    # walked day and applied to every day (the factor afterwards is about 1).
+    if walked:
+        factor = _real_level_factor(session, now, reference=walked[min(walked)])
+        for day_prices in walked.values():
+            for hub in day_prices:
+                day_prices[hub] *= factor
     for back in range(history_days, 0, -1):
         day = today - timedelta(days=back)
         for hub, price in _banded_month_ahead(market, day, walked[back]).items():
@@ -2894,20 +2902,40 @@ def _retire_duplicated_closes(session) -> int:
     same day. Nothing else of the hub goes: its other products, days and live quotes stay,
     simulated and labelled so (the demo exchange feed quotes them). Idempotent."""
 
+    from sqlalchemy import and_, func, or_
+
+    # Only the demo's own window: its newest stored close back one history length (the real
+    # public history reaches back years; none of that has a simulated twin).
+    newest = session.query(func.max(MarketObservationRecord.observed_at_utc)).filter(
+        MarketObservationRecord.source_system == SOURCE,
+        MarketObservationRecord.source_reference.in_(("demo:history", "demo:market"))).scalar()
+    if newest is None:
+        return 0
+    first_day = _aware(newest).date() - timedelta(days=HISTORY_DAYS + 1)
+    by_series: dict[tuple[str, str], list[date]] = {}
+    for hub, tenor, day in sorted(_real_close_days(session, first_day)):
+        by_series.setdefault((hub, tenor), []).append(day)
     count = 0
     stated_hub = MarketObservationRecord.metadata_json["hub"].as_string()
     stated_tenor = MarketObservationRecord.metadata_json["tenor"].as_string()
-    for hub, tenor, day in sorted(_real_close_days(session)):
-        first = datetime.combine(day, datetime.min.time(), tzinfo=UTC)
-        count += (
-            session.query(MarketObservationRecord)
-            .filter(MarketObservationRecord.source_system == SOURCE,
-                    MarketObservationRecord.source_reference.in_(("demo:history", "demo:market")),
-                    stated_hub == hub, stated_tenor == tenor,
-                    MarketObservationRecord.observed_at_utc >= first,
-                    MarketObservationRecord.observed_at_utc < first + timedelta(days=1))
-            .delete(synchronize_session=False)
-        )
+    for (hub, tenor), days in by_series.items():
+        for offset in range(0, len(days), 100):  # one statement per hundred days
+            spans = [
+                and_(MarketObservationRecord.observed_at_utc
+                     >= datetime.combine(day, datetime.min.time(), tzinfo=UTC),
+                     MarketObservationRecord.observed_at_utc
+                     < datetime.combine(day + timedelta(days=1), datetime.min.time(),
+                                        tzinfo=UTC))
+                for day in days[offset:offset + 100]
+            ]
+            count += (
+                session.query(MarketObservationRecord)
+                .filter(MarketObservationRecord.source_system == SOURCE,
+                        MarketObservationRecord.source_reference.in_(
+                            ("demo:history", "demo:market")),
+                        stated_hub == hub, stated_tenor == tenor, or_(*spans))
+                .delete(synchronize_session=False)
+            )
     return count
 
 
@@ -3184,7 +3212,8 @@ def _real_close_days(session, since: date | None = None) -> set[tuple[str, str, 
             if tenor in _REAL_PRICE_TENORS}
 
 
-def _real_level_factor(session, now: datetime) -> float:
+def _real_level_factor(session, now: datetime,
+                       reference: dict[str, float] | None = None) -> float:
     """The one factor that puts the simulated complex at the real price level; 1.0 without one.
 
     Each hub holding a real month-ahead, day-ahead or within-day price in the last
@@ -3195,26 +3224,36 @@ def _real_level_factor(session, now: datetime) -> float:
     factor, so simulated spreads between hubs keep their designed proportions. The stored close
     is compared, so once rows are written at the real level the factor is near 1 again and a
     restart never shifts the level twice. Everything stays simulated.
+
+    ``reference`` (hub -> price) stands in for the stored closes on a fresh seed, which has
+    none yet. When one hub holds several real products at the same time, the front month wins,
+    then the day-ahead, then the within-day price (like with like against the month-ahead),
+    then the higher price, so the factor never depends on the order rows are read in.
     """
 
     from statistics import median
 
     since = now.date() - timedelta(days=BOARD_ANCHOR_LOOKBACK_DAYS)
     currencies = dict(DEMO_PRICE_HUBS)
-    newest: dict[str, tuple[datetime, float]] = {}
+    newest: dict[str, tuple[tuple, float]] = {}
     for hub, tenor, observed, price, currency, unit in _real_price_rows(session, since):
         if (tenor not in _REAL_PRICE_TENORS or not price or float(price) <= 0
                 or (currency or currencies[hub]) != currencies[hub]
                 or not str(unit or "").upper().endswith("/MWH")):
             continue
-        if hub not in newest or observed > newest[hub][0]:
-            newest[hub] = (observed, float(price))
+        key = (observed.date(), -_REAL_PRICE_TENORS.index(tenor), observed, float(price))
+        if hub not in newest or key > newest[hub][0]:
+            newest[hub] = (key, float(price))
     low, high = LEVEL_FACTOR_RANGE
     ratios = []
-    for hub, (_observed, real) in newest.items():
-        history = _month_ahead_history(session, hub, since)
-        if history and history[max(history)][0] > 0:
-            ratio = real / history[max(history)][0]
+    for hub, (_key, real) in newest.items():
+        if reference is not None:
+            held = reference.get(hub)
+        else:
+            history = _month_ahead_history(session, hub, since)
+            held = history[max(history)][0] if history else None
+        if held and held > 0:
+            ratio = real / held
             if low <= ratio <= high:
                 ratios.append(ratio)
     return float(median(ratios)) if ratios else 1.0

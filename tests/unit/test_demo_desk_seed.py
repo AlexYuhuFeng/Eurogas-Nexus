@@ -1244,3 +1244,59 @@ def test_the_level_shift_is_made_once_and_not_again_on_restart(session):
     again = seed.roll_forward(session, later)
     assert again["month_ahead_rows"] == 0
     assert _board_mids(seed, session, later)[("TTF", "M+1")] == pytest.approx(real, rel=0.1)
+
+
+def test_a_fresh_seed_with_a_real_price_writes_history_curve_and_board_at_one_level(session):
+    seed = _load()
+    now = datetime(2026, 12, 13, 9, tzinfo=UTC)
+    session.add(_real_row("TTF", "month-ahead", 74.0, now))
+    session.commit()
+    seed.seed(session, now, history_days=20)
+    session.commit()
+
+    history = seed._month_ahead_history(session, "TTF", now.date() - timedelta(days=30))
+    assert history[max(history)][0] == pytest.approx(74.0, rel=0.12)
+    front = [row.price for row in session.query(MarketObservationRecord).filter_by(
+        source_reference="demo:curve", product=f"TTF {now:%b-%y}")]
+    assert front and front[0] == pytest.approx(74.0, rel=0.15)
+    assert seed._real_level_factor(session, now) == pytest.approx(1.0, abs=0.15)
+    board = _board_mids(seed, session, now)
+    assert board[("TTF", "M+1")] == pytest.approx(74.0, rel=0.15)
+    # The complex moved together: every hub sits at the same new level, simulated.
+    assert board[("PEG", "M+1")] > 60
+
+
+def test_the_level_does_not_depend_on_the_order_real_rows_are_read_in(session):
+    seed = _load()
+    now = datetime(2026, 12, 13, 9, tzinfo=UTC)
+    result = []
+    for order in (("month-ahead", "day-ahead"), ("day-ahead", "month-ahead")):
+        session.query(MarketObservationRecord).delete()
+        for tenor in order:  # the same 17:00 stamp, different prices
+            price = 40.0 if tenor == "month-ahead" else 44.0
+            session.add(_real_row("PVB", tenor, price, now))
+            session.flush()
+        result.append(seed._real_level_factor(session, now, reference={"PVB": 20.0}))
+    assert result == [2.0, 2.0]  # the front month, whichever was stored first
+
+
+def test_retiring_covered_closes_reads_only_the_demo_window_and_batches(session):
+    from sqlalchemy import event
+
+    seed = _load()
+    now = datetime(2026, 12, 13, 9, tzinfo=UTC)
+    seed.seed(session, now, history_days=20)
+    old = datetime(2016, 1, 1, tzinfo=UTC)
+    for n in range(400):  # a public history far older than the demo's
+        day = (old + timedelta(days=n)).date()
+        session.add(_real_daily_index("TTF", day, source="MIBGAS"))
+    for n in range(1, 6):
+        session.add(_real_daily_index("PEG", (now - timedelta(days=n)).date()))
+    session.commit()
+    deletes = []
+    event.listen(session.get_bind(), "before_cursor_execute",
+                 lambda conn, cursor, statement, *rest: deletes.append(statement)
+                 if statement.lstrip().upper().startswith("DELETE") else None)
+    removed = seed.retire_simulated_series(session)
+    assert removed["prices"] >= 5
+    assert len(deletes) <= 5, len(deletes)
