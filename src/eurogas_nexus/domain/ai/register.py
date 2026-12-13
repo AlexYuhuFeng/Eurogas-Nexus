@@ -289,6 +289,60 @@ AI_USES: tuple[AiUse, ...] = (
         threshold=1.0,
     ),
     AiUse(
+        use="benchmark_methodology_draft",
+        title="Benchmark methodology change read from a pasted notice",
+        owner="Product owner, desk",
+        purpose="Propose changes to a benchmark's typed methodology from a publisher's notice "
+        "the trader pastes, each resting on a sentence of the notice; a person records it and "
+        "a second person approves",
+        level="propose",
+        surfaces=("POST /api/desk/benchmarks/methodologies/{series}/draft",),
+        data=(
+            "the notice text the trader pasted (only its SHA-256 is kept)",
+            "the series' methodology fields as held",
+        ),
+        tools=(),
+        controls=("T", "G", "E", "A", "U"),
+        prompt_refs=(
+            f"{_NOTE}:ANSWER_CALL",
+            "application.benchmark_methodology:DRAFT_RULES",
+            "application.benchmark_methodology:draft_messages",
+            "application.benchmark_methodology:draft_from_notice",
+        ),
+        prompt_version="benchmark-methodology-draft-2026.12.04",
+        evaluation_set="tests/evals/benchmark_methodology_draft_cases.json",
+        scorer="pytest:tests/evals/test_benchmark_methodology_draft_evals.py",
+        threshold=1.0,
+        timing="draft",
+    ),
+    AiUse(
+        use="contract_terms_draft",
+        title="Contract terms proposed from the contract's signed or scanned copy",
+        owner="Product owner, desk",
+        purpose="Propose the terms of one contract that the product's own reading missed, each "
+        "quoting the words on the page it names and with parameters that read; a person "
+        "confirms each before it drives a calculation",
+        level="propose",
+        surfaces=("POST /api/contracts/{contract_id}/terms/documents?use_model=true",),
+        data=(
+            "the text of the contract's pages, only when the administrator allows individual "
+            "contracts and counterparty names to be sent (only its SHA-256 is kept)",
+        ),
+        tools=(),
+        controls=("T", "G", "E", "A", "U"),
+        prompt_refs=(
+            f"{_NOTE}:ANSWER_CALL",
+            "application.contract_terms:DRAFT_RULES",
+            "application.contract_terms:draft_messages",
+            "application.contract_terms:draft_from_pages",
+        ),
+        prompt_version="contract-terms-draft-2026.12.04",
+        evaluation_set="tests/evals/contract_terms_draft_cases.json",
+        scorer="pytest:tests/evals/test_contract_terms_draft_evals.py",
+        threshold=1.0,
+        timing="draft",
+    ),
+    AiUse(
         use="news_note",
         title='"What this means for my book" on a news item',
         owner="Product owner, desk analytics",

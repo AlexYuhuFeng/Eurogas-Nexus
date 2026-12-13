@@ -44,6 +44,7 @@ def test_the_money_and_risk_writes_need_two_people_by_default():
         "market.firm_marks.update": True,
         "lng.terminal_terms.update": True,
         "lng.freight_route": True,
+        "desk.benchmark_methodology.update": True,
     }
     # Each is a governed write, and so is each step of a proposal.
     assert set(in_force) <= governed_actions()

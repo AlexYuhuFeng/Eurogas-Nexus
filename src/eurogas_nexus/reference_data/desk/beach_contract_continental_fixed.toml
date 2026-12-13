@@ -1,0 +1,78 @@
+# A beach supply contract as the desk declares it. A STARTING POINT the desk edits: a contract
+# started from it keeps its own copy of the terms (domain/beach/terms.py, beach-supply/v1).
+# Names and figures are invented.
+#
+# Continental beach, fixed price: the seller nominates in MWh/d; the desk is the shipper at the
+# terminal's entry point into TTF, books entry capacity (kWh/h) quarterly to 70 % and tops up
+# day-ahead to 101 %. Half the entry capacity, the overrun, imbalance and a daily terminal fee
+# are passed back.
+
+name = "Continental beach: fixed price"
+description = """Fixed 31.25 EUR/MWh, MWh/d with a 5 % tolerance; entry capacity (kWh/h) \
+booked to 70 % quarterly and 101 % day-ahead; half the capacity cost, the overrun and \
+imbalance at cost and a 150 EUR/d terminal fee passed back."""
+
+[terms]
+seller_name = "Wadhaven Gas Partners"
+desk_role = "shipper"
+nominated_by = "seller"
+quantity_unit = "MWh/d"
+dcq = "6000"
+tolerance_pct = "5"
+payment_lag_days = 20
+financing_rate_pct = "4"
+
+[terms.entry_point]
+name = "Wadhaven terminal"
+key = "NL-WADHAVEN"
+system = "continental"
+hub = "TTF"
+
+[terms.price_terms]
+basis = "fixed"
+unit = "EUR/MWh"
+fixed_price = 31.25
+
+[terms.capacity]
+capacity_unit = "kWh/h"
+
+[[terms.capacity.stages]]
+key = "quarterly"
+label = "Quarterly base"
+target_pct = "70"
+product = "quarterly"
+booked_by = "desk"
+window = { opens_days_before = 60, opens_at = "08:00", closes_days_before = 30, closes_at = "17:00" }
+
+[[terms.capacity.stages]]
+key = "daily"
+label = "Day-ahead top-up"
+target_pct = "101"
+product = "daily"
+booked_by = "scheduling_agent"
+window = { opens_days_before = 2, opens_at = "09:00", closes_days_before = 1, closes_at = "16:30" }
+
+# Continental overrun: the TSO's own tariff (each TSO sets it; check the tariff in force).
+[terms.capacity.overrun]
+rate = "0.05"
+unit = "EUR/(kWh/h)/d"
+
+[[terms.pass_back]]
+line = "entry_capacity"
+basis = "share"
+share_pct = "50"
+
+[[terms.pass_back]]
+line = "overrun"
+basis = "at_cost"
+
+[[terms.pass_back]]
+line = "imbalance"
+basis = "at_cost"
+
+[[terms.pass_back]]
+line = "other"
+basis = "rate"
+rate = "150"
+rate_unit = "EUR/d"
+label = "Terminal fee"

@@ -117,6 +117,8 @@ DATA_CLASSES: tuple[DataClass, ...] = (
             "deal_day_closes",
             "daily_packs",
             "deal_position_kinds",
+            # The ETRM's bookings as read (D44): what each trade was matched with.
+            "etrm_bookings",
         ),
         floor_days=SEVEN_YEARS_DAYS,
         legal_basis="REMIT Art. 8 and Implementing Regulation 1348/2014 Art. 9 (records of "

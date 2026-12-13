@@ -136,6 +136,18 @@ GOVERNED_WRITES: tuple[GovernedWrite, ...] = (
         "application/lng_cargo_economics.py (PUT /api/lng/freight-routes/{route_id})",
     ),
     GovernedWrite(
+        "benchmark methodologies (a version each; a contract's benchmark reads the one in force)",
+        ("desk.benchmark_methodology.update",),
+        "application/benchmark_methodology.py "
+        "(PUT /api/desk/benchmarks/methodologies/{series})",
+    ),
+    GovernedWrite(
+        "a contract's terms (a revision each; only confirmed terms drive a calculation)",
+        ("contract.terms.update", "contract.terms.document"),
+        "application/contract_terms.py (PUT /api/contracts/{contract_id}/terms/{term_key}, "
+        "POST /api/contracts/{contract_id}/terms/documents)",
+    ),
+    GovernedWrite(
         "disruption options chosen (a record; nothing is booked)",
         ("lng.disruption_choice",),
         "application/lng_disruption.py "

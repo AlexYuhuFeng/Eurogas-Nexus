@@ -530,8 +530,8 @@ test("HostCapabilities is the single owner of the native boundary", () => {
   const desktop = hostCapabilities("desktop");
   assert.equal(browser.kind, "browser");
   assert.equal(desktop.kind, "desktop");
-  // A plugin-backed capability is true on the desktop only once its plugin ships (UX R6);
-  // tests/hostCapabilityPlugins.test.ts holds those to Cargo.toml. The rest the shell implements.
+  // A plugin-backed capability is true on the desktop only once its plugin ships (UX R6).
+  // The rest the desktop host kind declares.
   const pluginBacked = new Set<string>(Object.keys(DESKTOP_CAPABILITY_REQUIREMENTS));
   for (const capability of Object.keys(browser) as Array<keyof typeof browser>) {
     if (capability === "kind") continue;
