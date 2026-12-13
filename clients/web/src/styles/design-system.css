@@ -43,6 +43,7 @@
 @import url("../components/opportunities/opportunities-screen.css");
 /* Operations (stage 2): one rolling timeline of every physical flow. */
 @import url("../components/operations/operations.css");
+@import url("../components/operations/whole-book.css");
 /* Desk → Cargoes (LNG-2): who a cargo change is for, and what its ETA rests on. */
 @import url("../components/cargo-roles.css");
 /* Desk → Cargoes (LNG-3): a disrupted cargo's options, the frontier and the recorded choice. */

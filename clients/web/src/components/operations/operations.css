@@ -5,8 +5,8 @@
  * - 2560 (`ultra`): eight gas days; the side column holds the deadlines and the sheet.
  * - 1920 (`wide`): five gas days, the same two columns.
  * - 1440 (`desk`): four gas days, a narrower side column.
- * - 1024 (`tablet`) and 390 (`phone`): read-only glance (still to sell, deadlines; the sheet at
- *   1024), one column on a phone.
+ * - 1024 (`tablet`) and 390 (`phone`): read-only glance (still to sell, the plan's steps to take
+ *   now, deadlines; the sheet at 1024), one column on a phone.
  *
  * At desktop widths each panel takes its content's height and the page scrolls (review round 3,
  * R1: panels cut to the window cut rows in half at every width). The flows panel shows every
@@ -58,6 +58,7 @@
       "notice notice"
       "toolbar toolbar"
       "balance deadlines"
+      "plan plan"
       "sheet sheet";
   }
 
@@ -69,6 +70,7 @@
       "notice"
       "toolbar"
       "balance"
+      "plan"
       "deadlines";
   }
 
@@ -98,6 +100,10 @@
 
   .ops-screen > .ops-sheet {
     grid-area: sheet;
+  }
+
+  .ops-screen > .ops-plan {
+    grid-area: plan;
   }
 
   /* The scrolling bodies contain what they hold: a visually hidden label (the sim mark's long

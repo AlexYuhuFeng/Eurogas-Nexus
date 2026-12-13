@@ -63,6 +63,9 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   and the limit of its own it stands at. A notice lists only the steps new or changed since the
   last one and names those the plan dropped; later gas days are counted, and the whole plan
   stays one step away on the screen (2026-12-10).
+- The whole-book plan is shown on Gas days, above the flows it changes, at every width: Gas
+  days replaced the Today page the plan was built on, and the plan's steps are what the desk
+  instructs from there (2026-12-13).
 - A what-if on the whole book is the live book planned twice by the same engine, without and
   with what the desk names: a line cancelled or delayed, an outage on a line or a route, and
   limits on what the plan may use (the hubs to trade at, the books planned, no new trade, no

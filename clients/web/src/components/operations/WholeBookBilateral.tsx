@@ -1,5 +1,5 @@
 /**
- * Today, one step away from a sell step of the whole-book plan (WB-21): who the sale could
+ * Gas days, one step away from a sell step of the whole-book plan (WB-21): who the sale could
  * be dealt with bilaterally, as the room on each onboarded counterparty's credit line. The
  * step itself names no counterparty, and a sale over an exchange uses no credit line, so
  * this is read only when asked (`GET /api/desk/whole-book/bilateral-room`). Every figure is
@@ -36,20 +36,20 @@ export function BilateralRoom({ amount, currency, t }: { amount: number; currenc
     };
   }, [amount, currency]);
 
-  if (failed) return <p className="recon-note muted">{t("wholebook.room.failed")}</p>;
+  if (failed) return <p className="wb-note muted">{t("wholebook.room.failed")}</p>;
   if (!found) return <Skeleton label={t("wholebook.room.loading")} rows={2} />;
   const left = roomLeftOut(found);
   return (
     <div data-whole-book="bilateral-room">
-      <p className="recon-note muted">{t("wholebook.room.head", { amount: moneyText(found.amount, found.currency) })}</p>
+      <p className="wb-note muted">{t("wholebook.room.head", { amount: moneyText(found.amount, found.currency) })}</p>
       {found.counterparties.length === 0 ? (
-        <p className="recon-text">{t("wholebook.room.none")}</p>
+        <p className="wb-text">{t("wholebook.room.none")}</p>
       ) : (
-        <ul className="recon-breaks">
+        <ul className="wb-list">
           {found.counterparties.map((row) => (
-            <li key={row.counterparty_id} className="recon-text" data-fits={row.fits === null ? "unknown" : String(row.fits)}>
+            <li key={row.counterparty_id} className="wb-text" data-fits={row.fits === null ? "unknown" : String(row.fits)}>
               {row.counterparty}
-              <span className="recon-meta muted">
+              <span className="wb-meta muted">
                 {" "}
                 {t(roomKey(row), {
                   room: moneyText(Math.max(row.room, 0), row.currency),
@@ -63,8 +63,8 @@ export function BilateralRoom({ amount, currency, t }: { amount: number; currenc
           ))}
         </ul>
       )}
-      {!found.access_listed && <p className="recon-note muted">{t("wholebook.room.not_listed")}</p>}
-      {left > 0 && <p className="recon-note muted">{t("wholebook.room.left_out", { count: left })}</p>}
+      {!found.access_listed && <p className="wb-note muted">{t("wholebook.room.not_listed")}</p>}
+      {left > 0 && <p className="wb-note muted">{t("wholebook.room.left_out", { count: left })}</p>}
     </div>
   );
 }

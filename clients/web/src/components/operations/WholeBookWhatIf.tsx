@@ -1,5 +1,5 @@
 /**
- * Today, the what-if on the whole book (WB-10): the desk names a change (a line of the book
+ * Gas days, the what-if on the whole book (WB-10): the desk names a change (a line of the book
  * goes or arrives later, a line or a route is out) and what the plan may use, and reads what
  * it costs with the best plan and the steps that answer it. The book is read and planned by
  * the server for this question only (`POST /api/desk/whole-book/what-if`): nothing is stored,
@@ -28,7 +28,7 @@ import {
 } from "@/app/model/wholeBookWhatIfModel";
 import { formatGasDay } from "@/app/time/timeFormat";
 import { useInstantFormatter } from "@/app/time/useInstant";
-import { Exceptions, Hedges, Now } from "@/components/today/WholeBookSteps";
+import { Exceptions, Hedges, Now } from "@/components/operations/WholeBookSteps";
 import { Button, EmptyState, Field, Select, Skeleton, StatusBadge, Toolbar } from "@/components/ui";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -41,12 +41,12 @@ const mwhText = (mwh: number) => stockText(Math.abs(mwh));
 function Applied({ change, currency, t, language }: { change: WholeBookAppliedChangeDTO; currency: string; t: Translate; language: string }) {
   const days = change.first_day && change.last_day ? daySpan(change.first_day, change.last_day, language) : "";
   return (
-    <li className="recon-text" data-whole-book="asked" data-change={change.kind}>
+    <li className="wb-text" data-whole-book="asked" data-change={change.kind}>
       {t(appliedKey(change), { name: change.label, days, count: change.days ?? 0, pct: change.available_pct ?? 0, quantity: mwhText(change.mwh) })}
-      {change.kind === "delay" && (change.after_plan_mwh ?? 0) > 0.5 && <span className="recon-meta muted"> {t("wholebook.whatif.after_plan", { quantity: mwhText(change.after_plan_mwh ?? 0) })}</span>}
-      {change.priced === false && <span className="recon-meta muted"> {t("wholebook.whatif.not_priced")}</span>}
+      {change.kind === "delay" && (change.after_plan_mwh ?? 0) > 0.5 && <span className="wb-meta muted"> {t("wholebook.whatif.after_plan", { quantity: mwhText(change.after_plan_mwh ?? 0) })}</span>}
+      {change.priced === false && <span className="wb-meta muted"> {t("wholebook.whatif.not_priced")}</span>}
       {change.ending && (
-        <span className="recon-meta muted">
+        <span className="wb-meta muted">
           {" "}
           {t("wholebook.whatif.ending", { fee: moneyText(change.ending.fee, currency), count: change.ending.notice_days, day: formatGasDay(change.ending.first_day, language) })}
         </span>
@@ -71,7 +71,7 @@ function Answer({ found, t, language, nowMs }: { found: WholeBookWhatIfDTO; t: T
   const stand = plan.now ? plan.now.steps.length - moved.length : 0;
   return (
     <div data-whole-book="what-if-answer" aria-live="polite">
-      <p className="recon-text">
+      <p className="wb-text">
         <StatusBadge tone={kind === "worse" || short > 0 || unplaced > 0 || cashed > 0 ? "watch" : "ok"}>{t(`wholebook.whatif.${kind}`)}</StatusBadge>{" "}
         {t(`wholebook.whatif.${only}.${kind}`, { amount: moneyText(impact.amount, plan.currency) })}
         {short !== 0 && ` ${t(short > 0 ? "wholebook.whatif.short_more" : "wholebook.whatif.short_less", { quantity: mwhText(short) })}`}
@@ -79,32 +79,32 @@ function Answer({ found, t, language, nowMs }: { found: WholeBookWhatIfDTO; t: T
         {cashed !== 0 && ` ${t(cashed > 0 ? "wholebook.whatif.cash_out_more" : "wholebook.whatif.cash_out_less", { quantity: mwhText(cashed) })}`}
       </p>
       {asked.changes.length > 0 && (
-        <ul className="recon-breaks">
+        <ul className="wb-list">
           {asked.changes.map((change, index) => (
             <Applied key={`${change.kind}|${change.target}|${index}`} change={change} currency={plan.currency} t={t} language={language} />
           ))}
         </ul>
       )}
       {limits && limitsAsk(asked.limits) && (
-        <p className="recon-note muted" data-whole-book="limits-cost">
+        <p className="wb-note muted" data-whole-book="limits-cost">
           {Math.round(Math.abs(limits.amount)) === 0 ? t("wholebook.whatif.limits_free") : t("wholebook.whatif.limits_cost", { amount: signedMoney(limits.amount, plan.currency) })}
         </p>
       )}
       {plan.now && moved.length > 0 && <Now now={{ days: plan.now.days, steps: moved, later: 0 }} currency={plan.currency} t={t} language={language} nowMs={nowMs} />}
       {plan.now && (moved.length === 0 || stand > 0) && (
-        <p className="recon-note muted" data-whole-book="what-if-stand">
+        <p className="wb-note muted" data-whole-book="what-if-stand">
           {[moved.length === 0 ? t("wholebook.whatif.no_step") : null, stand > 0 ? t("wholebook.whatif.stand", { count: stand }) : null].filter(Boolean).join(" ")}
         </p>
       )}
       {found.gone.length > 0 && (
-        <p className="recon-note muted" data-whole-book="gone">
+        <p className="wb-note muted" data-whole-book="gone">
           {t("wholebook.whatif.gone")}{" "}
           {found.gone.map((step) => `${t(nowStepKey(step))} ${step.label} ${quantityText(step.mwh, step.day, step.last_day)}, ${daySpan(step.day, step.last_day, language)}`).join("; ")}
         </p>
       )}
       {best && (short !== 0 || unplaced !== 0 || cashed !== 0) && <Exceptions plan={plan} best={best} t={t} language={language} />}
       <Hedges hedges={plan.hedges} currency={plan.currency} t={t} language={language} />
-      <p className="recon-note muted">
+      <p className="wb-note muted">
         {t("wholebook.whatif.as_of", { time: formatInstant(found.as_of_utc, { nowMs })?.text ?? "" })}
         {plan.simulated ? ` · ${t("wholebook.simulated")}` : ""}
       </p>
@@ -172,8 +172,8 @@ export function WholeBookWhatIf({ t, language, nowMs }: { t: Translate; language
   const fixed = (name: WholeBookFixed) => limits && choices && setLimits({ ...limits, fixed: toggled(limits.fixed, name, choices.fixed) });
   return (
     <details data-whole-book="what-if" onToggle={(event) => event.currentTarget.open && !choices && !empty && void read()}>
-      <summary className="recon-text">{t("wholebook.whatif.title")}</summary>
-      {error && <p className="recon-error" role="alert">{t(`wholebook.whatif.${error}`)}</p>}
+      <summary className="wb-text">{t("wholebook.whatif.title")}</summary>
+      {error && <p className="wb-error" role="alert">{t(`wholebook.whatif.${error}`)}</p>}
       {empty ? (
         <EmptyState compact reason={t(`wholebook.whatif.empty.${empty}`)} />
       ) : !choices || !draft || !limits ? (
@@ -182,7 +182,7 @@ export function WholeBookWhatIf({ t, language, nowMs }: { t: Translate; language
         <>
           <Toolbar
             label={t("wholebook.whatif.change")}
-            className="recon-filters"
+            className="wb-form"
             end={
               <Button size="sm" variant="quiet" disabled={!next || changes.length >= MAX_CHANGES} onClick={() => next && setChanges([...changes, next])}>
                 {t("wholebook.whatif.add")}
@@ -202,7 +202,7 @@ export function WholeBookWhatIf({ t, language, nowMs }: { t: Translate; language
             )}
             {draft.kind === "delay" && (
               <Field label={t("wholebook.whatif.days_later")} inline>
-                <input className="recon-search" size={3} inputMode="numeric" maxLength={2} value={draft.days} onChange={(event) => setDraft({ ...draft, days: event.target.value })} />
+                <input className="wb-input" size={3} inputMode="numeric" maxLength={2} value={draft.days} onChange={(event) => setDraft({ ...draft, days: event.target.value })} />
               </Field>
             )}
             {draft.kind === "outage" && (
@@ -214,15 +214,15 @@ export function WholeBookWhatIf({ t, language, nowMs }: { t: Translate; language
                   <Select value={draft.lastDay} onChange={(lastDay) => setDraft({ ...draft, lastDay })} options={dayOptions.filter((day) => day.value >= draft.firstDay)} />
                 </Field>
                 <Field label={t("wholebook.whatif.available")} inline>
-                  <input className="recon-search" size={4} inputMode="numeric" maxLength={3} value={draft.availablePct} onChange={(event) => setDraft({ ...draft, availablePct: event.target.value })} />
+                  <input className="wb-input" size={4} inputMode="numeric" maxLength={3} value={draft.availablePct} onChange={(event) => setDraft({ ...draft, availablePct: event.target.value })} />
                 </Field>
               </>
             )}
           </Toolbar>
           {changes.length > 0 && (
-            <ul className="recon-breaks" data-whole-book="what-if-changes">
+            <ul className="wb-list" data-whole-book="what-if-changes">
               {changes.map((change, index) => (
-                <li key={`${change.kind}|${change.target}|${index}`} className="recon-text">
+                <li key={`${change.kind}|${change.target}|${index}`} className="wb-text">
                   {said(change)}{" "}
                   <Button size="sm" variant="quiet" onClick={() => setChanges(changes.filter((_item, at) => at !== index))}>
                     {t("wholebook.whatif.remove")}
@@ -264,7 +264,7 @@ export function WholeBookWhatIf({ t, language, nowMs }: { t: Translate; language
             {t("wholebook.whatif.ask")}
           </Button>
           {found && <Answer found={found} t={t} language={language} nowMs={nowMs} />}
-          <p className="recon-note muted">{t("wholebook.whatif.note")}</p>
+          <p className="wb-note muted">{t("wholebook.whatif.note")}</p>
         </>
       )}
     </details>
