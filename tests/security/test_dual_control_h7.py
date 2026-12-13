@@ -133,3 +133,36 @@ def test_dual_control_cannot_be_switched_off_in_release(monkeypatch):
     monkeypatch.setenv("EUROGAS_NEXUS_DUAL_CONTROL", "off")
     with pytest.raises(RuntimeError):
         assert_dual_control_setting_allowed()
+
+
+def test_break_glass_is_disabled_by_default_in_release_and_requires_explicit_opt_in(
+    tmp_path, monkeypatch
+):
+    from eurogas_nexus.api.dual_control import break_glass_allowed
+
+    monkeypatch.delenv("EUROGAS_NEXUS_BREAK_GLASS", raising=False)
+    monkeypatch.setenv("EUROGAS_NEXUS_ENV", "release")
+    assert break_glass_allowed() is False
+    monkeypatch.setenv("EUROGAS_NEXUS_ENV", "trial")
+    assert break_glass_allowed() is False
+    monkeypatch.setenv("EUROGAS_NEXUS_BREAK_GLASS", "on")
+    assert break_glass_allowed() is True
+
+    # End-to-end HTTP proof: in release with EUROGAS_NEXUS_BREAK_GLASS unset, break-glass is 403.
+    monkeypatch.delenv("EUROGAS_NEXUS_BREAK_GLASS", raising=False)
+    monkeypatch.setenv("EUROGAS_NEXUS_ENV", "release")
+    # A release server needs a deliberate way to sign in (security review H6); without it
+    # this test passed only when an earlier test had left settings that allowed one.
+    monkeypatch.setenv("EUROGAS_NEXUS_LOCAL_ACCOUNTS", "on")
+    _engine, client, headers, _ids = _setup(tmp_path, monkeypatch)
+    body = {"four_eyes": {"risk.hedge_approval.update": False}}
+    refused = client.put(
+        "/api/settings/organisation",
+        json=body,
+        headers={
+            **headers["admin-a"],
+            "X-Eurogas-Break-Glass": "emergency single admin on call attempting bypass",
+        },
+    )
+    assert refused.status_code == 403
+    assert refused.json()["detail"]["code"] == "break_glass_refused"
