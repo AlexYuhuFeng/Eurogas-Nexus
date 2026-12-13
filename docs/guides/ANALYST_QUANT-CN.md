@@ -24,7 +24,7 @@
 
 在研究笔记或模型记录中保存快照编号、数据集定义、观测类型及信息可获取时间截点。区分预测批次与实际观测，并说明缺失值处理方法。
 
-技术资料：[时点数据集](../research/POINT_IN_TIME_DATASETS.md)。
+技术资料：[时点数据集](../operations/POINT_IN_TIME_DATASETS.md)。
 
 ## 在 Python 中使用
 
