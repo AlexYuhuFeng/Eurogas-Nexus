@@ -21,7 +21,7 @@ import hashlib
 import json
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Protocol
@@ -137,6 +137,12 @@ def price_key(hub: str, period: DeliveryPeriod, side: str = "mid") -> str:
     """``price:<hub>:<period>:<bid|ask|mid>``."""
 
     return f"price:{hub.upper()}:{period.label}:{side}"
+
+
+def strip_price_key(hub: str, day: date, side: str = "mid") -> str:
+    """``price:<hub>:<gas day>~strip:<bid|ask|mid>``: the strip that delivers the gas day."""
+
+    return f"price:{hub.upper()}:{day.isoformat()}~strip:{side}"
 
 
 def fx_key(base: str, quote: str, value_date: str) -> str:
@@ -271,6 +277,14 @@ class SnapshotReader(Protocol):
     def price(self, hub: str, period: DeliveryPeriod, side: str = "mid") -> SnapshotInput:
         """A price for a hub and delivery period, in the hub's currency per MWh."""
 
+    def strip_price(self, hub: str, day: date, side: str = "mid") -> SnapshotInput:
+        """The price of the narrowest strip (weekend, balance of month) that delivers ``day``.
+
+        For a reader that prices a gas day with no quote of its own the way it trades (the
+        whole-book planner); ``detail["strip"]`` names the strip and ``detail["window_start"]``
+        and ``detail["window_end"]`` its gas days ``[start, end)``.
+        """
+
     def fx(self, base: str, quote: str, period: DeliveryPeriod) -> SnapshotInput:
         """Units of ``quote`` per one ``base`` for cash flows of ``period``."""
 
@@ -366,6 +380,10 @@ class RecordingReader:
         key = price_key(hub, period, side)
         return self._get(key, lambda: self._load_price(key, hub.upper(), period, side))
 
+    def strip_price(self, hub: str, day: date, side: str = "mid") -> SnapshotInput:
+        key = strip_price_key(hub, day, side)
+        return self._get(key, lambda: self._load_strip_price(key, hub.upper(), day, side))
+
     def fx(self, base: str, quote: str, period: DeliveryPeriod) -> SnapshotInput:
         key = fx_key(base, quote, period.label)
         return self._get(key, lambda: self._load_fx(key, base.upper(), quote.upper(), period))
@@ -424,6 +442,9 @@ class RecordingReader:
     # ---- loaders (a reader with no store holds nothing)
     def _load_price(self, key, hub, period, side) -> SnapshotInput:
         return missing(key, InputKind.PRICE, f"{hub} {period.label} {side}")
+
+    def _load_strip_price(self, key, hub, day, side) -> SnapshotInput:
+        return missing(key, InputKind.PRICE, f"{hub} strip for {day.isoformat()} {side}")
 
     def _load_fx(self, key, base, quote, period) -> SnapshotInput:
         return missing(key, InputKind.FX, f"{base}/{quote}")

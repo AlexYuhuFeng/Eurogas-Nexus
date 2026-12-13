@@ -340,28 +340,62 @@ class LiveSnapshotReader(RecordingReader):
         ``indicative``; a mark ``firm_mark``; a demo price ``simulated``.
         """
 
+        label = f"{hub} {period.label}"
+        found = self._book().resolve(hub, period.start, period.end, side=side)
+        held = None if found is None else self._resolved_input(key, found, label, side)
+        if held is None:
+            return missing(key, InputKind.PRICE, f"{label} {side}", reason="no price held")
+        return held
+
+    def _book(self):
         from eurogas_nexus.application.price_resolver import open_price_book
 
-        label = f"{hub} {period.label}"
-        book = self._price_book
-        if book is None:
+        if self._price_book is None:
             # Every hub and period at once: ``resolve`` keeps only the asked hub's candidates
             # (``PriceBook.for_hub``) covering the asked period (``PriceCandidate.covers``),
             # so the answer is the one a book narrowed to that hub and period gives.
-            book = self._price_book = open_price_book(
+            self._price_book = open_price_book(
                 self.session,
                 self.caller,
                 now=self.as_of_utc,
                 allow_simulated=self.demo_desk,
                 lookback_days=SNAPSHOT_PRICE_LOOKBACK_DAYS,
             )
-        found = book.resolve(hub, period.start, period.end, side=side)
-        held = None if found is None else self._resolved_input(key, found, label, side)
-        if held is None:
-            return missing(key, InputKind.PRICE, f"{label} {side}", reason="no price held")
-        return held
+        return self._price_book
 
-    def _resolved_input(self, key, found, label, side) -> SnapshotInput | None:
+    def _load_strip_price(self, key, hub, day, side) -> SnapshotInput:
+        """The narrowest strip held that delivers gas day ``day`` (``PriceBook.strip``).
+
+        Classed as any price is (a demo price ``simulated``); the strip and its gas days are
+        in the detail. A strip's stated depth is per gas day, as every quote's is (intake
+        stores MW and therms a day as MWh a gas day), so it is read as a month quote's is.
+        """
+
+        answer = self._book().strip(hub, day, side=side)
+        if answer is not None:
+            found, kind = answer
+            last = found.period_end - timedelta(days=1)
+            label = f"{hub} {kind} {found.period_start:%d %b}-{last:%d %b}"
+            held = self._resolved_input(
+                key,
+                found,
+                label,
+                side,
+                extra={
+                    "strip": kind,
+                    "gas_day": day.isoformat(),
+                    "window_start": found.period_start.isoformat(),
+                    "window_end": found.period_end.isoformat(),
+                },
+            )
+            if held is not None:
+                return held
+        return missing(
+            key, InputKind.PRICE, f"{hub} strip for {day.isoformat()} {side}",
+            reason="no strip held",
+        )
+
+    def _resolved_input(self, key, found, label, side, extra=None) -> SnapshotInput | None:
         from eurogas_nexus.application.projections.daily_closes import in_native_unit
         from eurogas_nexus.domain.market.price_resolution import FIRM_MARK, LIVE_TICK
 
@@ -399,6 +433,8 @@ class LiveSnapshotReader(RecordingReader):
             detail["depth_mwh"] = self._quote_depth(found.reference, side)
         if found.kind == FIRM_MARK:
             detail["entered_by"] = found.detail
+        if extra:
+            detail.update(extra)
         source = FIRM_FAMILY if found.kind == FIRM_MARK else found.source_system
         # The native figure is the hub's own quotation (NBP in p/th); the value is per MWh.
         native, native_unit = in_native_unit(found.hub, found.value, found.unit)
