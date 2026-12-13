@@ -337,7 +337,8 @@ def _month_start(day: date, offset: int) -> date:
 #: Every hub the board lists gets a simulated curve and month-ahead history, so the board, the
 #: spreads, the answer bar and the reports have a complete demo market. Invented levels: TTF as
 #: the reference, the others at plausible (made-up) premiums or discounts to it, NBP in GBP.
-#: Marked simulated like every DEMO_Sim row; a real row replaces only the simulated close of its own hub, product and day.
+#: Marked simulated like every DEMO_Sim row; a real row replaces only the simulated close of
+#: its own hub, product and day.
 #: (hub, currency, base per MWh, winter swing)
 DEMO_HUB_CURVES: tuple[tuple[str, str, float, float], ...] = (
     ("TTF", "EUR", 38.0, 2.4),
