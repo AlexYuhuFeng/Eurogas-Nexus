@@ -148,7 +148,8 @@ def test_counts_cover_every_category_and_ignore_the_category_filter(session):
 def test_counts_follow_hub_and_book_filters_but_a_limit_only_trims_rows(session):
     ttf = page(session, hub="TTF")
     assert sum(ttf.category_counts.values()) == len(page(session, hub="TTF").rows)
-    assert sum(ttf.category_counts.values()) < 5
+    nbp = page(session, hub="NBP")
+    assert nbp.rows == [] and sum(nbp.category_counts.values()) == 0
     limited = page(session, limit=2)
     assert len(limited.rows) == 2 and sum(limited.category_counts.values()) == 5
     mine = page(session, mine=True)
