@@ -48,9 +48,10 @@ test("A1: the top bar's pill has one precedence: simulated first, never 'Live' w
 /* ------------------------------------------------------------------ A2: stale cells */
 
 test("A2: a delayed hub says its age once in its head; no age text is drawn in a price cell", () => {
-  const cell = (hub: string, stale: boolean, observedAt: string): BoardCell => ({ hub, contract: "M1", status: "priced", bid: 1, offer: 2, last: null, change: 0, unit: "EUR/MWh", simulated: false, stale, source: "x", observedAt, closeDay: null, quoteId: null, published: null });
+  const cell = (hub: string, stale: boolean, observedAt: string): BoardCell => ({ hub, contract: "M1", status: "priced", bid: 1, offer: 2, last: null, change: 0, unit: "EUR/MWh", simulated: false, stale, source: "x", observedAt, closeDay: null, quoteId: null, published: null, publishedSource: null, quotedBeside: false });
   const cells = { M1: { TTF: cell("TTF", true, at(-4)), NBP: cell("NBP", false, at(-1)) }, M2: { TTF: cell("TTF", true, at(-9)) } };
-  assert.equal(hubDelayedSince(cells, "TTF"), at(-9));
+  // The head states the age of the hub's newest live quote (the feed is late when all of it is).
+  assert.equal(hubDelayedSince(cells, "TTF"), at(-4));
   assert.equal(hubDelayedSince(cells, "NBP"), null);
   const board = source("components/traderBoard/TraderBoardPanels.tsx");
   assert.ok(!board.includes("trader-age"), "no age label inside a cell");
@@ -102,7 +103,7 @@ test("B3/B15: a due item whose time has gone moves to a passed group, then drops
 
 test("B8: the board's copy carries a header block (source, time, units) and each hub's precision", () => {
   const contracts = boardContracts("2026-12-03").filter((item) => item.key === "M1");
-  const cell = (hub: string, bid: number): BoardCell => ({ hub, contract: "M1", status: "priced", bid, offer: bid + 0.1, last: null, change: 0.01234, unit: "", simulated: true, stale: false, source: "s", observedAt: null, closeDay: null, quoteId: null, published: null });
+  const cell = (hub: string, bid: number): BoardCell => ({ hub, contract: "M1", status: "priced", bid, offer: bid + 0.1, last: null, change: 0.01234, unit: "", simulated: true, stale: false, source: "s", observedAt: null, closeDay: null, quoteId: null, published: null, publishedSource: null, quotedBeside: false });
   const table = boardExcelTable(contracts, { M1: { NBP: cell("NBP", 105.8049), TTF: cell("TTF", 42.12345) } }, ["NBP", "TTF"], { title: "Hub prices", source: "Source: Simulated", time: "3 Dec 2026 12:22 CET", units: "Units", contract: "Contract", bid: "Bid", offer: "Offer", last: "Last", chg: "Chg" });
   assert.deepEqual(table.preamble, ["Hub prices · Source: Simulated · 3 Dec 2026 12:22 CET", "Units: NBP p/th; TTF EUR/MWh"]);
   assert.deepEqual(table.rows[0].slice(0, 5), ["Jan-27", 105.8, 105.9, null, 0.01]);

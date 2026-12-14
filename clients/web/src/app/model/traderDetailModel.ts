@@ -16,7 +16,7 @@
 import type { MarketObsDTO, MarketQuoteDTO } from "../../api/client.ts";
 import type { BoardTenorDTO } from "../../api/spreads.ts";
 import type { BoardContract } from "./traderBoardModel.ts";
-import { hubPriceUnit, inHubUnit } from "./traderBoardModel.ts";
+import { contractOfQuote, hubPriceUnit, inHubUnit } from "./traderBoardModel.ts";
 import { quoteMid } from "./boardQuote.ts";
 
 export type BoardSelection =
@@ -72,6 +72,8 @@ export interface PriceSeries {
 }
 
 function simulatedRow(row: MarketObsDTO): boolean {
+  // The server states it on the row; the source name and the metadata are the fallback.
+  if (typeof row.simulated === "boolean") return row.simulated;
   return /_sim$/i.test(row.source_system ?? "") || row.metadata_json?.simulated === true;
 }
 
@@ -119,6 +121,31 @@ export function intradayPoints(points: readonly PricePoint[], gasDayStartIso: st
     today.push({ at: quote.observed_at_utc, value: mid });
   }
   return today.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/**
+ * Today's stored quotes of one contract at one hub as chart points: the quotes the server holds
+ * (`GET /market/quotes` from the gas day's start, raw rows), the ones that price this board
+ * contract, of one class (simulated or real, never both on a line), each at the book's own mid
+ * (`quoteMid`, as the board states it) in the hub's quotation, oldest first, one per instant.
+ */
+export function quoteHistoryPoints(
+  rows: readonly MarketQuoteDTO[],
+  contracts: readonly BoardContract[],
+  contractKey: string,
+  hub: string,
+  simulated: boolean,
+  gasDayStartIso: string,
+): PricePoint[] {
+  const byInstant = new Map<string, PricePoint>();
+  for (const row of rows) {
+    if (row.hub.toUpperCase() !== hub.toUpperCase() || Boolean(row.simulated) !== simulated) continue;
+    if (row.observed_at_utc < gasDayStartIso) continue;
+    if (contractOfQuote(row, contracts)?.key !== contractKey) continue;
+    const value = inHubUnit(hub, quoteMid(row), row.currency, row.unit);
+    if (value !== null && !byInstant.has(row.observed_at_utc)) byInstant.set(row.observed_at_utc, { at: row.observed_at_utc, value });
+  }
+  return [...byInstant.values()].sort((a, b) => a.at.localeCompare(b.at));
 }
 
 /** The previous close the intraday chart draws as its reference line, in the hub's quotation. */
