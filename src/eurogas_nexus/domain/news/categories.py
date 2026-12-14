@@ -157,7 +157,7 @@ CATEGORY_RULES: tuple[Rule, ...] = (
                    "diverted", "diversion", "diversions", "pipeline flows", "gas flows",
                    "gas production", "production", "send-out", "sendout", "exports",
                    "supply cut", "supply disruption"),
-         keywords_zh=("供应", "产量", "产气", "管输", "进口", "出口", "货船", "改航"),
+         keywords_zh=("供应", "产量", "产气", "管输", "进口", "出口", "船货", "改航"),
          asset_keywords=("flows", "deliveries", "nominations", "supply", "supplies", "output",
                          "volumes"),
          entity_kinds=_ASSET_KINDS),
