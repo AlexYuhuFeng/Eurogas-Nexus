@@ -18,7 +18,9 @@ See ``docs/deployment/SELF_HOSTED_DEMO.md`` for the operator guide.
 4. load the shipped reference network bundle (idempotent, no network);
 5. seed the fictional demo desk once, on an empty store. Later starts keep what testers
    changed, unless ``EUROGAS_NEXUS_DEMO_RESET_TOKEN`` differs from the value recorded at the
-   last seed (an audit event ``demo.seed``), which re-seeds the demo rows. A start that does
+   last seed (an audit event ``demo.seed``), which re-seeds the demo rows (a re-seed that
+   fails on a store holding data is recorded as ``demo.seed_failed`` and the server starts on
+   the existing data with a warning; the same token is not retried). A start that does
    not seed rolls the simulated series forward to the current gas day (after a pause),
    appending only what is missing;
 6. create the tester identities that do not exist yet (all re-applied on a reset), and the
@@ -80,6 +82,8 @@ from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
 SEED_ACTION = "demo.seed"
+#: Audit action of a re-seed that failed; its token is not retried (a new token is).
+SEED_FAILED_ACTION = "demo.seed_failed"
 CATCH_UP_ACTION = "demo.catch_up"
 CERTIFY_ACTION = "demo.certify"
 #: The actor recorded on certifications the demo start-up performs (never a person).
@@ -397,6 +401,44 @@ def last_seed_token(session) -> str | None:
     return None
 
 
+def last_failed_token(session) -> str | None:
+    """The reset token of the newest seed that failed, or ``None`` if none did.
+
+    A failed re-seed is recorded so that a restart with the same token serves instead of
+    seeding (and failing) again; a new token is a new request and retries.
+    """
+
+    from eurogas_nexus.db.models.observation import AuditEventRecord
+
+    row = (
+        session.query(AuditEventRecord)
+        .filter(AuditEventRecord.action == SEED_FAILED_ACTION)
+        .order_by(AuditEventRecord.event_ts_utc.desc())
+        .first()
+    )
+    return None if row is None else row.detail.partition("reset_token=")[2].partition(";")[0]
+
+
+def record_seed_failure(session, token: str, reason: str) -> None:
+    from eurogas_nexus.db.models.observation import AuditEventRecord
+
+    session.add(
+        AuditEventRecord(
+            event_id=f"demo-seed-failed-{secrets.token_hex(8)}",
+            event_type="governance.demo",
+            severity="error",
+            principal="demo-seed",
+            action=SEED_FAILED_ACTION,
+            resource="demo_desk",
+            outcome="failure",
+            detail=f"reset_token={token}; reason={reason}",
+            event_ts_utc=datetime.now(UTC),
+            source_system="demo-start",
+            human_review_required=True,
+        )
+    )
+
+
 def record_seed(session, token: str, reason: str) -> None:
     from eurogas_nexus.db.models.observation import AuditEventRecord
 
@@ -538,14 +580,44 @@ def prepare_database() -> None:
         reason = "reset token changed"
     else:
         reason = ""
+    if reason == "reset token changed":
+        with factory() as session:
+            failed = last_failed_token(session)
+        if failed is not None and failed == token:
+            log("WARNING: the re-seed requested by this EUROGAS_NEXUS_DEMO_RESET_TOKEN already "
+                "failed and is NOT retried; serving the existing data. Fix the cause shown in "
+                "the earlier log, then change the token to retry.")
+            reason = ""
     if reason:
         log(f"seeding the demo desk ({reason})")
-        # The marker below is written only after the seed succeeds. A start that fails while
-        # the seed's batched clear is committing therefore still sees the previous marker (or
-        # none) and the same reason, so the next start re-seeds; the clear is idempotent and
-        # removes what the failed attempt left. The FATAL exit happens before uvicorn is
-        # exec'd, so a half-cleared store is never served as healthy.
-        run_step("demo desk seed", [python, "scripts/demo/seed_demo_desk.py"])
+        # The marker below is written only after the seed succeeds. On an EMPTY store a failed
+        # seed is FATAL before uvicorn is exec'd (nothing to serve; the next start seeds
+        # again). On a store that already holds data a failed re-seed is terminal but serving:
+        # see the handler below.
+        try:
+            run_step("demo desk seed", [python, "scripts/demo/seed_demo_desk.py"])
+        except StartupError as exc:
+            if previous is None:
+                raise  # an empty store has nothing to serve; a restart seeds again
+            # Serving the previous data beats a restart loop that takes the whole demo down
+            # (2026-12-14): the seed rolled back its rewrite, so the store is what it was
+            # (the batched series clear may have emptied the simulated series; the
+            # roll-forward below writes them again). The failure is recorded under this
+            # token, so a restart serves instead of repeating it.
+            log(f"WARNING: {'=' * 60}")
+            log(f"WARNING: THE DEMO RE-SEED DID NOT HAPPEN ({exc}).")
+            log("WARNING: serving the EXISTING demo data. Read the seed error above (it names "
+                "the blocking constraint and table), fix it, then change "
+                "EUROGAS_NEXUS_DEMO_RESET_TOKEN to retry.")
+            log(f"WARNING: {'=' * 60}")
+            with factory() as session:
+                record_seed_failure(session, token, reason)
+                session.commit()
+            reason = ""
+            run_step(
+                "demo series roll-forward",
+                [python, "scripts/demo/seed_demo_desk.py", "--roll-forward"],
+            )
     else:
         log("demo desk already seeded; testers' changes kept (change "
             "EUROGAS_NEXUS_DEMO_RESET_TOKEN to re-seed)")
