@@ -21,8 +21,8 @@ from eurogas_nexus.db.repositories.identity import (
     create_identity_api_key,
     create_identity_principal,
 )
-from eurogas_nexus.domain.news.sources import news_source
 from eurogas_nexus.domain.news.categories import CATEGORIES
+from eurogas_nexus.domain.news.sources import news_source
 from tests.fixtures.news_seed import (
     FakeFetcher,
     book,
