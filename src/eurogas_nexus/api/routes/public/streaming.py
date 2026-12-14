@@ -980,6 +980,64 @@ LIVE_RESUME_LIMIT_SECONDS = 15 * 60.0
 LIVE_ID_PREFIX = "live|"
 #: Quote deltas one ``change`` event carries at most (``quotes_total`` says how many there were).
 LIVE_QUOTES_PER_EVENT = 50
+#: A batch of up to this many events' worth of deltas is sent whole, as consecutive ``change``
+#: events; a larger one sends its first event with ``quotes_total`` above what it carries, and
+#: the client re-reads. A whole-curve requote of the demo feed (some 180 quotes) used to be cut
+#: at 50, and every cut made each open board re-read the 1.8 MB market projection.
+LIVE_QUOTE_EVENTS_PER_BATCH = 10
+#: The fields a quote delta carries (the client finds its series' row by the key among them).
+QUOTE_DELTA_FIELDS = (
+    "quote_id",
+    "hub",
+    "product",
+    "bid_price",
+    "ask_price",
+    "last_price",
+    "currency",
+    "source_system",
+    "observed_at_utc",
+    "instrument_id",
+    "delivery_start_utc",
+    "delivery_end_utc",
+)
+
+
+def quote_delta_events(
+    allowed: list[dict], changed_at: datetime, event_id: str
+) -> list[str]:
+    """The ``prices`` change events that carry ``allowed`` as compact deltas.
+
+    Up to :data:`LIVE_QUOTE_EVENTS_PER_BATCH` events of :data:`LIVE_QUOTES_PER_EVENT` deltas,
+    each whole (``quotes_total`` equals what it carries); a larger batch is one event that says
+    it carries only part (``quotes_total`` above its deltas), which the client answers with one
+    read of the snapshot.
+    """
+
+    deltas = [{field: row.get(field) for field in QUOTE_DELTA_FIELDS} for row in allowed]
+    if len(deltas) > LIVE_QUOTES_PER_EVENT * LIVE_QUOTE_EVENTS_PER_BATCH:
+        chunks = [(deltas[:LIVE_QUOTES_PER_EVENT], len(deltas))]
+    else:
+        chunks = [
+            (deltas[start : start + LIVE_QUOTES_PER_EVENT],
+             len(deltas[start : start + LIVE_QUOTES_PER_EVENT]))
+            for start in range(0, len(deltas), LIVE_QUOTES_PER_EVENT)
+        ]
+    return [
+        _sse(
+            {
+                "topic": "prices",
+                "changed_at": changed_at,
+                "event_id": event_id,
+                "quotes": chunk,
+                # More than the event carries: the client re-reads instead of trusting the
+                # deltas to be the whole batch.
+                "quotes_total": total,
+            },
+            event="change",
+            event_id=event_id,
+        )
+        for chunk, total in chunks
+    ]
 
 
 def _live_event_id(at: datetime, outbox: str | None = None) -> str:
@@ -1095,41 +1153,52 @@ class _LiveStream:
             self.cursors["prices"] = latest_ts
             if not allowed:
                 return []
-            event_id = self.event_id()
-            deltas = [
-                {
-                    "quote_id": r.get("quote_id"),
-                    "hub": r.get("hub"),
-                    "product": r.get("product"),
-                    "bid_price": r.get("bid_price"),
-                    "ask_price": r.get("ask_price"),
-                    "last_price": r.get("last_price"),
-                    "currency": r.get("currency"),
-                    "source_system": r.get("source_system"),
-                    "observed_at_utc": r.get("observed_at_utc"),
-                    # The rest of the series key (hub, product, delivery window, source): a
-                    # tick is a new quote_id, so a client finds its series' row by these.
-                    "instrument_id": r.get("instrument_id"),
-                    "delivery_start_utc": r.get("delivery_start_utc"),
-                    "delivery_end_utc": r.get("delivery_end_utc"),
-                }
-                for r in allowed[:LIVE_QUOTES_PER_EVENT]
-            ]
-            return [
-                _sse(
-                    {
-                        "topic": "prices",
-                        "changed_at": latest_ts,
-                        "event_id": event_id,
-                        "quotes": deltas,
-                        # More than the event carries (the cursor has moved past them): the
-                        # client re-reads instead of trusting the deltas to be the whole batch.
-                        "quotes_total": len(allowed),
-                    },
-                    event="change",
-                    event_id=event_id,
-                )
-            ]
+            # The rest of the series key (hub, product, delivery window, source) travels with
+            # each delta: a tick is a new quote_id, so a client finds its series' row by these.
+            return quote_delta_events(allowed, latest_ts, self.event_id())
+
+    def _polled_quote_deltas(
+        self, reads, since, principal, outbox_prices: bool
+    ) -> list[dict] | None:
+        """The quotes a polled ``prices`` notice stands for, when the notice can carry them.
+
+        A quote written by another process (the demo's exchange feed, a connector worker) is
+        not pushed to this process's streams; its poll used to announce a bare notice, and every
+        open board answered each one (every two seconds while a feed ticks) by re-reading the
+        whole market projection. The poll has the new quote rows already (the notice's own
+        read, ``live_topics`` "quotes" source), so they travel as deltas, as a pushed tick's do.
+
+        ``None`` (the notice stays bare, and the client re-reads) when anything else moved the
+        topic - a market observation or an outbox price event, which deltas do not describe - or
+        the read may have been cut at its page.
+        """
+
+        from eurogas_nexus.application.live_topics import NOTICE_PAGE
+        from eurogas_nexus.application.projections.market_reads import filter_entitled_rows
+
+        if outbox_prices:
+            return None
+        try:
+            if reads.newest("observations", since):
+                return None
+            quotes = reads.newest("quotes", since)
+        except Exception:  # noqa: BLE001 - a bare notice is always a correct answer
+            reads.recover()
+            return None
+        if not quotes or len(quotes) >= NOTICE_PAGE:
+            return None
+        rows = []
+        for row in quotes:
+            item = {field: getattr(row, field, None) for field in QUOTE_DELTA_FIELDS}
+            if any(item[field] is None for field in ("quote_id", "hub", "product")):
+                return None  # an older poll read without the delta columns: say it plainly
+            rows.append(item)
+        allowed = (
+            rows
+            if principal is None
+            else filter_entitled_rows(principal, rows, source_key="source_system")
+        )
+        return allowed or None
 
     def want(self, reads) -> None:
         from eurogas_nexus.application.live_topics import OUTBOX_TOPICS, want_topics
@@ -1186,6 +1255,8 @@ class _LiveStream:
             self.last_heartbeat = datetime.now(UTC)
         announced: dict[str, dict] = {}
         jobs: list[dict] = []
+        prices_from = None
+        outbox_prices = False
         try:
             if self.guard is not None and not (
                 self.guard.still_allowed(reads)
@@ -1195,6 +1266,7 @@ class _LiveStream:
                 out.append(_sse({"type": "revoked", "message": "ACCESS_REVOKED"}, event="revoked"))
                 return out, True
             principal = self._principal()
+            prices_from = self.cursors.get("prices")
             found = topic_changes(
                 reads, self.notice_topics, self.cursors, principal, _fetch_map_changes
             )
@@ -1205,6 +1277,7 @@ class _LiveStream:
                     reads, self.notice_topics, self.outbox, principal
                 )
                 found.extend(events)
+                outbox_prices = any(event.get("topic") == "prices" for event in events)
             for notice in found:
                 topic = notice["topic"]
                 moved = notice.get("cursor")
@@ -1227,6 +1300,11 @@ class _LiveStream:
             # (access is this stream's guard's, checked above).
             engine, _ = self.opportunities.poll(reads)
         current = self.event_id()
+        if "prices" in announced:
+            deltas = self._polled_quote_deltas(reads, prices_from, principal, outbox_prices)
+            if deltas:
+                notice = announced.pop("prices")
+                out.extend(quote_delta_events(deltas, notice["changed_at"], current))
         for notice in announced.values():
             out.append(
                 _sse(
@@ -1268,9 +1346,11 @@ async def _live_stream(
 
     * ``ready`` once: ``{topics, resumed_from, poll_seconds, heartbeat_seconds}``;
     * ``change``: ``{topic, changed_at, event_id}``, at most one per topic per poll (bursts are
-      coalesced here: a page re-reads once however many rows landed). A ``prices`` notice pushed
-      the moment a tick is committed also carries ``quotes`` (compact deltas, at most
-      ``LIVE_QUOTES_PER_EVENT``) and ``quotes_total`` (how many there were). The ``event_id`` is
+      coalesced here: a page re-reads once however many rows landed). A ``prices`` notice of
+      new quotes - pushed the moment a tick is committed, or found by the poll when another
+      process wrote them - carries ``quotes`` (compact deltas, at most ``LIVE_QUOTES_PER_EVENT``
+      per event, a batch of up to ``LIVE_QUOTE_EVENTS_PER_BATCH`` events sent whole) and
+      ``quotes_total`` (how many the event stands for). The ``event_id`` is
       this connection's resume position (``live|<time>|<cursor>``), not a sequence number: it
       is shared by every delta of an event and does not order them;
     * ``jobs``: ``{job_id, kind, status, progress, step, error_code, created_at, started_at,

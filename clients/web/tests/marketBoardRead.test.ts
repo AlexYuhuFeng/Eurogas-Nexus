@@ -22,6 +22,7 @@ import type { MarketQuoteDTO } from "../src/api/types/market.ts";
 import { PRICES_SLOW_AFTER_MS, pricesReadState } from "../src/app/model/opportunitiesScreenModel.ts";
 import { BOARD_HUBS, boardContracts, buildBoard } from "../src/app/model/traderBoardModel.ts";
 import { AUTHENTICATED_AUTH_STATE, DEFAULT_WORKSPACE_READ_TIMEOUT_MS, MARKET_READ_TIMEOUT_MS } from "../src/stores/workspaceLoading.ts";
+import { MARKET_SOURCES_SAFETY_MS, marketReadWantsSources } from "../src/stores/workspaceReadScope.ts";
 import { closeApiStoreHarness, deferred, loadApiStore, settle } from "./support/apiStoreHarness.ts";
 
 after(closeApiStoreHarness);
@@ -185,6 +186,7 @@ test("the workspace batch does not read the quotes the market lane reads itself"
     assert.equal(methods.includes(owned), false, `${owned} is the market lane's, read once by it`);
   }
   assert.equal(methods.filter((method) => method === "fxRates").length, 1, "fx is read once, by the lane");
+  assert.equal(methods.filter((method) => method === "sources").length, 1, "the source list too");
   assert.ok(methods.includes("nodes") && methods.includes("flowObservations"), "the rest of the batch still runs");
   assert.deepEqual(store.getState().marketQuotes.map((quote) => (quote as MarketQuoteDTO).quote_id), ["q1"]);
 });
@@ -220,4 +222,24 @@ test("a failed read: cells show a dash, never 'no source', and the board offers 
     assert.ok(words["opp.prices.slow"], `${lang}: opp.prices.slow`);
     assert.ok(words["opp.error.prices"], `${lang}: opp.error.prices`);
   }
+});
+
+test("while the stream is up a price notice's re-read leaves the source list out; a sources notice reads it", () => {
+  const at = 1_000_000;
+  const read = (overrides: Partial<Parameters<typeof marketReadWantsSources>[0]>) =>
+    marketReadWantsSources({ due: false, live: true, nowMs: at, lastReadAtMs: at - 2_000, ...overrides });
+  assert.equal(read({}), false, "a quote re-read two seconds after the last sources read");
+  assert.equal(read({ due: true }), true, "a sources notice or a reconnect");
+  assert.equal(read({ live: false }), true, "the stream is down: every market read, as before");
+  assert.equal(read({ lastReadAtMs: at - MARKET_SOURCES_SAFETY_MS }), true, "the safety interval");
+  assert.ok(MARKET_SOURCES_SAFETY_MS <= 60_000, "never staler than the market lane's own safety read");
+});
+
+test("a sources notice marks the source list due before the market re-read (and a fresh store reads it)", () => {
+  const runtime = readFileSync(new URL("../src/app/hooks/useWorkspaceRuntime.ts", import.meta.url), "utf8");
+  assert.match(runtime, /noteMarketSourcesChanged\(\);\s*readMarket\(\);/);
+  assert.match(runtime, /useLiveTopics\(\["sources"\], readMarketAndSources/);
+  const store = readFileSync(new URL("../src/stores/api.ts", import.meta.url), "utf8");
+  assert.match(store, /let marketSourcesDue = true;/);
+  assert.match(store, /const sourcesPromise = readSources \? loadWorkspaceEndpoint\(api\.sources, options\) : null;/);
 });

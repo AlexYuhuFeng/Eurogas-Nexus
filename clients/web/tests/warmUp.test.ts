@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { runWarmUp, startWarmUp, stopWarmUp, warmUpStepsFor, type WarmUpStep } from "../src/app/data/warmUp.ts";
+import { readFileSync } from "node:fs";
+
+import {
+  runWarmUp,
+  startWarmUp,
+  stopWarmUp,
+  WARM_UP_REPEAT_MS,
+  warmUpRanRecently,
+  warmUpStepsFor,
+  type WarmUpMemory,
+  type WarmUpStep,
+} from "../src/app/data/warmUp.ts";
 
 // After sign-in the heavy reads of the user's tabs are asked for one at a time while idle, so the
 // server's warm views hold them when a tab is first opened (application/warm_views.py).
@@ -52,14 +63,52 @@ test("once per principal; another principal stops the first one's run", async ()
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const first = startWarmUp("alice", ["market.read"], steps(log), () => gate);
+  const first = startWarmUp("alice", ["market.read"], steps(log), () => gate, null);
   assert.ok(first);
-  assert.equal(startWarmUp("alice", ["market.read"], steps(log), noWait), null);
-  const second = startWarmUp("bob", ["portfolio.read"], steps(log), noWait);
+  assert.equal(startWarmUp("alice", ["market.read"], steps(log), noWait, null), null);
+  const second = startWarmUp("bob", ["portfolio.read"], steps(log), noWait, null);
   release();
   assert.equal(await first, 0); // alice's run was stopped before it read anything
   assert.equal(await second, 2); // bob: ladder and any
   assert.ok(!log.includes("start:today"));
   stopWarmUp();
-  assert.equal(startWarmUp(null, [], steps(log), noWait), null);
+  assert.equal(startWarmUp(null, [], steps(log), noWait, null), null);
+});
+
+function memory(): WarmUpMemory & { items: Map<string, string> } {
+  const items = new Map<string, string>();
+  return { items, getItem: (key) => items.get(key) ?? null, setItem: (key, value) => void items.set(key, value) };
+}
+
+test("a page load within half an hour of the last warm-up in this browser does not run it again", async () => {
+  // Every cold load is a new page: the run used to repeat its eighteen heavy reads on each one,
+  // beside the reads of the page the user had just opened.
+  const kept = memory();
+  const t0 = Date.parse("2026-12-14T09:00:00Z");
+  const log: string[] = [];
+  const first = startWarmUp("carol", ["market.read"], steps(log), noWait, kept, t0);
+  assert.ok(first);
+  assert.equal(await first, 2);
+  stopWarmUp(); // the next page load: a new module, nothing running
+  assert.equal(startWarmUp("carol", ["market.read"], steps(log), noWait, kept, t0 + 5 * 60_000), null);
+  assert.equal(warmUpRanRecently("carol", kept, t0 + WARM_UP_REPEAT_MS - 1), true);
+  assert.equal(warmUpRanRecently("dave", kept, t0 + 1), false, "per principal");
+  const later = startWarmUp("carol", ["market.read"], steps(log), noWait, kept, t0 + WARM_UP_REPEAT_MS);
+  assert.ok(later, "after the repeat interval it runs again");
+  await later;
+  stopWarmUp();
+  // A storage that refuses: every load runs it, as before.
+  const refusing: WarmUpMemory = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
+  const again = startWarmUp("erin", [], steps([]), noWait, refusing, t0);
+  assert.ok(again);
+  await again;
+  stopWarmUp();
+});
+
+test("the warm-up does not read Today (the landing reads do, first) and waits for the page's prices", () => {
+  const src = readFileSync(new URL("../src/app/data/warmUpSteps.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /api\.deskToday\(/);
+  const controller = readFileSync(new URL("../src/app/hooks/useAppController.ts", import.meta.url), "utf8");
+  assert.match(controller, /useApiStore\.getState\(\)\.marketReadStartedAtMs === null/);
+  assert.match(controller, /WARM_UP_MARKET_WAIT_MS/);
 });

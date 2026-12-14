@@ -1217,3 +1217,75 @@ def test_every_projection_shares_the_same_envelope_and_time_basis(tmp_path) -> N
         assert payload["meta"]["time_basis"]["gas_day"] == GAS_DAY
         assert payload["meta"]["table_lineage"]
         assert payload["meta"]["source_references"] == ["runtime-postgresql"]
+
+
+def test_market_context_work_is_bounded_by_statements_not_by_rows(tmp_path) -> None:
+    """A fixed number of SQL statements, however many quotes and observations are stored.
+
+    Measured 2026-12-14 (``scripts/ops/profile_read.py`` on a seeded demo store): the build
+    issues a dozen statements for a book-scoped trader; a per-row read (N+1) or a second pass
+    over a table would show here as a count that grows with the rows. The book-scope criteria
+    every statement carries are built once for the reader, not once per statement.
+    """
+
+    import contextvars
+
+    from sqlalchemy import event
+
+    from eurogas_nexus.db import book_scope
+    from eurogas_nexus.security.portfolio_scope import set_request_scope
+
+    def statements_for(rows: int) -> tuple[int, int]:
+        with _session(tmp_path, f"work-bound-{rows}.sqlite") as session:
+            session.add_all(
+                [
+                    _observation(
+                        f"obs-{index:03d}", "EEX_Sim", observed_at=AS_OF - timedelta(minutes=index)
+                    )
+                    for index in range(rows)
+                ]
+                + [
+                    _quote(
+                        f"q-{index:03d}",
+                        observed_at=AS_OF - timedelta(minutes=index),
+                        hub=("NBP", "TTF", "THE", "PEG")[index % 4],
+                        product=("within-day", "day-ahead", "month-ahead")[index % 3],
+                    )
+                    for index in range(rows)
+                ]
+                + [
+                    _opportunity(f"opp-{index:03d}", detected_at=AS_OF - timedelta(minutes=index))
+                    for index in range(min(rows, 20))
+                ]
+                + [
+                    _alert(f"alert-{index:03d}", detected_at=AS_OF - timedelta(minutes=index))
+                    for index in range(min(rows, 20))
+                ]
+            )
+            session.commit()
+            seen: list[str] = []
+            event.listen(
+                session.get_bind(),
+                "before_cursor_execute",
+                lambda conn, cursor, statement, *args: seen.append(statement),
+            )
+            book_scope._criteria_for.cache_clear()
+
+            def build() -> None:
+                # A trader's book scope (one region), as the identity dependency sets it.
+                set_request_scope(("EEX", "BOOKS:REGION:europe"), "fixture-principal")
+                payload = build_market_context(
+                    _principal(scopes=("EEX", "BOOKS:REGION:europe")),
+                    session=session,
+                    as_of_utc=AS_OF,
+                )
+                assert payload["data"]["slices"]["quotes"]["row_count"] > 0
+
+            contextvars.copy_context().run(build)
+            return len(seen), book_scope._criteria_for.cache_info().misses
+
+    few, few_builds = statements_for(4)
+    many, many_builds = statements_for(60)
+    assert few == many, f"statements grew with the rows: {few} -> {many}"
+    assert many <= 14, f"market-context issued {many} statements (pinned bound 14)"
+    assert few_builds <= 1 and many_builds <= 1, "book-scope criteria built once per reader"

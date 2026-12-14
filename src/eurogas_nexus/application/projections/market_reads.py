@@ -62,12 +62,11 @@ def source_family_filter(principal: AuthenticatedPrincipal) -> Callable[[str], b
     return lambda source_system: principal_allows_source_family(principal, source_system)
 
 
-def _note_legacy_read(source_system: str | None) -> None:
-    """Record a licensed or consented family read for the legacy public token."""
+def _legacy_noted_family(source_system: str | None) -> str | None:
+    """The family a legacy public-token read of ``source_system`` notes as licensed use."""
 
     if not isinstance(source_system, str):
-        return
-    from eurogas_nexus.governance.usage import note_licensed_read
+        return None
     from eurogas_nexus.security.identity import (
         PUBLIC_BASELINE_SOURCE_FAMILIES,
         source_family_for_entitlement,
@@ -75,11 +74,43 @@ def _note_legacy_read(source_system: str | None) -> None:
 
     family = source_family_for_entitlement(source_system)
     if family and family not in PUBLIC_BASELINE_SOURCE_FAMILIES:
+        return family
+    return None
+
+
+def _note_legacy_read(source_system: str | None) -> None:
+    """Record a licensed or consented family read for the legacy public token."""
+
+    family = _legacy_noted_family(source_system)
+    if family:
+        from eurogas_nexus.governance.usage import note_licensed_read
+
         note_licensed_read(family)
 
 
+def row_decision(
+    principal: AuthenticatedPrincipal, source_system: str | None
+) -> tuple[bool, str | None]:
+    """:func:`row_allowed`'s decision without noting anything: whether the row may be read,
+    and the family one such read notes as licensed use (``None``: it notes nothing).
+
+    It depends only on the principal and the source system, so a filter may decide once per
+    source; the note records each read, so it is made per row read, as :func:`row_allowed`
+    makes it.
+    """
+
+    if principal.auth_method == "legacy_public_token":
+        from eurogas_nexus.security.identity import consented_row_allowed
+
+        allowed = consented_row_allowed(principal, source_system)
+        return allowed, (_legacy_noted_family(source_system) if allowed else None)
+    from eurogas_nexus.security.identity import source_family_decision
+
+    return source_family_decision(principal, source_system or "")
+
+
 def row_allowed(principal: AuthenticatedPrincipal, source_system: str | None) -> bool:
-    """Decide one row's commercial entitlement, fail-closed.
+    """Decide one row's commercial entitlement, fail-closed, and note the read.
 
     Args:
         principal: The authenticated principal.
@@ -92,14 +123,12 @@ def row_allowed(principal: AuthenticatedPrincipal, source_system: str | None) ->
         the principal; ``False`` otherwise.
     """
 
-    if principal.auth_method == "legacy_public_token":
-        from eurogas_nexus.security.identity import consented_row_allowed
+    allowed, noted = row_decision(principal, source_system)
+    if noted:
+        from eurogas_nexus.governance.usage import note_licensed_read
 
-        allowed = consented_row_allowed(principal, source_system)
-        if allowed:
-            _note_legacy_read(source_system)
-        return allowed
-    return principal_allows_source_family(principal, source_system or "")
+        note_licensed_read(noted)
+    return allowed
 
 
 def filter_entitled_rows(
@@ -110,7 +139,8 @@ def filter_entitled_rows(
 ) -> list[dict[str, Any]]:
     """Apply row-level commercial entitlement to DB-identity callers.
 
-    Legacy public-token deployments retain the single-trust-domain view. A
+    Legacy public-token deployments retain the single-trust-domain view (a caller that
+    presented nothing does not read data fetched under a publisher's consent). A
     DB-backed or OIDC identity sees only rows whose source family is in its data
     scopes (public baseline families remain visible to all). A row without a
     usable ``source_key`` is dropped rather than kept: the check fails closed.
@@ -124,23 +154,36 @@ def filter_entitled_rows(
         The rows the principal may see, in input order.
     """
 
-    materialized = list(rows)
-    if principal.auth_method == "legacy_public_token":
-        from eurogas_nexus.security.identity import consented_row_allowed
+    return rows_allowed(principal, rows, lambda row: row.get(source_key))
 
-        # The deployment's own token keeps its single-trust-domain view; a caller that
-        # presented nothing does not read data fetched under a publisher's consent.
-        kept = [
-            row
-            for row in materialized
-            if consented_row_allowed(principal, row.get(source_key))
-        ]
-        for row in kept:
-            _note_legacy_read(row.get(source_key))
-        return kept
-    return [
-        row for row in materialized if row_allowed(principal, row.get(source_key))
-    ]
+
+def rows_allowed(
+    principal: AuthenticatedPrincipal,
+    rows: Iterable[Any],
+    source_of: Callable[[Any], str | None],
+) -> list[Any]:
+    """The rows whose source ``principal`` may read, in input order.
+
+    The decision is made once per source system; the licensed-use note is made for every row
+    kept, in row order, exactly as checking each row with :func:`row_allowed` notes it (usage
+    metering is a record of each read, GOV-1).
+    """
+
+    from eurogas_nexus.governance.usage import note_licensed_read
+
+    decisions: dict[Any, tuple[bool, str | None]] = {}
+    kept = []
+    for row in rows:
+        source = source_of(row)
+        decision = decisions.get(source)
+        if decision is None:
+            decision = decisions[source] = row_decision(principal, source)
+        allowed, noted = decision
+        if allowed:
+            if noted:
+                note_licensed_read(noted)
+            kept.append(row)
+    return kept
 
 
 def filter_entitled_opportunities(

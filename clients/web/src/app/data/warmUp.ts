@@ -70,18 +70,64 @@ export async function runWarmUp(steps: readonly WarmUpStep[], signal: AbortSigna
 
 let running: { principal: string; controller: AbortController } | null = null;
 
+/**
+ * A warm-up this browser ran for a principal this recently is not run again on the next page
+ * load: the server keeps refreshing every warm view read within the last hour
+ * (`keep_warm_seconds`), so a repeat on every cold load (each one a new page) only computed and
+ * sent the same eighteen answers again - the map's 0.9 MB among them - while the page the user
+ * opened waited for its own reads on the same server.
+ */
+export const WARM_UP_REPEAT_MS = 30 * 60_000;
+const WARM_UP_STORAGE_KEY = "nx.warm-up.";
+
+/** Where a run is remembered (the browser's local storage; none: every load runs it). */
+export interface WarmUpMemory {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+function browserMemory(): WarmUpMemory | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `principal`'s warm-up ran within `WARM_UP_REPEAT_MS` of `nowMs` in this browser. */
+export function warmUpRanRecently(principal: string, memory: WarmUpMemory | null, nowMs: number): boolean {
+  try {
+    const at = Number(memory?.getItem(WARM_UP_STORAGE_KEY + principal));
+    return Number.isFinite(at) && at > 0 && nowMs - at < WARM_UP_REPEAT_MS && at <= nowMs;
+  } catch {
+    return false;
+  }
+}
+
+function rememberWarmUp(principal: string, memory: WarmUpMemory | null, nowMs: number): void {
+  try {
+    memory?.setItem(WARM_UP_STORAGE_KEY + principal, String(nowMs));
+  } catch {
+    // A full or refused storage: the next load runs it again, as it always did.
+  }
+}
+
 /** Start the warm-up for `principal` unless it already ran or runs for them; stop another's. */
 export function startWarmUp(
   principal: string | null | undefined,
   permissions: readonly string[] | null | undefined,
   steps: readonly WarmUpStep[],
   idle: IdleWait = browserIdle,
+  memory: WarmUpMemory | null = browserMemory(),
+  nowMs: number = Date.now(),
 ): Promise<number> | null {
   if (running && running.principal === principal) return null;
   stopWarmUp();
   if (!principal) return null;
+  if (warmUpRanRecently(principal, memory, nowMs)) return null;
   const controller = new AbortController();
   running = { principal, controller };
+  rememberWarmUp(principal, memory, nowMs);
   return runWarmUp(warmUpStepsFor(permissions, steps), controller.signal, idle);
 }
 

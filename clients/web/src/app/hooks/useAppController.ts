@@ -19,6 +19,9 @@ import { useWorkspaceNavigation } from "./useWorkspaceNavigation";
 import { useWorkspaceRuntime } from "./useWorkspaceRuntime";
 
 
+/** The warm-up waits at most this long for the page's market read to answer. */
+export const WARM_UP_MARKET_WAIT_MS = 20_000;
+
 /**
  * The root controller. It subscribes to the shell's slice of the API store only
  * (`useShellApi`, app/hooks/apiSlices.ts): a live quote tick, an alert poll or a job poll must
@@ -68,7 +71,28 @@ export function useAppController() {
       return;
     }
     if (!warmReady) return;
-    void startWarmUp(warmPrincipal, useApiStore.getState().currentUser?.permissions, warmUpSteps(i18n.language));
+    const begin = () =>
+      void startWarmUp(warmPrincipal, useApiStore.getState().currentUser?.permissions, warmUpSteps(i18n.language));
+    // Not while the prices the page shows are still being read: on one server the warm-up's
+    // reads were computed beside them (the board waited for its prices meanwhile).
+    if (useApiStore.getState().marketReadStartedAtMs === null) {
+      begin();
+      return;
+    }
+    const cap = window.setTimeout(() => {
+      stop();
+      begin();
+    }, WARM_UP_MARKET_WAIT_MS);
+    const stop = useApiStore.subscribe((state) => {
+      if (state.marketReadStartedAtMs !== null) return;
+      stop();
+      window.clearTimeout(cap);
+      begin();
+    });
+    return () => {
+      stop();
+      window.clearTimeout(cap);
+    };
     // The language at the start is enough: a later change reads its own catalogue on the page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [warmPrincipal, warmReady]);

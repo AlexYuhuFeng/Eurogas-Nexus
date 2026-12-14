@@ -1,6 +1,6 @@
-import { needsCommercialWorkspaceReads, workspaceReadNeeded, workspaceReadOrder } from "./workspaceReadScope";
+import { marketReadWantsSources, needsCommercialWorkspaceReads, workspaceReadNeeded, workspaceReadOrder } from "./workspaceReadScope";
 import { create } from "zustand";
-import { onLiveStatus, setLiveEnabled, type LiveQuoteDelta } from "@/app/data/liveStream";
+import { liveStatus, onLiveStatus, setLiveEnabled, type LiveQuoteDelta } from "@/app/data/liveStream";
 import { quoteJoin } from "@/app/data/quoteSequence";
 import { clearQuoteFeed, patchMarketQuotesInPlace } from "@/stores/quoteFeed";
 import {
@@ -154,6 +154,23 @@ const workspaceLoadCoordinator = new WorkspaceLoadCoordinator();
 const readRefreshCoordinator = new ReadRefreshCoordinator();
 /** Which market read last set `marketReadStartedAtMs` (only it clears it). */
 let marketReadSequence = 0;
+/** The market lane's source-list read (`marketReadWantsSources`, workspaceReadScope.ts). */
+let marketSourcesDue = true;
+let marketSourcesReadAtMs = Number.NEGATIVE_INFINITY;
+
+/** A `sources` notice, a reconnect or a new identity: the next market read reads the sources. */
+export function noteMarketSourcesChanged(): void {
+  marketSourcesDue = true;
+}
+
+function marketSourcesWanted(nowMs: number): boolean {
+  return marketReadWantsSources({
+    due: marketSourcesDue,
+    live: liveStatus().state === "live",
+    nowMs,
+    lastReadAtMs: marketSourcesReadAtMs,
+  });
+}
 const identityReadCoordinator = new IdentityReadCoordinator();
 const MARKET_REFRESH_ERROR_PREFIX = "Market refresh partial:";
 /** How many recent Analysis Snapshots the reproducibility picker offers. */
@@ -251,6 +268,8 @@ function startWorkspaceLoad() {
 
 function invalidateIdentitySession() {
   identityReadCoordinator.invalidate();
+  marketSourcesDue = true;
+  marketSourcesReadAtMs = Number.NEGATIVE_INFINITY;
   readRefreshCoordinator.invalidateLanes();
   workspaceLoadCoordinator.cancel();
   endLiveSession();
@@ -529,10 +548,12 @@ function projectionOwnsLegacyKey(key: string): boolean {
 /**
  * A read the requested market lane makes itself: the batch would fetch it only to drop it (the
  * lane owns those rows), and on a large quote table that was a second slow read of the same
- * quotes beside the lane's own, on every cold load of the market workspace.
+ * quotes beside the lane's own, on every cold load of the market workspace. The source list is
+ * the lane's too (it reads it with its first answer): the batch read it a second time.
  */
 const MARKET_LANE_READS = new Set([
   "normalizedMarkets", "marketSpreads", "marketQuotes", "intradayOpportunities", "monitoringAlerts", "fxRates",
+  "sources",
 ]);
 
 function marketLaneReadsItself(key: string): boolean {
@@ -1726,7 +1747,10 @@ export const useApiStore = create<ApiState>((set, get) => ({
     set({
       nodes: (slices.referenceNodes ?? []) as NodeDTO[],
       edges: (slices.referenceEdges ?? []) as EdgeDTO[],
-      sources: (slices.sources ?? []) as SourceSystemDTO[],
+      // The source list when this pass read it; the market lane's own answer otherwise.
+      ...(batchLoaders.some(([key]) => key === "sources")
+        ? { sources: (slices.sources ?? []) as SourceSystemDTO[] }
+        : {}),
       ...(marketLaneIsCurrent
         ? {
             normalizedMarkets: (slices.normalizedMarkets ?? []) as NormalizedMarketObsDTO[],
@@ -1935,7 +1959,9 @@ export const useApiStore = create<ApiState>((set, get) => ({
       // (one as-of, one time basis, per-slice freshness) instead of joining five
       // low-level endpoints and reconciling their timestamps client-side. Source
       // posture stays independent inside the same lane.
-      const sourcesPromise = loadWorkspaceEndpoint(api.sources, options);
+      const readSources = marketSourcesWanted(Date.now());
+      if (readSources) marketSourcesDue = false;
+      const sourcesPromise = readSources ? loadWorkspaceEndpoint(api.sources, options) : null;
       const [contextResult, fxResult] = await Promise.all([
         loadWorkspaceEndpoint((loaderOptions) => api.marketContext(query, loaderOptions), options),
         loadWorkspaceEndpoint(api.fxRates, options),
@@ -1987,8 +2013,12 @@ export const useApiStore = create<ApiState>((set, get) => ({
           };
         });
       }
-      const sources = await sourcesPromise;
-      if (answerIsCurrent()) {
+      const sources = sourcesPromise ? await sourcesPromise : null;
+      if (sources) {
+        if (sources.ok) marketSourcesReadAtMs = Date.now();
+        else marketSourcesDue = true;
+      }
+      if (sources && answerIsCurrent()) {
         set((state) => ({
           ...endpointRecordsAfterPass(state, [{ key: "sources", outcome: sources }]),
           ...(sources.ok ? { sources: sources.value.data } : {}),

@@ -341,24 +341,37 @@ def principal_allows_source_family(
     return False.
     """
 
+    allowed, noted = source_family_decision(principal, source_system)
+    if noted:
+        from eurogas_nexus.governance.usage import note_licensed_read
+
+        note_licensed_read(noted)
+    return allowed
+
+
+def source_family_decision(
+    principal: AuthenticatedPrincipal,
+    source_system: str,
+) -> tuple[bool, str | None]:
+    """The decision :func:`principal_allows_source_family` makes, without noting anything.
+
+    Returns whether the row may be read and the family that one such read notes as licensed use
+    (``None`` when it notes nothing). The decision depends only on the principal and the source
+    system, so a filter over many rows may decide once per source; the note is a record of each
+    read, so it is made once per row read, exactly as the per-row check makes it.
+    """
+
     family = source_family_for_entitlement(source_system)
     if not family:
-        return False
+        return False, None
     if family in PUBLIC_BASELINE_SOURCE_FAMILIES:
-        return True
+        return True, None
     if is_consented_family(family):
         if is_anonymous(principal):
-            return False
-        from eurogas_nexus.governance.usage import note_licensed_read
-
+            return False, None
         # Noted like a licensed read, so a file built from it is decided "internal use only".
-        note_licensed_read(family)
-        return True
+        return True, family
     scopes = {normalize_data_scope(scope).casefold() for scope in principal.data_scopes}
     allowed = "*" in scopes or family.casefold() in scopes
-    if allowed:
-        # GOV-1 (P6): a licensed family read in a request is recorded as usage.
-        from eurogas_nexus.governance.usage import note_licensed_read
-
-        note_licensed_read(family)
-    return allowed
+    # GOV-1 (P6): a licensed family read in a request is recorded as usage.
+    return allowed, (family if allowed else None)

@@ -119,3 +119,21 @@ def test_a_broken_plugin_is_skipped_not_fatal() -> None:
 
     broken = _Broken(name="broken", value="x:y", group="eurogas_nexus.connectors")
     assert plugin_manifests(environ={}, discovered=[broken]) == ()
+
+
+def test_installed_plugins_are_discovered_once_per_process(monkeypatch):
+    """Discovery reads every installed distribution's metadata from disk; it was repeated by
+    every entitlement and freshness check (tens of milliseconds a read). The allow-list is
+    still read on every call."""
+
+    from eurogas_nexus.domain.connectors import plugins
+
+    asked: list[str] = []
+    plugins.installed_entry_points.cache_clear()
+    monkeypatch.setattr(plugins, "entry_points", lambda group: asked.append(group) or ())
+    try:
+        for _ in range(3):
+            assert plugins.plugin_manifests(environ={}) == ()
+        assert asked == [plugins.ENTRY_POINT_GROUP]
+    finally:
+        plugins.installed_entry_points.cache_clear()

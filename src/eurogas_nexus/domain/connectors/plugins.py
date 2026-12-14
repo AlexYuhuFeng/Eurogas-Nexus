@@ -23,6 +23,7 @@ import logging
 import os
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
+from functools import lru_cache
 from importlib.metadata import EntryPoint, entry_points
 from types import MappingProxyType
 
@@ -51,6 +52,20 @@ def _declared(entry_point: EntryPoint) -> list[ConnectorManifest]:
     return manifests
 
 
+@lru_cache(maxsize=1)
+def installed_entry_points() -> tuple[EntryPoint, ...]:
+    """The plugin entry points installed in this environment, discovered once per process.
+
+    Discovery reads the metadata of every installed distribution from disk; the registry is
+    asked for it by every entitlement and freshness check, so scanning on each call cost tens
+    of milliseconds per read (2026-12-14). A plugin is installed with the deployment and its
+    code is imported once, so a newly installed package takes effect on restart either way.
+    The allow-list is still read on every call.
+    """
+
+    return tuple(entry_points(group=ENTRY_POINT_GROUP))
+
+
 def plugin_manifests(
     environ: Mapping[str, str] | None = None,
     discovered: Iterable[EntryPoint] | None = None,
@@ -61,7 +76,7 @@ def plugin_manifests(
     """
 
     allowed = enabled_plugin_names(environ)
-    points = discovered if discovered is not None else entry_points(group=ENTRY_POINT_GROUP)
+    points = discovered if discovered is not None else installed_entry_points()
     manifests: list[ConnectorManifest] = []
     for entry_point in points:
         try:
