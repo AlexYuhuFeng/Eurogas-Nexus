@@ -219,6 +219,15 @@ SECTIONS: tuple[SectionType, ...] = (
         "cross-border flows on held capacity.",
         keywords=("route", "routes", "sale", "销售"),
     ),
+    SectionType(
+        "cargo_hypothetical", "Hypothetical cargo", "Our book",
+        "The answer bar's cargo question, priced by the cargo-economics engine",
+        ("table",), internal_only=True, params=("cargo",),
+        description="A cargo the desk might have: terminals ranked by break-even DES price, the "
+        "products that priced the send-out days, cost lines and assumptions.",
+        # Never proposed for a question: only the answer bar's own cargo opens it.
+        keywords=(),
+    ),
 )
 SECTION_BY_KEY = {section.key: section for section in SECTIONS}
 #: The book sections a daily, weekly or monthly market report carries by default.
@@ -272,6 +281,8 @@ class ReportPlan:
     #: a converted column (``None``: native only).
     currency: str | None = None
     energy_unit: str | None = None
+    #: The hypothetical cargo a ``cargo_hypothetical`` section prices (the answer bar's request).
+    cargo: dict[str, Any] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -290,6 +301,7 @@ class ReportPlan:
             "notes": list(self.notes),
             "currency": self.currency,
             "energy_unit": self.energy_unit,
+            "cargo": self.cargo,
         }
 
 
@@ -380,6 +392,10 @@ def validate_plan(raw: dict[str, Any], *, now: datetime) -> ReportPlan:
             sections.insert(0, "situation_event")
     elif "situation_event" in sections:
         sections.remove("situation_event")
+    cargo = raw.get("cargo") if isinstance(raw.get("cargo"), dict) else None
+    if "cargo_hypothetical" in sections and cargo is None:
+        raise PlanError("cargo_section_needs_cargo",
+                        "The hypothetical cargo section needs the cargo from the answer bar")
     if not sections:
         raise PlanError("no_sections", "The plan has no sections")
     hubs: list[str] = []
@@ -430,6 +446,7 @@ def validate_plan(raw: dict[str, Any], *, now: datetime) -> ReportPlan:
         notes=notes,
         currency=_choice(raw.get("currency"), REPORTING_CURRENCIES, "currency"),
         energy_unit=_choice(raw.get("energy_unit"), ENERGY_UNITS, "energy unit"),
+        cargo=cargo if "cargo_hypothetical" in sections else None,
     )
 
 

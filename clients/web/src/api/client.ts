@@ -8,8 +8,9 @@ import type {
 } from "./comparablePrices";
 import type { EvaluationDTO, InterpretationDTO, SpreadBoardDTO, StrategySpecDTO } from "./spreads";
 import type { PromptMarketDTO } from "./promptMarket";
+import type { CargoHypotheticalDTO, CargoHypotheticalRequestDTO } from "./cargoHypothetical";
 import type { MarketAccessDTO } from "./marketAccess";
-import type { WholeBookBilateralRoomDTO, WholeBookReadDTO, WholeBookWhatIfBody, WholeBookWhatIfReadDTO } from "./wholeBook";
+import type { WholeBookAddCargoBody, WholeBookBilateralRoomDTO, WholeBookReadDTO, WholeBookWhatIfBody, WholeBookWhatIfReadDTO } from "./wholeBook";
 import type {
   AssignTradeInput,
   AssignTradeResultDTO,
@@ -251,6 +252,7 @@ import type {
   WatchedPublicationDTO,
 } from "./types/index";
 export type * from "./types/index";
+export type * from "./cargoHypothetical";
 
 export const CASH_VALUATION_LEG_CATEGORIES = [
   "cargo_purchase",
@@ -1747,6 +1749,9 @@ export const api = {
   /** A what-if on the whole book (WB-10): read-only; an empty body returns what can be asked. */
   wholeBookWhatIf: (body: WholeBookWhatIfBody | Record<string, never>, options?: ApiRequestOptions) =>
     postRead<WholeBookWhatIfReadDTO>("/desk/whole-book/what-if", body, options),
+  /** The whole book planned with cargoes that are not in it added (WB-10 `add_cargo`): read-only, nothing kept. */
+  wholeBookAddCargo: (cargoes: readonly WholeBookAddCargoBody[], options?: ApiRequestOptions) =>
+    postRead<WholeBookWhatIfReadDTO>("/desk/whole-book/what-if", { changes: [...cargoes], limits: { hubs: null, books: null, fixed: [] } }, options),
   /** Who a hub sale of the plan could be dealt with bilaterally, with the room on each credit line (WB-21; read only). */
   wholeBookBilateralRoom: (amount: number, currency: string, options?: ApiRequestOptions) =>
     get<WholeBookBilateralRoomDTO>("/desk/whole-book/bilateral-room", { amount: String(amount), currency }, options),
@@ -2018,6 +2023,9 @@ export const api = {
     /** The assumption set to read; default the organisation's approved one. */
     assumption_set_id?: string;
   }, options?: ApiRequestOptions) => post<CargoEconomicsDTO>("/lng/cargo-economics", body, options),
+  /** A cargo the desk might have, priced at the terminals that could take it (a read). */
+  cargoHypothetical: (body: CargoHypotheticalRequestDTO, options?: ApiRequestOptions) =>
+    post<CargoHypotheticalDTO>("/lng/cargo-hypothetical", body, options),
   /** The firm's cargoes in transit, one line each (slot status, last change, next step). */
   cargoPlans: (options?: ApiRequestOptions) =>
     get<CargoPlanBoardLineDTO[]>("/lng/cargoes/plans", undefined, options),

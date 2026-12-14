@@ -100,6 +100,7 @@ HEAVY_PREFIXES = (
     "/api/functional-models/",
     "/api/contracts/intake",
     "/api/lng/cargo-economics",
+    "/api/lng/cargo-hypothetical",
     "/api/news/",
     "/api/opportunities/evaluations",
 )

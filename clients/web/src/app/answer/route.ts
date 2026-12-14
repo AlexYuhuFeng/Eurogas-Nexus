@@ -6,6 +6,9 @@
  * 2. Instant (tier 1, synchronous, no network): a unit or price conversion, arithmetic, a
  *    gas-day/date answer, or a definition question whose subject is a glossary term
  *    ("what is TTF", "TTF 是什么"), which goes to the glossary and never to the model.
+ * 3. A cargo question ("if I have a DES cargo 140,000 m3 arriving tomorrow at NWE, how should I
+ *    price it?", `cargoQuestion.ts`) is read into its request at once and priced by the server
+ *    on Enter (tier 2, `kind: "cargo"`).
  * 3. Looked up (tier 2): a live spread between two hubs ("NBP TTF spread"), the book at a
  *    glance ("what's my portfolio"), a price conversion for a future delivery period (`78 p/th in eur/mwh
  *    jan27`, converted by the server at the forward FX of that period), a price, storage, LNG,
@@ -16,6 +19,7 @@
  * Anything else gets no answer row: the navigation results below are the answer.
  */
 
+import { parseCargoQuestion, type CargoQuestion } from "./cargoQuestion.ts";
 import { calculate, type Calculation } from "./expression.ts";
 import { gasDayAnswer, type GasDayAnswer } from "./gasDay.ts";
 import { definitionSubject, findTerm, glossaryAnswer, type GlossaryAnswer, type GlossaryEntry } from "./glossary.ts";
@@ -41,6 +45,8 @@ export type Route =
   | { tier: 1; kind: "not-calc"; text: string }
   | { tier: 1; kind: "spreads"; text: string }
   | { tier: 2; kind: "lookup"; intent: LookupIntent }
+  /** A cargo question ("if I have a DES cargo …, how should I price it?"): priced on Enter. */
+  | { tier: 2; kind: "cargo"; question: CargoQuestion; text: string }
   | { tier: 3; kind: "ask"; question: string; forced: boolean }
   | { tier: 0; kind: "none" };
 
@@ -74,6 +80,13 @@ export function routeQuery(raw: string, context: RouteContext): Route {
   const forceAsk = /^[?？]/.test(text);
   const forced = text.startsWith("=");
   const body = forceAsk || forced ? text.slice(1).trim() : text;
+
+  // A cargo question is read first: its size ("140,000 m3") is not a conversion and its
+  // "how should I price it?" is not a question for the model; the server prices it on Enter.
+  if (!forceAsk && !forced) {
+    const cargo = parseCargoQuestion(body);
+    if (cargo) return { tier: 2, kind: "cargo", question: cargo, text: body };
+  }
 
   // A price conversion for a delivery period ("78 p/th in eur/mwh jan27"): across currencies
   // and for a future period the server converts at the forward (a look-up); a prompt period or

@@ -74,7 +74,8 @@ def probe_sections(session, caller: Caller, now: datetime,
     from eurogas_nexus.application.reports.sections import BUILDERS, Ctx
 
     out: dict[str, dict[str, Any]] = {}
-    keys = [s.key for s in SECTIONS if s.key != "situation_event"]
+    # The event and the hypothetical cargo exist only for their subject: nothing to probe.
+    keys = [s.key for s in SECTIONS if s.key not in {"situation_event", "cargo_hypothetical"}]
     plan = validate_plan({"kind": "daily", "audience": "internal", "sections": keys}, now=now)
     ctx = Ctx(session=session, caller=caller, now=now, plan=plan, balance_reader=balance_reader)
     # Prices, the book, its limits and the balance each read the caller's closes: one read
