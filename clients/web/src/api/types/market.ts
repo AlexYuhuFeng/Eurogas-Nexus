@@ -374,6 +374,29 @@ export interface NewsItemDTO {
   first_seen_at_utc: string | null;
   relevance: { score: number; matches: number; roles: string[]; reasons: string[] };
   book_hidden: boolean;
+  /** The desk category the server assigned from the item's own evidence (NEWS-2). */
+  category: NewsCategory;
+  categories_secondary?: NewsCategory[];
+  category_evidence?: string[];
+  /** A REMIT message's state (or the one a feed item is linked to), as the outage list computes it. */
+  outage?: NewsOutageDTO | null;
+}
+
+export type NewsCategory =
+  | "outage_unplanned" | "outage_planned" | "outage_unspecified"
+  | "supply" | "demand" | "storage" | "policy" | "geopolitical" | "market" | "other";
+
+export interface NewsOutageDTO {
+  status: "active" | "scheduled" | "ended" | "withdrawn";
+  start_utc: string | null;
+  end_utc: string | null;
+  event_type: string;
+  asset_type: string | null;
+  unit: string | null;
+  technical_capacity: number | null;
+  unavailable_capacity: number | null;
+  unavailable_gwh_d: number | null;
+  unavailable_mcm_d: number | null;
 }
 
 /** `GET /api/news/{item_id}`: the item, its source, what it touches and the cited rule note. */
@@ -390,6 +413,8 @@ export interface NewsFilterInput {
   type?: string;
   source?: string;
   mine?: boolean;
+  /** Desk categories wanted (`outage` stands for all three outage kinds); empty or absent: all. */
+  category?: string[];
   order?: "relevance" | "time";
   limit?: number;
 }

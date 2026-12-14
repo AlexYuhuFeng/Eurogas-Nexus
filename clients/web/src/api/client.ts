@@ -728,6 +728,7 @@ function newsParams(filters: NewsFilterInput): Record<string, string> {
   if (filters.type) params.type = filters.type;
   if (filters.source) params.source = filters.source;
   if (filters.mine) params.mine = "true";
+  if (filters.category?.length) params.category = filters.category.join(",");
   if (filters.order) params.order = filters.order;
   if (filters.limit) params.limit = String(filters.limit);
   return params;
@@ -2217,7 +2218,7 @@ export const api = {
     post<ChangeRequestDTO>(`/portfolio/change-requests/${encodeURIComponent(changeId)}/withdraw`, { note }),
   /** NEWS-1: news and events from registered public sources, my book's first. */
   news: (filters: NewsFilterInput = {}, options?: ApiRequestOptions) =>
-    get<NewsItemDTO[], ApiMeta & { sources?: NewsSourceDTO[]; order?: string; advisory?: string }>(
+    get<NewsItemDTO[], ApiMeta & { sources?: NewsSourceDTO[]; order?: string; advisory?: string; category_counts?: Record<string, number> }>(
       "/news",
       newsParams(filters),
       options,
