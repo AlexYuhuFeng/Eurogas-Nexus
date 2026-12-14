@@ -260,6 +260,66 @@ STORAGE_NAMES = {
     "BE": "Belgium", "DE": "Germany", "DK": "Denmark", "FR": "France", "NL": "Netherlands",
     "EU": "EU total",
 }
+# ----------------------------------------------------------------- the desk's declared scale
+
+
+class DeskScale:
+    """How large the demo desk is: stated here once, read by the seed, the rolling LNG book
+    (``demo_book.py``) and the check that pins it (``tests/api/test_demo_desk_scale.py``).
+
+    Two gas traders (an NBP and a TTF book) keep a two-person book: hub contracts from tens
+    of thousands of therms a day to a few GWh/d and at most a few TWh open, credit lines and
+    their mandates sized to it (acceptance 2026-12-03, finding 3: the tester had read a
+    utility's book). The LNG desk beside them handles full-size cargoes (owner, 2026-12-14:
+    "Yeah, you can scale it up"): a standard carrier of 145,000 to 174,000 m3 (0.94 to 1.13
+    TWh at the product's 6.5 MWh a m3, ``units.DESK_ASSUMED_LNG_MWH_PER_M3``) about every ten
+    days, with a small-scale cargo in the mix (the product serves small-scale too), each
+    sent out over about two weeks at its slot's rate, and a mandate with room for
+    a month's programme and one more standard cargo, so a full-size cargo is placed by hub
+    sales within the mandate, not left to cash-out. The simulated hub depth
+    (``demo_market.DEPTH_GWH_D``: TTF 150 GWh/d prompt) takes a cargo's send-out rate.
+
+    A plain class (read-only by convention): this script is loaded from its file, where a
+    dataclass cannot resolve its own module.
+    """
+
+    #: Gas traders' hub contracts, MWh/d: ten thousand therms a day to 5 GWh/d.
+    contract_mwh_d: tuple[float, float] = (10_000 / 34.1214, 5_000.0)
+    #: Gas traders' hub position today across both books, MWh/d, at most.
+    hub_position_mwh_d: float = 6_000.0
+    #: Gas traders' books open at most (gross over hubs and months), MWh.
+    gas_books_open_mwh: float = 3_000_000.0
+    #: A credit line at most (in its currency); the lines are sized from the valued book.
+    credit_limit: float = 5_000_000.0
+    #: The LNG programme: one cargo about every this many days (three a month).
+    cargo_spacing_days: int = 10
+    #: A standard carrier and a small-scale one, m3 of LNG.
+    standard_cargo_m3: tuple[float, float] = (145_000.0, 174_000.0)
+    small_scale_cargo_m3: tuple[float, float] = (9_000.0, 10_600.0)
+    #: Every this-many-th cargo of the programme is small-scale (cargo ``n`` with
+    #: ``n % small_scale_every == small_scale_every - 1``): one or two in the book at a time.
+    small_scale_every: int = 6
+    #: MWh per m3 of LNG: the product's factor (``units.DESK_ASSUMED_LNG_MWH_PER_M3``).
+    lng_mwh_per_m3: float = 6.5
+    #: A programme slot's send-out rate, GWh a gas day: a standard cargo over 12 to 15 gas
+    #: days, a small-scale one over 11 to 13, longer than the spacing (ten days, a day either
+    #: way), so one cargo is always sending out.
+    send_out_gwh_d: float = 80.0
+    small_scale_send_out_gwh_d: float = 5.4
+    #: What each demo terminal can send out on one gas day, GWh: two slots overlapping at
+    #: one terminal (two of every three cargoes land at Rotterdam, ten days apart) stay
+    #: inside it.
+    terminal_send_out_gwh_d: tuple[tuple[str, float], ...] = (
+        ("Rotterdam terminal", 480.0),
+        ("Zeebrugge terminal", 330.0),
+    )
+    #: The LNG desk's mandate, net MWh a delivery month: three of the largest standard
+    #: cargoes and one more (an added cargo the desk is asked about).
+    lng_mandate_mwh_per_month: float = 4 * 174_000.0 * 6.5
+
+
+DESK_SCALE = DeskScale()
+
 HORIZON_MONTHS = 38  # covers the 36-month risk horizon from any day of the month
 CREDIT_HORIZON_MONTHS = 36
 
@@ -4297,6 +4357,8 @@ def _load_demo_book():
         module = importlib.util.module_from_spec(spec)
         sys.modules.setdefault("demo_book", module)
         spec.loader.exec_module(module)
+        # The programme's sizes are the desk's declared scale, stated once above.
+        module.SCALE = DESK_SCALE
         _DEMO_BOOK_MODULE = module
     return _DEMO_BOOK_MODULE
 

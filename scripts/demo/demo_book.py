@@ -21,7 +21,15 @@ The programme
 -------------
 Cargo ``n`` arrives about every :data:`SPACING_DAYS` days from :data:`EPOCH`; its vessel,
 load port, voyage, size, terminal and hedge policy are drawn from ``random.Random`` seeded
-with ``n`` (never the run's clock), so every start on every day agrees. Each cargo moves
+with ``n`` (never the run's clock), so every start on every day agrees. Its size is the desk's
+declared scale (``seed_demo_desk.DESK_SCALE``, set on :data:`SCALE` by the seed): a standard
+carrier, or a small-scale one every few cargoes, sent out at the scale's slot rate.
+
+A cargo written before the full-size scale (2026-12-14) was a 60 to 70 GWh small-scale cargo
+sent out at 5.4 GWh/d (:func:`planned` with ``legacy``). The roll recognises such a stored
+cargo as the programme's own and lets it finish at the size it was written with (its slot,
+hedges and contract agree with it); every cargo written from then on is full size. A re-seed
+removes the demo rows, so the book it rolls is full size throughout. Each cargo moves
 through its milestones: known (``loading``, planned lifting) at ETA - 90 days, ``laden`` at
 departure, ``discharging`` at ETA, ``delivered`` when its slot's send-out ends. The hedged
 policies sell the plan's send-out forward month by month at ETA - 40 days; a hedge leg is
@@ -86,11 +94,17 @@ HEDGE_DAYS = 40
 COMPLETED_DAYS = 45
 #: A completed cargo and its rows are removed this many days after its send-out ended.
 KEEP_DAYS = 60
-#: Send-out rate: a cargo sends out over 12 or 13 gas days, longer than the spacing (10 days, a
-#: day either way), so one is always sending out.
-SEND_OUT_GWH_D = 5.4
-#: MWh per m3 of LNG (the desk's assumed factor, for the stored volume only).
-MWH_PER_M3 = 6.6
+#: The desk's declared scale (``seed_demo_desk.DESK_SCALE``), set by the seed when it loads
+#: this module: the programme's sizes and rates come from there and nowhere else.
+SCALE: Any = None
+#: The programme as it was written before the full-size scale (2026-12-14): a small-scale
+#: cargo of 60 to 70 GWh sent out at 5.4 GWh/d, its volume stored at 6.6 MWh a m3. A cargo
+#: stored at that size finishes at it.
+LEGACY_SEND_OUT_GWH_D = 5.4
+LEGACY_ENERGY_GWH = (60.0, 70.0)
+LEGACY_MWH_PER_M3 = 6.6
+#: The LNG desk's mandate before the full-size scale (net MWh a month).
+LEGACY_MANDATE_MWH = 250_000.0
 #: MMBtu per MWh, for the cargo contract's quantity.
 MMBTU_PER_MWH = 3.412142
 #: The hub-index cargo contract: the hub of the month after arrival, minus this (EUR/MWh).
@@ -148,6 +162,11 @@ class PlannedCargo:
     energy_gwh: float
     policy: str
     share: float | None
+    #: The LNG volume (m3) and the slot's send-out rate (GWh a gas day).
+    volume_m3: float = 0.0
+    send_out_gwh_d: float = LEGACY_SEND_OUT_GWH_D
+    #: ``standard`` or ``small-scale`` carrier; ``legacy``: written before the full size.
+    size_class: str = "standard"
 
     @property
     def tag(self) -> str:
@@ -181,18 +200,36 @@ class PlannedCargo:
         return f"{first:%Y-%m}"
 
 
-def planned(number: int) -> PlannedCargo:
-    """Cargo ``number`` of the programme (deterministic: seeded by the number alone)."""
+def _scale() -> Any:
+    if SCALE is None:
+        raise RuntimeError("demo_book is loaded by seed_demo_desk, which sets its SCALE")
+    return SCALE
+
+
+def planned(number: int, *, legacy: bool = False) -> PlannedCargo:
+    """Cargo ``number`` of the programme (deterministic: seeded by the number alone).
+
+    ``legacy``: the cargo as the programme wrote it before the full-size scale.
+    """
 
     rng = random.Random(f"demo-book-{number}")
     eta_day = EPOCH + timedelta(days=number * SPACING_DAYS + rng.choice((-1, 0, 0, 1)))
     eta = _day_start(eta_day) + timedelta(hours=rng.randint(1, 14))
     voyage = rng.randint(11, 16)
-    # A small-scale carrier (about 9,000 to 10,600 m3): a two-person desk's size, so the whole
-    # demo book stays within a few TWh (acceptance 2026-12-03 finding 3,
-    # tests/api/test_demo_desk_scale.py), not a utility's 1 TWh cargoes.
-    energy = round(rng.uniform(60.0, 70.0), 1)
-    days = math.ceil(energy / SEND_OUT_GWH_D)
+    if legacy:
+        energy = round(rng.uniform(*LEGACY_ENERGY_GWH), 1)
+        volume = round(energy * 1_000 / LEGACY_MWH_PER_M3, -2)
+        rate, size_class = LEGACY_SEND_OUT_GWH_D, "legacy"
+    else:
+        scale = _scale()
+        small = number % scale.small_scale_every == scale.small_scale_every - 1
+        low, high = scale.small_scale_cargo_m3 if small else scale.standard_cargo_m3
+        # One draw, as the size always took, so the rest of the cargo is as it was.
+        volume = round(rng.uniform(low, high), -2)
+        energy = round(float(_m3_to_gwh(volume, scale.lng_mwh_per_m3)), 1)
+        rate = scale.small_scale_send_out_gwh_d if small else scale.send_out_gwh_d
+        size_class = "small-scale" if small else "standard"
+    days = math.ceil(energy / rate)
     port, port_lat, port_lon = LOAD_PORTS[rng.randrange(len(LOAD_PORTS))]
     terminal, country, lat, lon, hub = TERMINALS[number % len(TERMINALS)]
     policy, share = POLICIES[number % len(POLICIES)]
@@ -204,7 +241,16 @@ def planned(number: int) -> PlannedCargo:
         hedge_at=_day_start(eta_day - timedelta(days=HEDGE_DAYS)) + timedelta(hours=9, minutes=30),
         slot_start=_day_start(eta_day), slot_end=_day_start(eta_day + timedelta(days=days)),
         send_out_days=days, energy_gwh=energy, policy=policy, share=share,
+        volume_m3=volume, send_out_gwh_d=rate, size_class=size_class,
     )
+
+
+def _m3_to_gwh(volume_m3: float, mwh_per_m3: float) -> Decimal:
+    """The product's own conversion (``units.lng_m3_to_mwh``), in GWh."""
+
+    from eurogas_nexus.domain.market.units import lng_m3_to_mwh
+
+    return lng_m3_to_mwh(Decimal(str(volume_m3)), Decimal(str(mwh_per_m3))) / 1_000
 
 
 def programme(today: date, *, back_days: int, ahead_days: int) -> list[PlannedCargo]:
@@ -246,7 +292,7 @@ def cargo_row(cargo: PlannedCargo, stage: str, moment: datetime) -> dict[str, An
         "departed_at_utc": cargo.departed, "destination_terminal": cargo.terminal,
         "destination_country": cargo.country, "destination_lat": cargo.lat,
         "destination_lon": cargo.lon, "eta_utc": cargo.eta,
-        "volume_m3": round(cargo.energy_gwh * 1_000 / MWH_PER_M3, -2),
+        "volume_m3": cargo.volume_m3,
         "energy_gwh": cargo.energy_gwh, "book_id": BOOK_ID, "source_system": SOURCE,
         "source_reference": REF_CARGO, "updated_at_utc": moment,
         "eta_basis": "master_notice", "eta_confidence": "high" if stage != "loading" else "low",
@@ -272,12 +318,23 @@ def _untouched(row, cargo: PlannedCargo) -> bool:
             and _aware(row.departed_at_utc) == cargo.departed)
 
 
+def _programmed(row, cargo: PlannedCargo) -> PlannedCargo | None:
+    """The programme's version of a stored cargo: as the programme writes it now, or as it
+    wrote it before the full-size scale (it then finishes at that size); ``None`` when
+    someone changed it."""
+
+    if _untouched(row, cargo):
+        return cargo
+    legacy = planned(cargo.number, legacy=True)
+    return legacy if _untouched(row, legacy) else None
+
+
 def _slot_row(cargo: PlannedCargo, moment: datetime) -> dict[str, Any]:
     return {
         "slot_id": cargo.slot_id, "terminal_name": cargo.terminal,
         "terminal_country": cargo.country, "terminal_lat": cargo.lat, "terminal_lon": cargo.lon,
         "window_start_utc": cargo.slot_start, "window_end_utc": cargo.slot_end,
-        "send_out_gwh_d": SEND_OUT_GWH_D, "energy_gwh": cargo.energy_gwh,
+        "send_out_gwh_d": cargo.send_out_gwh_d, "energy_gwh": cargo.energy_gwh,
         "cargo_id": cargo.cargo_id, "book_id": BOOK_ID, "source_system": SOURCE,
         "source_reference": REF_SLOT, "updated_at_utc": moment,
     }
@@ -344,15 +401,24 @@ def _ensure_book(session, now: datetime, counts: dict[str, int]) -> None:
             updated_at_utc=now,
         ))
         _bump(counts, "book_books")
-    if session.get(TraderMandateRecord, MANDATE_ID) is None:
+    # A month's programme and one more standard cargo (the desk's declared scale).
+    room = _scale().lng_mandate_mwh_per_month
+    mandate = session.get(TraderMandateRecord, MANDATE_ID)
+    if mandate is None:
         session.add(TraderMandateRecord(
             mandate_id=MANDATE_ID, trader=TRADER, display_name="LNG desk trader",
             book_ids=[BOOK_ID], hubs=["TTF", "ZTP"],
-            # Three cargoes of about 65 GWh send out in a month (an open one unsold).
-            max_net_mwh_per_month=250_000, max_tenor_months=6, physical_allowed=True,
+            max_net_mwh_per_month=room, max_tenor_months=6, physical_allowed=True,
             financial_allowed=True, valid_until=date(now.year + 1, 9, 30),
             updated_by="demo-seed", updated_at_utc=now,
         ))
+        _bump(counts, "book_mandates")
+    elif (mandate.updated_by == "demo-seed"
+          and float(mandate.max_net_mwh_per_month or 0) == LEGACY_MANDATE_MWH):
+        # The seed's own mandate at the size before full-size cargoes: now the declared one
+        # (a tester's change to it is kept).
+        mandate.max_net_mwh_per_month = room
+        mandate.updated_at_utc = now
         _bump(counts, "book_mandates")
     session.flush()
 
@@ -376,11 +442,11 @@ def _roll_cargo(session, cargo: PlannedCargo, now: datetime, seed, counts: dict[
         if cargo.slot_end < now - timedelta(days=COMPLETED_DAYS):
             return  # older than the completed window: not written on a fresh seed
         current = None
-    elif not _untouched(row, cargo):
+    elif (version := _programmed(row, cargo)) is None:
         _bump(counts, "book_kept_edited")
         return
     else:
-        current = row.status
+        cargo, current = version, row.status
     # Every step still to apply, at the instant it happened, in time order.
     steps: list[tuple[datetime, str, Any]] = []
     done = -1 if current is None else STAGES.index(current)
@@ -803,7 +869,8 @@ def _prune(session, now: datetime) -> int:
             cargo = _cargo_of(row.cargo_id)
         except ValueError:
             continue
-        if cargo is None or cargo.slot_end >= cutoff or not _untouched(row, cargo):
+        cargo = None if cargo is None else _programmed(row, cargo)
+        if cargo is None or cargo.slot_end >= cutoff:
             continue
         ours, _legs = _hedges_state(session, row.cargo_id)
         if not ours:
