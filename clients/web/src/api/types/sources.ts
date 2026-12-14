@@ -187,6 +187,8 @@ export interface NewsSourceDTO {
   polled: boolean;
   included: boolean;
   not_polled_because: string | null;
+  /** Desk categories the source would feed (a licensed wire is an empty slot for them). */
+  desk_categories?: string[];
   last_poll?: { at_utc: string | null; status: string; detail: string } | null;
 }
 

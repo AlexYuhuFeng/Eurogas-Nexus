@@ -78,7 +78,8 @@ import { Button, CopyExcelButton, Drawer, NoSource, Segmented, SignedFigure, Ske
 import { showToast } from "@/components/ui/toastStore";
 import { ArrangeBar, PanelGrid } from "@/components/workspace/PanelGrid";
 import { NewsPanel } from "@/components/opportunities/NewsPanel";
-import { newsLines } from "@/app/model/newsPanelModel";
+import { useOwnNewsRead } from "@/components/opportunities/useNewsPanelRead";
+import { DEFAULT_NEWS_CHOICE, newsLines, ownNewsRead, parseNewsChoice, type NewsChoice } from "@/app/model/newsPanelModel";
 import {
   OPPORTUNITIES_PANEL_TITLES,
   OPPORTUNITIES_SCREEN_ID,
@@ -141,6 +142,9 @@ type DrawerState =
   | null;
 
 /** The layout follows the window's width (1920, 1440, 1024, 390 are the design's boards). */
+/** Where a person's News choices are kept for the visit. */
+const NEWS_CHOICE_KEY = "eurogas.opportunities.news";
+
 function useScreenLayout(): { layout: ScreenLayout; stacked: boolean } {
   const read = () => (typeof window === "undefined" ? 1920 : window.innerWidth);
   const [width, setWidth] = useState<number>(read);
@@ -193,7 +197,23 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
   const points = useCachedRead(readKey("/physical/flows"), (signal) => api.flowObservations({ signal }).then((r) => r.data));
   const outages = useCachedRead(readKey("/physical/outages", { horizon_days: 14, grouped: true }), (signal) => api.outages(14, { signal }, { grouped: true }).then((r) => r.data));
   const balance = useCachedRead(readKey("/fundamentals/forward-balance", { summary: true }), (signal) => api.fundamentalsForwardBalance({ summary: true }, { signal }).then((r) => r.data));
-  const news = useCachedRead(readKey("/news", { order: "time", limit: 30 }), (signal) => api.news({ order: "time", limit: 30 }, { signal }).then((r) => ({ items: r.data, sources: r.meta?.sources ?? [] })));
+  const news = useCachedRead(readKey("/news", { order: "time", limit: 30 }), (signal) => api.news({ order: "time", limit: 30 }, { signal }).then((r) => ({ items: r.data, sources: r.meta?.sources ?? [], counts: r.meta?.category_counts ?? null })));
+  // The News panel's own read: the chosen category, "my book" and the board's hub (the default
+  // choice is the read above, one request). The tabs keep the last counts while another loads.
+  const [newsChoice, setNewsChoice] = useState<NewsChoice>(() => {
+    try { return parseNewsChoice(window.sessionStorage.getItem(NEWS_CHOICE_KEY)); } catch { return DEFAULT_NEWS_CHOICE; }
+  });
+  const chooseNews = (next: NewsChoice) => {
+    setNewsChoice(next);
+    try { window.sessionStorage.setItem(NEWS_CHOICE_KEY, JSON.stringify(next)); } catch { /* the choice is then for this visit only */ }
+  };
+  const boardHub = selection.kind !== "spread" && "hub" in selection ? selection.hub : null;
+  const newsShown = useGrid && visiblePanels(arrangement).some((item) => item.id === "news");
+  const ownFilter = ownNewsRead(newsChoice, boardHub, newsShown);
+  const ownNews = useOwnNewsRead(ownFilter);
+  const panelNews = ownFilter ? ownNews : news;
+  const lastCounts = useRef<Readonly<Record<string, number>> | null>(null);
+  if (panelNews.data?.counts) lastCounts.current = panelNews.data.counts;
   const calendar = useCachedRead(readKey("/publications/calendar", { days: 60 }), (signal) => api.publicationCalendar(60, { signal }).then((r) => r.data.items));
   const ontology = useCachedRead(readKey("/analysis/ontology"), (signal) => api.ontology({ signal }).then((r) => r.data));
   // The ranked list: the engine's opportunities and the desk's auction and quote cases.
@@ -212,7 +232,7 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
   const bookHubs = useMemo(() => new Set((ladder.data?.rows ?? []).filter((row) => Math.abs(row.net_mwh) > 0).map((row) => row.hub.toUpperCase())), [ladder.data]);
   const calendarLines = useMemo(() => calendarEvents(calendar.data ?? [], bookHubs, nowMs, t), [calendar.data, bookHubs, nowMs, t]);
   const events = useMemo(() => boardEvents(outages.data ?? [], news.data?.items ?? [], bookHubs, calendarLines), [outages.data, news.data, bookHubs, calendarLines]);
-  const newsList = useMemo(() => newsLines(news.data?.items ?? [], bookHubs), [news.data, bookHubs]);
+  const newsList = useMemo(() => newsLines(panelNews.data?.items ?? [], bookHubs), [panelNews.data, bookHubs]);
   const items = useMemo(() => rankedItems(opportunities.data, regas.data?.cases ?? [], nowMs), [opportunities.data, regas.data, nowMs]);
   const needs = useMemo(() => {
     const row = desk.today?.rows.find((entry) => entry?.key === "needs_me");
@@ -558,10 +578,15 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
   const newsPanel = (
     <NewsPanel
       lines={newsList}
-      loading={news.loading}
-      failed={Boolean(news.error)}
+      loading={panelNews.loading}
+      failed={Boolean(panelNews.error)}
       t={t}
-      onRetry={news.refresh}
+      onRetry={panelNews.refresh}
+      choice={newsChoice}
+      onChoice={chooseNews}
+      counts={lastCounts.current}
+      sources={panelNews.data?.sources ?? news.data?.sources ?? []}
+      boardHub={boardHub}
       onOpen={(line) => setDrawer({ kind: "news", itemId: line.id, title: line.title })}
     />
   );
