@@ -78,12 +78,8 @@ def test_reseeding_replaces_the_demo_rows(session):
     assert session.query(CreditLineRecord).count() == 3
     # Three supply contracts, the cross-border position (TTF sold at NBP through BBL) and one
     # contract of each typed kind (an LNG master, a cargo under it, an upstream tender, a beach
-    # supply contract); beside them the LNG book's hub-index cargo purchases (one per open
-    # cargo of its programme, ``demo_book.py``), written once.
-    contracts = [row.contract_id for row in session.query(UpstreamResourceContractRecord)]
-    assert len([cid for cid in contracts if not cid.startswith("demo-bk-")]) == 8
-    book = [cid for cid in contracts if cid.startswith("demo-bk-cn-")]
-    assert book and len(book) == len(set(book))
+    # supply contract).
+    assert session.query(UpstreamResourceContractRecord).count() == 8
 
 
 def test_the_clear_deletes_in_bounded_batches_and_only_the_simulated_rows(session):
@@ -589,9 +585,7 @@ def test_one_case_awaits_review_and_reseeding_keeps_one_copy(session):
     seed.seed(session, datetime(2026, 11, 8, 9, tzinfo=UTC))
     session.commit()
 
-    # The LNG book's hedge decisions are cases of their own (``demo_book.py``), one per cargo.
-    cases = [case for case in session.query(DecisionCaseRecord)
-             if not case.case_id.startswith("case-demo-bk-")]
+    cases = session.query(DecisionCaseRecord).all()
     assert [case.case_id for case in cases] == [seed.DEMO_REVIEW_CASE_ID]
     case = cases[0]
     assert case.status == "UNDER_REVIEW"

@@ -39,6 +39,14 @@ def _load():
     return module
 
 
+def _seed_desk(seed, session, now, history_days):
+    """What the demo start does on a first run: the desk, then its LNG book from that date."""
+
+    seed.seed(session, now, history_days=history_days)
+    session.flush()
+    seed.roll_demo_book(session, now)
+
+
 @pytest.fixture
 def session(monkeypatch):
     monkeypatch.setenv("EUROGAS_NEXUS_DEMO_MARKS", "true")
@@ -167,7 +175,7 @@ def _check_groups(seed, session, now: datetime) -> None:
 
 def test_the_book_holds_completed_in_progress_and_upcoming_on_any_day(session):
     seed = _load()
-    seed.seed(session, SEEDED, history_days=20)
+    _seed_desk(seed, session, SEEDED, 20)
     session.commit()
     _check_groups(seed, session, SEEDED)
 
@@ -195,7 +203,7 @@ def test_a_fresh_seed_and_a_rolled_store_agree(session, monkeypatch):
     store seeded on D and rolled to D+10."""
 
     seed = _load()
-    seed.seed(session, SEEDED, history_days=5)
+    _seed_desk(seed, session, SEEDED, 5)
     session.commit()
     later = SEEDED + timedelta(days=10)
     seed.roll_forward(session, later)
@@ -213,7 +221,7 @@ def test_a_fresh_seed_and_a_rolled_store_agree(session, monkeypatch):
     engine = create_engine("sqlite+pysqlite:///:memory:")
     Base.metadata.create_all(engine)
     with Session(engine) as fresh:
-        seed.seed(fresh, later, history_days=5)
+        _seed_desk(seed, fresh, later, 5)
         fresh.commit()
         seeded = book(fresh)
     # The rolled store keeps the older completed cargoes a fresh seed no longer writes; on
@@ -229,7 +237,7 @@ def test_a_testers_edit_of_a_demo_cargo_and_its_hedges_is_kept(session):
     from eurogas_nexus.application.lng_positions_import import store_lng_rows
 
     seed = _load()
-    seed.seed(session, SEEDED, history_days=5)
+    _seed_desk(seed, session, SEEDED, 5)
     session.commit()
     book = seed._load_demo_book()
     upcoming = [cargo for cargo in book.programme(SEEDED.date(), back_days=0, ahead_days=90)
@@ -272,7 +280,7 @@ def test_a_delivered_cargo_withdraws_its_open_alerts(session):
     from eurogas_nexus.db.models import MonitoringAlertRecord
 
     seed = _load()
-    seed.seed(session, SEEDED, history_days=5)
+    _seed_desk(seed, session, SEEDED, 5)
     seed.seed_lng_disruption_case(session, SEEDED)
     session.commit()
     seed.roll_demo_book(session, SEEDED)  # publishes the D1 cargoes' first revisions
@@ -309,7 +317,7 @@ def test_point_in_time_reads_of_a_completed_cargo_return_what_was_known_then(ses
     from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
 
     seed = _load()
-    seed.seed(session, SEEDED, history_days=120)
+    _seed_desk(seed, session, SEEDED, 120)
     session.commit()
     book = seed._load_demo_book()
     completed = [cargo for cargo in book.programme(SEEDED.date(), back_days=40, ahead_days=0)
@@ -367,7 +375,7 @@ def test_the_regas_cases_open_over_the_api(tmp_path, monkeypatch):
     seed = _load()
     now = datetime.now(UTC)
     with Session(engine) as db:
-        seed.seed(db, now, history_days=10)
+        _seed_desk(seed, db, now, 10)
         agency = db.query(RegasAuctionCaseRecord).filter(
             RegasAuctionCaseRecord.case_id.like("demo-ops-agency-%")).first()
         agency.inputs = {"demo": True}  # as an older build stored it

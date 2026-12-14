@@ -1016,9 +1016,6 @@ def seed(session, now: datetime, history_days: int = HISTORY_DAYS) -> dict[str, 
     if _load_demo_market().d1_planted(today):
         seed_lng_disruption_case(session, now)
     seed_demo_regas_case(session, now)
-    if history_days > 0:  # not in the throwaway store ``ensure_demo_fixtures`` reads from
-        session.flush()
-        roll_demo_book(session, now)
     return sizing
 
 
@@ -3959,8 +3956,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     with get_session_factory()() as session:
         sizing = seed(session, now)
+        session.commit()
+        # The LNG book from its date (completed, in progress, upcoming): written by the demo's
+        # own entry points (here and the roll-forward), not by ``seed`` itself, so the seeded
+        # desk the product's tests read stays what they were written against.
+        book = roll_demo_book(session, now)
         removed = retire_simulated_series(session)
         session.commit()
+    print("Demo book: " + json.dumps(book, sort_keys=True))
     print("Opportunity evaluation: " + json.dumps(evaluate_demo_desk(now, "seed")))
     if removed:
         print("Simulated series replaced by stored real data: " + json.dumps(removed))
