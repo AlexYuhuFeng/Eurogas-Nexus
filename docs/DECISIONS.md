@@ -99,6 +99,22 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   penalty can be left to it; it is never better than the hub's quote, never made by taking or
   selling gas the book need not, and is told with its price beside the plan, never as a step.
   A recorded contract penalty stands. With no premium held the gas stays unvalued (2026-12-10).
+- The whole-book plan keeps three of its own rules the owner's size sweep found broken,
+  decided in the owner's absence for the owner to review or revert. Gas the book had to take
+  is left long at a hub's cash-out price wherever it stands on its way from where it was
+  forced (out of a cargo's tank, over a route, a floor's take), not only on gas days with a
+  forced arrival; it was left unplaced at no value with a long price held (an unpriced 100
+  MWh cargo sent out at 50 a day, long price 10: 1,000, was 500). Gas kept in storage on a
+  gas day it could have been left long is the book's to keep and is not left long later.
+  Unplaced gas is the least a level cannot place at any price, found before the value; it
+  had absorbed gas the plan chose (paid 5 a MWh to take 100 MWh at a hub and left it: 100,
+  was 600; bought 100 MWh to free a mandate's net room and left 100 MWh of a cargo: 2,000,
+  was 2,900). A heavier level never ranks below a lighter one it contains and keeps the
+  lighter plan, since the short cash-out price is planned above the day's dearest bid so
+  that no plan goes short as a trade (firm 100 MWh, short price 40, cover at 45, a bid of 50
+  elsewhere: trade -4,500 under held -4,000, now held alone). With 1 TWh added at Rotterdam
+  the demo leaves nothing unplaced (was 289,186 MWh) and 727,255 MWh long; best plan EUR
+  40,240,752 (was 29,659,611) (2026-12-14).
 - A hub trade in the whole-book plan counts the fee to trade (exchange, clearing, broker), per
   MWh on the purchase and on the sale, from the approved assumption set (`trading.fee`): the
   set of the hub's own books first, then the organisation's. A trade that does not pay its fees
