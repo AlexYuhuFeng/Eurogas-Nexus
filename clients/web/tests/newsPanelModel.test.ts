@@ -139,3 +139,20 @@ test("every panel string exists in English and Chinese", () => {
   assert.match(z["opp.news.licensed_slot"], /\{\{publishers\}\}/);
   assert.match(z["opp.news.empty_category"], /\{\{category\}\}/);
 });
+
+test("a hidden panel reads nothing and a default panel reuses the screen's news read", async () => {
+  const { ownNewsRead } = await import("../src/app/model/newsPanelModel.ts");
+  // (a) hidden: no request, whatever the choice.
+  assert.equal(ownNewsRead(DEFAULT_NEWS_CHOICE, "TTF", false), null);
+  assert.equal(ownNewsRead({ ...DEFAULT_NEWS_CHOICE, tab: "supply", mine: true }, "TTF", false), null);
+  // (b) shown with the default choice: the existing read, no second request, even with a hub on the board.
+  assert.equal(ownNewsRead(DEFAULT_NEWS_CHOICE, "TTF", true), null);
+  assert.equal(ownNewsRead({ ...DEFAULT_NEWS_CHOICE, tab: "outage" }, null, true)!.category?.[0], "outage");
+  // (c) only a category, my book or this hub only reads on its own.
+  assert.deepEqual(ownNewsRead({ ...DEFAULT_NEWS_CHOICE, mine: true }, null, true), { order: "time", limit: 30, mine: true });
+  assert.equal(ownNewsRead({ ...DEFAULT_NEWS_CHOICE, hubOnly: true }, "NBP", true)!.hub, "NBP");
+  assert.equal(ownNewsRead({ ...DEFAULT_NEWS_CHOICE, hubOnly: true }, null, true), null);
+  // The default read is the screen's own (`order=time&limit=30`).
+  const own = newsFilterFor(DEFAULT_NEWS_CHOICE, "TTF");
+  assert.deepEqual(own, { order: "time", limit: 30 });
+});

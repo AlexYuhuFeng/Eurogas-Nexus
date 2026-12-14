@@ -160,3 +160,14 @@ export function parseNewsChoice(raw: string | null | undefined): NewsChoice {
     return DEFAULT_NEWS_CHOICE;
   }
 }
+
+/**
+ * The filters of the News panel's own read, or `null` when it needs none: a hidden panel reads
+ * nothing, and a panel on its default choices shows the screen's existing news read (the same
+ * key, one request). Only a category, "my book" or "this hub only" asks for a read of its own.
+ */
+export function ownNewsRead(choice: NewsChoice, boardHub: string | null, shown: boolean): NewsFilterInput | null {
+  if (!shown) return null;
+  const filter = newsFilterFor(choice, boardHub);
+  return filter.category || filter.mine || filter.hub ? filter : null;
+}

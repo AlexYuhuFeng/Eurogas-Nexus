@@ -78,7 +78,8 @@ import { Button, CopyExcelButton, Drawer, NoSource, Segmented, SignedFigure, Ske
 import { showToast } from "@/components/ui/toastStore";
 import { ArrangeBar, PanelGrid } from "@/components/workspace/PanelGrid";
 import { NewsPanel } from "@/components/opportunities/NewsPanel";
-import { DEFAULT_NEWS_CHOICE, newsFilterFor, newsLines, parseNewsChoice, type NewsChoice } from "@/app/model/newsPanelModel";
+import { useOwnNewsRead } from "@/components/opportunities/useNewsPanelRead";
+import { DEFAULT_NEWS_CHOICE, newsLines, ownNewsRead, parseNewsChoice, type NewsChoice } from "@/app/model/newsPanelModel";
 import {
   OPPORTUNITIES_PANEL_TITLES,
   OPPORTUNITIES_SCREEN_ID,
@@ -207,8 +208,10 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
     try { window.sessionStorage.setItem(NEWS_CHOICE_KEY, JSON.stringify(next)); } catch { /* the choice is then for this visit only */ }
   };
   const boardHub = selection.kind !== "spread" && "hub" in selection ? selection.hub : null;
-  const newsFilter = newsFilterFor(newsChoice, boardHub);
-  const panelNews = useCachedRead(readKey("/news", { ...newsFilter, category: newsFilter.category?.join(",") }), (signal) => api.news(newsFilter, { signal }).then((r) => ({ items: r.data, sources: r.meta?.sources ?? [], counts: r.meta?.category_counts ?? null })));
+  const newsShown = useGrid && visiblePanels(arrangement).some((item) => item.id === "news");
+  const ownFilter = ownNewsRead(newsChoice, boardHub, newsShown);
+  const ownNews = useOwnNewsRead(ownFilter);
+  const panelNews = ownFilter ? ownNews : news;
   const lastCounts = useRef<Readonly<Record<string, number>> | null>(null);
   if (panelNews.data?.counts) lastCounts.current = panelNews.data.counts;
   const calendar = useCachedRead(readKey("/publications/calendar", { days: 60 }), (signal) => api.publicationCalendar(60, { signal }).then((r) => r.data.items));
