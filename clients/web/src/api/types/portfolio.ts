@@ -289,6 +289,8 @@ export interface ReportRequestDTO {
   energy_unit?: "MWh" | "th" | "MMBtu";
   language?: "en" | "zh-CN";
   use_model?: boolean;
+  /** The answer bar's hypothetical cargo, for the `cargo_hypothetical` section. */
+  cargo?: Record<string, unknown>;
 }
 
 export interface ReportSummaryDTO {

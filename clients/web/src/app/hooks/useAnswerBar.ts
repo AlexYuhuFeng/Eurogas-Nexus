@@ -33,6 +33,7 @@ import { routeQuery, type Route } from "@/app/answer/route";
 import { PRODUCT_MODES } from "@/app/navigation/modeNavigation";
 import { fxHeldFrom, type FxHeld } from "@/app/answer/units";
 import { useLiveTopics } from "@/app/hooks/useLive";
+import { useCargoAnswer, type CargoController } from "@/app/hooks/useCargoAnswer";
 import { useAiAvailability } from "@/app/model/aiAvailability";
 import { useApiStore } from "@/stores/api";
 import { canReadUpstreamContracts } from "@/stores/workspaceReadScope";
@@ -243,6 +244,8 @@ export interface AnswerBarController {
   cancelAsk: () => void;
   /** Whether this caller holds a permission the target's task lists: an answer links only to a page its reader may open. */
   canOpen: (target: AnswerTarget, needs?: string) => boolean;
+  /** A cargo question's panel: read, edited and priced by the server. */
+  cargo: CargoController;
 }
 
 export function useAnswerBar({
@@ -311,7 +314,7 @@ export function useAnswerBar({
     [query, reference, marketAllowed, glossary, bookAllowed, zh],
   );
   const instant = useMemo(() => instantAnswer(route), [route]);
-  const key = route.tier === 2 ? intentKey(route.intent) : null;
+  const key = route.kind === "lookup" ? intentKey(route.intent) : null;
   const tick = tickState.key === key ? tickState.count : 0;
   const bump = useCallback(() => setTickState((current) => ({ key, count: current.key === key ? current.count + 1 : 1 })), [key]);
 
@@ -328,7 +331,7 @@ export function useAnswerBar({
   );
 
   useEffect(() => {
-    if (!open || route.tier !== 2 || !key) {
+    if (!open || route.kind !== "lookup" || !key) {
       setLookupState({ status: "idle" });
       return;
     }
@@ -422,6 +425,7 @@ export function useAnswerBar({
   );
 
   const answer = instant ?? (lookupState.status === "done" && lookupState.key === key ? lookupState.answer : null);
+  const cargo = useCargoAnswer({ open, permissions });
 
   return {
     route,
@@ -434,6 +438,7 @@ export function useAnswerBar({
     runAsk,
     cancelAsk,
     canOpen: (target, needs) => (!needs || permissions.includes(needs)) && answerTargetAllowed(target, permissions),
+    cargo,
   };
 }
 

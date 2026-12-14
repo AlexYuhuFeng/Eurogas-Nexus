@@ -1,3 +1,6 @@
+import type { CargoHypotheticalDTO } from "@/api/client";
+import type { CargoQuestion } from "@/app/answer/cargoQuestion";
+import { cargoReportParams, requestFromQuestion, studyPrefill } from "@/app/model/cargoHypothetical";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { CommandPalette } from "@/components/CommandPalette";
 import { InspectorPanel } from "@/components/InspectorPanel";
@@ -660,6 +663,14 @@ function ShellCommandPalette({ palette, glossary, permissions, language, streami
       window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
     }
   };
+  // A priced cargo question: the cargo study opens pre-filled from the server's answer, or
+  // Reports generates the same answer as a report (the request travels in the URL).
+  const openCargoStudy = (result: CargoHypotheticalDTO) =>
+    openAnswerTarget({ kind: "task", mode: "opportunities", task: "netback", params: { hypothetical: JSON.stringify(studyPrefill(result)) } });
+  const openCargoReport = (text: string, question: CargoQuestion) => {
+    const request = requestFromQuestion(question);
+    if (request) openAnswerTarget({ kind: "task", mode: "analysis", task: "reports", params: cargoReportParams(text, request) });
+  };
   const openAskedReport = (question: string) => {
     const command = commandById("navigate.mode.analysis.reports");
     if (!command) return;
@@ -688,6 +699,8 @@ function ShellCommandPalette({ palette, glossary, permissions, language, streami
       answerBar={answerBar}
       onAnswerOpen={openAnswerTarget}
       onOpenReport={openAskedReport}
+      onOpenCargoStudy={openCargoStudy}
+      onOpenCargoReport={openCargoReport}
     />
   );
 }

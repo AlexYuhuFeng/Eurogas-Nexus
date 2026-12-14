@@ -908,7 +908,22 @@ def cargo_hypothetical(
             "hub": found["hub"],
             "terminals": [t.terminal_id for t in found["terminals"]],
             "unresolved_terminals": found["unresolved"],
-            "price": request.get("price"),
+            # The offered price as read: a month without a year resolved (``--01`` -> 2027-01).
+            "price": None
+            if not request.get("price")
+            else {
+                **request["price"],
+                **(
+                    {"benchmark_month": _month_code(request["price"]["benchmark_month"], today)}
+                    if request["price"].get("benchmark_month")
+                    else {}
+                ),
+                **(
+                    {"slope": _slope(request["price"])}
+                    if request["price"].get("slope_percent") is not None
+                    else {}
+                ),
+            },
             "price_offered": not probe,
             "slot_held": request.get("slot_held"),
             "product": product,

@@ -35,6 +35,9 @@ import {
   answerAnnouncement,
   answerText,
 } from "@/components/AnswerBar";
+import { CARGO_ROW_ID, CargoPanel, CargoRow } from "@/components/CargoAnswer";
+import type { CargoHypotheticalDTO } from "@/api/client";
+import type { CargoQuestion } from "@/app/answer/cargoQuestion";
 import { CopilotHost } from "@/components/CopilotPanel";
 import "./CommandPalette.css";
 
@@ -74,6 +77,10 @@ interface CommandPaletteProps {
   onAnswerOpen?: (target: AnswerTarget) => void;
   /** Hand an asked question to Research → Reports. */
   onOpenReport?: (question: string) => void;
+  /** Open the cargo study pre-filled with a priced cargo question. */
+  onOpenCargoStudy?: (result: CargoHypotheticalDTO) => void;
+  /** Open a priced cargo question as a report. */
+  onOpenCargoReport?: (text: string, question: CargoQuestion) => void;
 }
 
 export function CommandPalette({
@@ -96,22 +103,30 @@ export function CommandPalette({
   answerBar,
   onAnswerOpen,
   onOpenReport,
+  onOpenCargoStudy,
+  onOpenCargoReport,
 }: CommandPaletteProps) {
   const { t: translate } = useTranslation();
   const [copied, setCopied] = useState<string | null>(null);
   const ask = answerBar?.ask ?? { status: "idle" as const };
-  const askOpen = ask.status !== "idle";
+  const cargoOpen = (answerBar?.cargo.state.status ?? "idle") !== "idle";
+  const askOpen = ask.status !== "idle" || cargoOpen;
   const answer = askOpen ? null : answerBar?.answer ?? null;
   const askRow = !askOpen && answerBar?.askOffered ? answerBar.askQuestion : null;
-  /** The rows above the results: the answer, then the Ask offer. */
+  const cargoRoute = !askOpen && answerBar?.route.kind === "cargo" ? answerBar.route : null;
+  /** The rows above the results: a cargo question, the answer, then the Ask offer. */
   const leading = useMemo(
-    () => [...(answer ? (["answer"] as const) : []), ...(askRow ? (["ask"] as const) : [])],
-    [answer, askRow],
+    () => [
+      ...(cargoRoute ? (["cargo"] as const) : []),
+      ...(answer ? (["answer"] as const) : []),
+      ...(askRow ? (["ask"] as const) : []),
+    ],
+    [cargoRoute, answer, askRow],
   );
   const rowCount = askOpen ? 0 : leading.length + results.length;
   const rowId = (index: number) =>
     index < leading.length
-      ? leading[index] === "answer" ? ANSWER_ROW_ID : ASK_ROW_ID
+      ? leading[index] === "answer" ? ANSWER_ROW_ID : leading[index] === "cargo" ? CARGO_ROW_ID : ASK_ROW_ID
       : results[index - leading.length] ? `palette-${results[index - leading.length].id}` : undefined;
   // A live answer is announced once for its query, not again on every tick.
   const spoken = useRef<{ key: string; text: string } | null>(null);
@@ -166,7 +181,7 @@ export function CommandPalette({
   // Escape leaves an asked answer (and cancels a running one) before it closes the palette.
   useEffect(() => {
     if (!open || !askOpen || !answerBar) return;
-    const cancel = answerBar.cancelAsk;
+    const cancel = cargoOpen ? answerBar.cargo.close : answerBar.cancelAsk;
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -175,7 +190,7 @@ export function CommandPalette({
     }
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [open, askOpen, answerBar]);
+  }, [open, askOpen, cargoOpen, answerBar]);
 
   useEffect(() => {
     if (!open) return;
@@ -215,7 +230,11 @@ export function CommandPalette({
   }
 
   /** Enter or a click on one of the rows above the results. */
-  function chooseLeading(row: "answer" | "ask") {
+  function chooseLeading(row: "answer" | "ask" | "cargo") {
+    if (row === "cargo") {
+      if (cargoRoute && cargoRoute.kind === "cargo") answerBar?.cargo.start(cargoRoute.text, cargoRoute.question);
+      return;
+    }
     if (row === "ask") {
       answerBar?.runAsk();
       return;
@@ -294,7 +313,10 @@ export function CommandPalette({
           aria-autocomplete="list"
           aria-activedescendant={askOpen ? undefined : activeRowId}
           onChange={(event) => {
-            if (askOpen) answerBar?.cancelAsk();
+            if (askOpen) {
+              answerBar?.cancelAsk();
+              answerBar?.cargo.close();
+            }
             onQueryChange(event.target.value);
           }}
           onKeyDown={(event) => {
@@ -338,7 +360,13 @@ export function CommandPalette({
           data-busy={!askOpen && ((!answer && answerBar?.lookup.status === "loading") || answerBar?.route.kind === "convert-loading") ? "true" : undefined}
         />
         <div className="answer-live" aria-live="polite" aria-atomic="true">{announcement}</div>
-        {ask.status !== "idle" && answerBar ? (
+        {cargoOpen && answerBar ? (
+          <CargoPanel
+            controller={answerBar.cargo}
+            onOpenStudy={(result) => onOpenCargoStudy?.(result)}
+            onOpenReport={(text, question) => onOpenCargoReport?.(text, question)}
+          />
+        ) : ask.status !== "idle" && answerBar ? (
           <AskPanel
             state={ask}
             onCancel={answerBar.cancelAsk}
@@ -354,10 +382,18 @@ export function CommandPalette({
           role="listbox"
           aria-label={t("experience.palette.title")}
         >
+          {cargoRoute && cargoRoute.kind === "cargo" && (
+            <CargoRow
+              question={cargoRoute.question}
+              active={activeIndex === 0}
+              onHover={() => onMove(0 - activeIndex, rowCount)}
+              onChoose={() => chooseLeading("cargo")}
+            />
+          )}
           {answer && (
             <AnswerRow
               answer={answer}
-              active={activeIndex === 0}
+              active={activeIndex === leading.indexOf("answer")}
               onHover={() => onMove(0 - activeIndex, rowCount)}
               onChoose={() => chooseLeading("answer")}
             />
