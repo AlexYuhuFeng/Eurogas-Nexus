@@ -130,6 +130,26 @@ def test_each_row_carries_the_what_if_change_the_client_forwards_as_it_is(client
     assert best["what_if_notes"] == []
 
 
+def test_the_change_is_checked_against_what_the_whole_book_offers(client, monkeypatch):
+    from eurogas_nexus.application import whole_book_what_if
+
+    http, headers = client
+    offered = {"terminals": [{"id": "demo-gate", "label": "Rotterdam terminal", "hub": "TTF"}],
+               "hubs": ["NBP"]}
+    monkeypatch.setattr(whole_book_what_if, "cargo_choices", lambda _s, **_k: offered)
+    data = http.post(PATH, json=BODY, headers=headers["viewer"]).json()["data"]
+    gate = data["rows"][0]
+    # The book has no TTF market and no record of Gate: nothing the what-if would refuse is built.
+    assert gate["what_if_change"] is None and gate["what_if_at"] is None
+    assert [n["key"] for n in gate["what_if_notes"]] == ["no_market"]
+    assert data["what_if_pick"] is None
+    offered["hubs"] = ["TTF"]
+    data = http.post(PATH, json=BODY, headers=headers["viewer"]).json()["data"]
+    gate = data["rows"][0]
+    assert gate["what_if_change"]["at"] == "TTF" and gate["what_if_at"]["kind"] == "hub"
+    assert data["what_if_pick"]["terminal_id"] == "gate" and data["what_if_pick"]["is_top"]
+
+
 def test_refusals_and_permissions(client):
     http, headers = client
     past = http.post(PATH, json={**BODY, "arrival": "2020-01-01"}, headers=headers["viewer"])

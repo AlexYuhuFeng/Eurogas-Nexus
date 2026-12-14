@@ -152,3 +152,23 @@ export function whatIfAction(row: CargoHypotheticalRowDTO | null, permissions: r
   if (!row.what_if_change) return { state: "blocked", reason: "unavailable", notes };
   return { state: "ready", body: addCargoQuestion([row.what_if_change]), notes };
 }
+
+/**
+ * The panel's one "See it in the whole book" offer: for the selected row when the whole book can
+ * take it, else for the server's pick (the best-ranked row it can take), saying which and why.
+ * `ready` carries the server's own change; `blocked` names the reason (no permission, no ranked
+ * row the book can take).
+ */
+export type WhatIfOffer =
+  | { state: "ready"; row: CargoHypotheticalRowDTO; body: WholeBookWhatIfBody; notes: CargoWhatIfNoteDTO[]; instead: CargoHypotheticalRowDTO | null }
+  | { state: "blocked"; reason: "forbidden" | "unavailable" | "none_takeable"; notes: CargoWhatIfNoteDTO[] };
+
+export function whatIfOffer(result: CargoHypotheticalDTO, chosen: CargoHypotheticalRowDTO | null, permissions: readonly string[]): WhatIfOffer | null {
+  if (!chosen) return null;
+  const notes = chosen.what_if_notes ?? [];
+  if (!permissions.includes(WHAT_IF_PERMISSION)) return { state: "blocked", reason: "forbidden", notes };
+  if (chosen.what_if_change) return { state: "ready", row: chosen, body: addCargoQuestion([chosen.what_if_change]), notes, instead: null };
+  const pick = result.what_if_pick ? result.rows.find((row) => row.terminal_id === result.what_if_pick?.terminal_id) ?? null : null;
+  if (!pick?.what_if_change) return { state: "blocked", reason: "none_takeable", notes };
+  return { state: "ready", row: pick, body: addCargoQuestion([pick.what_if_change]), notes: [...notes, ...(pick.what_if_notes ?? [])], instead: chosen };
+}

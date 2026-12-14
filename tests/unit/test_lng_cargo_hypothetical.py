@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine
@@ -364,3 +365,76 @@ def test_a_fob_cargo_is_not_handed_to_the_what_if(session):
     )
     assert row["what_if_change"] is None
     assert [n["key"] for n in row["what_if_notes"]] == ["not_des"]
+
+
+# ------------------------------------------- the change is checked against what the what-if offers
+
+
+def _ranked_rows():
+    def row(rank, tid, name, hub):
+        return {"rank": rank, "terminal_id": tid, "name": name, "hub": hub, "reason": None,
+                "send_out": {"rate_mwh_per_day": 45_500.0}}
+
+    return [row(1, "fos-cavaou", "Fos Cavaou", "PEG"), row(2, "gate", "Gate", "TTF"),
+            row(3, "zee", "Zee", "ZTP")]
+
+
+def _offer(terminals, hubs):
+    return {"terminals": [{"id": i, "label": n, "hub": h} for i, n, h in terminals],
+            "hubs": hubs}
+
+
+def _changes(session, offered, term="DES"):
+    rows = _ranked_rows()
+    arrival = {"gas_day": D(2026, 12, 14), "month": "2026-12"}
+    pick = hypo.what_if_changes(
+        session, {"delivery_term": term}, {"mwh": Decimal(910000)}, arrival, rows,
+        [SimpleNamespace(terminal_id=r["terminal_id"], name=r["name"], published=None)
+         for r in rows],
+        D(2026, 12, 13), False, offered,
+    )
+    return {r["terminal_id"]: r for r in rows}, pick
+
+
+def test_a_hub_the_book_has_no_market_at_gets_no_change_and_the_best_takeable_row_is_named(
+    session, monkeypatch
+):
+    from eurogas_nexus.application import lng_cargo_economics
+
+    monkeypatch.setattr(lng_cargo_economics, "known_terminals", lambda _s: [
+        SimpleNamespace(terminal_id="demo-gate", name="Rotterdam terminal", hub="TTF")])
+    rows, pick = _changes(session, _offer([("demo-gate", "Rotterdam terminal", "TTF")],
+                                          ["CEGH", "NBP", "TTF", "ZTP"]))
+    fos = rows["fos-cavaou"]
+    assert fos["what_if_change"] is None and fos["what_if_at"] is None
+    (note,) = fos["what_if_notes"]
+    assert note["key"] == "no_market" and note["hub"] == "PEG"
+    assert note["text"] == "The whole book has no market at PEG: a cargo cannot be added there."
+    # Gate has no identity link to the book's terminal: taken at its hub, and says so.
+    assert rows["gate"]["what_if_change"]["at"] == "TTF"
+    assert rows["gate"]["what_if_at"] == {"kind": "hub", "id": "TTF"}
+    assert [n["key"] for n in rows["gate"]["what_if_notes"]] == ["hub_fallback"]
+    assert rows["zee"]["what_if_change"]["at"] == "ZTP"
+    assert pick["terminal_id"] == "gate" and pick["rank"] == 2 and pick["at"] == "hub"
+    assert pick["is_top"] is False and pick["top"]["terminal_id"] == "fos-cavaou"
+
+
+def test_a_terminal_the_book_offers_is_matched_by_identity_not_by_hub(session):
+    rows, pick = _changes(session, _offer([("gate", "Gate", "TTF")], ["TTF"]))
+    assert rows["gate"]["what_if_change"]["at"] == "gate"
+    assert rows["gate"]["what_if_at"] == {"kind": "terminal", "id": "gate"}
+    assert rows["gate"]["what_if_notes"] == []
+    assert rows["zee"]["what_if_change"] is None
+    assert pick["terminal_id"] == "gate"
+
+
+def test_a_terminal_only_the_registers_know_is_not_taken_when_the_book_does_not_offer_it(session):
+    # "gate" is known, but the book offers no such terminal and no TTF market.
+    rows, pick = _changes(session, _offer([], ["NBP"]))
+    assert all(r["what_if_change"] is None for r in rows.values())
+    assert pick is None
+
+
+def test_the_top_row_is_the_pick_when_the_book_can_take_it(session):
+    _, pick = _changes(session, _offer([], ["PEG", "TTF"]))
+    assert pick["terminal_id"] == "fos-cavaou" and pick["is_top"] is True

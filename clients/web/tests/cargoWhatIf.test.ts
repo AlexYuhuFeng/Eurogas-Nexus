@@ -12,7 +12,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import type { CargoHypotheticalDTO, CargoHypotheticalRowDTO } from "../src/api/cargoHypothetical.ts";
 import type { WholeBookAddCargoBody } from "../src/api/wholeBook.ts";
-import { studyPrefill, whatIfAction } from "../src/app/model/cargoHypothetical.ts";
+import { askWholeBook } from "../src/app/model/cargoWhatIfRun.ts";
+import { studyPrefill, whatIfAction, whatIfOffer } from "../src/app/model/cargoHypothetical.ts";
 import { exampleForm, formFromHypothetical, pendingHypothetical } from "../src/app/model/cargoStudy.ts";
 import { closeApiStoreHarness, loadApiStore } from "./support/apiStoreHarness.ts";
 
@@ -37,7 +38,7 @@ const row = (over: Partial<CargoHypotheticalRowDTO> = {}): CargoHypotheticalRowD
   basis: { view: "send_out", hub_price: 70, unit: "EUR/MWh", input_class: "simulated", source: "TTF", simulated: false },
   break_even: { native: { value: 70, unit: "EUR/MWh" }, eur_mwh: { value: 70, unit: "EUR/MWh" }, usd_mmbtu: { value: 24, unit: "USD/MMBtu" }, not_converted: [] },
   margin: null, cost_lines: [], not_held: [], grade: "indicative", simulated: false,
-  what_if_change: CHANGE, what_if_notes: [],
+  what_if_change: CHANGE, what_if_notes: [], what_if_at: { kind: "terminal", id: "gate" },
   arrival_month_view: { month: "2026-12", hub_price: 70, reason: null, break_even: null },
   ...over,
 });
@@ -111,7 +112,7 @@ test("the panel shows the action for the selected row, disabled with a reason wh
 test("the cargo hook asks the whole book with the action's body and Back returns to the answer", () => {
   const hook = read("../src/app/hooks/useCargoAnswer.ts");
   assert.match(hook, /whatIfAction\(row, permissions\)/);
-  assert.match(hook, /api\s*\.wholeBookWhatIf\(action\.body/);
+  assert.match(hook, /askWholeBook\(api\.wholeBookWhatIf, action\.body/);
   assert.match(hook, /closeWhatIf/);
   const component = read("../src/components/CargoAnswer.tsx");
   assert.match(component, /answer\.cargo\.whatif\.back/);
@@ -151,7 +152,102 @@ test("en and zh hold the same what-if keys, and every key the panel and the form
   for (const file of ["../src/components/CargoAnswer.tsx", "../src/components/operations/WholeBookWhatIf.tsx"]) {
     for (const match of read(file).matchAll(/t\("((?:answer\.cargo\.whatif|wholebook\.whatif\.cargo\.rate_hint)[\w.]*)"/g)) assert.ok(match[1] in en, `${match[1]} exists`);
   }
-  for (const key of ["forbidden", "unavailable"]) assert.ok(`answer.cargo.whatif.blocked.${key}` in en);
-  for (const key of ["forbidden", "refused", "failed"]) assert.ok(`answer.cargo.whatif.error.${key}` in en);
-  for (const key of ["hub_fallback", "not_des", "not_priced", "price_not_carried"]) assert.ok(`answer.cargo.whatif.note.${key}` in en);
+  for (const key of ["forbidden", "unavailable", "none_takeable"]) assert.ok(`answer.cargo.whatif.blocked.${key}` in en);
+  for (const key of ["forbidden", "refused", "failed", "timeout"]) assert.ok(`answer.cargo.whatif.error.${key}` in en);
+  for (const key of ["hub_fallback", "no_market", "not_des", "not_priced", "price_not_carried"]) assert.ok(`answer.cargo.whatif.note.${key}` in en);
+});
+
+// ---- a row the whole book cannot take, and what the panel does about it
+
+const NO_MARKET = { key: "no_market", hub: "PEG", terminal: "Fos Cavaou", text: "The whole book has no market at PEG: a cargo cannot be added there." };
+const blockedTop = row({ rank: 1, terminal_id: "fos-cavaou", name: "Fos Cavaou", hub: "PEG", what_if_change: null, what_if_at: null, what_if_notes: [NO_MARKET] });
+const takeable = row({ rank: 2, what_if_at: { kind: "hub", id: "TTF" } });
+const PICK = { terminal_id: "gate", name: "Gate", hub: "TTF", rank: 2, at: "hub" as const, is_top: false, top: { terminal_id: "fos-cavaou", name: "Fos Cavaou", hub: "PEG", rank: 1 } };
+const AT_PEG = { ...RESULT, rows: [blockedTop, takeable], what_if_pick: PICK } as unknown as CargoHypotheticalDTO;
+const NONE = { ...RESULT, rows: [blockedTop, { ...takeable, what_if_change: null, what_if_at: null }], what_if_pick: null } as unknown as CargoHypotheticalDTO;
+
+test("a top row the book cannot take offers the best-ranked row it can, and says which", () => {
+  const offer = whatIfOffer(AT_PEG, AT_PEG.rows[0], BOOK);
+  assert.ok(offer && offer.state === "ready");
+  assert.equal(offer.row.terminal_id, "gate");
+  assert.equal(offer.instead?.terminal_id, "fos-cavaou");
+  assert.equal(offer.body.changes[0], AT_PEG.rows[1].what_if_change);
+  assert.deepEqual(offer.notes.map((note) => note.key), ["no_market"]);
+  // A row it can take is offered as it is, with nothing to explain.
+  const own = whatIfOffer(AT_PEG, AT_PEG.rows[1], BOOK);
+  assert.ok(own && own.state === "ready" && own.instead === null);
+});
+
+test("with no row the book can take, the offer is blocked with that reason, and permission still comes first", () => {
+  const none = whatIfOffer(NONE, NONE.rows[0], BOOK);
+  assert.deepEqual(none && [none.state, none.state === "blocked" ? none.reason : null], ["blocked", "none_takeable"]);
+  const forbidden = whatIfOffer(AT_PEG, AT_PEG.rows[0], ["market.read"]);
+  assert.deepEqual(forbidden && [forbidden.state, forbidden.state === "blocked" ? forbidden.reason : null], ["blocked", "forbidden"]);
+});
+
+test("the panel shows, for every ranked row, whether the whole book can take it", async () => {
+  const harness = await loadApiStore();
+  const { CargoPanel } = await harness.load<typeof import("../src/components/CargoAnswer.tsx")>("/src/components/CargoAnswer.tsx");
+  const question = { term: "DES", volume: { value: 140000, multiplier: "", unit: "m3", typed: "140,000 m3" }, arrival: { code: "tomorrow", typed: "tomorrow" }, region: "NWE", hub: null, terminals: [], price: null, priceTyped: null, slotHeld: null };
+  const render = (result: CargoHypotheticalDTO, whatIf: unknown = { status: "idle" }) =>
+    renderToStaticMarkup(React.createElement(CargoPanel, {
+      controller: { state: { status: "done", text: "q", question, result, chosen: null }, allowed: true, permissions: BOOK, whatIf, openWhatIf: () => {}, closeWhatIf: () => {}, start: () => {}, update: () => {}, choose: () => {}, retry: () => {}, close: () => {} } as never,
+      onOpenStudy: () => {},
+      onOpenReport: () => {},
+    }));
+  const redirected = render(AT_PEG);
+  assert.match(redirected, /data-terminal="fos-cavaou"[\s\S]*data-whatif-at="none"/);
+  assert.match(redirected, /data-terminal="gate"[\s\S]*data-whatif-at="hub"/);
+  assert.match(redirected, /data-cargo-whatif-action="ready"/);
+  assert.match(redirected, /data-cargo-whatif-instead="gate"/);
+  const blocked = render(NONE);
+  assert.match(blocked, /data-cargo-whatif-action="blocked"/);
+  assert.match(blocked, /data-cargo-whatif-reason="none_takeable"/);
+  assert.match(blocked, /disabled/);
+  // The what-if's own endings are all shown: a timeout says so and offers a retry.
+  const timeout = render(AT_PEG, { status: "timeout", terminalId: "gate" });
+  assert.match(timeout, /data-cargo-whatif-error="timeout"/);
+  assert.match(timeout, /answer\.cargo\.whatif\.retry/);
+  assert.doesNotMatch(timeout, /answer-ask-spinner/);
+});
+
+// ---- the request itself: one call, the server's object, every ending visible
+
+const FOUND = { plan: { warnings: [] } } as never;
+const body = whatIfAction(AT_PEG.rows[1], BOOK);
+
+test("the panel's ask issues exactly one request, with the server's own object", async () => {
+  assert.ok(body && body.state === "ready");
+  const calls: unknown[] = [];
+  const outcome = await askWholeBook(async (sent) => {
+    calls.push(sent);
+    return { data: { what_if: FOUND, empty: null } };
+  }, body.body, { waitMs: 1000 });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0], body.body);
+  assert.equal((calls[0] as { changes: unknown[] }).changes[0], AT_PEG.rows[1].what_if_change);
+  assert.deepEqual(outcome, { status: "done", found: FOUND });
+});
+
+test("a 422 shows the server's own message, a 5xx a failure, a book with nothing in it its empty state", async () => {
+  assert.ok(body && body.state === "ready");
+  const refused = await askWholeBook(async () => { throw Object.assign(new Error("x"), { status: 422, detail: { code: "what_if_not_possible", message: "no terminal or hub called 'PEG': name one the choices offer" } }); }, body.body);
+  assert.deepEqual(refused, { status: "error", reason: "refused", message: "no terminal or hub called 'PEG': name one the choices offer" });
+  const failed = await askWholeBook(async () => { throw Object.assign(new Error("x"), { status: 503, detail: { code: "runtime_db_unavailable" } }); }, body.body);
+  assert.deepEqual(failed, { status: "error", reason: "failed", message: undefined });
+  const forbidden = await askWholeBook(async () => { throw Object.assign(new Error("x"), { status: 403, detail: null }); }, body.body);
+  assert.equal(forbidden.status === "error" && forbidden.reason, "forbidden");
+  const empty = await askWholeBook(async () => ({ data: { what_if: null, empty: { code: "not_in_scope" as const } } }), body.body);
+  assert.deepEqual(empty, { status: "empty", code: "not_in_scope" });
+});
+
+test("a request nobody answers ends as a timeout, and Back (abort) ends it quietly", async () => {
+  assert.ok(body && body.state === "ready");
+  const never = (_sent: unknown, options: { signal: AbortSignal }) =>
+    new Promise<never>((_resolve, reject) => options.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
+  assert.deepEqual(await askWholeBook(never, body.body, { waitMs: 20 }), { status: "timeout" });
+  const user = new AbortController();
+  const pending = askWholeBook(never, body.body, { signal: user.signal, waitMs: 5000 });
+  user.abort();
+  assert.deepEqual(await pending, { status: "aborted" });
 });

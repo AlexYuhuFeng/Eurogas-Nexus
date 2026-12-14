@@ -644,6 +644,25 @@ def answer(
     }
 
 
+def cargo_choices(
+    session, *, now: datetime | None = None, demo_desk: bool | None = None
+) -> dict[str, Any] | None:
+    """What the caller's book offers a cargo to be added at (``choices.cargo``: its terminals and
+    hubs), read the way ``what_if`` reads it; ``None`` when there is no book to add to or the
+    caller does not see every book in it."""
+
+    from eurogas_nexus.application import whole_book_add_cargo as adding
+    from eurogas_nexus.security.portfolio_scope import visible_book_ids
+
+    composed = compose(session, now=_aware(now or _clock()), demo_desk=demo_desk)
+    if composed.empty:
+        return None
+    visible = visible_book_ids(session)
+    if visible is not None and not set(composed.books) <= visible:
+        return None
+    return adding.choices(session, composed)
+
+
 def what_if(
     session,
     *,
