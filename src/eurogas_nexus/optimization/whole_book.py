@@ -104,6 +104,9 @@ _SCHEDULE_BIAS = _COMMITMENT_BIAS / 2
 #: How much more a move off the schedule has to pay on the nearest gas day than on the last,
 #: under a floor (a share of the schedule bias; the whole stays below a new commitment's).
 _NEARER_FIRST = 0.8
+#: While the least gas left unplaced is found, what a MWh lost in a store weighs against
+#: one left unplaced: a little more, so gas is never lost to keep it from being unplaced.
+_LOST = 1.001
 #: Two plans whose value differs by less than this are the same plan for ranking.
 _SAME_VALUE = 0.005
 _QUANTITY = 1e-6
@@ -1958,7 +1961,8 @@ def _solve(
         if arcs[position].arc_id.startswith("unplaced:")
     ]
     # Gas lost in a store is not placed: while the least left unplaced is found, a MWh
-    # lost weighs as one left unplaced, so no gas is cycled through a store to be lost.
+    # lost weighs a little more than one left unplaced, so no gas is cycled through a store
+    # to be lost instead.
     lossy = [column for column, position in enumerate(owner) if arcs[position].arc_id in lost]
     if unplaced and lossy:
         weight = max(arcs[owner[column]].cost for column in unplaced)
@@ -1966,7 +1970,7 @@ def _solve(
             len(lossy),
             lossy,
             [
-                arcs[owner[column]].cost + weight * lost[arcs[owner[column]].arc_id]
+                arcs[owner[column]].cost + _LOST * weight * lost[arcs[owner[column]].arc_id]
                 for column in lossy
             ],
         )
