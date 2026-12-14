@@ -198,6 +198,7 @@ def choices(session, composed) -> dict[str, Any]:
         "price_terms": accepted_price_terms(),
         "lng_mwh_per_m3": float(DESK_ASSUMED_LNG_MWH_PER_M3),
         "max_cargoes": MAX_CARGOES,
+        "max_window_days": MAX_WINDOW_DAYS,
     }
 
 

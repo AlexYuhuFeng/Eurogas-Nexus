@@ -208,6 +208,8 @@ function AuthenticatedShell({ controller }: AuthenticatedShellProps) {
   } = controller;
   // One entrance per page change, on the page container (UX R10).
   const mainRef = useRef<HTMLElement>(null);
+  // Counts the cargo hand-offs to the study, so each carries an id of its own.
+  const handoffs = useRef(0);
   usePageEnter(mainRef, navigation.activeWorkspace);
 
   // The one bounded failure model. Loader keys and backend messages stay in the store: only
@@ -666,7 +668,7 @@ function ShellCommandPalette({ palette, glossary, permissions, language, streami
   // A priced cargo question: the cargo study opens pre-filled from the server's answer, or
   // Reports generates the same answer as a report (the request travels in the URL).
   const openCargoStudy = (result: CargoHypotheticalDTO) =>
-    openAnswerTarget({ kind: "task", mode: "opportunities", task: "netback", params: { hypothetical: JSON.stringify(studyPrefill(result)) } });
+    openAnswerTarget({ kind: "task", mode: "opportunities", task: "netback", params: { hypothetical: JSON.stringify(studyPrefill(result, `${Date.now()}-${++handoffs.current}`)) } });
   const openCargoReport = (text: string, question: CargoQuestion) => {
     const request = requestFromQuestion(question);
     if (request) openAnswerTarget({ kind: "task", mode: "analysis", task: "reports", params: cargoReportParams(text, request) });

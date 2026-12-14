@@ -9,7 +9,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { CargoHypotheticalDTO, CargoHypotheticalRowDTO } from "@/api/client";
+import type { CargoHypotheticalDTO, CargoHypotheticalRowDTO, CargoWhatIfNoteDTO } from "@/api/client";
 import { parseArrival, parseVolume, type CargoQuestion } from "@/app/answer/cargoQuestion";
 import type { CargoController } from "@/app/hooks/useCargoAnswer";
 import {
@@ -19,9 +19,12 @@ import {
   productsLine,
   selectedRow,
   understoodParts,
+  whatIfAction,
 } from "@/app/model/cargoHypothetical";
 import { formatGasDay } from "@/app/time/timeFormat";
 import { answerText } from "@/components/AnswerBar";
+import { WhatIfAnswer } from "@/components/operations/WholeBookWhatIf";
+import { EmptyState } from "@/components/ui";
 import "./CargoAnswer.css";
 
 export const CARGO_ROW_ID = "palette-cargo";
@@ -158,6 +161,49 @@ function SendOut({ row }: { row: CargoHypotheticalRowDTO }) {
   );
 }
 
+function WhatIfNotes({ notes, t }: { notes: readonly CargoWhatIfNoteDTO[]; t: Translate }) {
+  if (!notes.length) return null;
+  return (
+    <ul className="cargo-answer-whatif-notes" data-cargo-whatif-notes="true">
+      {notes.map((note) => (
+        <li key={note.key} data-whatif-note={note.key}>
+          {t(`answer.cargo.whatif.note.${note.key}`, { hub: note.hub ?? "", terminal: note.terminal ?? "", reason: note.reason ?? "", defaultValue: note.text })}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The whole-book what-if of the chosen row's cargo, in place of the answer until Back. */
+function WhatIfView({ controller, row }: { controller: CargoController; row: CargoHypotheticalRowDTO | null }) {
+  const { t, i18n } = useTranslation();
+  const view = controller.whatIf;
+  if (view.status === "idle") return null;
+  return (
+    <div className="cargo-answer-whatif" data-cargo-whatif={view.status}>
+      <div className="answer-ask-actions">
+        <button type="button" className="answer-ask-link" onClick={controller.closeWhatIf}>{t("answer.cargo.whatif.back")}</button>
+        <strong>{t("answer.cargo.whatif.title", { terminal: row?.name ?? "" })}</strong>
+      </div>
+      <WhatIfNotes notes={row?.what_if_notes ?? []} t={t} />
+      {view.status === "running" && (
+        <div className="answer-ask-progress" role="status">
+          <span className="answer-ask-spinner" aria-hidden="true" />
+          <span>{t("answer.cargo.whatif.running")}</span>
+        </div>
+      )}
+      {view.status === "error" && (
+        <div className="answer-ask-progress" role="alert" data-cargo-whatif-error={view.reason}>
+          <span>{t(`answer.cargo.whatif.error.${view.reason}`)}{view.message ? ` ${view.message}` : ""}</span>
+        </div>
+      )}
+      {view.status === "empty" && <EmptyState compact reason={t(`wholebook.whatif.empty.${view.code}`)} />}
+      {view.status === "done" && <WhatIfAnswer found={view.found} t={t} language={i18n.language} nowMs={view.nowMs} />}
+      <p className="answer-detail">{t("answer.cargo.whatif.decision_support")}</p>
+    </div>
+  );
+}
+
 /** The cargo question's panel: edit what was understood, see the server's answer. */
 export function CargoPanel({ controller, onOpenStudy, onOpenReport }: CargoPanelProps) {
   const { t, i18n } = useTranslation();
@@ -168,6 +214,8 @@ export function CargoPanel({ controller, onOpenStudy, onOpenReport }: CargoPanel
   const chosen = state.status === "done" ? selectedRow(state.result, state.chosen) : null;
   const rows = result ? panelRows(result) : null;
   const headline = result?.headline;
+  const action = whatIfAction(chosen, controller.permissions);
+  const whatIfOpen = controller.whatIf.status !== "idle";
   return (
     <section className="answer-ask-panel cargo-answer-panel" aria-labelledby="cargo-answer-title" aria-busy={state.status === "running"} data-cargo-panel={state.status}>
       <header className="answer-ask-head">
@@ -242,7 +290,8 @@ export function CargoPanel({ controller, onOpenStudy, onOpenReport }: CargoPanel
         </div>
       )}
 
-      {result && headline && (
+      {result && headline && whatIfOpen && <WhatIfView controller={controller} row={result.rows.find((row) => row.terminal_id === (controller.whatIf.status === "idle" ? "" : controller.whatIf.terminalId)) ?? null} />}
+      {result && headline && !whatIfOpen && (
         <>
           {headline.state === "priced" && headline.break_even ? (
             <p className="cargo-answer-headline" data-cargo-headline="true">
@@ -317,7 +366,25 @@ export function CargoPanel({ controller, onOpenStudy, onOpenReport }: CargoPanel
           <div className="answer-ask-actions">
             <button type="button" className="answer-ask-link" onClick={() => onOpenStudy(result)}>{t("answer.cargo.open_study")}</button>
             <button type="button" className="answer-ask-link" onClick={() => onOpenReport(state.text, question)}>{t("answer.cargo.open_report")}</button>
+            {action && (
+              <button
+                type="button"
+                className="answer-ask-link"
+                data-cargo-whatif-action={action.state}
+                disabled={action.state !== "ready"}
+                aria-describedby={action.state !== "ready" ? "cargo-whatif-reason" : undefined}
+                onClick={() => chosen && controller.openWhatIf(chosen.terminal_id)}
+              >
+                {t("answer.cargo.whatif.open")}
+              </button>
+            )}
           </div>
+          {action && action.state === "blocked" && (
+            <p id="cargo-whatif-reason" className="answer-detail" data-cargo-whatif-reason={action.reason}>
+              {t(`answer.cargo.whatif.blocked.${action.reason}`)}
+            </p>
+          )}
+          {action && <WhatIfNotes notes={action.notes} t={t} />}
         </>
       )}
       {!result && (

@@ -283,7 +283,7 @@ def test_the_cargo_choices_carry_a_stable_id_and_the_accepted_price_terms(tmp_pa
     offered = body.json()["data"]["choices"]["cargo"]
     assert set(offered) == {
         "terminals", "hubs", "books", "days", "arrival_day", "price", "price_terms",
-        "lng_mwh_per_m3", "max_cargoes",
+        "lng_mwh_per_m3", "max_cargoes", "max_window_days",
     }
     for row in offered["terminals"]:
         assert set(row) == {
