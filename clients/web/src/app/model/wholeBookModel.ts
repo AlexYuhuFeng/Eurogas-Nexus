@@ -41,6 +41,17 @@ export function planNameKey(key: string): string {
   return `wholebook.plan.${key}`;
 }
 
+/** The i18n key of the note after a step's price planned from a wider product than its gas
+ * day (the weekend, the balance of month, the month); `null` for the gas day's own price. */
+export function priceBasisKey(basis: string | null | undefined): string | null {
+  const keys: Record<string, string> = {
+    weekend: "wholebook.weekend_price",
+    "balance of month": "wholebook.bom_price",
+    month: "wholebook.month_price",
+  };
+  return (basis && keys[basis]) || null;
+}
+
 /** The i18n key of a step's verb. */
 export function stepKey(kind: string): string {
   return `wholebook.step.${kind}`;

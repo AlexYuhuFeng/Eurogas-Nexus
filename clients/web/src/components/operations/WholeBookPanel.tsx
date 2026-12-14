@@ -20,6 +20,7 @@ import {
   moneyText,
   planNameKey,
   planTone,
+  priceBasisKey,
   priceText,
   quantityText,
   sendOutStepKey,
@@ -82,7 +83,7 @@ function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; curr
               </td>
               <td className="wb-num">
                 {priceText(step.price_per_mwh)}
-                {step.price_basis === "month" && <span className="wb-meta muted"> {t("wholebook.month_price")}</span>}
+                {priceBasisKey(step.price_basis) && <span className="wb-meta muted"> {t(priceBasisKey(step.price_basis)!)}</span>}
                 {step.kind === "book_storage" && <span className="wb-meta muted"> {t("wholebook.per_day_held")}</span>}
               </td>
               <td className="wb-num">{signedMoney(step.amount, currency)}</td>

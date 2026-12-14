@@ -217,7 +217,8 @@ def _plan(
     actions = []
     for item in plan.get("actions") or []:
         action = _pick(item, _ACTION_FIELDS)
-        # A hub trade on a gas day with no price of its own is planned at the month's price.
+        # A hub trade on a gas day with no price of its own is planned at the weekend's, the
+        # balance of month's or the month's price (``whole_book_run.PRICE_BASES``).
         action["price_basis"] = basis.get(f"{item.get('where')}:{item.get('first_day')}")
         actions.append(action)
     return {

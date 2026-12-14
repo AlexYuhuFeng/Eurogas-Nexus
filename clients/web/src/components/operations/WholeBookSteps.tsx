@@ -7,7 +7,7 @@ import { useState } from "react";
 
 import type { WholeBookHedgeDTO, WholeBookNowDTO, WholeBookNowStepDTO, WholeBookOptionDTO, WholeBookPlanDTO } from "@/api/wholeBook";
 import { useInstantFormatter } from "@/app/time/useInstant";
-import { bilateralAsk, cashOutKey, daySpan, hedgeKey, leftOut, moneyText, nowStepKey, priceText, quantityText, signedMoney, signedMwh, splitHedges, splitNow, stockText } from "@/app/model/wholeBookModel";
+import { bilateralAsk, cashOutKey, daySpan, hedgeKey, leftOut, moneyText, nowStepKey, priceBasisKey, priceText, quantityText, signedMoney, signedMwh, splitHedges, splitNow, stockText } from "@/app/model/wholeBookModel";
 import { BilateralRoom, useMayReadRoom } from "@/components/operations/WholeBookBilateral";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -76,7 +76,7 @@ function NowStep({ step, currency, t, language, nowMs }: { step: WholeBookNowSte
         </td>
         <td className="wb-num">
           {step.price_per_mwh !== null && priceText(step.price_per_mwh)}
-          {step.price_basis === "month" && <span className="wb-meta muted"> {t("wholebook.month_price")}</span>}
+          {priceBasisKey(step.price_basis) && <span className="wb-meta muted"> {t(priceBasisKey(step.price_basis)!)}</span>}
           {step.kind === "book_storage" && <span className="wb-meta muted"> {t("wholebook.per_day_held")}</span>}
         </td>
         <td className="wb-num">{step.amount !== null && signedMoney(step.amount, currency)}</td>

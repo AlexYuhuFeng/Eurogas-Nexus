@@ -179,3 +179,43 @@ def test_todays_day_ahead_follows_a_live_tick_and_keeps_its_change_against_the_c
     assert any(
         da["day_change"] == pytest.approx(da["value"] - close, abs=1e-3) for close in closes[-2:]
     )
+
+
+def test_marks_risk_and_the_board_never_read_a_strip_price(desk, monkeypatch):
+    """Only the whole-book planner prices a gas day from the strip that delivers it.
+
+    The seeded desk holds weekend and balance-of-month quotes. The position ladder's marks, the
+    credit exposure (risk) and Today's book marks read exactly the same with the containing-strip
+    read refused: they never ask it, so their figures do not move (owner, 2026-12-13).
+    """
+
+    from eurogas_nexus.application.price_resolver import PriceBook
+    from eurogas_nexus.domain.market.price_resolution import strip_kind
+    from eurogas_nexus.domain.valuation.snapshot import RecordingReader
+
+    engine, client = desk
+    with Session(engine) as session:
+        book = open_price_book(session, None, now=datetime.now(UTC))
+    assert {strip_kind(c.period_start, c.period_end) for c in book.for_hub("TTF")} >= {
+        "weekend", "balance of month"
+    }
+
+    def read():
+        ladder = _ok(client.get("/api/portfolio/position-ladder?months=3"))
+        credit = _ok(client.get("/api/portfolio/credit-exposure"))
+        today = _ok(client.get("/api/desk/today"))
+        return (
+            [(r["hub"], r["month"], r["mark"], r["mark_method"]) for r in ladder["rows"]],
+            credit,
+            [(h["hub"], h.get("mark")) for h in today["rows"][2]["hubs"]],
+        )
+
+    before = read()
+    assert before[0], "the ladder holds marks"
+
+    def refused(*_args, **_kwargs):
+        raise AssertionError("a mark, risk or board read asked for a strip price")
+
+    monkeypatch.setattr(PriceBook, "strip", refused)
+    monkeypatch.setattr(RecordingReader, "strip_price", refused)
+    assert read() == before

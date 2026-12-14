@@ -9317,6 +9317,8 @@
   "wholebook.up_to": "up to {{quantity}}",
   "wholebook.per_day_held": "per MWh held a gas day",
   "wholebook.month_price": "month price",
+  "wholebook.weekend_price": "weekend price",
+  "wholebook.bom_price": "balance-of-month price",
   "wholebook.takes_worth": "Moving the takes off their schedule is worth {{amount}} against leaving them.",
   "wholebook.flow": "Flow on {{route}}: {{flows}}",
   "wholebook.flow_day": "{{quantity}}, {{day}}",
