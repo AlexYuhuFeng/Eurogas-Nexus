@@ -65,6 +65,7 @@ services:
       EUROGAS_NEXUS_DEMO_LIVE_SOURCES: ${EUROGAS_NEXUS_DEMO_LIVE_SOURCES:-auto}
       EUROGAS_NEXUS_DEMO_CATCH_UP_MAX_DAYS: ${EUROGAS_NEXUS_DEMO_CATCH_UP_MAX_DAYS:-45}
       EUROGAS_NEXUS_DEMO_REFRESH_HOURS: ${EUROGAS_NEXUS_DEMO_REFRESH_HOURS:-6}
+      EUROGAS_NEXUS_DEMO_MARKET_EVENTS_SECONDS: ${EUROGAS_NEXUS_DEMO_MARKET_EVENTS_SECONDS:-15}
       # Live sources on: the product's scheduler (lock, heartbeat) after the first catch-up.
       EUROGAS_NEXUS_DEMO_SCHEDULER: ${EUROGAS_NEXUS_DEMO_SCHEDULER:-on}
       # The simulated live exchange screen (on) in a demo-only 24-hour session (24h).

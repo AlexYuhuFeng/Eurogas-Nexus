@@ -1286,6 +1286,14 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
         profiles=("development",),
     ),
     ConfigVar(
+        name="EUROGAS_NEXUS_DEMO_MARKET_EVENTS_SECONDS",
+        scope="OPERATOR",
+        purpose="Seconds between the demo server's own market-event passes (capture, deliver, "
+        "re-plan the whole book), independent of how long source ingestion takes (5 to 300).",
+        default="15",
+        profiles=("development",),
+    ),
+    ConfigVar(
         name="EUROGAS_NEXUS_DEMO_SCHEDULER",
         scope="OPERATOR",
         purpose="Run the product's data-operations scheduler on the demo server after the "
