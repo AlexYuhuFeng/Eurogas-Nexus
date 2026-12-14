@@ -298,6 +298,63 @@ def resolve_price(
     )
 
 
+#: The strips a gas day may be priced from when it has no quote of its own
+#: (:func:`containing_strips`), as the planner names the price it used.
+STRIP_WEEKEND = "weekend"
+STRIP_BALANCE_OF_MONTH = "balance of month"
+_STRIP_ORDER = (STRIP_WEEKEND, STRIP_BALANCE_OF_MONTH)
+
+
+def strip_kind(start: date, end: date) -> str | None:
+    """The strip product a delivery window ``[start, end)`` is, or ``None``.
+
+    Only the strips the feeds carry (``domain/market/products.py``): a weekend (two to four
+    gas days holding a Saturday and the Sunday after it: ``WE``, a bank-holiday weekend) and
+    a balance of month (from a gas day after the 1st to the month's end, ``BOM``). A window
+    that is both (the balance of a month that ends on a Sunday, traded on the Friday) is the
+    weekend. Any other window is no strip.
+    """
+
+    days = (end - start).days
+    if 2 <= days <= 4 and any(
+        (start + timedelta(days=offset)).weekday() == 5 for offset in range(days - 1)
+    ):
+        return STRIP_WEEKEND
+    if start.day > 1 and end.day == 1 and 2 <= days <= 30:
+        return STRIP_BALANCE_OF_MONTH
+    return None
+
+
+def containing_strips(
+    candidates: Iterable[PriceCandidate], *, hub: str, day: date
+) -> list[tuple[date, date, str]]:
+    """Every strip window held for ``hub`` that delivers gas day ``day``, narrowest first.
+
+    ``(start, end, kind)`` per window, as stored (``[start, end)``: every intake stores the
+    exclusive end of the last gas day). Ties: the weekend before the balance of month, then the
+    later start. The candidates of each window are resolved by :func:`resolve_price` over that
+    exact window (application ``PriceBook.strip``). A strip trades one price for an equal
+    quantity on each of its gas days, so its price is the price of each of them.
+    """
+
+    wanted = hub.upper()
+    windows: dict[tuple[date, date], str] = {}
+    for candidate in candidates:
+        if candidate.hub.upper() != wanted:
+            continue
+        start, end = candidate.period_start, candidate.period_end
+        if not start <= day < end or (start, end) in windows:
+            continue
+        kind = strip_kind(start, end)
+        if kind is not None:
+            windows[(start, end)] = kind
+    return sorted(
+        ((start, end, kind) for (start, end), kind in windows.items()),
+        key=lambda item: ((item[1] - item[0]).days, _STRIP_ORDER.index(item[2]),
+                          -item[0].toordinal()),
+    )
+
+
 def month_window(start: date, end: date) -> tuple[date, date]:
     """``[start, end)`` with a whole month normalised to its exclusive end.
 

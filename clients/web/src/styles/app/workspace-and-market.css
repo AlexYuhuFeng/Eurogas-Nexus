@@ -1239,19 +1239,15 @@
 
 .market-price-delta {
   flex: 0 0 auto;
-  color: var(--ds-text-3);
   font-family: var(--ds-font-ui);
   font-size: var(--ds-text-xs);
   font-style: normal;
   font-weight: 600;
 }
 
-.market-price-delta.up {
-  color: var(--ds-positive);
-}
-
-.market-price-delta.down {
-  color: var(--ds-negative);
+/* Neutral (zero, stale) keeps the quiet ink; a direction colour comes from SignedFigure. */
+.market-price-delta:not([data-direction]) {
+  color: var(--ds-text-3);
 }
 
 .market-terminal-table {

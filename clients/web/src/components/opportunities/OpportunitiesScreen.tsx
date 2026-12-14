@@ -75,7 +75,7 @@ import {
   type ScreenLayout,
 } from "@/app/model/opportunitiesScreenModel";
 import { countdown, deskTimeZone, type CountdownWords } from "@/components/ui/countdownModel";
-import { Button, CopyExcelButton, Drawer, NoSource, Segmented, Skeleton, StatusBadge, ValueMark, useCountdownWords } from "@/components/ui";
+import { Button, CopyExcelButton, Drawer, NoSource, Segmented, SignedFigure, Skeleton, StatusBadge, ValueMark, useCountdownWords } from "@/components/ui";
 import { showToast } from "@/components/ui/toastStore";
 import { ArrangeBar, PanelGrid } from "@/components/workspace/PanelGrid";
 import { NewsPanel } from "@/components/opportunities/NewsPanel";
@@ -843,7 +843,12 @@ function ContractFigures({ selection, cells, contracts, t, formatTime, loading =
   const figure = (name: string, value: number | null, extra?: ReactNode) => (
     <div className="opp-figure">
       <span>{name}</span>
-      <strong>{name === t("board.chg") ? formatMeasure("price", value, { decimals: priceDecimals(selection.hub), signed: true }) : cellPrice(value, selection.hub)}{extra}</strong>
+      <strong>
+        {name === t("board.chg") ? (
+          <SignedFigure value={value} neutral={cell.stale || cell.published !== null}>{formatMeasure("price", value, { decimals: priceDecimals(selection.hub), signed: true })}</SignedFigure>
+        ) : cellPrice(value, selection.hub)}
+        {extra}
+      </strong>
     </div>
   );
   return (

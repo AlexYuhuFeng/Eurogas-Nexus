@@ -4,9 +4,8 @@ import type {
   PortfolioPnlSnapshotDTO,
   ScreenOrderObservationDTO,
 } from "@/api/client";
-import { pnlClass } from "@/app/model/pnlColor";
 import { enumLabel } from "@/app/model/enumLabels";
-import { DataGrid, type DataGridColumn } from "@/components/ui";
+import { DataGrid, signedClass, type DataGridColumn } from "@/components/ui";
 import { WhyButton } from "./WhyButton";
 import { api } from "@/api/client";
 import { useCachedRead } from "@/app/data/readCache";
@@ -82,7 +81,7 @@ export function MarketPositioningWorkspace({
       value: (snapshot) => snapshot.indicative_pnl_gbp,
       render: (snapshot) => (
         <span className="limit-status-cell">
-          <span className={pnlClass(snapshot.indicative_pnl_gbp)}>{Math.round(snapshot.indicative_pnl_gbp).toLocaleString("en-GB")}</span>
+          <span className={signedClass(snapshot.indicative_pnl_gbp)}>{Math.round(snapshot.indicative_pnl_gbp).toLocaleString("en-GB")}</span>
           <WhyButton subject="pnl" id={snapshot.pnl_snapshot_id} label={`P&L ${bookNames.get(snapshot.portfolio_id) ?? snapshot.portfolio_id}`} t={t} />
         </span>
       ),
@@ -97,7 +96,7 @@ export function MarketPositioningWorkspace({
           tooltip (#69). PnL totals show only when the backend measured them. */}
       <div className="span-3 metric-inline orders-summary" title={t("orders.subtitle")}>
         {portfolioSummary?.total_indicative_pnl_gbp != null && (
-          <div><span>{t("portfolio.indicative_pnl")}</span><strong className={pnlClass(portfolioSummary.total_indicative_pnl_gbp)}>{formatGbpTotal(portfolioSummary.total_indicative_pnl_gbp, t)}</strong></div>
+          <div><span>{t("portfolio.indicative_pnl")}</span><strong className={signedClass(portfolioSummary.total_indicative_pnl_gbp)}>{formatGbpTotal(portfolioSummary.total_indicative_pnl_gbp, t)}</strong></div>
         )}
         {portfolioSummary?.total_cash_value_gbp != null && (
           <div><span>{t("portfolio.cash_value")}</span><strong>{formatGbpTotal(portfolioSummary.total_cash_value_gbp, t)}</strong></div>

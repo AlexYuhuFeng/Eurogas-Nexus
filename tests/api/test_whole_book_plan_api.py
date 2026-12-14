@@ -114,15 +114,15 @@ def test_the_plan_in_force_is_read_as_stored(tmp_path, monkeypatch):
         }
         for step in kept_best["actions"]
     ]
-    # A hub trade says the price it is planned at: the gas day's own for today and tomorrow,
-    # the month's after.
+    # A hub trade says the price it is planned at: the gas day's own for today and tomorrow.
     trades = [step for step in best["actions"] if step["kind"] in ("buy", "sell")]
     assert {step["price_basis"] for step in trades if step["first_day"] == plan["days"][0]} == {
         "gas day"
     }
-    assert {step["price_basis"] for step in trades if step["first_day"] >= plan["days"][2]} == {
-        "month"
-    }
+    # After them, the strip that delivers the gas day (the seeded desk quotes the weekend and
+    # the balance of month; it is the 1st, so the whole plan is in this month's balance).
+    later = {step["price_basis"] for step in trades if step["first_day"] >= plan["days"][2]}
+    assert "balance of month" in later and later <= {"weekend", "balance of month"}
     # The flow on the held route carries its name and that no flow charge is held for it; the
     # same flow on every gas day is one row. Today's is a row of its own: the hours gone
     # keep their share of the scheduled 400 MWh, the hours left take all the capacity held.

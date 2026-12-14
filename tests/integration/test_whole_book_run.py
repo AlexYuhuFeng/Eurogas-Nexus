@@ -33,6 +33,7 @@ from eurogas_nexus.db.models import (
     ValuationSnapshotRecord,
 )
 from eurogas_nexus.optimization.whole_book import optimise
+from tests.integration.whole_book_pricing import month_priced  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 11, 17, 9, 42, tzinfo=UTC)
@@ -146,6 +147,7 @@ def test_the_stored_book_is_read_into_one_network(engine) -> None:
     assert nbp.bid == pytest.approx(33.54 * 1.1723, rel=1e-3) and nbp.bid < nbp.ask
 
 
+@pytest.mark.usefixtures("month_priced")
 def test_the_plan_covers_the_short_hubs_and_costs_each_outage(engine) -> None:
     with Session(engine) as session:
         composed = whole_book.compose(session, now=NOW)
@@ -246,6 +248,7 @@ def test_a_changed_input_runs_the_book_once_and_the_trader_is_told_once(engine) 
         assert len(_runs(session)) == 1 and len(_told(session)) == 1
 
 
+@pytest.mark.usefixtures("month_priced")
 def test_a_changed_line_of_the_book_is_a_trigger_like_an_outage(engine) -> None:
     with Session(engine) as session:
         _deliver(session)
@@ -412,6 +415,7 @@ def test_a_plan_that_moved_on_prices_alone_waits_out_the_cooldown(engine) -> Non
         assert done["status"] == "unchanged"
 
 
+@pytest.mark.usefixtures("month_priced")
 def test_a_firm_delivery_and_a_pipeline_supply_of_a_book_enter_the_run(engine) -> None:
     with Session(engine) as session:
         _seed_module().seed_lng_disruption_case(session, NOW)
@@ -788,13 +792,18 @@ def test_what_holds_on_several_gas_days_is_said_once(engine, monkeypatch) -> Non
         text.startswith("Gas days from 19 Nov have no schedule yet")
         for text in composed.assumptions
     )
-    assert "A gas day with no price of its own is planned at the month's price." in (
-        composed.assumptions
-    )
+    # A later gas day is priced from the strip the seeded desk quotes that delivers it.
+    assert (
+        "A gas day with no price of its own is planned at the price of the shortest product "
+        "quoted that delivers it (the weekend, else the balance of the month), one price for "
+        "each of its gas days."
+    ) in composed.assumptions
     assert composed.market_basis["NBP:2026-11-18"] == "gas day"
-    assert composed.market_basis["NBP:2026-11-19"] == "month"
+    assert composed.market_basis["NBP:2026-11-19"] == "balance of month"
+    assert composed.market_basis["NBP:2026-11-21"] == "weekend"
 
 
+@pytest.mark.usefixtures("month_priced")
 def test_the_steps_to_take_now_are_costed_and_kept_with_the_run(engine) -> None:
     with Session(engine) as session:
         _deliver(session)
@@ -979,6 +988,7 @@ def _takes(composed) -> dict[date, tuple]:
     }
 
 
+@pytest.mark.usefixtures("month_priced")
 def test_a_tender_take_moves_within_its_swing_when_that_pays(engine) -> None:
     from eurogas_nexus.application import whole_book_view
     from eurogas_nexus.security.portfolio_scope import firm_wide_scope
@@ -1465,6 +1475,7 @@ def test_a_slot_with_no_terms_recorded_is_named_and_its_send_out_stays(engine) -
     assert lines and all(i.node == "TTF" and i.minimum_mwh == i.maximum_mwh for i in lines)
 
 
+@pytest.mark.usefixtures("month_priced")
 def test_a_cargo_lands_in_its_slots_tank_and_when_it_is_sent_out_is_the_runs_choice(
     engine,
 ) -> None:
@@ -1567,6 +1578,7 @@ def test_a_cargo_lands_in_its_slots_tank_and_when_it_is_sent_out_is_the_runs_cho
     ]
 
 
+@pytest.mark.usefixtures("month_priced")
 def test_a_cargo_plan_changed_at_its_terminal_is_told_and_read_back(engine) -> None:
     from eurogas_nexus.application import whole_book_view
 

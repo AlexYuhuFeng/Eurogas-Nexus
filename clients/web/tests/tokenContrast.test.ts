@@ -98,6 +98,19 @@ test("the P&L convention swaps meaning, not colours", () => {
   assert.equal(light["--pnl-profit"], "var(--pnl-up)");
 });
 
+test("the direction colours alias the positive and negative roles and swap under red-up", () => {
+  assert.equal(light["--ds-direction-up"], "var(--ds-positive)");
+  assert.equal(light["--ds-direction-down"], "var(--ds-negative)");
+  const swap = block(':root[data-pnl="red_up"]');
+  assert.equal(swap["--ds-direction-up"], "var(--ds-negative)");
+  assert.equal(swap["--ds-direction-down"], "var(--ds-positive)");
+  // The colour-vision scheme needs no block of its own: it redefines positive and negative.
+  for (const selector of [':root[data-pnl="blue_orange"]', ':root.dark[data-pnl="blue_orange"]']) {
+    const scheme = block(selector);
+    assert.ok(!("--ds-direction-up" in scheme) && "--ds-positive" in scheme, selector);
+  }
+});
+
 test("the brand lock-ups read as text on the grounds they are made for", () => {
   // Colour (navy and blue) is for light grounds: the light theme's surfaces, print, reports.
   // Reverse (white and light blue) is for the navy panel. The name is text, so 4.5:1 throughout.

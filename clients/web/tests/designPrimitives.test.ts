@@ -100,7 +100,7 @@ test("KeyFigure: labelled group, value then unit, delta by the P&L convention, s
   assert.match(html, new RegExp(`role="group" aria-labelledby="${labelId}"`));
   assert.match(html, /data-state="stale"/);
   assert.match(html, /<strong>\+16,606,000<small class="metric-strip-unit key-figure-unit">MWh<\/small><\/strong>/);
-  assert.match(html, /<small class="key-figure-delta pnl-profit">\+12,000<\/small>/);
+  assert.match(html, /<small class="key-figure-delta ds-signed-up">\+12,000<\/small>/);
   assert.match(html, /<span class="key-figure-state">Stale<\/span><span>2 min<\/span>/);
   // A current figure with no age says nothing extra; a missing value is a dash, never zero.
   const plain = render(h(KeyFigure, { label: "VaR", value: "–" }));

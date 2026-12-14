@@ -632,7 +632,8 @@ def test_web_client_market_page_is_trader_terminal_surface() -> None:
     assert ".market-tenor-tab.active" not in css
     assert ".market-source-matrix" in css
     assert ".market-live-status" in css
-    assert ".market-price-delta.up" in css
+    assert ".market-price-delta" in css
+    assert "SignedFigure" in market_terminal
     assert "market-fx-strip" in market_terminal
     assert en["market.title"] == "Gas Market Terminal"
     assert en["market.terminal"] == "Major European gas markets"

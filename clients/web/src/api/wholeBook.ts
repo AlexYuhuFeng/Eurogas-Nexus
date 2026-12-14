@@ -5,6 +5,9 @@
  * an order, a booking or a nomination.
  */
 
+/** The product that priced a hub's gas day in a plan, narrowest first (server `PRICE_BASES`). */
+export type WholeBookPriceBasis = "gas day" | "weekend" | "balance of month" | "month";
+
 export type WholeBookPlanKey = "held" | "trade" | "book" | "trade_and_book";
 
 export interface WholeBookStepDTO {
@@ -20,8 +23,9 @@ export interface WholeBookStepDTO {
   mwh_per_day: number;
   price_per_mwh: number;
   amount: number;
-  /** What a hub trade's price is: the gas day's own, or the month's where it has none. */
-  price_basis: "gas day" | "month" | null;
+  /** What a hub trade's price is: the gas day's own, else the weekend's or the balance of
+   * month's that delivers it, else the month's. */
+  price_basis: WholeBookPriceBasis | null;
 }
 
 export interface WholeBookShortfallDTO {
@@ -188,7 +192,7 @@ export interface WholeBookNowStepDTO {
   minimum_mwh: number | null;
   maximum_mwh: number | null;
   price_per_mwh: number | null;
-  price_basis: "gas day" | "month" | null;
+  price_basis: WholeBookPriceBasis | null;
   amount: number | null;
   capped_by: WholeBookCappedDTO | null;
   by?: { at_utc: string; key: string; name: string | null; basis: "assumption" | "held" | "calendar"; source: string } | null;
