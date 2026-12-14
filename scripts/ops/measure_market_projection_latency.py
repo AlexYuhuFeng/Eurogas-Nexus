@@ -96,6 +96,12 @@ _OBSERVATION_COLUMNS = (
     "source_reference, source_record_id, freshness, quality_score, research_only, "
     "metadata_json"
 )
+#: The quotes slice's series key and lookback (``QUOTE_SERIES_KEY``, the lookback days).
+_QUOTE_SERIES_COLUMNS = (
+    "market_quotes.hub, market_quotes.product, market_quotes.delivery_start_utc, "
+    "market_quotes.delivery_end_utc, market_quotes.source_system"
+)
+_QUOTE_LOOKBACK = "now() - interval '7 days'"
 
 #: The repository's per-source reservation bound (``per_source_limit``), and the
 #: row bound the normalized endpoint asks for (``QUOTE_LIMIT``). The per-source
@@ -214,6 +220,34 @@ def _statements(source_systems: Sequence[str] = ()) -> list[tuple[str, str]]:
             "bid_price, ask_price, last_price, currency, unit, observed_at_utc, "
             "freshness, quality_score, simulated FROM market_quotes "
             f"ORDER BY observed_at_utc DESC LIMIT {QUOTE_LIMIT}",
+        ),
+        (
+            # The quotes slice as the projection reads it: the newest quote of each series
+            # in the lookback, ranked once (db/repositories/market_intelligence.py).
+            "quotes.latest_per_series",
+            "SELECT market_quotes.quote_id, market_quotes.hub, market_quotes.product, "
+            "market_quotes.observed_at_utc FROM market_quotes JOIN ("
+            "SELECT market_quotes.quote_id AS quote_id, row_number() OVER ("
+            f"PARTITION BY {_QUOTE_SERIES_COLUMNS} ORDER BY market_quotes.observed_at_utc DESC, "
+            "market_quotes.quote_id DESC) AS series_rank FROM market_quotes "
+            f"WHERE market_quotes.observed_at_utc >= {_QUOTE_LOOKBACK}) AS newest_of_series "
+            "ON newest_of_series.quote_id = market_quotes.quote_id "
+            "WHERE newest_of_series.series_rank = 1 "
+            f"ORDER BY market_quotes.observed_at_utc DESC LIMIT {QUOTE_LIMIT}",
+        ),
+        (
+            # The superseded anti-join (a probe per row of the window), kept measurable.
+            "quotes.latest_per_series_anti_join",
+            "SELECT c.quote_id, c.hub, c.product, c.observed_at_utc FROM market_quotes c "
+            f"WHERE c.observed_at_utc >= {_QUOTE_LOOKBACK} AND NOT EXISTS ("
+            "SELECT 1 FROM market_quotes n WHERE n.hub = c.hub AND n.product = c.product "
+            "AND n.delivery_start_utc = c.delivery_start_utc "
+            "AND n.delivery_end_utc = c.delivery_end_utc "
+            "AND n.source_system = c.source_system "
+            "AND (n.observed_at_utc > c.observed_at_utc OR (n.observed_at_utc = "
+            "c.observed_at_utc AND n.quote_id > c.quote_id)) "
+            f"AND n.observed_at_utc >= {_QUOTE_LOOKBACK}) "
+            f"ORDER BY c.observed_at_utc DESC LIMIT {QUOTE_LIMIT}",
         ),
         (
             "opportunities.newest",

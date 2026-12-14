@@ -325,6 +325,38 @@ export function engineDeadline(row: Pick<OpportunityRowDTO, "deadline_utc" | "pe
 
 export type ScreenState = "loading" | "empty" | "stale" | "error" | "ready";
 
+/** How long the board says "reading" before it says the read is slow (and offers a retry). */
+export const PRICES_SLOW_AFTER_MS = 8_000;
+
+/**
+ * Where the board's prices read stands, while the board holds no quote:
+ *
+ * - `reading`: a read is in flight (or the first workspace read has not answered) for less
+ *   than `PRICES_SLOW_AFTER_MS`;
+ * - `slow`: the same, for longer: the board says so and offers a retry, and still shows the
+ *   answer when it comes;
+ * - `failed`: no read is in flight and the last one failed: the board says so with a retry;
+ * - `settled`: the board has quotes, or the reads answered with none (a cell then says
+ *   "no source", which is now a fact rather than a guess).
+ *
+ * `pendingSinceMs` is when the read in flight was issued, else, while the first workspace read
+ * has not answered, when the board started waiting; null when nothing is pending. Pure.
+ */
+export type PricesRead = "reading" | "slow" | "failed" | "settled";
+
+export function pricesReadState(input: {
+  hasQuotes: boolean;
+  pendingSinceMs: number | null;
+  failed: boolean;
+  nowMs: number;
+}): PricesRead {
+  if (input.hasQuotes) return "settled";
+  if (input.pendingSinceMs !== null) {
+    return input.nowMs - input.pendingSinceMs >= PRICES_SLOW_AFTER_MS ? "slow" : "reading";
+  }
+  return input.failed ? "failed" : "settled";
+}
+
 /**
  * The screen's one state: an error when the prices and the list both failed, loading until the
  * first answers, empty when nothing can be valued yet (no price, no opportunity, no case), stale
