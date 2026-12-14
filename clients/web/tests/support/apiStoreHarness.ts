@@ -111,6 +111,10 @@ export interface ApiStoreState {
   fetchMe: () => Promise<void>;
   subscribeDecisionStreams: () => void;
   refreshMarketData: () => Promise<void>;
+  /** The board's retry of the market read (abandons the one in flight). */
+  retryMarketData: () => Promise<void>;
+  /** When the market read in flight was issued (epoch ms), null while none is. */
+  marketReadStartedAtMs: number | null;
   fetchReviewContext: () => Promise<void>;
   retryFailedWorkspaceEndpoints: () => Promise<void>;
   optimizeResourcePool: (

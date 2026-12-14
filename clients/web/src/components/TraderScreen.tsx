@@ -376,6 +376,7 @@ export function TraderScreen({ quotes, markets = [], quotesLoading = false, nowM
                 selection={selection}
                 contracts={contracts}
                 quotes={quotes}
+                quotesLoading={quotesLoading}
                 markets={markets}
                 spreads={spreads.data}
                 flows={flows.data}

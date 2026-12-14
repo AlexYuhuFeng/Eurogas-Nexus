@@ -244,6 +244,11 @@
     white-space: nowrap;
   }
 
+  /* The dated figure beside a live quote: its day and kind stand next to the Last. */
+  .trader-published-tag {
+    margin-inline-start: var(--ds-space-1);
+  }
+
   .trader-published-day[data-consent-withdrawn] {
     text-decoration: line-through;
   }

@@ -685,7 +685,13 @@ def test_market_context_observation_read_is_bounded_before_it_reaches_python(
     ]
     assert len(source_pages) == 1  # the one entitled source this fixture seeds
     assert all("LIMIT" in statement.upper() for statement in source_pages)
-    assert all("row_number" not in statement.lower() for statement in statements)
+    # No ``source_rank`` window over the observations (the quotes slice ranks its own table:
+    # the newest quote per series, ``market_intelligence._latest_per_series_query``).
+    assert all(
+        "row_number" not in statement.lower()
+        for statement in statements
+        if "market_observations" in statement
+    )
     assert any("DISTINCT" in statement.upper() for statement in statements)
 
 

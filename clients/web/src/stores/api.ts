@@ -106,6 +106,7 @@ import {
 import { setDeploymentMapDefault } from "@/app/mapTileProviders";
 import {
   DEFAULT_WORKSPACE_READ_TIMEOUT_MS,
+  MARKET_READ_TIMEOUT_MS,
   DEFAULT_LOGOUT_TIMEOUT_MS,
   AUTHENTICATED_AUTH_STATE,
   commitWorkspaceLoad,
@@ -151,6 +152,8 @@ let projectionRefetchActive = false;
 let projectionRefetchQueued = false;
 const workspaceLoadCoordinator = new WorkspaceLoadCoordinator();
 const readRefreshCoordinator = new ReadRefreshCoordinator();
+/** Which market read last set `marketReadStartedAtMs` (only it clears it). */
+let marketReadSequence = 0;
 const identityReadCoordinator = new IdentityReadCoordinator();
 const MARKET_REFRESH_ERROR_PREFIX = "Market refresh partial:";
 /** How many recent Analysis Snapshots the reproducibility picker offers. */
@@ -523,6 +526,19 @@ function projectionOwnsLegacyKey(key: string): boolean {
   );
 }
 
+/**
+ * A read the requested market lane makes itself: the batch would fetch it only to drop it (the
+ * lane owns those rows), and on a large quote table that was a second slow read of the same
+ * quotes beside the lane's own, on every cold load of the market workspace.
+ */
+const MARKET_LANE_READS = new Set([
+  "normalizedMarkets", "marketSpreads", "marketQuotes", "intradayOpportunities", "monitoringAlerts", "fxRates",
+]);
+
+function marketLaneReadsItself(key: string): boolean {
+  return projectionLanes.marketContext.requested && MARKET_LANE_READS.has(key);
+}
+
 /** Whether a context-change re-read may run: an authenticated session, and no sign-out in flight. */
 function projectionRefetchIsAllowed(): boolean {
   return !logoutInProgress && isIdentityGateOpen(useApiStore.getState().authState);
@@ -867,6 +883,11 @@ export interface ApiState {
   workspaceLoading: boolean;
   /** How many workspace batches have committed for this session; 0 means nothing has answered. */
   workspaceLoadsCommitted: number;
+  /**
+   * When the market lane's read now in flight was issued (epoch ms), null while none is. The
+   * board says "reading" from it, and "slow" past a bound, instead of guessing from the batch.
+   */
+  marketReadStartedAtMs: number | null;
   streamingActive: boolean;
   error: string | null;
   credentialMessage: string | null;
@@ -937,6 +958,8 @@ export interface ApiState {
   fetchWorkspace: () => Promise<void>;
   retryFailedWorkspaceEndpoints: () => Promise<void>;
   refreshMarketData: () => Promise<void>;
+  /** The board's retry: abandon the market read in flight (if any) and issue one new read. */
+  retryMarketData: () => Promise<void>;
   applyLiveQuotePatch: (batch: ReadonlyMap<string, LiveQuoteDelta>) => {
     patchedCount: number;
     unseenCount: number;
@@ -1316,6 +1339,7 @@ export const useApiStore = create<ApiState>((set, get) => ({
   /** The initial workspace batch (and its bounded retry) is in flight; nothing else sets this. */
   workspaceLoading: false,
   workspaceLoadsCommitted: 0,
+  marketReadStartedAtMs: null,
   streamingActive: false,
   error: null,
   credentialMessage: null,
@@ -1609,7 +1633,7 @@ export const useApiStore = create<ApiState>((set, get) => ({
     // attempt asks this same question, and every answer is held to this claim rather than to
     // whatever the store holds when it returns.
     const neededLoaders = workspaceLoaders(projectionRequestContext(get().tradingContext))
-      .filter(([key]) => workspaceReadNeeded(key, get().currentUser));
+      .filter(([key]) => workspaceReadNeeded(key, get().currentUser) && !marketLaneReadsItself(key));
     // The visible page's reads start first (the batch runs a few at a time).
     const order = workspaceReadOrder(
       neededLoaders.map(([key]) => key),
@@ -1881,19 +1905,27 @@ export const useApiStore = create<ApiState>((set, get) => ({
     if (logoutInProgress) return;
     if (!needsCommercialWorkspaceReads(get().currentUser)) return;
     if (!isIdentityGateOpen(get().authState)) return;
+    // One market read at a time: a timer tick, a notice or a gap while one is in flight is
+    // answered by it (or by the one resync queued behind it), never by a second request.
     const refresh = readRefreshCoordinator.market.tryStart();
     if (!refresh) return;
     const refreshGeneration = readRefreshCoordinator.currentGeneration();
+    marketReadSequence += 1;
+    const readSequence = marketReadSequence;
+    set({ marketReadStartedAtMs: Date.now() });
     // The lane claims its request here, with the query it carries: the answer is written only while
     // this is still the newest market request, for this context generation and this identity.
     const claim = claimProjectionLane("marketContext");
     const query = projectionRequestContext(get().tradingContext);
     const answerIsCurrent = () =>
       projectionClaimIsCurrent(claim) && readRefreshCoordinator.isCurrent(refreshGeneration);
+    // The read is kept open well past the workspace bound: an answer that comes late is still
+    // the newest one and is shown (the board says the read is slow meanwhile), where abandoning
+    // it at 10 s and asking again left the server computing reads nobody would apply.
     const options = {
       signal: refresh.signal,
       retries: 0,
-      timeoutMs: DEFAULT_WORKSPACE_READ_TIMEOUT_MS,
+      timeoutMs: MARKET_READ_TIMEOUT_MS,
     };
     // The request is issued from here: deltas received until its answer is written are replayed
     // over it (app/data/quoteSequence.ts), so neither order of arrival can put a row back.
@@ -1923,7 +1955,11 @@ export const useApiStore = create<ApiState>((set, get) => ({
           ];
 
           const applied = applyMarketContext(state, projection, fxRates);
-          const joined = quoteJoin.replay(applied.marketQuotes, joinMark);
+          // Only a snapshot that answered is joined: an unusable one kept the rows held (the
+          // deltas were applied to them live) and proves no series absent from the board.
+          const joined = contextIsUsable(projection)
+            ? quoteJoin.replay(applied.marketQuotes, joinMark)
+            : { quotes: applied.marketQuotes, patchedCount: 0, latestObservedAtUtc: null };
           return {
             ...applied,
             ...(joined.patchedCount > 0
@@ -1960,9 +1996,17 @@ export const useApiStore = create<ApiState>((set, get) => ({
       }
     } finally {
       refresh.release();
+      if (readSequence === marketReadSequence) set({ marketReadStartedAtMs: null });
       // After the lane is free: a gap that arrived meanwhile is answered by ONE more read.
       quoteJoin.end(joinMark);
     }
+  },
+
+  retryMarketData: async () => {
+    // The abandoned read's answer is no longer the lane's (its claim is superseded) and its
+    // request is aborted, so exactly one read is in flight after this.
+    readRefreshCoordinator.market.cancel();
+    await get().refreshMarketData();
   },
 
   /**

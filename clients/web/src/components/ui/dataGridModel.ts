@@ -135,6 +135,18 @@ export function directionOf(value: number | null | undefined): Direction {
 }
 
 /**
+ * The class a signed market figure takes from its sign (a change on the day, a P&L): the one
+ * place a direction colour is chosen, in `primitives.css`, from `--ds-direction-up/down` (the
+ * reader's "Price colours" choice). The sign is the one the server or the model gave; nothing
+ * is computed here. Zero, no value and `neutral` (a stale, delayed or published-daily figure)
+ * stay in the text colour.
+ */
+export function signedClass(value: number | null | undefined, neutral = false): "ds-signed-up" | "ds-signed-down" | "" {
+  const direction = neutral ? null : directionOf(value);
+  return direction === "up" ? "ds-signed-up" : direction === "down" ? "ds-signed-down" : "";
+}
+
+/**
  * The live-cell flash (UX R2). `identity` is the row key, the column and the instrument the
  * value belongs to (a hub's row shows another contract when the tenor changes). Only a new
  * value under the same identity is a tick: it bumps `count` (which restarts the neutral flash)

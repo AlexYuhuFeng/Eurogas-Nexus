@@ -4,10 +4,9 @@ import { useTranslation } from "react-i18next";
 import { useScreenFreshness } from "@/app/data/connection";
 import { useInstantFormatter } from "@/app/time/useInstant";
 
-import { pnlClass } from "@/app/model/pnlColor";
 import type { ConvertedText } from "@/app/time/valueFormat";
 import { ConvertedValue } from "./ConvertedValue";
-import type { SortValue } from "./dataGridModel";
+import { signedClass, type SortValue } from "./dataGridModel";
 import { LiveValue } from "./LiveValue";
 
 /**
@@ -136,7 +135,7 @@ export function KeyFigure({
         {shownMarker}
       </strong>
       <ConvertedValue converted={converted ?? null} mode={convertedMode} id={convertedId} />
-      {delta ? <small className={`key-figure-delta ${pnlClass(delta.value)}`.trim()}>{delta.text}</small> : null}
+      {delta ? <small className={`key-figure-delta ${signedClass(delta.value)}`.trim()}>{delta.text}</small> : null}
       {state !== "current" || age ? (
         <small className="key-figure-age">
           {state !== "current" ? <span className="key-figure-state">{stateLabel ?? state}</span> : null}

@@ -131,45 +131,46 @@ QUOTE_SERIES_KEY = ("hub", "product", "delivery_start_utc", "delivery_end_utc", 
 def _latest_per_series_query(session: Session, filters: list, *, page, since_utc):
     """Quote rows that are the newest of their series, within the page's window.
 
-    One query on every backend, no window function: a row is kept when no newer row of its
-    series (``QUOTE_SERIES_KEY``) exists inside the window (``NOT EXISTS`` anti-join, probed
-    through ``ix_market_quotes_lookup``). "Newer" is the keyset's own order: a later
-    ``observed_at_utc``, else, on a tie, a greater ``quote_id``. The window is ``since_utc``
-    and the ``from_utc``/``to_utc``/anchor of ``page``; the keyset position is applied by the
-    caller on the kept rows.
+    One query on every backend: the rows of the window are ranked inside their series
+    (``QUOTE_SERIES_KEY``, every column NOT NULL) by the keyset's own order, a later
+    ``observed_at_utc``, else, on a tie, a greater ``quote_id``; rank 1 is kept and joined back
+    to the table by primary key. The window is ``since_utc`` and the ``from_utc``/``to_utc``/
+    anchor of ``page`` (a row after the anchor supersedes nothing); the keyset position is
+    applied by the caller on the kept rows.
+
+    It used to be a ``NOT EXISTS`` anti-join: every row of the window probed the lookup index
+    for a newer row of its series, 7 s for 65,000 rows on PostgreSQL. The ranking is one scan
+    and one sort of the window (``row_number()``, PostgreSQL and SQLite >= 3.25 alike).
     """
 
-    from sqlalchemy import and_, exists, or_
-    from sqlalchemy.orm import aliased
+    from sqlalchemy import select
 
     def bound(moment: datetime) -> datetime:
         bind = session.get_bind()
         return moment.replace(tzinfo=None) if bind.dialect.name == "sqlite" else moment
 
-    newer = aliased(MarketQuoteRecord)
-    current = MarketQuoteRecord
+    observed = MarketQuoteRecord.observed_at_utc
+    window = []
+    if since_utc is not None:
+        window.append(observed >= bound(since_utc))
+    if page is not None and page.anchor is not None:
+        window.append(observed <= bound(page.anchor))
+    if page is not None and page.from_utc is not None:
+        window.append(observed >= bound(page.from_utc))
 
-    def in_window(column) -> list:
-        clauses = []
-        if since_utc is not None:
-            clauses.append(column >= bound(since_utc))
-        if page is not None and page.anchor is not None:
-            clauses.append(column <= bound(page.anchor))
-        if page is not None and page.from_utc is not None:
-            clauses.append(column >= bound(page.from_utc))
-        return clauses
-
-    same_series = and_(*(getattr(newer, name) == getattr(current, name)
-                         for name in QUOTE_SERIES_KEY))
-    supersedes = or_(
-        newer.observed_at_utc > current.observed_at_utc,
-        and_(newer.observed_at_utc == current.observed_at_utc,
-             newer.quote_id > current.quote_id),
+    rank = func.row_number().over(
+        partition_by=[getattr(MarketQuoteRecord, name) for name in QUOTE_SERIES_KEY],
+        order_by=(observed.desc(), MarketQuoteRecord.quote_id.desc()),
     )
-    # A newer row counts only inside the same window (a row after the anchor supersedes nothing).
-    has_newer = exists().where(same_series, supersedes, *in_window(newer.observed_at_utc))
-    return session.query(current).filter(
-        *filters, *in_window(current.observed_at_utc), ~has_newer
+    ranked = (
+        select(MarketQuoteRecord.quote_id.label("quote_id"), rank.label("series_rank"))
+        .where(*filters, *window)
+        .subquery("newest_of_series")
+    )
+    return (
+        session.query(MarketQuoteRecord)
+        .join(ranked, ranked.c.quote_id == MarketQuoteRecord.quote_id)
+        .filter(ranked.c.series_rank == 1)
     )
 
 

@@ -41,6 +41,7 @@ from eurogas_nexus.domain.market.price_resolution import (
     SETTLEMENT,
     PriceCandidate,
     ResolvedPrice,
+    containing_strips,
     day_of,
     month_window,
     resolve_price,
@@ -502,6 +503,9 @@ class PriceBook:
     known_at: datetime | None = None
     _cache: dict[tuple, ResolvedPrice | None] = field(default_factory=dict, repr=False)
     _by_hub: dict[str, list[PriceCandidate]] | None = field(default=None, repr=False)
+    _strips: dict[tuple, tuple[ResolvedPrice, str] | None] = field(
+        default_factory=dict, repr=False
+    )
 
     def _entitled(self, source_system: str) -> bool:
         if self.principal is None:
@@ -554,6 +558,48 @@ class PriceBook:
         )
         if not extra:
             self._cache[key] = answer
+        return answer
+
+    def strip(
+        self,
+        hub: str,
+        day: date,
+        *,
+        side: str = "mid",
+        allow_simulated: bool | None = None,
+    ) -> tuple[ResolvedPrice, str] | None:
+        """The price of the narrowest strip held that delivers gas day ``day``, and its kind.
+
+        Containing-strip resolution, for a reader that wants the price a gas day with no quote
+        of its own trades at (the whole-book planner): the weekend, else the balance of month
+        (``price_resolution.containing_strips``). Each window is resolved by the one rule
+        (entitlement, a real price before a simulated one, the freshest in date) over the
+        candidates of exactly that window; the first window that yields a price answers.
+        ``None`` when no strip is held. No other reader asks this: a mark, a P&L or a risk
+        figure reads the period it values (``resolve``).
+        """
+
+        simulated = self.allow_simulated if allow_simulated is None else allow_simulated
+        key = (hub.upper(), day, side, simulated)
+        if key in self._strips:
+            return self._strips[key]
+        held = self.for_hub(hub)
+        answer: tuple[ResolvedPrice, str] | None = None
+        for start, end, kind in containing_strips(held, hub=hub, day=day):
+            found = resolve_price(
+                [c for c in held if (c.period_start, c.period_end) == (start, end)],
+                hub=hub,
+                period_start=start,
+                period_end=end,
+                now=self.now,
+                side=side,
+                entitled=self._entitled,
+                allow_simulated=simulated,
+            )
+            if found is not None:
+                answer = (found, kind)
+                break
+        self._strips[key] = answer
         return answer
 
     def month(self, hub: str, month: str, **kwargs) -> ResolvedPrice | None:

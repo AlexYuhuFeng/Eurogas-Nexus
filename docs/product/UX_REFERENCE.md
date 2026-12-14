@@ -119,11 +119,16 @@ continent GWh/d) under the chart. At 1920 × 1080 the page never scrolls. A bid,
 flashes in the direction's colour and keeps its ▲/▼; a stale quote never flashes and carries the
 stale mark.
 
-A live quote from the customer's own licensed feed wins its cell; without one, a published daily
-price fetched under written consent ([DATA_SOURCE_TERMS.md](../legal/DATA_SOURCE_TERMS.md)) fills
-it as a dated Last with no bid and no offer, never stale-marked and never read as a live quote. A
-cell no consented publisher covers shows "no source" until the feed is connected; a simulated
-quote never stands in a cell a real price holds.
+A cell shows both figures when it holds both, each under its own source. The bid and offer come
+from the best live quote (the customer's own licensed feed, else the simulated feed, which keeps
+its simulated mark), and the Last is that quote's own last when it is real, else the published
+daily price fetched under written consent ([DATA_SOURCE_TERMS.md](../legal/DATA_SOURCE_TERMS.md))
+as a dated Last tagged "index" or "daily", never stale-marked and never read as a live quote; a
+simulated quote's own last never takes a real dated figure's place, and the cell's hover and the
+contract drawer name both sources. With only a published price the cell has no bid and no offer.
+A cell no consented publisher or feed covers shows "no source" until the feed is connected. A
+prompt product whose delivery window is over (yesterday's day-ahead) is not on the board and is
+never counted as delayed.
 
 **Arranging the panels.** On a desktop-width window (1200 px and up) "Arrange panels" (on the first
 shown panel, or Ctrl K) lets a person move a panel (drag its bar, or the earlier, later, up and down
