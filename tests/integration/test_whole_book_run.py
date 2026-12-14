@@ -141,8 +141,9 @@ def test_the_stored_book_is_read_into_one_network(engine) -> None:
     }
     assert bookable == {("NBP", "TTF"): pytest.approx(2.7), ("TTF", "NBP"): pytest.approx(2.82)}
     # Each hub is a market at the snapshot's bid and ask, to the depth the quote holds.
+    # 2026-12-14: the seeded quotes state TTF's prompt tradable depth (150 GWh/d), not the clip.
     ttf = next(item for item in book.markets if item.node == "TTF" and item.day == TODAY)
-    assert (ttf.bid, ttf.ask, ttf.max_buy_mwh) == (38.095, 38.175, 24000.0)
+    assert (ttf.bid, ttf.ask, ttf.max_buy_mwh) == (38.095, 38.175, 150000.0)
     nbp = next(item for item in book.markets if item.node == "NBP" and item.day == TODAY)
     assert nbp.bid == pytest.approx(33.54 * 1.1723, rel=1e-3) and nbp.bid < nbp.ask
 
@@ -431,6 +432,11 @@ def test_a_firm_delivery_and_a_pipeline_supply_of_a_book_enter_the_run(engine) -
         False,
     )
     assert "demo-lng-nwe" in composed.books
+    # 2026-12-14: a spot flow of 68,000 more today and tomorrow puts ZTP above its stated depth.
+    spot = [i for i in composed.book.inflows if i.inflow_id == "supply:demo-d1-pipe-prompt"]
+    assert [(i.node, i.day, i.maximum_mwh) for i in spot] == [
+        ("ZTP", TODAY, 68000.0), ("ZTP", DAYS[1], 68000.0)
+    ]
     assert "North Sea pipeline (ZTP): no cost recorded; taken as scheduled" in composed.left_out
     # ZTP has gas in and nothing out: the best plan sells to the quote's depth there and
     # books capacity to sell the rest where it nets most, at PEG to its depth and then at TTF.
@@ -439,8 +445,9 @@ def test_a_firm_delivery_and_a_pipeline_supply_of_a_book_enter_the_run(engine) -
     assert best.key == "trade_and_book" and best.unplaced_mwh == 0
     booked = [a for a in best.actions if a.where.startswith("capacity:")]
     assert [(a.where, a.mwh_per_day, a.first_day, a.last_day) for a in booked] == [
-        ("capacity:ZTP>PEG", 12000.0, TODAY, DAYS[1]),
-        ("capacity:ZTP>TTF", 6000.0, TODAY, DAYS[1]),
+        # 2026-12-14: ZTP and PEG to their stated depth (40 GWh/d each), the rest to TTF.
+        ("capacity:ZTP>PEG", 40000.0, TODAY, DAYS[1]),
+        ("capacity:ZTP>TTF", 18000.0, TODAY, DAYS[1]),
     ]
     assert {plan.key for plan in result.plans} == {"trade_and_book", "trade", "book", "held"}
 
@@ -1534,7 +1541,8 @@ def test_a_cargo_lands_in_its_slots_tank_and_when_it_is_sent_out_is_the_runs_cho
     # and the slot sends out 100 GWh a day. With hub trades alone 174 GWh has no place.
     alone = next(plan for plan in result.plans if plan.key == "trade")
     assert [(u.node, u.first_day, u.last_day, u.mwh_per_day) for u in alone.unplaced] == [
-        ("ZTP", TODAY, DAYS[1], 18000.0),
+        # 2026-12-14: pipeline and spot flow 98,000 less ZTP's stated depth 40,000 (was 30-12k).
+        ("ZTP", TODAY, DAYS[1], 58000.0),
         (ZEE, BERTH, BERTH, 174106.375),
     ]
     # The best plan books the extra send-out and, for what that still leaves over the right,

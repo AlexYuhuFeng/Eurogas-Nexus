@@ -9416,6 +9416,7 @@
   "wholebook.by": "by {{time}}",
   "wholebook.capped": "capped by {{limit}}",
   "wholebook.capped.depth": "all the quote shows",
+  "wholebook.capped.tradable_depth": "the depth the quote states as tradable that gas day",
   "wholebook.capped.book_volume": "the book's own volume that gas day",
   "wholebook.capped.offered": "all that is on offer",
   "wholebook.capped.held": "all the capacity held",

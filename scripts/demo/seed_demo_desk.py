@@ -1417,7 +1417,9 @@ def seed_lng_disruption_case(session, now: datetime) -> dict[str, int]:
     ``T`` (10 days, 100 GWh/d) and is due on ``T + 2`` (medium confidence); Halcyon is
     due at Rotterdam on ``T`` for a slot from ``T + 2``; Solace discharges at Huelva from
     ``T - 2`` (20 days at 50 GWh/d) against a firm 45,000 MWh/d delivery; a Dunkerque slot
-    from ``T + 4`` is spare; a pipeline supply delivers 30,000 MWh/d at ZTP.
+    from ``T + 4`` is spare; a pipeline supply delivers 30,000 MWh/d at ZTP, and a spot flow
+    68,000 more today and tomorrow, more than ZTP's stated prompt depth (40 GWh/d), so a plan
+    books capacity to sell the rest at PEG and TTF.
 
     LNG-4: Meridian's demurrage is 76,000 USD/day under its voyage terms (converted at
     the reader's FX choice); Huelva offers interruptible capacity, so swapping Meridian
@@ -1577,6 +1579,19 @@ def seed_lng_disruption_case(session, now: datetime) -> dict[str, int]:
         # LNG-4: the asset its gas flows through, so a REMIT message naming it curtails it.
         depends_on=[{"asset_name": "North Sea entry point", "kind": "entry point"}],
         outage_mode=None,
+    ))
+    # Extra Norwegian flow bought for today and tomorrow only, delivered at ZTP: with it ZTP
+    # holds 98,000 MWh a gas day, more than its stated prompt depth and PEG's together
+    # (demo_market.DEPTH_GWH_D, 40 GWh/d each), so the plan sells ZTP to its depth and books
+    # capacity to PEG and then TTF for the rest (2026-12-14: the 30,000 above did that
+    # against a 12,000 clip read as depth). Prompt days only, so the paper sold against the
+    # late cargo at ZTP is still left over when the cargo is cancelled.
+    session.add(PipelineSupplyRecord(
+        supply_id="demo-d1-pipe-prompt", book_id=D1_BOOK,
+        label="Norwegian spot flow (ZTP)", contract_id=None, hub="ZTP", point="ZTP",
+        first_gas_day=today, last_gas_day=today + timedelta(days=1), mwh_per_day=68_000.0,
+        cost_eur_mwh=None, curtailed=[], source_system=D1_SOURCE, source_reference=D1_LABEL,
+        updated_at_utc=now, depends_on=[], outage_mode=None,
     ))
     session.flush()
     return {"cargoes": len(cargoes), "slots": len(slots), "offers": len(D1_OFFERS)}
@@ -4679,6 +4694,10 @@ def _quote_row(market, hub, currency, code, label, kind, mid, start, end, now, d
         "native_bid": bid, "native_ask": ask, "native_mid": native_mid,
         "native_last": native_last, "tick": market_tick(hub), "trading_day": day.isoformat(),
     }
+    # The tradable depth over the gas day the simulated hub states (demo_market.DEPTH_GWH_D),
+    # apart from the clip shown at the touch (the quote's quantity).
+    depth = _load_demo_market().tradable_depth_of(hub, code)
+    metadata.update(dict.fromkeys(_tradable_depth_keys(), depth))
     if planted:
         metadata["demo_planted_case"] = planted
     return dict(
@@ -4698,8 +4717,8 @@ def _quote_row(market, hub, currency, code, label, kind, mid, start, end, now, d
         bid_price=round(per_mwh(bid), 4),
         ask_price=round(per_mwh(ask), 4),
         last_price=round(per_mwh(native_last), 4),
-        bid_quantity_mwh=_load_demo_market().depth_of(hub),
-        ask_quantity_mwh=_load_demo_market().depth_of(hub),
+        bid_quantity_mwh=_load_demo_market().clip_of(hub),
+        ask_quantity_mwh=_load_demo_market().clip_of(hub),
         currency=currency,
         unit="MWh",
         observed_at_utc=observed,
@@ -4710,6 +4729,12 @@ def _quote_row(market, hub, currency, code, label, kind, mid, start, end, now, d
         simulated=True,
         metadata_json=metadata,
     )
+
+
+def _tradable_depth_keys() -> tuple[str, ...]:
+    from eurogas_nexus.domain.market.feed import TRADABLE_DEPTH_KEYS
+
+    return tuple(TRADABLE_DEPTH_KEYS.values())
 
 
 def market_tick(hub: str) -> float:

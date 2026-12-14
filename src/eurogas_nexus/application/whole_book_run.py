@@ -18,8 +18,10 @@ days is said once for the span:
   them;
 * a market at each hub of the book on each gas day: the bid and the ask of the valuation
   snapshot (the gas day's price, else the weekend's or balance of month's that delivers it,
-  else the month's, said so), tradable to the depth the quote
-  holds, else to the book's own volume that day (an assumption, named). A purchase and a
+  else the month's, said so), tradable to the depth the quote states for the gas day
+  (``feed.TRADABLE_DEPTH_KEYS``; said so, and a simulated quote's named as the demo
+  market's), else to the size it shows at the best price, else to the book's own volume that
+  day (an assumption, named). A purchase and a
   sale also count the fee to trade held in the approved assumption set (``trading.fee``:
   exchange, clearing and broker fees per MWh); a hub with none held is traded at its quote
   and named;
@@ -275,6 +277,9 @@ class Composed:
     #: Markets (``hub:day``) whose quote holds no depth: the trade there is planned up to
     #: the book's own volume.
     depth_not_held: tuple[str, ...] = ()
+    #: Sides of markets (``hub:day:bid``, ``hub:day:ask``) traded up to the depth the quote
+    #: states for the gas day (``feed.TRADABLE_DEPTH_KEYS``) rather than its size at the touch.
+    depth_stated: tuple[str, ...] = ()
     #: Held routes (link ids) with no flow charge held for every point.
     flow_charge_not_held: tuple[str, ...] = ()
     #: Scheduled storage moves the run sets itself:
@@ -418,6 +423,23 @@ def _no_own_price(bases: set[str], month_in_delivery: bool) -> str:
     return said
 
 
+def _stated_depth_said(simulated: set[bool]) -> str:
+    """The assumption a plan states where a quote's stated tradable depth caps a hub trade."""
+
+    said = (
+        "Where a quote states what can be traded over the gas day at about its price, a hub "
+        "trade is planned up to that depth at the quoted price, not only the size shown at "
+        "the best price"
+    )
+    if simulated == {True}:
+        return said + "; the simulated quotes' depth is the demo market's stated depth by hub "\
+            "and product, not a venue's."
+    if True in simulated:
+        return said + "; a simulated quote's depth is the demo market's stated depth by hub "\
+            "and product, not a venue's."
+    return said + "."
+
+
 class _Money:
     """Prices and FX of one run, read from the valuation snapshot."""
 
@@ -427,6 +449,10 @@ class _Money:
         self._reader = reader
         self._period = DeliveryPeriod
         self._rates: dict[tuple[str, date], float | None] = {}
+        #: Per ``(hub, gas day, side)`` whose depth is the quote's stated tradable depth for the
+        #: gas day (``feed.TRADABLE_DEPTH_KEYS``), not the size at the touch: whether the quote
+        #: stating it is simulated.
+        self.stated_depth: dict[tuple[str, date, str], bool] = {}
 
     def rate(self, currency: str, day: date) -> float | None:
         """EUR per one unit of ``currency`` for the gas day, or ``None`` when not held."""
@@ -461,8 +487,10 @@ class _Money:
     def quote(self, hub: str, day: date, side: str) -> tuple[float | None, float | None, str]:
         """``(EUR per MWh, depth in MWh, basis)`` of one side at a hub for a gas day.
 
-        The depth is the quote's stated quantity a gas day, a strip's or a month's as a gas
-        day's (every intake stores a quote's quantity per gas day).
+        The depth is the tradable depth the quote states for a gas day where it holds one
+        (``feed.TRADABLE_DEPTH_KEYS``, noted in :attr:`stated_depth`), else its stated quantity
+        a gas day; a strip's or a month's as a gas day's (every intake stores a quote's quantity
+        per gas day).
         """
 
         item, basis = self._priced(hub, day, side)
@@ -472,11 +500,10 @@ class _Money:
         if rate is None:
             return None, None, basis
         depth = (item.detail or {}).get("depth_mwh")
-        return (
-            float(item.value) * rate,
-            float(depth) if isinstance(depth, int | float) and depth > 0 else None,
-            basis,
-        )
+        held = float(depth) if isinstance(depth, int | float) and depth > 0 else None
+        if held is not None and (item.detail or {}).get("depth_basis") == "stated tradable depth":
+            self.stated_depth[(hub, day, side)] = item.input_class == "simulated"
+        return float(item.value) * rate, held, basis
 
     def carbon(self) -> tuple[float, str] | None:
         """EUR per tonne of CO2 and where it was read, or ``None`` when none is approved.
@@ -2932,6 +2959,8 @@ def compose(
         markets: list[Market] = []
         basis: dict[str, str] = {}
         no_depth: list[str] = []
+        stated_depth: list[str] = []
+        stated_simulated: set[bool] = set()
         wider: set[str] = set()
         month_in_delivery = False
         first_ask: dict[str, float] = {}
@@ -2965,6 +2994,10 @@ def compose(
                 if bid > ask:
                     left_out.on(f"{hub}: bid above ask on {{days}}; no trade planned", day)
                     continue
+                for side, depth in (("bid", bid_depth), ("ask", ask_depth)):
+                    if depth is not None and (hub, day, side) in money.stated_depth:
+                        stated_depth.append(f"{hub}:{day.isoformat()}:{side}")
+                        stated_simulated.add(money.stated_depth[(hub, day, side)])
                 if bid_depth is None or ask_depth is None:
                     no_depth.append(f"{hub}:{day.isoformat()}")
                     assumptions.add(
@@ -2992,6 +3025,8 @@ def compose(
                 )
         if wider:
             assumptions.add(_no_own_price(wider, month_in_delivery))
+        if stated_depth:
+            assumptions.add(_stated_depth_said(stated_simulated))
         fees.say(assumptions, left_out)
         limits = [
             limit
@@ -3282,6 +3317,7 @@ def compose(
         restriction_sources=sources,
         market_basis=basis,
         depth_not_held=tuple(no_depth),
+        depth_stated=tuple(stated_depth),
         flow_charge_not_held=tuple(uncharged),
         storage_scheduled=[scheduled[key] for key in sorted(scheduled)],
         endable=endable,
@@ -4010,6 +4046,7 @@ def _quantity(mwh_per_day: float, first: date, last: date) -> str:
 
 _CAPPED = {
     "depth": "all the quote shows",
+    "tradable_depth": "the depth the quote states as tradable that gas day",
     "book_volume": "the book's own volume that gas day",
     "offered": "all that is on offer",
     "held": "all the capacity held",

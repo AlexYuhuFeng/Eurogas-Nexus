@@ -316,9 +316,11 @@ def test_more_cargoes_than_one_question_holds_are_refused(engine) -> None:
 # The what-ifs the desk could ask before cargoes could be added, on the seeded desk with the
 # late-cargo case: (question, value before, value after, impact). The figures are the answers
 # main gave before this change (whole_book_what_if at d8858d1d), to the cent.
+# 2026-12-14: re-derived: the seeded quotes state a tradable depth, and a spot flow of 68,000
+# MWh/d at ZTP today and tomorrow keeps the planted ZTP capacity case.
 _PINNED = [
-    ([{"kind": "cancel", "target": "in:contract:demo-haldor-24"}], 90629185.56, -138563.55),
-    ([{"kind": "delay", "target": "in:contract:demo-haldor-24", "days": 3}], 90758823.55, -8925.56),
+    ([{"kind": "cancel", "target": "in:contract:demo-haldor-24"}], 98221881.27, -134425.69),
+    ([{"kind": "delay", "target": "in:contract:demo-haldor-24", "days": 3}], 98347381.4, -8925.56),
     (
         [
             {
@@ -329,11 +331,11 @@ _PINNED = [
                 "available_pct": 0,
             }
         ],
-        90765601.91,
+        98354159.76,
         -2147.2,
     ),
-    ([{"kind": "cancel", "target": "in:cargo:demo-lng-a"}], 56384223.57, -34383525.54),
-    ([{"kind": "delay", "target": "in:cargo:demo-lng-a", "days": 2}], 84674354.18, -6093394.93),
+    ([{"kind": "cancel", "target": "in:cargo:demo-lng-a"}], 63406635.07, -34949671.89),
+    ([{"kind": "delay", "target": "in:cargo:demo-lng-a", "days": 2}], 91926135.07, -6430171.89),
     (
         [
             {
@@ -344,8 +346,8 @@ _PINNED = [
                 "available_pct": 50,
             }
         ],
-        90643356.38,
-        -124392.73,
+        98334342.71,
+        -21964.25,
     ),
 ]
 
@@ -356,6 +358,6 @@ def test_the_what_ifs_the_desk_could_already_ask_answer_as_before(engine) -> Non
         session.commit()
         for changes, after, impact in _PINNED:
             found = asking.what_if(session, now=NOW, changes=changes)["what_if"]
-            assert found["before"]["value"] == 90767749.11, changes
+            assert found["before"]["value"] == 98356306.96, changes
             assert (found["after"]["value"], found["impact"]["amount"]) == (after, impact), changes
             assert not [item for item in found["asked"]["changes"] if "planned" in item]

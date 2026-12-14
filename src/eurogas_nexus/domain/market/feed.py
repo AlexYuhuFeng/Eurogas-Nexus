@@ -10,6 +10,11 @@ field                     why a trader or risk manager uses it
 bid / ask, sizes          the price you can deal at and how much of it (top of book); a
                           quote with no size is not a market
 depth (optional)          what the next levels cost when the size is larger than the top
+tradable depth (opt.)     ``bid_depth_mwh`` / ``ask_depth_mwh``: what a desk can trade over
+                          the gas day at about the quoted price, MWh per gas day, as the
+                          source states it (deeper than the size at the touch); kept in
+                          ``metadata_json``, and the whole-book planner plans a hub trade up
+                          to it where it is held, else up to the size at the touch
 last trade price, size    where business was actually done, not where it was offered
 session open/high/low     the day's range: breakouts, how far the market already moved
 VWAP                      the volume-weighted average traded price of the session: the
@@ -38,6 +43,13 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import datetime
+
+#: The metadata keys of a quote's stated tradable depth, MWh per gas day, by side: what a desk
+#: can trade over the gas day at about the quoted price (not the size at the touch, which is
+#: the quote's ``bid_quantity_mwh`` / ``ask_quantity_mwh``). Optional: a quote without it is
+#: read as before. The demo market states one for every simulated quote (simulated, like the
+#: quote); a licensed connector stores one only where the customer's source states it.
+TRADABLE_DEPTH_KEYS = {"bid": "bid_depth_mwh", "ask": "ask_depth_mwh"}
 
 #: Trade types a feed may flag. Only ``screen`` prints enter the screen VWAP a signal uses.
 TRADE_TYPES = ("screen", "block", "otc_cleared", "auction")

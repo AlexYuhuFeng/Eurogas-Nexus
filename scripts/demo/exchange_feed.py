@@ -39,8 +39,12 @@ WD/DA (:func:`session_events`, one ``random.Random`` stream of its own,
   four seconds per instrument; burst: several per second), switching at random, as screens do
   around news and the close.
 * **Book and prints.** Top of book on the hub's tick with a width by hub and product; sizes in
-  MW (NBP therms/day) per side. About one event in four is a trade: an aggressor lifts the offer
-  or hits the bid for part of the quoted size (screen), or, rarely, a larger block at the mid.
+  MW (NBP therms/day) per side: the clip at the touch. Each quote also states the simulated
+  tradable depth over the gas day of its hub and product tier (``bid_depth_mwh`` /
+  ``ask_depth_mwh``, MWh per gas day, from ``demo_market.DEPTH_GWH_D``, as the seeded board
+  does), which the whole-book planner plans against; the screen still shows the clip. About
+  one event in four is a trade: an aggressor lifts the offer or hits the bid for part of the
+  quoted size (screen), or, rarely, a larger block at the mid.
   Session open/high/low, VWAP, volume and count (screen prints only) travel with every quote,
   with yesterday's demo close as the prior settlement. No open interest (spot products).
 
@@ -117,6 +121,10 @@ class Book:
             "hub": self.hub, "product": self.product, "exchange_time": at.isoformat(),
             "sequence": sequence, "bid": self.bid, "ask": self.ask,
             "bid_qty": self.bid_qty, "ask_qty": self.ask_qty,
+            # What the simulated hub lets a desk trade over the gas day at about this price
+            # (demo_market.DEPTH_GWH_D), apart from the clip at the touch above.
+            "bid_depth_mwh": tradable_depth(self.hub, self.product),
+            "ask_depth_mwh": tradable_depth(self.hub, self.product),
             "last": s["last"], "last_qty": s["last_qty"], "open": s["open"], "high": s["high"],
             "low": s["low"], "vwap": vwap, "volume": s["volume"] or None,
             "trade_count": s["count"], "prior_settlement": self.prior_settlement,
@@ -542,6 +550,23 @@ def _seed_module():
     sys.modules["seed_demo_desk"] = module
     spec.loader.exec_module(module)
     return module
+
+
+_DEPTH: dict[tuple[str, str], float] = {}
+
+
+def tradable_depth(hub: str, product: str) -> float:
+    """The simulated tradable depth of an instrument over a gas day, MWh per gas day.
+
+    ``demo_market.DEPTH_GWH_D`` is the one table, as the seeded board states it; sent as the
+    tick's ``bid_depth_mwh`` / ``ask_depth_mwh`` (``feed.TRADABLE_DEPTH_KEYS``), apart from
+    the clip at the touch (``bid_qty`` / ``ask_qty``).
+    """
+
+    key = (hub, product)
+    if key not in _DEPTH:
+        _DEPTH[key] = _seed_module()._load_demo_market().tradable_depth_of(hub, product)
+    return _DEPTH[key]
 
 
 def feed_hubs() -> frozenset[str]:

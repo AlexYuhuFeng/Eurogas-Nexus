@@ -26,6 +26,7 @@ Rows the caller is not entitled to are never read (fail closed on the source fam
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -430,7 +431,12 @@ class LiveSnapshotReader(RecordingReader):
         if venue is not None:
             detail["venue"] = venue
         if found.kind == LIVE_TICK and side in {"bid", "ask"}:
-            detail["depth_mwh"] = self._quote_depth(found.reference, side)
+            depth, stated = self._quote_depth(found.reference, side)
+            detail["depth_mwh"] = depth
+            if stated:
+                # The quote states what is tradable over the gas day (feed.TRADABLE_DEPTH_KEYS),
+                # not the size at the touch: said so, so the plan can say it.
+                detail["depth_basis"] = "stated tradable depth"
         if found.kind == FIRM_MARK:
             detail["entered_by"] = found.detail
         if extra:
@@ -451,15 +457,29 @@ class LiveSnapshotReader(RecordingReader):
             detail,
         )
 
-    def _quote_depth(self, quote_id: str, side: str) -> float | None:
-        """The quantity behind a quote's bid or ask (MWh), as the venue stated it."""
+    def _quote_depth(self, quote_id: str, side: str) -> tuple[float | None, bool]:
+        """``(MWh, stated)``: what a desk can trade at a quote's bid or ask over a gas day.
+
+        The tradable depth the quote states (``feed.TRADABLE_DEPTH_KEYS`` in its metadata, MWh
+        per gas day; ``stated`` true) where it holds one; else, as before, the size at the touch
+        (``bid_quantity_mwh`` / ``ask_quantity_mwh``) as the venue stated it.
+        """
 
         from eurogas_nexus.db.models import MarketQuoteRecord
+        from eurogas_nexus.domain.market.feed import TRADABLE_DEPTH_KEYS
 
         row = self.session.get(MarketQuoteRecord, quote_id)
         if row is None:
-            return None
-        return row.bid_quantity_mwh if side == "bid" else row.ask_quantity_mwh
+            return None, False
+        stated = (getattr(row, "metadata_json", None) or {}).get(TRADABLE_DEPTH_KEYS[side])
+        if (
+            isinstance(stated, int | float)
+            and not isinstance(stated, bool)
+            and math.isfinite(stated)
+            and stated > 0
+        ):
+            return float(stated), True
+        return (row.bid_quantity_mwh if side == "bid" else row.ask_quantity_mwh), False
 
     def _price_input(
         self, key, price, unit, currency, observed, source, ref, label, klass, detail

@@ -167,7 +167,7 @@ export interface WholeBookHedgeDTO {
 
 /** The limit of its own a step stands at: `mwh` is the limit; an outage carries its `label`. */
 export interface WholeBookCappedDTO {
-  code: "depth" | "book_volume" | "offered" | "held" | "contract_most" | "contract_least" | "rate" | "right" | "hours_left" | "mandate" | "obligation" | "outage";
+  code: "depth" | "tradable_depth" | "book_volume" | "offered" | "held" | "contract_most" | "contract_least" | "rate" | "right" | "hours_left" | "mandate" | "obligation" | "outage";
   mwh: number;
   label?: string | null;
 }
