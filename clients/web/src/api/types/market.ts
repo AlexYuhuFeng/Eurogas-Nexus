@@ -21,6 +21,8 @@ export interface MarketObsDTO {
   observed_at_utc?: string; source_system?: string; source_reference?: string;
   source_record_id?: string | null; metadata_json?: Record<string, unknown>;
   freshness?: string; quality_score?: number; research_only?: boolean;
+  /** Stated by the server on the row (never inferred from a source name); older answers lack it. */
+  simulated?: boolean;
 }
 
 export interface NormalizedMarketObsDTO extends MarketObsDTO {

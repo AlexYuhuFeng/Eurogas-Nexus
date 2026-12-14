@@ -9,6 +9,8 @@ import { after, afterEach, before, test } from "node:test";
 import { createServer } from "vite";
 
 import type { MarketQuoteDTO } from "../src/api/client.ts";
+import { observationSeries, dailyCloses, quoteHistoryPoints } from "../src/app/model/traderDetailModel.ts";
+import { tickBudget, xValues } from "../src/components/ui/charts/chartModel.ts";
 import { clearTicks, heldTicks, MAX_TICKS, recordQuoteTicks, recordTick, tickKey } from "../src/app/data/quoteTicks.ts";
 import { boardContracts } from "../src/app/model/traderBoardModel.ts";
 import {
@@ -254,4 +256,89 @@ test("a history walk that stops at the page cap says it did not reach the window
   assert.equal(reads, 8);
   assert.equal(answer.rows.length, 8);
   assert.equal(answer.complete, false);
+});
+
+/* ------------------------------------------------------------------ a year of daily closes with a level step */
+
+/** The demo's TTF month-ahead: one close a day, about 36-42 until 1 Dec, about 73-74 from 2 Dec. */
+function demoYear(source = "DEMO_Sim", simulated?: boolean) {
+  return Array.from({ length: 365 }, (_, day) => {
+    const at = addDays("2025-12-14", day);
+    const price = at >= "2026-12-02" ? 72.8 + (day % 4) * 0.45 : 36 + ((day * 7) % 60) / 10;
+    return {
+      observation_id: `o${day}`, market_venue: "SIM", product: "TTF month-ahead", price, unit: "MWh", currency: "EUR",
+      period_start_utc: `${at}T00:00:00Z`, period_end_utc: `${at}T00:00:00Z`, observed_at_utc: `${at}T05:00:00+00:00`,
+      source_system: source, metadata_json: {}, ...(simulated === undefined ? {} : { simulated }),
+    };
+  }).reverse();
+}
+
+const GAS_DAY = "2026-12-14";
+function drawn(days: number) {
+  const series = observationSeries(demoYear(), "TTF");
+  const fromDay = addDays(GAS_DAY, -days);
+  const window = priceWindow(dailyCloses(series.points, `${fromDay}T00:00:00Z`), fromDay, GAS_DAY);
+  return { series, window, data: chart(window) };
+}
+
+test("a year of daily closes: the y axis covers 36 to 74, the x axis the whole window", () => {
+  const { series, window, data } = drawn(366);
+  assert.equal(series.points.length, 365);
+  const range = valueRange(data)!;
+  const values = window.values.filter((value): value is number => value !== null);
+  assert.ok(range[0] <= Math.min(...values) && range[1] >= Math.max(...values));
+  assert.ok(range[0] < 36 && range[1] > 74);
+  const xs = xValues(data);
+  assert.equal(xs.length, window.x.length);
+  assert.equal(window.x[0], addDays(GAS_DAY, -366), "the window opens on its first day");
+  assert.equal(window.x[window.x.length - 1], GAS_DAY);
+  assert.deepEqual([...xs].sort((a, b) => a - b), xs, "x is ascending, as uPlot needs");
+  assert.equal(new Set(xs).size, xs.length, "no two points share an x");
+});
+
+test("a month of it shows both levels, and the step is two adjacent days", () => {
+  const { window, data } = drawn(31);
+  const range = valueRange(data)!;
+  assert.ok(range[0] < 40 && range[1] > 74, "both levels are on the axis");
+  const step = window.values.findIndex((value, at) => value !== null && value > 70 && (window.values[at - 1] ?? 0) < 45 && window.values[at - 1] !== null);
+  assert.ok(step > 0, "the first high day follows a low day directly");
+  assert.equal(daysBetween(window.x[step - 1]!, window.x[step]!), 1);
+});
+
+test("date ticks are produced for a month and a year at the panel's width (about 430 px)", () => {
+  for (const days of [31, 366]) {
+    const { data } = drawn(days);
+    const budget = tickBudget(378, 44);
+    const ticks = gasDayTicks(data.x, budget);
+    assert.ok(ticks.length >= 3 && ticks.length <= budget, `${days} days: ${ticks.length} ticks of at most ${budget}`);
+    assert.ok(ticks.every((at) => at >= 0 && at < data.x.length));
+    assert.equal(new Set(ticks.map((at) => gasDayTickLabel(data.x[at]!, days))).size, ticks.length, "labels are distinct");
+  }
+});
+
+test("the server's own simulated flag decides, not the source's name", () => {
+  const named = observationSeries(demoYear("DEMO_INDEX"), "TTF");
+  assert.equal(named.simulated, false, "a source with no _sim suffix reads as real without the flag");
+  const flagged = observationSeries(demoYear("DEMO_INDEX", true), "TTF");
+  assert.equal(flagged.simulated, true);
+  assert.equal(flagged.points.length, 365, "no row is dropped for the name of its source");
+  const mixed = [...demoYear("DEMO_Sim", true).slice(0, 12), ...demoYear("DEMO_INDEX", false).slice(12)];
+  assert.equal(observationSeries(mixed, "TTF").simulated, false, "real rows still win a mixed set");
+});
+
+test("today's stored quotes of the series are the trace: one class, this contract, one per instant", () => {
+  const contracts = boardContracts("2026-12-14");
+  const at = (minute: number) => `2026-12-14T08:${String(minute).padStart(2, "0")}:00Z`;
+  const rows = [
+    quote({ observed_at_utc: at(3), bid_price: 73.2, ask_price: 73.4 }),
+    quote({ observed_at_utc: at(1), bid_price: 73.0, ask_price: 73.2 }),
+    quote({ observed_at_utc: at(1), bid_price: 73.0, ask_price: 73.2 }),
+    quote({ observed_at_utc: at(2), bid_price: 50, ask_price: 50, simulated: false }), // a real quote never joins a simulated line
+    quote({ observed_at_utc: at(2), hub: "NBP" }),
+    quote({ observed_at_utc: at(2), product: "day-ahead", delivery_start_utc: "2026-12-15T05:00:00Z", delivery_end_utc: "2026-12-16T05:00:00Z" }),
+    quote({ observed_at_utc: "2026-12-13T20:00:00Z" }), // yesterday
+  ];
+  const points = quoteHistoryPoints(rows, contracts, "M1", "TTF", true, "2026-12-14T05:00:00.000Z");
+  assert.deepEqual(points.map((point) => point.at), [at(1), at(3)]);
+  assert.deepEqual(points.map((point) => Number(point.value.toFixed(1))), [73.1, 73.3]);
 });

@@ -88,6 +88,33 @@
     border-radius: var(--ds-radius-sm);
   }
 
+  /* A chart that fills its box (Chart `fit`): the figure takes the parent's remaining height, the
+     frame takes the figure's, and the plot is laid over the frame, so what is drawn in the plot
+     can never change the size the plot is measured from. Every ancestor up to a box with a
+     definite height must be a flex column with `min-height: 0` (the Opportunities chart panel). */
+  .ds-chart.is-fit {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .ds-chart.is-fit > * {
+    flex: none;
+  }
+
+  .ds-chart.is-fit > .ds-chart-frame {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .ds-chart.is-fit .ds-chart-plot {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+
   .ds-chart-plot:focus-visible {
     outline: var(--ds-focus-outline);
     outline-offset: var(--ds-focus-offset);
