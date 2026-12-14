@@ -249,8 +249,8 @@
      a digit. Words: screen readers, the title and the contract drawer. */
   .trader-published-tag {
     display: inline-block;
-    margin-inline-end: var(--ds-space-1);
-    padding: 0 var(--ds-space-1);
+    margin-inline-end: var(--ds-space-05);
+    padding: 0 var(--ds-space-05);
     border: 1px solid var(--ds-border);
     border-radius: var(--ds-radius-sm);
     background: var(--ds-surface-2);
