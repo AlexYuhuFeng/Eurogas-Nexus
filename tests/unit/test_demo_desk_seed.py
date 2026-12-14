@@ -1504,8 +1504,8 @@ def test_a_reseed_removes_a_testers_contract_under_a_demo_master_and_reports_it(
     for cid in ("test-late-ttf-cn", "test-grandchild", "test-independent", "demo-haldor-24"):
         _revision(fk_session, cid)
     fk_session.add(ContractDeliveryRecord(
-        contract_id="test-late-ttf-cn", gas_day=now.date(), nominated_mwh=1.0, delivered_mwh=1.0,
-        source_system="t", source_reference="t", recorded_at_utc=now,
+        contract_id="test-late-ttf-cn", gas_day=now.date(), nominated_mwh=1.0, allocated_mwh=1.0,
+        source_system="t", source_reference="t", updated_at_utc=now,
     ))
     fk_session.add(ChangeRequestRecord(
         change_id="chg-1", action="risk.hedge_approval.update", kind="hedge_approval",
@@ -1513,8 +1513,9 @@ def test_a_reseed_removes_a_testers_contract_under_a_demo_master_and_reports_it(
         after_json={}, state="pending", proposed_by="t", proposed_at_utc=now,
     ))
     fk_session.add(ContractTermRecord(
-        term_id="term-1", contract_id="test-independent", term_key="k", revision=1,
-        value_json={}, entered_by="t", entered_at_utc=now,
+        term_row_id="term-1", contract_id="test-independent", term_key="k", term_type="k",
+        revision=1, status="draft", params_json={}, origin="hand", recorded_by="t",
+        recorded_at_utc=now,
     ))
     fk_session.commit()
 
