@@ -1,0 +1,972 @@
+"""A hypothetical cargo, priced at the terminals that could take it (decision support only).
+
+"If I have a DES cargo of 140,000 m3 arriving tomorrow at NWE, how should I price it?" is
+answered from the engines that already price cargoes, never from a model and never by a figure
+written here:
+
+* **the cargo's energy** through the units authority (``domain/market/units.py``): liquid LNG
+  m3 at the desk's stated MWh per m3 (``DESK_ASSUMED_LNG_MWH_PER_M3``), gas m3 at the desk's
+  gross calorific value, or an energy unit as stated; the factor is said and overridable;
+* **the candidate terminals** from the registers the cargo study reads
+  (``lng_cargo_economics._terminals``: the firm's terms, the tariff register, the published
+  tariffs), narrowed to a region, a hub or named terminals. A region is the held region model:
+  NWE is :data:`eurogas_nexus.domain.fundamentals.balance.NWE_COUNTRIES` (the countries the NW
+  Europe balance reads), its hubs the hub registry's European gas hubs in those countries;
+* **what the terminal can physically take**: the largest cargo class a held tariff offers
+  (``domain/portfolio/lng_bid.CARGO_CLASSES``); berth, draught and ship-size limits are not
+  held in any register and the answer says so;
+* **the monthly economics** (cost at the ship's rail, netback, margin, every cost line with its
+  class and source) from the cargo-economics engine for the arrival month, unchanged
+  (``lng_cargo_economics._price_one``, ``domain/lng/cargo_economics.evaluate_cargo``);
+* **the send-out view**: the gas days the cargo is sent out on (a held slot's rate, the tariff
+  register's send-out days, or the stated assumption), each priced by the most specific product
+  that delivers it - its own quote (WD, DA), the weekend, the balance of month, else the
+  month - through the whole-book planner's strip-aware read (``whole_book_run._Money``); the
+  energy-weighted hub price of those days replaces the month's in the same engine, so a cargo
+  arriving tomorrow is never priced off an expired month. The cargo is ranked on this view;
+  the arrival-month view stays beside it;
+* **the break-even DES price** is the netback at the ship's rail (the engine's figure), stated
+  in the hub's currency per MWh, in EUR/MWh and in USD/MMBtu at the arrival month's FX the
+  engine reads, each conversion naming its rate. With no price offered the engine is given a
+  zero DES price only to run (the netback does not depend on it) and no margin is shown.
+
+Every figure the question did not state is an assumption listed with the request field that
+overrides it. Nothing is stored, offered, nominated or sent.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+from eurogas_nexus.application import lng_cargo_economics as economics
+from eurogas_nexus.application.lng_cargo_economics import CargoEconomicsError
+from eurogas_nexus.domain.lng.cargo_economics import (
+    MMBTU_PER_MWH,
+    Valued,
+    evaluate_cargo,
+    missing,
+)
+from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
+from eurogas_nexus.domain.valuation.quality import InputClass, weakest
+
+#: The regions a question may name, each a set of countries from held reference data.
+REGION_SOURCES = {"NWE": "the NW Europe balance's countries (domain/fundamentals/balance.py)"}
+#: Gas days a cargo is assumed to be sent out over when neither the request, a held slot nor
+#: the tariff register states it. An assumption, said with every answer that uses it, and
+#: overridden by ``send_out_days`` or ``send_out_mwh_per_day``.
+ASSUMED_SEND_OUT_DAYS = 20
+#: The volume and energy units a question may state the cargo in.
+VOLUME_UNITS = ("m3", "sm3", "MWh", "GWh", "TWh", "MMBtu", "TBtu", "therm")
+MULTIPLIERS = {"": Decimal(1), "thousand": Decimal(1000), "million": Decimal(1_000_000)}
+_CARGO_ID = "hypothetical"
+_Q4 = Decimal("0.0001")
+_Q2 = Decimal("0.01")
+
+
+def region_countries(region: str) -> tuple[str, ...]:
+    """The countries a region names, from the held region model; raises when unknown."""
+
+    from eurogas_nexus.domain.fundamentals.balance import NWE_COUNTRIES
+
+    regions = {"NWE": tuple(NWE_COUNTRIES)}
+    code = (region or "").strip().upper()
+    if code not in regions:
+        raise CargoEconomicsError(
+            "unknown_region",
+            f"Unknown region {region!r}; known: {', '.join(sorted(regions))}.",
+        )
+    return regions[code]
+
+
+def region_hubs(countries: tuple[str, ...]) -> list[str]:
+    """The hub registry's European gas hubs whose country is in ``countries``."""
+
+    from eurogas_nexus.domain.ontology.markets import european_gas_hubs, find_market
+
+    return [
+        code
+        for code in european_gas_hubs()
+        if (market := find_market(code)) is not None and market.country in countries
+    ]
+
+
+# ------------------------------------------------------------------ the stated cargo
+
+
+def _f(value: Decimal | None, places: Decimal = _Q4) -> float | None:
+    return None if value is None else float(value.quantize(places))
+
+
+def cargo_energy(request: dict[str, Any]) -> dict[str, Any]:
+    """The cargo's energy in MWh and MMBtu, with the factor used and whether it is assumed."""
+
+    from eurogas_nexus.domain.market.units import (
+        DESK_ASSUMED_GCV_KWH_PER_M3,
+        DESK_ASSUMED_LNG_MWH_PER_M3,
+        DESK_GCV_REFERENCE_CONDITIONS,
+        SLOT_ENERGY_UNITS,
+        UnitConversionError,
+        convert_energy,
+        slot_energy_mwh,
+        volume_to_mwh,
+    )
+
+    unit = request["volume_unit"]
+    stated = Decimal(str(request["volume"])) * MULTIPLIERS[request.get("volume_multiplier") or ""]
+    factor: dict[str, Any] | None = None
+    try:
+        if unit == "m3":
+            given = request.get("mwh_per_m3_lng")
+            per_m3 = DESK_ASSUMED_LNG_MWH_PER_M3 if given is None else Decimal(str(given))
+            mwh, _ = slot_energy_mwh(stated, "m3_lng", per_m3)
+            factor = {
+                "value": float(per_m3),
+                "unit": "MWh per m3 of LNG",
+                "assumed": given is None,
+                "source": "desk assumption (units authority)" if given is None else "entered",
+                "override": "mwh_per_m3_lng",
+            }
+        elif unit == "sm3":
+            given = request.get("gcv_kwh_per_m3")
+            gcv = DESK_ASSUMED_GCV_KWH_PER_M3 if given is None else float(given)
+            mwh = Decimal(str(volume_to_mwh(float(stated), gcv)))
+            factor = {
+                "value": gcv,
+                "unit": f"kWh per m3 of gas ({DESK_GCV_REFERENCE_CONDITIONS})",
+                "assumed": given is None,
+                "source": "desk assumption (units authority)" if given is None else "entered",
+                "override": "gcv_kwh_per_m3",
+            }
+        elif unit in SLOT_ENERGY_UNITS:
+            mwh, _ = slot_energy_mwh(stated, unit)
+        elif unit == "TWh":
+            mwh = Decimal(str(convert_energy(float(stated), "TWh", "MWh")))
+        elif unit == "TBtu":
+            # A TBtu is a million MMBtu: the MMBtu factor of the units authority.
+            mwh, _ = slot_energy_mwh(stated * Decimal(1_000_000), "MMBtu")
+        else:
+            raise CargoEconomicsError("unknown_unit", f"Unknown unit {unit!r}.")
+    except UnitConversionError as exc:
+        raise CargoEconomicsError("conversion_invalid", str(exc)) from exc
+    return {
+        "stated": float(stated),
+        "unit": unit,
+        "mwh": mwh,
+        "mmbtu": mwh * MMBTU_PER_MWH,
+        "factor": factor,
+    }
+
+
+_RELATIVE = re.compile(r"^\+(\d{1,3})$")
+_NO_YEAR_DAY = re.compile(r"^--(\d{2})-(\d{2})$")
+_NO_YEAR_MONTH = re.compile(r"^--(\d{2})$")
+
+
+def resolve_arrival(text: str, today: date) -> dict[str, Any]:
+    """The arrival gas day a question names: ``today``, ``tomorrow``, ``+N`` days, a date
+    (``YYYY-MM-DD``, or ``--MM-DD`` for its next occurrence), or a month (``YYYY-MM``, or
+    ``--MM`` for its next occurrence), whose first gas day is assumed (today's, for the
+    current month)."""
+
+    raw = (text or "").strip().lower()
+    assumed = None
+    try:
+        if raw == "today":
+            day = today
+        elif raw == "tomorrow":
+            day = today + timedelta(days=1)
+        elif match := _RELATIVE.match(raw):
+            day = today + timedelta(days=int(match.group(1)))
+        elif match := _NO_YEAR_DAY.match(raw):
+            month, dom = int(match.group(1)), int(match.group(2))
+            day = date(today.year, month, dom)
+            if day < today:
+                day = date(today.year + 1, month, dom)
+        elif re.match(r"^\d{4}-\d{2}-\d{2}$", raw):
+            day = date.fromisoformat(raw)
+        else:
+            if match := _NO_YEAR_MONTH.match(raw):
+                month = int(match.group(1))
+                year = today.year if month >= today.month else today.year + 1
+            elif re.match(r"^\d{4}-\d{2}$", raw):
+                year, month = int(raw[:4]), int(raw[5:7])
+            else:
+                raise ValueError(raw)
+            day = date(year, month, 1)
+            if day.year == today.year and day.month == today.month:
+                day = today
+            assumed = "month"
+    except ValueError as exc:
+        raise CargoEconomicsError(
+            "arrival_invalid",
+            "Arrival is today, tomorrow, +N days, a date or a month.",
+        ) from exc
+    if day < today:
+        raise CargoEconomicsError("arrival_in_the_past", "The arrival day has passed.")
+    if day > today + timedelta(days=730):
+        raise CargoEconomicsError("arrival_too_far", "The arrival is more than two years out.")
+    return {"stated": text, "gas_day": day, "month": f"{day:%Y-%m}", "assumed": assumed}
+
+
+def _month_code(text: str | None, today: date) -> str | None:
+    """``YYYY-MM`` from ``YYYY-MM`` or ``--MM`` (its next occurrence, this month included)."""
+
+    if not text:
+        return None
+    if match := _NO_YEAR_MONTH.match(text):
+        month = int(match.group(1))
+        year = today.year if month >= today.month else today.year + 1
+        return f"{year:04d}-{month:02d}"
+    if re.match(r"^\d{4}-(0[1-9]|1[0-2])$", text):
+        return text
+    raise CargoEconomicsError("price_month_invalid", f"Unknown pricing month {text!r}.")
+
+
+# ------------------------------------------------------------------ terminals
+
+
+def _registered_countries(session) -> dict[str, str]:
+    """Country of each terminal the firm's terms or the tariff register name."""
+
+    from eurogas_nexus.db.models import LngTerminalTariffRecord, LngTerminalTermsRecord
+
+    found: dict[str, str] = {}
+    for row in session.query(LngTerminalTariffRecord).all():
+        if row.country:
+            found.setdefault(row.terminal_id, row.country)
+    for row in session.query(LngTerminalTermsRecord).all():
+        if row.country:
+            found[row.terminal_id] = row.country
+    return found
+
+
+def _country(terminal, registered: dict[str, str]) -> str | None:
+    published = terminal.published
+    return registered.get(terminal.terminal_id) or (published.country if published else None)
+
+
+def _matches(terminal, word: str) -> bool:
+    text = word.strip().lower()
+    if not text:
+        return False
+    published = terminal.published
+    return (
+        terminal.terminal_id.lower() == text
+        or terminal.name.lower() == text
+        or terminal.name.lower().startswith(text + " ")
+        or (published is not None and published.known_as(text))
+    )
+
+
+def candidates(session, request: dict[str, Any]) -> dict[str, Any]:
+    """The terminals the question names: terminals (ids or names), a hub, a region; NWE when
+    nothing is named (an assumption)."""
+
+    every = economics._terminals(session, [], study=True)
+    registered = _registered_countries(session)
+    words = [str(word) for word in request.get("terminals") or []]
+    hub = (request.get("hub") or "").strip().upper() or None
+    region = (request.get("region") or "").strip().upper() or None
+    assumed_region = False
+    if not words and not hub and not region:
+        region, assumed_region = "NWE", True
+    chosen = list(every)
+    unresolved: list[str] = []
+    if words:
+        named = []
+        for word in words:
+            hit = next((t for t in every if _matches(t, word)), None)
+            if hit is None:
+                # A demo or firm-only terminal named by id (``_terminals`` drops demo by default).
+                hit = next(iter(economics._terminals(session, [word], study=True)), None)
+            if hit is None:
+                unresolved.append(word)
+            elif hit not in named:
+                named.append(hit)
+        chosen = named
+    region_payload = None
+    if region:
+        countries = region_countries(region)
+        hubs = region_hubs(countries)
+        chosen = [
+            t for t in chosen
+            if _country(t, registered) in countries
+            or (not _country(t, registered) and t.hub in hubs)
+        ]
+        region_payload = {
+            "code": region,
+            "countries": list(countries),
+            "hubs": hubs,
+            "declared_in": REGION_SOURCES[region],
+            "assumed": assumed_region,
+        }
+    if hub:
+        chosen = [t for t in chosen if t.hub == hub]
+    return {
+        "terminals": chosen,
+        "unresolved": unresolved,
+        "region": region_payload,
+        "hub": hub,
+        "countries": {t.terminal_id: _country(t, registered) for t in chosen},
+    }
+
+
+def size_limit(session, terminal_id: str, cargo_mwh: Decimal) -> dict[str, Any]:
+    """The largest cargo a held tariff by cargo class offers at the terminal, and whether this
+    cargo fits; ``held: False`` when no register holds a size limit for it."""
+
+    from eurogas_nexus.db.models import LngTerminalTariffRecord, LngTerminalTermsRecord
+    from eurogas_nexus.domain.portfolio.lng_bid import CARGO_CLASSES
+
+    offered: dict[str, Any] | None = None
+    source = ""
+    firm = session.get(LngTerminalTermsRecord, terminal_id)
+    if firm is not None and firm.by_cargo_class:
+        offered, source = firm.by_cargo_class, "your terminal terms (cargo classes)"
+    else:
+        rows = (
+            session.query(LngTerminalTariffRecord)
+            .filter(LngTerminalTariffRecord.terminal_id == terminal_id)
+            .filter(LngTerminalTariffRecord.charge_basis == "per_cargo_class")
+            .all()
+        )
+        row = next((r for r in rows if r.by_cargo_class), None)
+        if row is not None:
+            offered, source = row.by_cargo_class, f"tariff register: {row.document_title}"
+    if not offered:
+        return {
+            "held": False,
+            "fits": None,
+            "note": "No register holds this terminal's berth, draught or ship-size limits.",
+        }
+    classes = [(name, energy) for name, energy in CARGO_CLASSES if offered.get(name) is not None]
+    if not classes:
+        return {"held": False, "fits": None, "note": "No cargo class with a charge is held."}
+    name, energy = classes[-1]
+    # The register's own rule: a class takes a cargo up to 5 % above its nominal energy.
+    limit = Decimal(str(energy)) * Decimal("1.05")
+    return {
+        "held": True,
+        "fits": cargo_mwh <= limit,
+        "largest_class": name,
+        "limit_mwh": _f(limit, _Q2),
+        "source": source,
+        "note": "Berth and draught limits are not held in any register.",
+    }
+
+
+# ------------------------------------------------------------------ send-out
+
+
+def _held_slot_rate(session, terminal, day: date) -> tuple[Decimal, str] | None:
+    """The send-out rate of a regas slot the firm holds at the terminal on the arrival day and
+    has not given to a cargo, MWh per gas day."""
+
+    from eurogas_nexus.db.models import RegasSlotRecord
+
+    moment = datetime.combine(day, datetime.min.time(), tzinfo=UTC) + timedelta(hours=12)
+    for row in session.query(RegasSlotRecord).filter(RegasSlotRecord.cargo_id.is_(None)).all():
+        start, end = row.window_start_utc, row.window_end_utc
+        if start.tzinfo is None:
+            start, end = start.replace(tzinfo=UTC), end.replace(tzinfo=UTC)
+        if not (start <= moment < end) or not row.send_out_gwh_d:
+            continue
+        if _matches(terminal, row.terminal_name) or row.terminal_name.lower().startswith(
+            terminal.name.lower().split(" (")[0]
+        ):
+            rate = Decimal(str(row.send_out_gwh_d)) * Decimal(1000)
+            return rate, f"your regas slot {row.slot_id} ({row.send_out_gwh_d:g} GWh/d)"
+    return None
+
+
+def _register_send_out_days(session, terminal_id: str, product: str) -> tuple[int, str] | None:
+    from eurogas_nexus.db.models import LngTerminalTariffRecord
+
+    rows = (
+        session.query(LngTerminalTariffRecord)
+        .filter(LngTerminalTariffRecord.terminal_id == terminal_id)
+        .all()
+    )
+    rows = [r for r in rows if r.sendout_days] or []
+    row = next((r for r in rows if r.product == product), rows[0] if rows else None)
+    if row is None:
+        return None
+    said = f"tariff register: {row.sendout_days:g} send-out days ({row.document_title})"
+    return int(row.sendout_days), said
+
+
+def send_out_rate(
+    session, terminal, request: dict[str, Any], sent_out_mwh: Decimal, day: date
+) -> dict[str, Any]:
+    """MWh per gas day the cargo is sent out at, where it comes from and its class."""
+
+    stated_rate = request.get("send_out_mwh_per_day")
+    stated_days = request.get("send_out_days")
+    if stated_rate:
+        return {"rate": Decimal(str(stated_rate)), "source": "entered: send-out rate",
+                "input_class": str(InputClass.ASSUMPTION), "assumed": False}
+    if stated_days:
+        return {"rate": sent_out_mwh / Decimal(int(stated_days)),
+                "source": f"entered: {int(stated_days)} send-out days",
+                "input_class": str(InputClass.ASSUMPTION), "assumed": False}
+    if request.get("slot_held") is not False:
+        held = _held_slot_rate(session, terminal, day)
+        if held is not None:
+            return {"rate": held[0], "source": held[1], "input_class": str(InputClass.FIRM_MARK),
+                    "assumed": False}
+    register = _register_send_out_days(session, terminal.terminal_id,
+                                       request.get("product") or "spot")
+    if register is not None:
+        return {"rate": sent_out_mwh / Decimal(register[0]), "source": register[1],
+                "input_class": str(InputClass.SOURCED), "assumed": False}
+    return {
+        "rate": sent_out_mwh / Decimal(ASSUMED_SEND_OUT_DAYS),
+        "source": f"assumption: {ASSUMED_SEND_OUT_DAYS} send-out days (no slot or tariff "
+        "states them)",
+        "input_class": str(InputClass.ASSUMPTION),
+        "assumed": True,
+    }
+
+
+def send_out_days(
+    arrival: date, sent_out_mwh: Decimal, rate: Decimal
+) -> list[tuple[date, Decimal]]:
+    """The energy sent out per gas day from the start of the arrival gas day at a flat rate
+    (``domain/lng/in_transit._send_out``, the cargo plan's own split)."""
+
+    from eurogas_nexus.domain.lng.in_transit import _send_out
+    from eurogas_nexus.domain.market.gas_day import (
+        DEFAULT_GAS_DAY_CALENDAR,
+        gas_day_start_for_date,
+    )
+
+    if sent_out_mwh <= 0 or rate <= 0:
+        return []
+    split, _end = _send_out(
+        gas_day_start_for_date(arrival), float(sent_out_mwh), float(rate),
+        DEFAULT_GAS_DAY_CALENDAR,
+    )
+    days = [(date.fromisoformat(label), Decimal(str(mwh))) for label, mwh in split if mwh > 1e-6]
+    return days
+
+
+def _product_name(basis: str, day: date, today: date, item) -> str:
+    """The desk's product name for what priced a gas day (UX rule 9)."""
+
+    if basis == "gas day":
+        return "WD" if day == today else "DA" if day == today + timedelta(days=1) else "gas day"
+    if basis == "weekend":
+        return "WE"
+    if basis == "balance of month":
+        return "BOM"
+    return f"{day:%b}-{day:%y}"
+
+
+def prompt_price(reader, hub: str, days: list[tuple[date, Decimal]], today: date) -> dict[str, Any]:
+    """The send-out days priced as the whole-book planner prices a gas day, and their
+    energy-weighted price in the hub's currency per MWh (``None`` when a day has no price)."""
+
+    from eurogas_nexus.application.whole_book_run import _Money
+
+    money = _Money(reader)
+    segments: list[dict[str, Any]] = []
+    missing_days: list[str] = []
+    classes: list[InputClass] = []
+    weighted = Decimal(0)
+    energy = Decimal(0)
+    for day, mwh in days:
+        item, basis = money._priced(hub, day, "mid")
+        if item.value is None:
+            missing_days.append(day.isoformat())
+            continue
+        price = Decimal(str(item.value))
+        klass = InputClass(item.input_class)
+        classes.append(klass)
+        weighted += price * mwh
+        energy += mwh
+        product = _product_name(basis, day, today, item)
+        label = item.label or item.key
+        last = segments[-1] if segments else None
+        if (
+            last is not None
+            and last["product"] == product
+            and last["source"] == label
+            and date.fromisoformat(last["last_day"]) + timedelta(days=1) == day
+        ):
+            last["last_day"] = day.isoformat()
+            last["days"] += 1
+            last["mwh"] += mwh
+            continue
+        segments.append(
+            {
+                "product": product,
+                "basis": basis,
+                "first_day": day.isoformat(),
+                "last_day": day.isoformat(),
+                "days": 1,
+                "mwh": mwh,
+                "price": float(price.quantize(_Q4)),
+                "input_class": str(klass),
+                "simulated": klass == InputClass.SIMULATED,
+                "source": label,
+                "as_of": item.as_of_utc.isoformat() if item.as_of_utc else None,
+            }
+        )
+    for segment in segments:
+        segment["mwh"] = _f(segment["mwh"], _Q2)
+    if missing_days or energy <= 0:
+        return {"price": None, "segments": segments, "missing_days": missing_days,
+                "input_class": str(InputClass.MISSING), "simulated": False, "source": ""}
+    grade = weakest(classes)
+    source = f"{hub} send-out " + "; ".join(
+        f"{s['product']} {s['first_day']}" + (f" to {s['last_day']}" if s["days"] > 1 else "")
+        for s in segments
+    )
+    return {
+        "price": weighted / energy,
+        "segments": segments,
+        "missing_days": [],
+        "input_class": str(grade),
+        "simulated": InputClass.SIMULATED in classes,
+        "source": source,
+    }
+
+
+# ------------------------------------------------------------------ the engine call
+
+
+def _engine_cargo(
+    request: dict[str, Any], energy: dict[str, Any], today: date
+) -> tuple[dict, bool]:
+    """The cargo-economics engine's cargo for the question; ``probe`` when no price was
+    offered (the engine needs one to run; the netback does not depend on it)."""
+
+    term = request["delivery_term"]
+    cargo: dict[str, Any] = {
+        "cargo_id": _CARGO_ID,
+        "label": "Hypothetical cargo",
+        "term": term,
+        "q_load_mmbtu": float(energy["mmbtu"]),
+    }
+    for key in ("discharge_port_cost", "exchange_clearing_fee_per_mwh", "hedge_slippage_per_mwh",
+                "route_id", "distance_nm", "laden_days", "speed_kn", "boil_off_pct_per_day"):
+        if request.get(key) is not None:
+            cargo[key] = request[key]
+    price = request.get("price") or None
+    probe = price is None
+    if term == "FOB":
+        # The desk's standard cargo fills each voyage and freight figure the firm's assumption
+        # set does not hold, each labelled "desk standard" by the engine.
+        cargo["standard"] = True
+        if price is not None:
+            if price.get("mode") == "fixed":
+                cargo["fob_price"] = price.get("value")
+            else:
+                cargo["slope"] = price.get("slope") if price.get("slope") is not None else 1
+                cargo["fee"] = price.get("premium") or 0
+                month = _month_code(price.get("benchmark_month"), today)
+                if month:
+                    cargo["pricing_month"] = month
+        return cargo, False if price is not None else probe
+    if price is None:
+        cargo.update({"des_pricing_mode": "fixed", "des_price": 0, "des_currency": "EUR",
+                      "des_price_unit": "per_mwh"})
+        return cargo, True
+    unit = price.get("unit") or "per_mwh"
+    currency = "GBP" if unit == "p_th" else (price.get("currency") or "EUR")
+    cargo.update({"des_price_unit": unit, "des_currency": currency})
+    if price.get("mode") == "fixed":
+        cargo.update({"des_pricing_mode": "fixed", "des_price": price.get("value")})
+    else:
+        cargo.update(
+            {
+                "des_pricing_mode": "index",
+                "des_benchmark": price.get("benchmark") or "TTF",
+                "des_premium": price.get("premium") or 0,
+                "des_slope": price.get("slope") if price.get("slope") is not None else 1,
+            }
+        )
+        month = _month_code(price.get("benchmark_month"), today)
+        if month:
+            cargo["pricing_month"] = month
+    return cargo, False
+
+
+def _conversions(reader, currency: str, period: DeliveryPeriod, per_mwh: Decimal) -> dict:
+    """A hub-currency per-MWh figure in EUR/MWh and USD/MMBtu at the month's FX, each naming its
+    rate (UX rule 23); a missing rate is said, never assumed."""
+
+    eur = economics._cross(reader, currency, "EUR", period)
+    usd = economics._usd_per(reader, currency, period)
+    return {
+        "native": {"value": _f(per_mwh), "unit": f"{currency}/MWh"},
+        "eur_mwh": None
+        if not eur.held
+        else {
+            "value": _f(per_mwh * eur.value),
+            "unit": "EUR/MWh",
+            "rate": _f(eur.value, Decimal("0.000001")),
+            "pair": f"{currency}/EUR",
+            "rate_source": eur.source,
+            "input_class": str(eur.input_class),
+        },
+        "usd_mmbtu": None
+        if not usd.held
+        else {
+            "value": _f(per_mwh * usd.value / MMBTU_PER_MWH),
+            "unit": "USD/MMBtu",
+            "rate": _f(usd.value, Decimal("0.000001")),
+            "pair": f"{currency}/USD",
+            "rate_source": usd.source,
+            "input_class": str(usd.input_class),
+        },
+        "not_converted": [
+            name for name, held in (("EUR", eur.held), ("USD", usd.held)) if not held
+        ],
+    }
+
+
+#: Cost lines a desk may add that the question did not state: named, never guessed.
+_OPTIONAL_LINES = (
+    ("discharge_port_cost", "Discharge port costs (buyer's account)"),
+    ("exchange_clearing_fee_per_mwh", "Exchange and clearing fees"),
+    ("hedge_slippage_per_mwh", "Forward hedge bid-ask slippage"),
+)
+
+
+def _not_held(row, stack: dict | None, request: dict[str, Any], term: str) -> list[dict]:
+    out: list[dict] = []
+    if row.reason:
+        out.append({"key": row.reason, "text": row.reason})
+    for key in (stack or {}).get("excluded", []):
+        out.append({"key": key, "text": f"{key.replace('_', ' ')} not held: excluded"})
+    for key, label in _OPTIONAL_LINES:
+        if request.get(key) is None:
+            out.append({"key": key, "text": f"{label}: not stated", "override": key})
+    if term == "DES":
+        out.append({"key": "demurrage", "text": "Laytime and demurrage: not assessed"})
+    return out
+
+
+def _monthly_view(row, option, reader, month: str) -> dict[str, Any]:
+    period = economics._month(month)
+    base = {
+        "month": month,
+        "hub_price": _f(option.hub_price.value) if option and option.hub_price.held else None,
+        "input_class": str(option.hub_price.input_class) if option else str(InputClass.MISSING),
+        "source": option.hub_price.source if option else "",
+        "reason": row.reason if row is not None else "not_priced",
+    }
+    if row is None or row.reason is not None or row.netback_per_mwh is None:
+        return {**base, "break_even": None}
+    return {
+        **base,
+        "reason": None,
+        "break_even": _conversions(reader, row.currency, period, row.netback_per_mwh),
+    }
+
+
+def cargo_hypothetical(
+    session,
+    request: dict[str, Any],
+    *,
+    caller,
+    now: datetime | None = None,
+    reader=None,
+) -> dict[str, Any]:
+    """The question's cargo priced at each candidate terminal, best first (see module doc)."""
+
+    from eurogas_nexus.application import lng_cargo_netback as desk
+    from eurogas_nexus.application.valuation_snapshot import open_valuation_snapshot
+    from eurogas_nexus.domain.market.gas_day import gas_day_label
+
+    moment = (now or datetime.now(UTC)).astimezone(UTC)
+    today = date.fromisoformat(gas_day_label(moment))
+    term = request["delivery_term"]
+    if term not in {"DES", "FOB"}:
+        raise CargoEconomicsError("term_invalid", "The delivery term is DES or FOB.")
+    if request.get("volume_unit") not in VOLUME_UNITS:
+        raise CargoEconomicsError("unknown_unit", f"Unknown unit {request.get('volume_unit')!r}.")
+    energy = cargo_energy(request)
+    if energy["mwh"] <= 0:
+        raise CargoEconomicsError("no_cargo_size", "The cargo has no energy.")
+    arrival = resolve_arrival(str(request["arrival"]), today)
+    month = arrival["month"]
+    product = request.get("product") or "spot"
+    found = candidates(session, request)
+    if reader is None:
+        reader = open_valuation_snapshot(
+            session, caller=caller, as_of_utc=moment,
+            assumption_set_id=request.get("assumption_set_id") or None,
+        )
+    cargo, probe = _engine_cargo(request, energy, today)
+
+    excluded: list[dict[str, Any]] = []
+    fitting = []
+    sizes: dict[str, dict] = {}
+    for terminal in found["terminals"]:
+        size = size_limit(session, terminal.terminal_id, energy["mwh"])
+        sizes[terminal.terminal_id] = size
+        if size.get("fits") is False:
+            excluded.append(
+                {
+                    "terminal_id": terminal.terminal_id,
+                    "name": terminal.name,
+                    "hub": terminal.hub,
+                    "reason": "too_large",
+                    "detail": f"largest class held {size['largest_class']} "
+                    f"(up to {size['limit_mwh']:,.0f} MWh), {size['source']}",
+                }
+            )
+        else:
+            fitting.append(terminal)
+
+    engine_request = {
+        "arrival_month": month,
+        "product": product,
+        "cargoes": [cargo],
+        "terminal_inputs": request.get("terminal_inputs") or {},
+        "reporting_currency": request.get("reporting_currency") or "EUR",
+        "eua_eur_t": request.get("eua_eur_t"),
+        "assumption_set_id": request.get("assumption_set_id"),
+    }
+    offer, options, evaluated, metas, reporting, _how = economics._price_one(
+        session, reader, engine_request, fitting, cargo, month, full=True, tso_cache={}
+    )
+    period = economics._month(month)
+    by_option = {option.terminal_id: option for option in options}
+    monthly = {row.terminal_id: row for row in evaluated.terminals}
+
+    # The send-out view: the same engine with the send-out days' price for the hub.
+    send_out: dict[str, dict[str, Any]] = {}
+    moved = []
+    q_del = evaluated.q_del_mwh
+    for option in options:
+        gik = option.gas_in_kind_pct
+        if q_del is None or not gik.held:
+            send_out[option.terminal_id] = {"reason": "no_gas_in_kind" if q_del else "blocked"}
+            moved.append(replace(option, hub_price=missing("send-out not priced")))
+            continue
+        sent = q_del * (1 - gik.value / Decimal(100))
+        terminal = next(t for t in fitting if t.terminal_id == option.terminal_id)
+        rate = send_out_rate(session, terminal, request, sent, arrival["gas_day"])
+        days = send_out_days(arrival["gas_day"], sent, rate["rate"])
+        priced = prompt_price(reader, option.hub, days, today)
+        send_out[option.terminal_id] = {
+            "rate_mwh_per_day": _f(rate["rate"], _Q2),
+            "rate_source": rate["source"],
+            "rate_class": rate["input_class"],
+            "rate_assumed": rate["assumed"],
+            "first_gas_day": days[0][0].isoformat() if days else None,
+            "last_gas_day": days[-1][0].isoformat() if days else None,
+            "days": [{"gas_day": d.isoformat(), "mwh": _f(m, _Q2)} for d, m in days],
+            "pricing": {k: v for k, v in priced.items() if k != "price"}
+            | {"price": _f(priced["price"]), "unit": f"{option.currency}/MWh"},
+        }
+        hub_price = (
+            Valued(priced["price"], InputClass(priced["input_class"]), priced["source"])
+            if priced["price"] is not None
+            else missing(f"no price for gas days {', '.join(priced['missing_days'][:3])}")
+        )
+        moved.append(
+            replace(option, hub_price=hub_price, hub_price_before=None, hub_price_after=None)
+        )
+    prompt = evaluate_cargo(offer, moved, reporting=reporting) if moved else evaluated
+    moved_by_id = {option.terminal_id: option for option in moved}
+
+    rows: list[dict[str, Any]] = []
+    rank = 0
+    for row in prompt.terminals:
+        option = moved_by_id.get(row.terminal_id)
+        stack = (
+            desk.cost_stack(prompt, offer, option, row, metas.get(row.terminal_id, {}))
+            if option is not None and row.reason is None
+            else None
+        )
+        priced = row.reason is None and row.netback_per_mwh is not None
+        if priced:
+            rank += 1
+        lines = list((stack or {}).get("value", []))
+        break_even = None
+        if priced:
+            break_even = _conversions(reader, row.currency, period, row.netback_per_mwh)
+            if term == "FOB" and row.fob_netback_usd_mmbtu is not None:
+                break_even["fob_usd_mmbtu"] = _f(row.fob_netback_usd_mmbtu)
+        margin = None
+        if priced and not probe:
+            margin = {
+                "per_mwh": _f(row.margin_per_mwh),
+                "total": _f(row.margin_total, _Q2),
+                "currency": row.currency,
+                "price_per_mwh": _f(row.cost_per_mwh),
+                "price_source": offer.des_price.source if term == "DES" else (
+                    offer.fob_price.source if offer.fob_price.held else "formula"),
+            }
+        flow = send_out.get(row.terminal_id, {})
+        grade = row.grade if priced else InputClass.MISSING
+        rows.append(
+            {
+                "rank": rank if priced else None,
+                "terminal_id": row.terminal_id,
+                "name": row.name,
+                "hub": row.hub,
+                "currency": row.currency,
+                "country": found["countries"].get(row.terminal_id),
+                "reason": row.reason,
+                "size": sizes.get(row.terminal_id),
+                "delivered": {
+                    "delivered_mwh": _f(q_del, _Q2) if q_del is not None else None,
+                    "sent_out_mwh": _f(row.sent_out_mwh, _Q2) if row.sent_out_mwh else None,
+                    "gas_in_kind_pct": _f(option.gas_in_kind_pct.value)
+                    if option is not None and option.gas_in_kind_pct.held
+                    else None,
+                    "boil_off": "seller's account before discharge (DES)"
+                    if term == "DES"
+                    else "per the voyage (engine)",
+                },
+                "send_out": flow,
+                "basis": {
+                    "view": "send_out",
+                    "hub_price": _f(option.hub_price.value)
+                    if option is not None and option.hub_price.held
+                    else None,
+                    "unit": f"{row.currency}/MWh",
+                    "input_class": str(option.hub_price.input_class)
+                    if option is not None
+                    else str(InputClass.MISSING),
+                    "source": option.hub_price.source if option is not None else "",
+                    "simulated": bool(flow.get("pricing", {}).get("simulated")),
+                },
+                "break_even": break_even,
+                "margin": margin,
+                "cost_lines": lines,
+                "not_held": _not_held(row, stack, request, term),
+                "grade": str(grade),
+                "simulated": grade == InputClass.SIMULATED
+                or bool(flow.get("pricing", {}).get("simulated")),
+                "assumptions": row.assumptions if priced else None,
+                "arrival_month_view": _monthly_view(
+                    monthly.get(row.terminal_id), by_option.get(row.terminal_id), reader, month
+                ),
+            }
+        )
+
+    best = next((row for row in rows if row["rank"] == 1), None)
+    assumptions = _assumptions(request, energy, arrival, found, rows, probe, term, product, metas)
+    headline = (
+        {
+            "state": "priced",
+            "terminal_id": best["terminal_id"],
+            "name": best["name"],
+            "hub": best["hub"],
+            "break_even": best["break_even"],
+            "margin": best["margin"],
+            "products": [
+                s["product"] for s in best["send_out"].get("pricing", {}).get("segments", [])
+            ],
+            "simulated": best["simulated"],
+            "no_winner": prompt.no_winner,
+        }
+        if best is not None
+        else {"state": "blocked" if evaluated.blocked else "none_priced",
+              "reason": evaluated.blocked or ("no_terminal" if not found["terminals"] else
+                                              "none_priced")}
+    )
+    return {
+        "request": {
+            "delivery_term": term,
+            "volume": energy["stated"],
+            "volume_unit": energy["unit"],
+            "energy_mwh": _f(energy["mwh"], _Q2),
+            "energy_mmbtu": _f(energy["mmbtu"], _Q2),
+            "conversion": energy["factor"],
+            "arrival": {
+                "stated": arrival["stated"],
+                "gas_day": arrival["gas_day"].isoformat(),
+                "month": month,
+                "assumed": arrival["assumed"],
+            },
+            "region": found["region"],
+            "hub": found["hub"],
+            "terminals": [t.terminal_id for t in found["terminals"]],
+            "unresolved_terminals": found["unresolved"],
+            "price": request.get("price"),
+            "price_offered": not probe,
+            "slot_held": request.get("slot_held"),
+            "product": product,
+        },
+        "headline": headline,
+        "rows": rows,
+        "excluded": excluded,
+        "assumptions": assumptions,
+        "best_terminal_id": best["terminal_id"] if best else None,
+        "no_winner": prompt.no_winner,
+        "blocked": evaluated.blocked,
+        "simulated": any(row["simulated"] for row in rows if row["rank"]),
+        "as_of_utc": reader.as_of_utc.isoformat(),
+        "fx_method": reader.fx_method,
+        "reporting_currency": engine_request["reporting_currency"],
+        "assumption_version": reader.assumption_version,
+        "eua": next((meta["eua"] for meta in metas.values() if meta.get("eua")), None),
+        "views": {
+            "ranked_on": "send_out",
+            "send_out": "Each send-out gas day priced by the most specific product that delivers "
+            "it (WD, DA, WE, BOM, else the month).",
+            "arrival_month": "The cargo study's arrival-month figures, shown beside.",
+        },
+    }
+
+
+def _assumptions(request, energy, arrival, found, rows, probe, term, product, metas) -> list[dict]:
+    """Every figure the question did not state, with the request field that overrides it."""
+
+    out: list[dict[str, Any]] = []
+    region = found["region"]
+    if region and region["assumed"]:
+        out.append({"key": "region", "text": "No terminal, hub or region stated: NWE assumed.",
+                    "override": "region"})
+    if region:
+        out.append({"key": "region_set", "override": "terminals",
+                    "text": f"{region['code']} is {', '.join(region['countries'])} "
+                    f"({region['declared_in']}); hubs {', '.join(region['hubs'])}."})
+    factor = energy["factor"]
+    if factor and factor["assumed"]:
+        out.append({"key": "conversion", "override": factor["override"],
+                    "text": f"{factor['value']:g} {factor['unit']} (desk assumption)."})
+    if arrival["assumed"] == "month":
+        out.append({"key": "arrival", "override": "arrival",
+                    "text": f"Arrival in {arrival['month']}: on gas day "
+                    f"{arrival['gas_day'].isoformat()}."})
+    out.append({"key": "send_out_start", "override": "arrival",
+                "text": "Send-out starts on the arrival gas day."})
+    if any(row["send_out"].get("rate_assumed") for row in rows):
+        out.append({"key": "send_out", "override": "send_out_days",
+                    "text": f"{ASSUMED_SEND_OUT_DAYS} send-out days where no slot or tariff "
+                    "states them."})
+    if request.get("slot_held") is None:
+        out.append({"key": "slot_held", "override": "slot_held",
+                    "text": "Slot not stated: a slot the firm holds and has not given to a "
+                    "cargo sets the send-out rate where one covers the arrival; the regas "
+                    "charge is your terminal terms where held, else the published tariff."})
+    if not request.get("product"):
+        out.append({"key": "product", "override": "product",
+                    "text": f"Regas capacity product {product} assumed."})
+    if probe and term == "DES":
+        out.append({"key": "price", "override": "price",
+                    "text": "No price offered: the break-even is shown, no margin."})
+    elif term == "DES" and not (request.get("price") or {}).get("unit"):
+        out.append({"key": "price_unit", "override": "price.unit",
+                    "text": "Price unit not stated: EUR/MWh assumed."})
+    if term == "FOB":
+        out.append({"key": "voyage", "override": "distance_nm",
+                    "text": "Voyage and freight not stated: the firm's assumption set, else the "
+                    "desk's standard US Gulf cargo, each labelled in the cost lines."})
+    eua = next((meta["eua"] for meta in metas.values() if meta.get("eua")), None)
+    stated_eua = request.get("eua_eur_t") is not None
+    if eua and eua.get("input_class") == str(InputClass.ASSUMPTION) and not stated_eua:
+        out.append({"key": "eua", "override": "eua_eur_t", "text": eua.get("source", "")})
+    return out

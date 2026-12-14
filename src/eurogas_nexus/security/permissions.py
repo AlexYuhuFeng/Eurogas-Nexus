@@ -263,6 +263,8 @@ ROUTE_PERMISSIONS: tuple[tuple[str, Permission], ...] = (
     ("/api/lng/freight-routes", Permission.READ),
     ("/api/lng/freight-routes/{route_id}", Permission.GOVERNED),
     ("/api/lng/cargo-economics", Permission.READ),
+    # A hypothetical cargo priced at the terminals that could take it: a read, stores nothing.
+    ("/api/lng/cargo-hypothetical", Permission.READ),
     # A cargo in transit as one plan (ETA, slot, send-out, hub months, hedges): reads and a
     # what-if store nothing; recording the hedges that cover a cargo is a desk write
     # (PORTFOLIO_WRITE in the handler), governed like a freight route.
@@ -703,6 +705,7 @@ COMMERCIAL_DATA_PREFIXES: tuple[str, ...] = (
     "/api/capacity/cost/",
     "/api/lng/cargoes/",
     "/api/lng/cargo-economics/",
+    "/api/lng/cargo-hypothetical/",
     "/api/lng/disruption/",
     "/api/lng/milp/",
     "/api/lng/pipeline-supplies/",

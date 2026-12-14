@@ -560,6 +560,124 @@ def post_cargo_economics(body: CargoEconomicsBody, request: Request) -> dict:
         return _runtime_env(result)
 
 
+class HypotheticalPriceBody(BaseModel):
+    """A price offered for the cargo: fixed, or a hub index (or, FOB, Henry Hub) with a slope
+    and a premium; the engine's own DES/FOB price fields are filled from it."""
+
+    model_config = ConfigDict(extra="forbid")
+    mode: str = Field(pattern="^(fixed|index)$")
+    value: float | None = Field(default=None, gt=-500, le=1000)
+    currency: str | None = Field(default=None, pattern="^(EUR|GBP|USD)$")
+    unit: str | None = Field(default=None, pattern="^(per_mwh|per_mmbtu|p_th)$")
+    benchmark: str | None = Field(default=None, max_length=16)
+    #: ``YYYY-MM``, or ``--MM`` for the month's next occurrence.
+    benchmark_month: str | None = Field(
+        default=None, pattern=r"^(\d{4}-(0[1-9]|1[0-2])|--(0[1-9]|1[0-2]))$"
+    )
+    premium: float | None = Field(default=None, ge=-500, le=500)
+    slope: float | None = Field(default=None, ge=0, le=3)
+
+
+class CargoHypotheticalBody(BaseModel):
+    """A cargo the desk might have, as a question states it; omitted figures are assumed and
+    said (``assumptions`` in the answer, each with the field that overrides it)."""
+
+    model_config = ConfigDict(extra="forbid")
+    delivery_term: str = Field(pattern="^(DES|FOB)$")
+    volume: float = Field(gt=0, le=1_000_000_000)
+    volume_multiplier: str = Field(default="", pattern="^(|thousand|million)$")
+    volume_unit: str = Field(pattern="^(m3|sm3|MWh|GWh|TWh|MMBtu|TBtu|therm)$")
+    mwh_per_m3_lng: float | None = Field(default=None, ge=5.5, le=7.5)
+    gcv_kwh_per_m3: float | None = Field(default=None, ge=8, le=13)
+    #: today, tomorrow, +N (days), YYYY-MM-DD, --MM-DD, YYYY-MM or --MM.
+    arrival: str = Field(
+        pattern=r"^(today|tomorrow|\+\d{1,3}|\d{4}-\d{2}-\d{2}|--\d{2}-\d{2}|\d{4}-\d{2}|--\d{2})$"
+    )
+    region: str | None = Field(default=None, max_length=16)
+    hub: str | None = Field(default=None, max_length=16)
+    #: Terminal ids or names (``Gate``, ``grain-lng``).
+    terminals: list[str] = Field(default_factory=list, max_length=20)
+    price: HypotheticalPriceBody | None = None
+    slot_held: bool | None = None
+    send_out_days: int | None = Field(default=None, ge=1, le=120)
+    send_out_mwh_per_day: float | None = Field(default=None, gt=0, le=2_000_000)
+    product: str | None = Field(default=None, pattern="^(spot|term|prompt|annual)$")
+    reporting_currency: str = Field(default="EUR", pattern="^(EUR|GBP|USD)$")
+    discharge_port_cost: float | None = Field(default=None, ge=0, le=10_000_000)
+    exchange_clearing_fee_per_mwh: float | None = Field(default=None, ge=0, le=50)
+    hedge_slippage_per_mwh: float | None = Field(default=None, ge=0, le=50)
+    eua_eur_t: float | None = Field(default=None, ge=0, le=500)
+    # FOB: the voyage as the desk states it (else the assumption set, else the desk standard).
+    route_id: str | None = Field(default=None, max_length=96)
+    distance_nm: float | None = Field(default=None, gt=0, le=30_000)
+    laden_days: float | None = Field(default=None, gt=0, le=90)
+    terminal_inputs: dict[str, TerminalInputBody] = Field(default_factory=dict, max_length=50)
+    assumption_set_id: str | None = Field(default=None, max_length=64)
+
+
+def hypothetical_payload(body: CargoHypotheticalBody) -> dict:
+    """The body as the application reads it (``None`` figures dropped where nested)."""
+
+    payload = body.model_dump()
+    payload["terminal_inputs"] = {
+        key: {k: v for k, v in value.items() if v is not None}
+        for key, value in payload["terminal_inputs"].items()
+    }
+    if payload.get("price"):
+        payload["price"] = {k: v for k, v in payload["price"].items() if v is not None}
+    return payload
+
+
+@router.post("/api/lng/cargo-hypothetical")
+@states_manual_inputs(
+    include=(
+        "volume", "mwh_per_m3_lng", "gcv_kwh_per_m3", "price", "send_out_days",
+        "send_out_mwh_per_day", "discharge_port_cost", "exchange_clearing_fee_per_mwh",
+        "hedge_slippage_per_mwh", "eua_eur_t", "distance_nm", "laden_days", "terminal_inputs",
+    ),
+    exclude=("mode", "currency", "unit", "benchmark", "benchmark_month"),
+    units={
+        "mwh_per_m3_lng": "MWh/m3",
+        "gcv_kwh_per_m3": "kWh/m3",
+        "send_out_days": "d",
+        "send_out_mwh_per_day": "MWh/d",
+        "eua_eur_t": "EUR/t",
+        "exchange_clearing_fee_per_mwh": "per MWh",
+        "hedge_slippage_per_mwh": "per MWh",
+    },
+)
+def post_cargo_hypothetical(body: CargoHypotheticalBody, request: Request) -> dict:
+    """A cargo the desk might have ("a DES cargo of 140,000 m3 arriving tomorrow at NWE"),
+    priced at each terminal that could take it, best first: delivered energy, the send-out
+    gas days and the product that priced each, every cost line with its class and source,
+    the lines not held, and the break-even DES price (the netback at the ship's rail) in
+    EUR/MWh and USD/MMBtu; with a price offered, the margin against it (READ: nothing stored).
+
+    Decision support: nothing is offered, nominated or sent.
+    """
+
+    from eurogas_nexus.application import lng_cargo_hypothetical as hypothetical
+    from eurogas_nexus.application.caller import caller_of
+
+    payload = hypothetical_payload(body)
+    with _register_session() as session:
+        if body.assumption_set_id:
+            from eurogas_nexus.db.repositories.commercial_assumptions import (
+                assumption_set_book,
+            )
+            from eurogas_nexus.security.portfolio_scope import visible_book_ids
+
+            exists, book_id = assumption_set_book(session, body.assumption_set_id)
+            allowed = visible_book_ids(session)
+            if not exists or (book_id and allowed is not None and book_id not in allowed):
+                raise HTTPException(status_code=404, detail={"code": "unknown_assumption_set"})
+        try:
+            result = hypothetical.cargo_hypothetical(session, payload, caller=caller_of(request))
+        except hypothetical.CargoEconomicsError as exc:
+            raise _cargo_error(exc) from exc
+        return _runtime_env(result)
+
+
 # ------------------------------------------------------------------ cargoes in transit
 
 
