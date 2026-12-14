@@ -157,8 +157,8 @@ def test_seed_marker_drives_seed_once_and_reset(session):
     assert start.last_seed_token(session) in {"", "2026-11-16"}  # same-second ordering
 
 
-def test_a_second_start_completes_after_a_seed_failed_mid_clear(tmp_path, monkeypatch):
-    """A failed clear leaves the old seed marker; the next start re-seeds and completes.
+def test_a_failed_reseed_serves_records_its_token_and_a_new_token_retries(tmp_path, monkeypatch):
+    """A failed re-seed on a store with data serves it, records the token and is not retried.
 
     The 2026-11-26 demo incident: the first DELETE outlived the pg8000 socket timeout, the
     seed process exited, and the container restarted. Nothing is served between the failed
@@ -214,16 +214,22 @@ def test_a_second_start_completes_after_a_seed_failed_mid_clear(tmp_path, monkey
 
         monkeypatch.setattr(start, "run_step", fake_run_step)
 
-        with pytest.raises(start.StartupError):
-            start.prepare_database()
+        start.prepare_database()  # the failed re-seed serves the existing data
         with get_session_factory()() as session:
-            # The failed start recorded no new marker; the previous one still drives a re-seed.
+            # No new seed marker; the failure is recorded under this token.
             assert start.last_seed_token(session) == "2026-11-01"
+            assert start.last_failed_token(session) == "2026-11-26"
             assert session.query(CreditLineRecord).count() == 3  # only quotes were cleared
+        assert calls["seed"] == 1
 
-        start.prepare_database()  # the retry: idempotent clear, full seed, marker recorded
+        start.prepare_database()  # a restart with the same token must not seed (or fail) again
+        assert calls["seed"] == 1
+
+        monkeypatch.setenv("EUROGAS_NEXUS_DEMO_RESET_TOKEN", "2026-11-27")
+        start.prepare_database()  # a new token retries: full seed, marker recorded
+        assert calls["seed"] == 2
         with get_session_factory()() as session:
-            assert start.last_seed_token(session) == "2026-11-26"
+            assert start.last_seed_token(session) == "2026-11-27"
             assert session.query(CreditLineRecord).count() == 3
             assert (
                 session.query(MarketQuoteRecord)
