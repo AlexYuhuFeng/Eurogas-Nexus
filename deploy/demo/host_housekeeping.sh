@@ -19,6 +19,10 @@
 #     json-file log at 10 MB x 3; a container started before that cap (or by another compose
 #     file) has its log truncated instead of deleted.
 #
+# A `docker compose up -d --build` that was running when the host suspended is killed and the
+# old container keeps serving; re-run the same command (it is idempotent) and compare
+# `/api/runtime/release` `git_sha` with the host's `git rev-parse HEAD` (SELF_HOSTED_DEMO.md).
+#
 # Before it removes anything it prints the disk use, so the log shows the effect of one run.
 # Exit status: 0 even when a single clean-up step fails (a cron job that fails every day is
 # noise); a broken docker daemon is reported and the disk report still runs.

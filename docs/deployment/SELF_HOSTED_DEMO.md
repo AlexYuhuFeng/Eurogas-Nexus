@@ -109,7 +109,13 @@ exchange feed (simulated)** with its last message, rate, session and status, one
   trades) is pruned after 48 hours, every ten minutes. Measured: about 850 bytes per stored
   quote with its indexes, so the first hour adds about 68 MB, the next 47 about 1 MB an hour of
   thinned quotes plus about 1 MB of prints; the feed's rows level off at about 160 MB.
-- **Restart**: started again by every demo start; an advisory lock keeps one running.
+- **Restart and pause**: started again by every demo start; an advisory lock keeps one
+  running. A restart is invisible on a chart: each instrument goes on from its own last stored
+  quote (mid and spread) when that is less than 24 hours old and rejoins the demo board over
+  about an hour of running time (an instrument with no quote that recent starts on the board).
+  After a suspended machine resumes, the feed goes on from now: no quotes are written for the
+  missed time (the charts show a gap) and the price is where it was. Today's chart breaks its
+  line where more than 15 minutes pass without a quote.
 - **Who writes today's WD/DA**: the feed, for every hub it quotes, while it runs. With it off
   (`EUROGAS_NEXUS_DEMO_EXCHANGE_FEED=off`) the roll-forward's board snapshot stands alone.
 - Every row is simulated and labelled; the customer image does not ship `scripts/demo`.
@@ -374,6 +380,18 @@ browser shows, for example `https://demo.lan`.
   the start (`database upgrade (auto-migrate) failed (exit 1)`) and the server does not serve. Going back
   to an older commit after a newer migration ran fails with `Can't locate revision`: restore
   the backup taken before the update.
+- **A suspended machine** (a hosted free plan stops an idle machine and starts it later):
+  the processes are frozen and go on. The feed, the market-event loop, the hourly roll
+  (every gas day that ended gets its close, the demo book ages by the days passed), the
+  six-hourly clean-up and the scheduler read the wall clock afresh, so the first pass after
+  the resume does the catch-up once; the whole-book plan is re-planned because the cut-offs
+  that passed are part of its digest. Signed-in sessions are kept for as long as their own
+  idle and absolute lifetimes (settings above) allow, measured on the wall clock.
+- **A deploy interrupted by a suspend**: if `docker compose up -d --build` was running when
+  the machine stopped, the build died and the **old container keeps serving**. To tell, compare
+  `GET /api/runtime/release` (`git_sha`) with `git rev-parse HEAD` on the host, or look at
+  `docker compose ps` / `docker images` for the build. Run the same command again; it is
+  idempotent (a finished layer is cached, a started stack is left alone).
 - Operator tools inside the container: run them through the start script so the database
   URL is mapped the same way, for example
   `docker compose exec demo python scripts/demo/start_public_demo.py run -- python scripts/ops/check_config.py`.
