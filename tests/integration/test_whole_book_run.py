@@ -1734,3 +1734,58 @@ def test_a_whole_book_run_is_read_only_by_a_caller_who_sees_every_book(monkeypat
         monkeypatch.setattr(portfolio_scope, "visible_book_ids", lambda session, v=visible: v)
         assert routes._whole_book_run_visible(None, run) is expected
         assert routes._whole_book_run_visible(None, other) is True
+
+
+def test_the_stored_plan_follows_the_book_when_what_it_asks_is_unchanged(
+    engine, monkeypatch
+) -> None:
+    from eurogas_nexus.application.whole_book_view import plan_view
+
+    # An LNG cargo at a hub with no bid or ask held changes the open quantities and the lines
+    # but not what the plan asks of a person: the ask is held fixed here, the book is moved.
+    monkeypatch.setattr(whole_book, "plan_digest", lambda *args, **kwargs: "the-same-ask")
+    with Session(engine) as session:
+        _deliver(session)
+        first = _runs(session)[-1]
+        told = len(_told(session))
+
+        # Another quantity on a later gas day, three times over.
+        line = (
+            session.query(GasDayScheduleLineRecord)
+            .filter(GasDayScheduleLineRecord.gas_day >= TODAY)
+            .order_by(GasDayScheduleLineRecord.gas_day.desc(), GasDayScheduleLineRecord.line_id)
+            .first()
+        )
+        snapshots = session.query(ValuationSnapshotRecord).count()
+        books, ids = [first.input_snapshot["book"]], []
+        for step in range(1, 4):
+            line.quantity_mwh = float(line.quantity_mwh) + 40.0
+            session.commit()
+            later = NOW + timedelta(minutes=5 * step)
+            summary = whole_book.rerun(session, trigger="book.changed", now=later)
+            session.commit()
+            runs = _runs(session)
+            assert summary["status"] == "refreshed" and summary["notified"] is False
+            assert summary["digest"] == first.output_snapshot["digest"]
+            # One told plan and at most one refresh row after it; no one is told again.
+            assert len(runs) == 2 and len(_told(session)) == told
+            kept = runs[-1]
+            ids.append(kept.run_id)
+            books.append(kept.input_snapshot["book"])
+            # Its snapshot replaces the last refresh's; the told plan's stays.
+            assert session.query(ValuationSnapshotRecord).count() == snapshots + 1
+            assert kept.output_snapshot["decision"] == "duplicate"
+            assert kept.output_snapshot["notified"] is False
+            # What the desk reads is the newest: its inputs, its time.
+            shown = plan_view(session, now=later)["plan"]
+            assert shown["run_id"] == kept.run_id != first.run_id
+            assert shown["planned_at_utc"] == later.isoformat()
+        assert len(set(ids)) == 1 and len({str(item) for item in books}) == 4
+        assert runs[0].run_id == first.run_id and runs[0].output_snapshot["notified"]
+        assert {row["status"] for row in kept.output_snapshot["now"]["steps"]} <= {
+            "new", "changed", "same"
+        }
+
+        # The same state again changes nothing.
+        again = whole_book.rerun(session, trigger="manual", now=later + timedelta(minutes=1))
+        assert again["status"] == "unchanged" and len(_runs(session)) == 2

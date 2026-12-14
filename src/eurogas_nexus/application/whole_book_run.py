@@ -4235,6 +4235,43 @@ def _runs(session, limit: int = 20) -> list:
     )
 
 
+def _take_over(session, row, given, out, source_refs, warnings, moment) -> None:
+    """Replace a refresh row's content with this run's, keeping its run id.
+
+    Its own valuation snapshot (nothing else refers to it: the run was never told) goes with
+    it, so a refresh does not leave a snapshot behind either.
+    """
+
+    from eurogas_nexus.db.models import ValuationSnapshotInputRecord, ValuationSnapshotRecord
+
+    old = (row.input_snapshot or {}).get("snapshot_id")
+    row.input_snapshot = given
+    row.output_snapshot = out
+    row.source_refs = source_refs
+    row.warnings = warnings
+    row.created_at_utc = moment
+    session.flush()
+    if old and old != given.get("snapshot_id"):
+        session.query(ValuationSnapshotInputRecord).filter(
+            ValuationSnapshotInputRecord.snapshot_id == old
+        ).delete(synchronize_session=False)
+        session.query(ValuationSnapshotRecord).filter(
+            ValuationSnapshotRecord.snapshot_id == old
+        ).delete(synchronize_session=False)
+
+
+def _unmarked(now: Mapping[str, Any]) -> dict[str, Any]:
+    """The steps of a run apart from how they compare with the run before."""
+
+    return {
+        "days": now.get("days"),
+        "steps": [
+            {key: value for key, value in row.items() if key != "status"}
+            for row in now.get("steps") or []
+        ],
+    }
+
+
 def latest(session) -> Any | None:
     """The newest stored whole-book run, or ``None``."""
 
@@ -4300,16 +4337,36 @@ def rerun(
         and not any(row["pays"] for row in ended)
         and not any(row["state"] == "over" for row in hedges)
     )
+    # Everything the desk reads of the run, apart from how it differs from the run before:
+    # a plan that asks the same of a person can still hold other quantities, lines or value.
+    content = _digest(
+        {
+            "given": given_document(composed),
+            "result": result_dict(result),
+            "takes_worth": worth,
+            "endings": ended,
+            "hedges": hedges,
+            "steps": _unmarked(steps),
+            "idle": idle,
+            "restrictions": composed.restriction_sources,
+        }
+    )
+    current = last is not None and last_out.get("content_digest") == content
+    kept = False
     if idle and (last is None or (last_out.get("idle") and last_out.get("hedge_digest") == hedged)):
-        return {"status": "as_planned", "timing": timing}
+        if current:
+            return {"status": "as_planned", "timing": timing}
+        kept = True
     same = last is not None and last_out.get("digest") == digest
     # A plan kept during the cooldown and never told is told once the cooldown is over.
     waiting = same and last_out.get("decision") == "cooldown"
     hedges_moved = same and (
         last_out.get("hedge_digest") != hedged or last_out.get("cutoff_digest") != timed
     )
-    if same and not waiting and not hedges_moved:
-        return {"status": "unchanged", "digest": digest, "timing": timing}
+    if same and not waiting and not hedges_moved and not kept:
+        if current:
+            return {"status": "unchanged", "digest": digest, "timing": timing}
+        kept = True
     before = set(last_out.get("restriction_ids") or [])
     now_ids = {item.restriction_id for item in result.restrictions}
     change = "constraint" if last is None or before != now_ids else "plan"
@@ -4344,8 +4401,25 @@ def rerun(
         # The plan last told, with no step of today's asking for more than it did then, and
         # nothing but the hours gone behind it. Kept for the desk to read, not told again.
         decision = "duplicate"
-    if waiting and decision != "notified" and not hedges_moved:
-        return {"status": "unchanged", "digest": digest, "timing": timing}
+    if waiting and decision != "notified" and not hedges_moved and not kept:
+        if current:
+            return {"status": "unchanged", "digest": digest, "timing": timing}
+        kept = True
+    if kept:
+        # The ask is the one the desk already has (or there is nothing to ask): the stored plan
+        # is refreshed to this book and no one is told. A plan held for its cooldown stays so.
+        change = (last_out.get("change") or "plan") if last is not None else "plan"
+        decision = "cooldown" if waiting else "duplicate"
+    # Between two told plans there is at most one refresh row: a refresh that follows another
+    # (never told, written by this path) takes that row over, so the run id stays and the
+    # table does not grow with every price tick.
+    over = (
+        last
+        if kept and last is not None and last_out.get("refresh") and not last_out.get("notified")
+        else None
+    )
+    base = (runs[1] if len(runs) > 1 else None) if over is not None else last
+    base_now = ((base.output_snapshot or {}).get("now")) if base is not None else None
     manifest = freeze_snapshot(
         session, composed.reader, purpose=OPTIMIZATION_TYPE, created_by=CONSUMER_NAME
     )
@@ -4380,23 +4454,18 @@ def rerun(
             dedupe_key=f"whole_book:{digest}:{told_digest or 'first'}",
             now=moment,
         )
-    run_id = f"wb-{uuid4().hex[:24]}"
+    run_id = over.run_id if over is not None else f"wb-{uuid4().hex[:24]}"
     warnings = list(result.warnings)
-    persist_optimization_run(
-        session,
-        run_id=run_id,
-        optimization_type=OPTIMIZATION_TYPE,
-        decision_context="RUNTIME_DECISION",
-        status="COMPLETED",
-        input_snapshot={
-            "trigger": trigger[:160],
-            "as_of_utc": moment.isoformat(),
-            "snapshot_id": manifest.snapshot_id,
-        }
-        | given_document(composed),
-        output_snapshot=result_dict(result)
+    input_snapshot = {
+        "trigger": trigger[:160],
+        "as_of_utc": moment.isoformat(),
+        "snapshot_id": manifest.snapshot_id,
+    } | given_document(composed)
+    output_snapshot = (
+        result_dict(result)
         | {
             "digest": digest,
+            "content_digest": content,
             "change": change,
             "decision": decision,
             "notified": notified,
@@ -4410,25 +4479,42 @@ def rerun(
             "core_digest": plan_digest(result, composed.book.inflows),
             "today": {"day": composed.today.isoformat(), "moves": moves},
             # The steps of the gas days that have a schedule, each against the plan before.
-            "now": marked(steps, last_out.get("now") if last is not None else None),
+            "now": (
+                base_now
+                if kept and base_now and _unmarked(base_now) == _unmarked(steps)
+                else marked(steps, base_now)
+            ),
             "restriction_ids": sorted(now_ids),
             "restriction_sources": composed.restriction_sources,
             "simulated": simulated,
             "timing": timing,
-        },
-        source_refs=[manifest.snapshot_id]
-        + sorted(
-            {
-                str(item.get("reference"))
-                for item in composed.restriction_sources.values()
-                if item.get("reference")
-            }
-        ),
-        warnings=warnings,
-        created_at_utc=moment,
+        }
+        | ({"refresh": True} if kept else {})
     )
+    source_refs = [manifest.snapshot_id] + sorted(
+        {
+            str(item.get("reference"))
+            for item in composed.restriction_sources.values()
+            if item.get("reference")
+        }
+    )
+    if over is not None:
+        _take_over(session, over, input_snapshot, output_snapshot, source_refs, warnings, moment)
+    else:
+        persist_optimization_run(
+            session,
+            run_id=run_id,
+            optimization_type=OPTIMIZATION_TYPE,
+            decision_context="RUNTIME_DECISION",
+            status="COMPLETED",
+            input_snapshot=input_snapshot,
+            output_snapshot=output_snapshot,
+            source_refs=source_refs,
+            warnings=warnings,
+            created_at_utc=moment,
+        )
     return {
-        "status": "recorded",
+        "status": "refreshed" if kept else "recorded",
         "run_id": run_id,
         "change": change,
         "decision": decision,
