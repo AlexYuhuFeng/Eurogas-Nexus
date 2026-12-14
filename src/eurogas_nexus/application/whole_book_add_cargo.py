@@ -380,7 +380,14 @@ def resolve(
     if last < arrival:
         raise _error("send_out_last_day is on or after arrival_day")
     if (last - arrival).days >= MAX_WINDOW_DAYS:
-        raise _error(f"a send-out window is at most {MAX_WINDOW_DAYS} gas days")
+        raise _error(
+            f"a send-out window is at most {MAX_WINDOW_DAYS} gas days"
+            + (
+                ""
+                if change.get("send_out_last_day") is not None
+                else f"; at {rate:,.0f} MWh a gas day the cargo takes {len(scheduled)}"
+            )
+        )
     window = [arrival + timedelta(days=k) for k in range((last - arrival).days + 1)]
     right = {day: rate * _hours(day, berth) / 24.0 for day in window}
     if sum(right.values()) < delivered - _MOVED:

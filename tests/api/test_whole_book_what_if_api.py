@@ -248,7 +248,7 @@ def test_an_added_cargo_that_does_not_fit_is_refused_with_the_reason(tmp_path, m
     assert "no terminal or hub called 'Atlantis terminal'" in said["message"]
     said = refused(CARGO | {"arrival_day": "2027-01-15"})
     assert "outside the plan's gas days" in said["message"]
-    said = refused(CARGO | {"send_out_mwh_per_day": 1000})
+    said = refused(CARGO | {"send_out_last_day": "2026-11-19"})
     assert "higher send-out rate" in said["message"]
     # What the request's own shape rules out never reaches the book.
     refused(CARGO | {"energy_mwh": 1000}, code=None)

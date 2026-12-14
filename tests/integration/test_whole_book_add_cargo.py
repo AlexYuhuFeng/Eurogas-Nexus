@@ -280,6 +280,7 @@ def test_asking_with_an_added_cargo_keeps_nothing(engine) -> None:
         (_cargo(arrival_day="2026-11-16"), "outside the plan's gas days"),
         (_cargo(send_out_last_day=DAYS[2].isoformat()), "higher send-out rate or a later"),
         (_cargo(send_out_last_day=DAYS[0].isoformat()), "on or after arrival_day"),
+        (_cargo(send_out_mwh_per_day=100), "at most 60 gas days; at 100 MWh a gas day"),
         (_cargo(send_out_mwh_per_day=None), "no send-out rate is held for TTF"),
         (_cargo(volume_m3=1000), "one of them"),
         (_cargo(energy_mwh=None), "one of them"),
