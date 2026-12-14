@@ -435,9 +435,9 @@ def landed_supply(session, first: date, *, as_of: datetime | None = None) -> Pip
     if dialect == "sqlite" or as_of is not None:
         return _compute_landed_supply(session, first, as_of=as_of)
 
-    from eurogas_nexus.db.session import resolve_database_url
+    from eurogas_nexus.db.session import resolve_database_url, session_database_url
 
-    db_url = resolve_database_url() or str(session.get_bind().url)
+    db_url = resolve_database_url() or session_database_url(session)
     cache_key = (db_url, first)
     now_mono = _time.monotonic()
     with _LANDED_SUPPLY_GUARD:

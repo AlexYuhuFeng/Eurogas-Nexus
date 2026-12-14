@@ -138,9 +138,9 @@ def _load(session, principal, codes: Iterable[str], since: datetime) -> dict[str
     if dialect == "sqlite":
         return _load_uncached(session, principal, wanted, since, naive=True)
 
-    from eurogas_nexus.db.session import resolve_database_url
+    from eurogas_nexus.db.session import resolve_database_url, session_database_url
 
-    db_url = resolve_database_url() or str(session.get_bind().url)
+    db_url = resolve_database_url() or session_database_url(session)
     cache_key = (
         db_url,
         getattr(principal, "auth_method", None),

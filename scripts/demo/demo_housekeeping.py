@@ -24,7 +24,10 @@ What it removes, by rule (never simply "everything older than"):
 * **Operational tables that only grow** - ingestion runs and their issues, raw source page
   bytes (the demo has no object store; the digest receipt stays), closed/acknowledged
   monitoring alerts, finished background jobs, expired sessions and OIDC states, delivered
-  notification and market-event outbox rows, and the licensed-use meter.
+  notification and market-event outbox rows, and the licensed-use meter. A demo cargo's
+  ``cargo.changed`` history stays while the cargo is held: the demo book
+  (``scripts/demo/demo_book.py``) removes a completed cargo, with its slot, hedges, contract
+  and decision case, 60 days after its send-out ended, and its history may go after that.
 * **The audit trail is left alone.** Its one prune path is dual-controlled (an approved
   ``audit_prune`` privileged change; ``application/audit_retention.py``) and cannot run
   unattended on the demo. Pruning it outside that path would break the hash chain.
@@ -543,12 +546,13 @@ def _simulated_rules(now: datetime, windows: Mapping[str, timedelta]) -> list[Ru
 def _operational_rules(now: datetime, windows: Mapping[str, timedelta]) -> list[Rule]:
     """Tables that only grow: runs, pages, alerts, jobs, sessions, outboxes and the meter."""
 
-    from sqlalchemy import and_, or_, select
+    from sqlalchemy import and_, literal, or_, select
 
     from eurogas_nexus.db.models import (
         IngestionRunIssueRecord,
         IngestionRunRecord,
         LicensedDataUseRecord,
+        LngCargoRecord,
         MarketEventDeliveryRecord,
         MarketEventRecord,
         MonitoringAlertReaderStateRecord,
@@ -750,9 +754,18 @@ def _operational_rules(now: datetime, windows: Mapping[str, timedelta]) -> list[
                 ~MarketEventRecord.seq.in_(
                     select(MarketEventDeliveryRecord.event_seq)
                 ),
+                # A demo cargo's revision chain is its history (what was known at each step,
+                # read by the cargo plan and the point-in-time reads): kept while the cargo is
+                # held; the demo book removes a completed cargo after its window.
+                MarketEventRecord.subject_key.notin_(
+                    select(literal("cargo:").concat(LngCargoRecord.cargo_id)).where(
+                        LngCargoRecord.cargo_id.like("demo-%")
+                    )
+                ),
             ),
             f"outbox {windows['outbox'].days} days",
-            "market events no undelivered consumer still needs",
+            "market events no undelivered consumer still needs (a held demo cargo's history "
+            "stays)",
             window_key="outbox",
         )
     )

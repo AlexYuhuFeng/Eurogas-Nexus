@@ -323,10 +323,11 @@ def _check_jumps(session: Session, quote_rows: list[dict[str, Any]]) -> None:
     if not quote_rows:
         return
     from eurogas_nexus.db.models import MarketQuoteRecord
+    from eurogas_nexus.db.session import session_database_url
 
     dialect = session.get_bind().dialect.name
     use_cache = dialect == "postgresql"
-    db_url = str(session.get_bind().url) if use_cache else ""
+    db_url = session_database_url(session) if use_cache else ""
 
     ordered = sorted(quote_rows, key=lambda item: item["observed_at_utc"])
     # Collect the earliest observed_at_utc for each (source, instrument, delivery_start).

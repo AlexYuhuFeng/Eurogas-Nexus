@@ -239,6 +239,21 @@ def api_thread_limit(environ: Mapping[str, str] | None = None) -> int:
     return max(4, pool + overflow - API_BACKGROUND_CONNECTIONS)
 
 
+def session_dialect(session) -> str:
+    """The dialect name of the database a session is bound to."""
+
+    return session.get_bind().dialect.name
+
+
+def session_database_url(session) -> str:
+    """The URL of the database a session is bound to, whether bound to an engine or to a
+    connection (a test that wraps the session in an outer transaction binds a ``Connection``,
+    which has no ``url`` of its own: its engine does)."""
+
+    bind = session.get_bind()
+    return str(getattr(bind, "engine", bind).url)
+
+
 def resolve_database_url(environ: Mapping[str, str | None] | None = None) -> str | None:
     """Resolve the runtime DB URL using the approved precedence order."""
 

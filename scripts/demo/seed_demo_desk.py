@@ -478,6 +478,7 @@ def _clear(session) -> None:
             _delete_in_batches(session, model, condition)
 
         clear_lng_disruption_case(session)
+        _load_demo_book().clear_book(session)  # the LNG book is written again from its date
         ids = [row[0] for row in CONTRACTS] + [CROSS_BORDER_CONTRACT]
         _clear_demo_beach(session)
         # Confirmations before their master (the master is restricted while one names it).
@@ -1065,6 +1066,72 @@ def seed_demo_regas_case(session, now: datetime) -> str:
     _apply(row, inputs)
     session.flush()
     return row.case_id
+
+
+def demo_agency_case_inputs(now: datetime, first: date, last: date) -> dict:
+    """A won agency slot's case inputs, checked by the product's own ``normalise``.
+
+    The owner (Rhinmark, the demo's counterparty) keeps the gas and its price; the desk books
+    the slot under the agency fixed-fee contract template and buys no cargo. The auction
+    closed three days before ``now``. Invented figures, labelled demo.
+    """
+
+    from eurogas_nexus.application.regas_auction import load_definition, normalise
+
+    terminal_id, terminal = DEMO_OPS_TERMINAL
+    values = {
+        "title": f"Agency slot for {DEMO_AGENCY_OWNER} (demo case)",
+        "terminal": {"terminal_id": terminal_id, "name": terminal, "hub": "TTF"},
+        "slot": {"first_day": first.isoformat(), "last_day": last.isoformat(),
+                 "quantity": f"{6_000 * ((last - first).days + 1)}", "unit": "MWh"},
+        "auction": {"format": "rising_rounds",
+                    "opens_at": (now - timedelta(days=5)).isoformat(),
+                    "closes_at": (now - timedelta(days=3)).isoformat(),
+                    "time_zone": "Europe/Amsterdam", "quotation": "per_mwh", "level": "0.35"},
+        "owner": {"counterparty_id": "RHM", "name": DEMO_AGENCY_OWNER},
+        "contract": {"template": "agency_fixed_fee"},
+        "offer": {"kind": "none"},
+        # The contract's own cost lines (the owner bears them), simulated figures.
+        "costs": {"regas_fee": {"value": "450000"}, "gas_in_kind": {"value": "1"},
+                  "port_dues": {"value": "120000"}, "entry": {"value": "0.50"}},
+    }
+    return normalise(values, definition=load_definition(), previous=None, actor="demo-seed",
+                     now=now - timedelta(days=5))
+
+
+def refresh_demo_regas_cases(session, now: datetime) -> dict[str, int]:
+    """Keep the demo's regas cases openable as the days pass; a tester's case is kept.
+
+    The open case (``rac-demo-gate``) whose auction has closed is moved to a window around
+    ``now`` again while it is still the seed's own (version 1, last written by the seed). An
+    agency case an older build stored as a placeholder (``inputs = {"demo": true}``, answered
+    409 "case_inputs_incomplete") gets real inputs for its own slot days.
+    """
+
+    from eurogas_nexus.db.models import RegasAuctionCaseRecord, RegasSlotRecord
+
+    counts = {"regas_cases_refreshed": 0, "regas_placeholders_fixed": 0}
+    row = session.get(RegasAuctionCaseRecord, DEMO_REGAS_CASE_ID)
+    if (row is not None and row.state == "open" and row.version == 1
+            and row.updated_by == "demo-seed" and row.auction_closes_at_utc is not None
+            and _aware(row.auction_closes_at_utc) < now):
+        seed_demo_regas_case(session, now)
+        counts["regas_cases_refreshed"] += 1
+    for case in session.query(RegasAuctionCaseRecord).filter(
+            RegasAuctionCaseRecord.case_id.like("demo-ops-agency-%")).all():
+        if case.inputs != {"demo": True}:
+            continue
+        slot = session.query(RegasSlotRecord).filter(
+            RegasSlotRecord.source_reference == case.case_id).first()
+        if slot is None:
+            continue
+        closed = _aware(case.closed_at_utc or case.created_at_utc)
+        first = _gas_day_of(slot.window_start_utc)
+        last = _gas_day_of(slot.window_end_utc) - timedelta(days=1)
+        case.inputs = demo_agency_case_inputs(closed + timedelta(days=3), first, last)
+        counts["regas_placeholders_fixed"] += 1
+    session.flush()
+    return counts
 
 
 #: LNG-3 planted case D1 (``demo_market.PLANTED_CASES``): the LNG book, its cargoes, slots
@@ -2100,6 +2167,85 @@ def seed_demo_gas_day(session, now: datetime) -> dict[str, int]:
     return counts
 
 
+#: Closed gas days kept with their schedule and nomination records (the completed group): a
+#: fresh seed writes them, a roll after a pause fills the days it missed.
+GAS_DAY_HISTORY_DAYS = 14
+
+
+def backfill_demo_gas_days(session, now: datetime, days: int = GAS_DAY_HISTORY_DAYS) -> int:
+    """Write each of the last ``days`` closed gas days the store lacks, as it was recorded.
+
+    Each day is written by :func:`seed_demo_gas_day` at that day's own morning (09:00 UTC on
+    the gas day), so its schedule lines and the scheduling import's statuses carry the times
+    they would have been recorded at; a day already held is skipped (fixed ids, a tester's
+    change kept). Returns the days written.
+    """
+
+    from eurogas_nexus.db.models import GasDayScheduleLineRecord
+    from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_for_date
+
+    if session.get(TradingBookRecord, "demo-uk-nbp") is None:
+        return 0
+    today = date.fromisoformat(gas_day_label(now))
+    written = 0
+    for back in range(days, 0, -1):
+        day = today - timedelta(days=back)
+        if session.get(GasDayScheduleLineRecord,
+                       f"demo-gd-{day:%Y%m%d}-{DEMO_GAS_DAY_SCHEDULE[0][0]}") is not None:
+            continue
+        seed_demo_gas_day(session, gas_day_start_for_date(day) + timedelta(hours=4))
+        written += 1
+    session.flush()
+    return written
+
+
+def close_demo_gas_days(session, now: datetime, days: int = GAS_DAY_HISTORY_DAYS) -> int:
+    """Record the TSO's confirmation of each closed demo gas day's step still open.
+
+    A demo step the scheduling import left "to send" or "sent" on a gas day that has ended is
+    confirmed an hour after that day's nomination deadline, as the import would have recorded
+    it (``origin="import"``, simulated). A step whose newest status someone entered by hand is
+    left as they recorded it. Idempotent by fixed id. Returns the confirmations written.
+    """
+
+    import hashlib
+
+    from eurogas_nexus.db.models import GasDayNominationEventRecord
+    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_nexus.domain.market.hub_cutoffs import nomination_deadline
+
+    today = date.fromisoformat(gas_day_label(now))
+    newest: dict[tuple[date, str], GasDayNominationEventRecord] = {}
+    for row in (session.query(GasDayNominationEventRecord)
+                .filter(GasDayNominationEventRecord.gas_day < today,
+                        GasDayNominationEventRecord.gas_day >= today - timedelta(days=days))
+                .order_by(GasDayNominationEventRecord.recorded_at_utc,
+                          GasDayNominationEventRecord.event_id)):
+        newest[(row.gas_day, row.line_ref)] = row
+    written = 0
+    for (day, ref), row in sorted(newest.items()):
+        if (row.status not in ("to_send", "sent") or row.origin != "import"
+                or row.source_system != SOURCE or not row.event_id.startswith("demo-")):
+            continue
+        event_id = f"demo-close-{day:%Y%m%d}-{hashlib.sha1(ref.encode()).hexdigest()[:16]}"
+        if session.get(GasDayNominationEventRecord, event_id) is not None:
+            continue
+        at = max(nomination_deadline(day) + timedelta(hours=1), _aware(row.recorded_at_utc))
+        session.add(GasDayNominationEventRecord(
+            event_id=event_id, gas_day=day, line_ref=ref, hub=row.hub, book_id=row.book_id,
+            step=row.step, status="confirmed", quantity_mwh=row.quantity_mwh, agent=row.agent,
+            origin="import", recorded_by="Transmission operator", recorded_at_utc=at,
+            note="simulated: confirmed after the gas day's deadline", source_system=SOURCE,
+            counterparty=row.counterparty, direction=row.direction, point=row.point,
+            shipper_code=row.shipper_code,
+            counterparty_shipper_code=row.counterparty_shipper_code,
+            counterparty_quantity_mwh=row.counterparty_quantity_mwh,
+        ))
+        written += 1
+    session.flush()
+    return written
+
+
 #: Operations (web client stage 2) on a first run: a cargo sending out over several gas days at
 #: the Rotterdam terminal (the desk's cargo), an agency slot sending out an owner's cargo (the
 #: owner keeps the gas), and the capacity they and the Easington beach contract run on. Every
@@ -2185,7 +2331,9 @@ def seed_demo_operations(session, now: datetime) -> dict[str, int]:
             case_id=case_id, book_id="demo-nl-ttf", title=f"Agency slot for {DEMO_AGENCY_OWNER}",
             terminal_id=terminal_id, terminal_name=terminal, hub="TTF", counterparty_id="RHM",
             counterparty_name=DEMO_AGENCY_OWNER, state="won",
-            auction_closes_at_utc=now - timedelta(days=3), inputs={"demo": True},
+            auction_closes_at_utc=now - timedelta(days=3),
+            inputs=demo_agency_case_inputs(now, today + timedelta(days=1),
+                                           today + timedelta(days=3)),
             version=1, created_by="demo-seed", created_at_utc=now, updated_by="demo-seed",
             updated_at_utc=now, closed_by="demo-seed", closed_at_utc=now - timedelta(days=3),
             close_note="Won (simulated demo case).",
@@ -3045,6 +3193,9 @@ def roll_forward(session, now: datetime) -> dict[str, int]:
     counts["outage_rows"] = _roll_outages(session, now)
     counts["vessel_rows"] = _roll_vessels(session, now)
     session.flush()
+    # The book ages with the clock: completed, in progress and upcoming (demo_book.py).
+    counts.update(roll_demo_book(session, now))
+    session.flush()
     # What a real source covers stays real: the rows just appended for such a scope go again.
     for name, rows in retire_simulated_series(session).items():
         counts[f"replaced_by_real_{name}"] = rows
@@ -3805,8 +3956,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     with get_session_factory()() as session:
         sizing = seed(session, now)
+        session.commit()
+        # The LNG book from its date (completed, in progress, upcoming): written by the demo's
+        # own entry points (here and the roll-forward), not by ``seed`` itself, so the seeded
+        # desk the product's tests read stays what they were written against.
+        book = roll_demo_book(session, now)
         removed = retire_simulated_series(session)
         session.commit()
+    print("Demo book: " + json.dumps(book, sort_keys=True))
     print("Opportunity evaluation: " + json.dumps(evaluate_demo_desk(now, "seed")))
     if removed:
         print("Simulated series replaced by stored real data: " + json.dumps(removed))
@@ -3824,8 +3981,8 @@ def main(argv: list[str] | None = None) -> int:
 # The demo market: every product of every demo hub (scripts/demo/demo_market.py)
 # ---------------------------------------------------------------------------
 
-#: Fixed (dated) quarters, seasons and years are kept as closes for this many recent days; the
-#: rolling Q+1/S+1/Cal+1 series carry the long history backtests and z-scores need.
+#: Fixed (dated) months, quarters, seasons and years are kept as closes for this many recent
+#: days; the rolling Q+1/S+1/Cal+1 series carry the long history backtests and z-scores need.
 FIXED_PRODUCT_HISTORY_DAYS = 30
 #: Board quotes older than this are removed by the roll-forward (only the demo's own).
 DEMO_QUOTE_KEEP_DAYS = 3
@@ -3855,6 +4012,38 @@ def _load_demo_market():
     spec.loader.exec_module(module)
     _DEMO_MARKET_MODULE = module
     return module
+
+
+_DEMO_BOOK_MODULE = None
+
+
+def _load_demo_book():
+    """The rolling LNG book (``demo_book.py``), loaded once beside this script."""
+
+    global _DEMO_BOOK_MODULE
+    if _DEMO_BOOK_MODULE is None:
+        import importlib.util
+
+        path = Path(__file__).with_name("demo_book.py")
+        spec = importlib.util.spec_from_file_location("demo_book", path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules.setdefault("demo_book", module)
+        spec.loader.exec_module(module)
+        _DEMO_BOOK_MODULE = module
+    return _DEMO_BOOK_MODULE
+
+
+def roll_demo_book(session, now: datetime) -> dict[str, int]:
+    """Age the demo LNG book to ``now`` and add what is now upcoming (``demo_book.roll_book``);
+    the regas cases are kept openable too. Idempotent; testers' rows are kept."""
+
+    import types
+
+    counts = {"gas_days_backfilled": backfill_demo_gas_days(session, now),
+              "gas_days_closed": close_demo_gas_days(session, now)}
+    counts.update(_load_demo_book().roll_book(session, now, types.SimpleNamespace(**globals())))
+    counts.update(refresh_demo_regas_cases(session, now))
+    return counts
 
 
 def _native_price(hub: str, price_per_mwh: float) -> float:
@@ -4039,7 +4228,11 @@ def demo_market_rows(session, now: datetime, days: int) -> tuple[list, list]:
                 closes.append(_close_row(hub, currency, tenor_key, code, period.kind, price,
                                          observed, start, end, day, None))
             if (newest - day).days < FIXED_PRODUCT_HISTORY_DAYS:
-                for code in ("Q+1", "Q+2", "Q+3", "Q+4", "S+1", "S+2", "Cal+1", "Cal+2"):
+                # Every contract the board lists keeps a daily history under its own name
+                # (``TTF Jan-27``), months as well as strips, priced as the board prices it,
+                # so its price chart has no gap and no step to today's quote.
+                for code in (*(f"M+{n}" for n in range(1, 13)), "Q+1", "Q+2", "Q+3", "Q+4",
+                             "S+1", "S+2", "Cal+1", "Cal+2"):
                     delivery = _delivery(code, day)
                     if delivery is None:
                         continue
@@ -4138,7 +4331,7 @@ def demo_board_rows(
         currency = currencies[hub]
         for code, kind in _BOARD_PROMPT:
             delivery = _delivery(code, board_day)
-            if delivery is None or (hub in fed and code in RUNNING_PROMPT):
+            if delivery is None or (hub in fed and code in FEED_PROMPT):
                 continue
             _period, start, end = delivery
             mid = prompts[hub][_PROMPT_TENOR[code]]
@@ -4166,6 +4359,11 @@ def demo_board_rows(
 
 #: Prompt products written at every roll-forward (a running snapshot), not once a day.
 RUNNING_PROMPT = frozenset({"WD", "DA"})
+#: Prompt products the demo exchange feed quotes while it quotes a hub, which the board then
+#: leaves to it (``exchange_feed.PROMPT_PRODUCTS``): a once-a-day board quote of weekend or
+#: balance-of-month beside the feed's would go stale (live demo, 14 Dec 2026). Without the
+#: feed the board quotes them as before, so the seeded desk's prices are unchanged.
+FEED_PROMPT = frozenset({"WD", "DA", "WE", "BOM"})
 #: The demo start-up setting for the continuous demo exchange feed (``scripts/demo/
 #: exchange_feed.py``): on unless it says off, the one meaning the start-up, the feed and the
 #: roll-forward use.

@@ -30,6 +30,7 @@ from eurogas_nexus.db.models import (
     IngestionRunRecord,
     JobRecord,
     LicensedDataUseRecord,
+    LngCargoRecord,
     MarketEventDeliveryRecord,
     MarketEventRecord,
     MarketQuoteRecord,
@@ -434,7 +435,21 @@ def test_operational_rules_remove_only_the_finished_and_delivered(factory) -> No
             source_id="src", event_type="price", subject_key="s", priority=1,
             ingested_at_utc=recent,
         )
-        session.add_all([old_event, new_event])
+        # A demo cargo's revision chain is its history: kept while the cargo is held.
+        held_cargo, gone_cargo = (
+            MarketEventRecord(
+                event_id=f"evt-{name}", event_key=f"k-{name}", revision=1, content_hash="h",
+                source_id="desk-cargoes", event_type="cargo.changed",
+                subject_key=f"cargo:demo-bk-cargo-{day}", priority=1, ingested_at_utc=old,
+            )
+            for name, day in (("cargo-held", "20261001"), ("cargo-gone", "20260601"))
+        )
+        session.add(LngCargoRecord(
+            cargo_id="demo-bk-cargo-20261001", vessel_name="NWG Tern", status="delivered",
+            load_port="Load port", book_id="demo-lng-atlantic", source_system="DEMO_Sim",
+            source_reference="demo:book-cargo", updated_at_utc=old,
+        ))
+        session.add_all([old_event, new_event, held_cargo, gone_cargo])
         session.flush()
         session.add_all(
             [
@@ -476,7 +491,7 @@ def test_operational_rules_remove_only_the_finished_and_delivered(factory) -> No
         assert session.query(LicensedDataUseRecord).count() == 1
         assert session.query(ObservationTemporalMetadataRecord).count() == 0
         events = {row.event_id for row in session.query(MarketEventRecord)}
-        assert events == {"evt-new"}
+        assert events == {"evt-new", "evt-cargo-held"}
         deliveries = list(session.query(MarketEventDeliveryRecord))
         assert [(d.consumer, d.status) for d in deliveries] == [("opportunities", "pending")]
 

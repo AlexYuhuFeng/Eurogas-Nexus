@@ -755,13 +755,32 @@ def demo_events_loop() -> int:
         pass
     while True:
         time.sleep(DEMO_EVENTS_INTERVAL_SECONDS)
-        roll = subprocess.run(  # noqa: S603 - fixed command
-            [sys.executable, "scripts/demo/seed_demo_desk.py", "--roll-forward"], cwd=ROOT,
-            check=False,
-        )
-        if roll.returncode != 0:
-            log(f"demo roll-forward failed (exit {roll.returncode}); retried in an hour")
-        scan_alerts()
+        demo_events_round()
+
+
+def demo_events_round() -> bool:
+    """One hourly round: roll the demo forward (the daily closes of every gas day that has
+    ended, the book, the board), say what it wrote, then scan for alerts.
+
+    The roll's own summary is logged (closes written, book changes), and a failed roll its
+    last error lines, so a demo whose price history stops growing says why (live demo,
+    14 Dec 2026: no close after the start, and the log held only an exit code).
+    """
+
+    roll = subprocess.run(  # noqa: S603 - fixed command
+        [sys.executable, "scripts/demo/seed_demo_desk.py", "--roll-forward"], cwd=ROOT,
+        check=False, capture_output=True, text=True,
+    )
+    lines = [line for line in (roll.stdout or "").splitlines() if line.strip()]
+    if roll.returncode != 0:
+        tail = " | ".join((roll.stderr or "").strip().splitlines()[-3:])[:600]
+        log(f"demo roll-forward failed (exit {roll.returncode}); retried in an hour: {tail}")
+    else:
+        summary = next((line for line in lines if line.startswith("Demo desk rolled forward")),
+                       "demo roll-forward done")
+        log(summary[:600])
+    scan_alerts()
+    return roll.returncode == 0
 
 
 def start_housekeeping() -> None:

@@ -6,7 +6,7 @@ from __future__ import annotations
 import importlib.util
 import random
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -407,3 +407,57 @@ def test_quotes_older_than_an_hour_are_thinned_to_one_per_instrument_per_ten_min
         assert len(older) == len(buckets)  # one per instrument and ten minutes
         # A second pass finds nothing new to thin.
         assert feed._thin(session, now, until)[0] == 0
+
+
+def test_every_product_of_every_hub_is_requoted_within_its_cadence_for_an_hour():
+    """Live demo, 14 Dec 2026: TTF ``bom`` had one row after twelve hours (written at the
+    feed's start) while day-ahead had 185; the board showed the hub delayed by 9 h 34 min.
+    Every product the screen holds is re-quoted within its cadence (``PRODUCT_CADENCE_SECONDS``)."""
+
+    feed, _market, screen = _screen(seed_text="hour")
+    assert {code for _hub, code in screen.books} == set(feed.PRODUCT_CADENCE_SECONDS)
+    quotes, _trades = _run(screen, NIGHT, 3600, step=1.0)
+    times: dict[tuple[str, str], list[datetime]] = {}
+    for quote in quotes:
+        times.setdefault((quote["hub"], quote["product"]), []).append(
+            datetime.fromisoformat(quote["exchange_time"]))
+    for key in screen.books:
+        most = feed.PRODUCT_CADENCE_SECONDS[key[1]][1]
+        stamps = [NIGHT, *times[key], NIGHT + timedelta(seconds=3600)]
+        gaps = [(b - a).total_seconds() for a, b in zip(stamps, stamps[1:], strict=False)]
+        assert max(gaps) <= most + 1.0 + 1e-9, (key, max(gaps))  # +1 s: the 1 s test step
+
+
+def test_the_prompt_window_rolls_with_the_gas_day_and_no_bom_on_the_last_day():
+    from eurogas_nexus.application.market_ticks import quote_row
+
+    feed = _feed()
+
+    def screen_at(now):
+        _seed, _market, rows = _board(now)
+        return feed.LiveScreen(feed.anchors_from_quotes(rows), random.Random("roll"), now,
+                               dislocations_per_hour=0.0)
+
+    def delivery(screen, now, code):
+        tick = screen.books[("TTF", code)].quote(random.Random(1), now, 1)
+        return quote_row("DEMO_Sim", True, tick, now)["delivery_start_utc"].date()
+
+    # 28 Nov (gas day): BOM from 29 Nov; the next gas day's screen starts a new series (and
+    # day-ahead the same on weekdays; a Saturday's DA is Monday).
+    first = datetime(2026, 11, 28, 9, tzinfo=UTC)
+    second = first + timedelta(days=1)
+    assert delivery(screen_at(first), first, "BOM") == date(2026, 11, 29)
+    assert delivery(screen_at(second), second, "BOM") == date(2026, 11, 30)
+    tuesday = datetime(2026, 11, 24, 9, tzinfo=UTC)
+    wednesday = tuesday + timedelta(days=1)
+    assert delivery(screen_at(tuesday), tuesday, "DA") == date(2026, 11, 25)
+    assert delivery(screen_at(wednesday), wednesday, "DA") == date(2026, 11, 26)
+    # 30 Nov, the month's last gas day: no BOM, even from a stored anchor of the day before.
+    last = datetime(2026, 11, 30, 9, tzinfo=UTC)
+    _seed, _market, yesterday = _board(second)
+    screen = feed.LiveScreen(feed.anchors_from_quotes(yesterday), random.Random("last"), last,
+                             dislocations_per_hour=0.0)
+    assert ("TTF", "BOM") not in screen.books and ("TTF", "DA") in screen.books
+    quotes, _trades = _run(screen, last, 30)
+    for tick in quotes:  # every tick of the day passes the tick intake (no refused batch)
+        quote_row("DEMO_Sim", True, tick, last + timedelta(seconds=30))
