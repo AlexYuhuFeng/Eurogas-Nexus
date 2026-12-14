@@ -188,7 +188,8 @@ export function PriceBoard({ contracts, cells, hubs = HUBS, t, formatTime = (iso
           time: formatTime(cell.observedAt),
           unit: cell.unit,
         });
-        const quoted = cell.stale ? `${text} · ${t("board.hub_delayed", { age: delayedAges[hub] ?? "" })}` : text;
+        // A delayed cell says its own age (the hub's head only speaks when the whole feed is late).
+        const quoted = cell.stale && cell.observedAt ? `${text} · ${t("board.hub_delayed", { age: quoteAge(cell.observedAt, nowMs, countdownWords(t)) })}` : text;
         // A live quote beside a dated figure: each says its own source, so no one reads them as one.
         return cell.published ? `${quoted} · ${t("board.published.beside_title", { last: publishedTitle(cell, t) })}` : quoted;
       };
@@ -276,8 +277,11 @@ export function PriceBoard({ contracts, cells, hubs = HUBS, t, formatTime = (iso
             return cell.quotedBeside && cell.published ? (
               <>
                 {price(cell.last, hub)}
-                <span className="trader-published-day trader-published-tag" data-published-day={cell.published.day} data-consent-withdrawn={cell.published.consentWithdrawn ? "true" : undefined}>
-                  {publishedDay(cell.published.day, t)} {t(`board.published.kind.${cell.published.kind}`)}
+                {/* A compact marker in the cell's own padding: the columns are too narrow for the date
+                    inline. Its words are for screen readers and the title; the drawer says them in full. */}
+                <span className="trader-published-tag" data-published-day={cell.published.day} data-consent-withdrawn={cell.published.consentWithdrawn ? "true" : undefined}>
+                  <span aria-hidden="true">{t(`board.published.mark.${cell.published.kind}`)}</span>
+                  <span className="ds-visually-hidden">{publishedDay(cell.published.day, t)} {t(`board.published.kind.${cell.published.kind}`)}</span>
                 </span>
               </>
             ) : price(cell.last, hub);

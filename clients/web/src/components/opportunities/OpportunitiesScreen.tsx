@@ -871,7 +871,7 @@ function ContractFigures({ selection, cells, contracts, t, formatTime, loading =
     <div className="opp-figures" data-contract-figures={`${selection.contract}:${selection.hub}`}>
       {figure(t("board.bid"), cell.bid)}
       {figure(t("board.offer"), cell.offer)}
-      {figure(t("board.last"), cell.last, cell.published ? <span className="trader-published-day trader-published-tag" data-published-day={cell.published.day}>{publishedDay(cell.published.day, t)} {t(`board.published.kind.${cell.published.kind}`)}</span> : cell.stale ? <ValueMark kind="stale" /> : null)}
+      {figure(t("board.last"), cell.last, cell.published ? <span className="trader-published-day opp-figure-dated" data-published-day={cell.published.day}>{publishedDay(cell.published.day, t)} {t(`board.published.kind.${cell.published.kind}`)}</span> : cell.stale ? <ValueMark kind="stale" /> : null)}
       {figure(t("board.chg"), cell.change)}
       {cell.published && cell.quotedBeside ? (
         <>

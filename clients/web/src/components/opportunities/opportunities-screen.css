@@ -1130,4 +1130,8 @@
     margin-top: var(--ds-space-1);
     font-size: var(--ds-text-sm);
   }
+
+  .opp-figure-dated {
+    margin-inline-start: var(--ds-space-1);
+  }
 }
