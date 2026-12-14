@@ -28,6 +28,7 @@ a person asked for stores results for every book, and each reader is filtered wh
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable
 from typing import Any
 
@@ -219,13 +220,19 @@ def book_column_tables() -> dict[str, Any]:
     from eurogas_nexus.db.base import Base
 
     _models()
+    mappers = Base.registry.mappers
+    return dict(_book_column_tables(frozenset(mappers)))
+
+
+@functools.lru_cache(maxsize=8)
+def _book_column_tables(mappers: frozenset[Any]) -> tuple[tuple[str, Any], ...]:
     found: dict[str, Any] = {}
-    for mapper in Base.registry.mappers:
+    for mapper in mappers:
         table = getattr(mapper, "local_table", None)
         if table is None or "book_id" not in table.c:
             continue
         found[table.name] = mapper.class_
-    return found
+    return tuple(sorted(found.items()))
 
 
 def scoped_tables() -> set[str]:
@@ -234,11 +241,36 @@ def scoped_tables() -> set[str]:
     return set(book_column_tables()) | set(_explicit_rules())
 
 
-def _criteria(scope: BookScope) -> list[Any]:
+#: Distinct (scope, caller) criteria sets kept (one per signed-in reader and scope in practice).
+CRITERIA_CACHE_SIZE = 256
+
+
+def _criteria(scope: BookScope) -> tuple[Any, ...]:
+    """The loader criteria that narrow every scoped table to ``scope`` (for the current caller).
+
+    The criteria depend only on the scope, the caller (decision cases and analysis snapshots
+    follow their author) and the mapped tables, so one set is built per combination and reused
+    for every statement: building them for each statement - some thirty subqueries and their
+    cache keys - was most of the Python time of a read for a book-scoped reader (a dozen ORM
+    statements, 2026-12-14). The cached options are immutable SQL expressions.
+    """
+
+    from eurogas_nexus.db.base import Base
+
+    _models()
+    return _criteria_for(scope, current_principal_ids(), frozenset(Base.registry.mappers))
+
+
+@functools.lru_cache(maxsize=CRITERIA_CACHE_SIZE)
+def _criteria_for(
+    scope: BookScope, principal_ids: tuple[str, ...], mappers: frozenset[Any]
+) -> tuple[Any, ...]:
     m = _models()
     options: list[Any] = []
     explicit = _explicit_rules()
-    for table, model in book_column_tables().items():
+    # The author rules read the caller from the request context; it is ``principal_ids`` here,
+    # the value the key was taken from in this same context.
+    for table, model in _book_column_tables(mappers):
         if table in explicit:
             continue
         visible = model.book_id.in_(_visible_books(scope))
@@ -249,7 +281,7 @@ def _criteria(scope: BookScope) -> list[Any]:
         options.append(
             with_loader_criteria(getattr(m, class_name), rule(scope), include_aliases=True)
         )
-    return options
+    return tuple(options)
 
 
 def _restricted_scope(options: dict[str, Any]) -> BookScope | None:

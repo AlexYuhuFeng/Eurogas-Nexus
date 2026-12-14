@@ -198,8 +198,11 @@ def _load_uncached(
         .all()
     )
     by_code: dict[str, dict[bool, list]] = {}
+    allowed: dict[str | None, bool] = {}  # one decision per source system, not per row
     for row in rows:
-        if not row_allowed(principal, row.source_system):
+        if row.source_system not in allowed:
+            allowed[row.source_system] = row_allowed(principal, row.source_system)
+        if not allowed[row.source_system]:
             continue
         # Country aggregates only: a facility row under a country would be counted twice.
         if str(row.facility_id or "").upper() != str(row.country or "").upper():

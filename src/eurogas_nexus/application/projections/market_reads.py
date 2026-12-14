@@ -125,22 +125,44 @@ def filter_entitled_rows(
     """
 
     materialized = list(rows)
+    # One decision per source system, not per row: rows of one source share it, and the usage
+    # meter is a set, so noting a family once records what noting it per row did.
     if principal.auth_method == "legacy_public_token":
         from eurogas_nexus.security.identity import consented_row_allowed
 
         # The deployment's own token keeps its single-trust-domain view; a caller that
         # presented nothing does not read data fetched under a publisher's consent.
-        kept = [
-            row
-            for row in materialized
-            if consented_row_allowed(principal, row.get(source_key))
-        ]
-        for row in kept:
-            _note_legacy_read(row.get(source_key))
+        consented: dict[Any, bool] = {}
+        kept = []
+        for row in materialized:
+            source = row.get(source_key)
+            if source not in consented:
+                consented[source] = consented_row_allowed(principal, source)
+                if consented[source]:
+                    _note_legacy_read(source)
+            if consented[source]:
+                kept.append(row)
         return kept
-    return [
-        row for row in materialized if row_allowed(principal, row.get(source_key))
-    ]
+    return _rows_allowed(principal, materialized, lambda row: row.get(source_key))
+
+
+def _rows_allowed(
+    principal: AuthenticatedPrincipal,
+    rows: Iterable[Any],
+    source_of: Callable[[Any], str | None],
+) -> list[Any]:
+    """The rows whose source ``principal`` may read, deciding once per source system."""
+
+    allowed: dict[str | None, bool] = {}
+    kept = []
+    for row in rows:
+        source = source_of(row)
+        decision = allowed.get(source)
+        if decision is None:
+            decision = allowed[source] = row_allowed(principal, source)
+        if decision:
+            kept.append(row)
+    return kept
 
 
 def filter_entitled_opportunities(

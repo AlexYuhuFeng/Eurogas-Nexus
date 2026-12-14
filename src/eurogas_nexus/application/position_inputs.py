@@ -297,10 +297,12 @@ def curve_quotes(who: Any, date_from, date_to, *, left_out: list | None = None) 
             what="market observation",
         )
     rows = []
+    # Read once for the snapshot: an environment read per row was a fifth of Today's time.
+    allow_simulated = demo_marks_allowed()
     for record in records:
         metadata = record.metadata_json or {}
         if (metadata.get("simulated") or record.source_system.endswith("_Sim")) and not (
-            demo_marks_allowed()
+            allow_simulated
         ):
             continue
         # A quote prices a hub only if its stated hub or its product resolves to one.
@@ -1367,7 +1369,9 @@ def ladder_inputs(
             eur_rates=eur_rates, simulated_skipped=0,
         )
     simulated_skipped = 0
-    demo_marks_used = demo_marks_allowed()
+    # One read of the setting for the whole call (it was read once per close row).
+    demo_marks_on = demo_marks_allowed()
+    demo_marks_used = demo_marks_on
     usable_rows = []
     for row in daily_rows(
         caller, today - timedelta(days=400), today, tenors=("month-ahead", "day-ahead")
@@ -1377,7 +1381,7 @@ def ladder_inputs(
         if row["simulated"]:
             # A simulated price must not become a mark or a risk figure (AGENTS.md rule 17),
             # unless the operator runs a demo with EUROGAS_NEXUS_DEMO_MARKS, and then it says so.
-            if not demo_marks_allowed():
+            if not demo_marks_on:
                 simulated_skipped += 1
                 continue
             demo_marks_used = True
