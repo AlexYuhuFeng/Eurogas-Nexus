@@ -10,26 +10,48 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 // @ts-expect-error a plain .mjs script with no type declarations
-import { WIDEST, boardFitProblems } from "../../../scripts/uat/boardFigureFit.mjs";
+import { boardFitProblems, boardReady, widestFor } from "../../../scripts/uat/boardFigureFit.mjs";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
-test("a cut figure, an ellipsis or a board that scrolls sideways is a problem; a whole board is not", () => {
-  assert.deepEqual(boardFitProblems({ present: true, cells: 60, clipped: [], sideways: null }, "1920px"), []);
-  assert.match(boardFitProblems({ present: true, cells: 60, clipped: ['WD:NBP: "182.…" needs 52 px in 46 px'], sideways: null }, "1920px")[0], /a figure is cut/);
-  assert.match(boardFitProblems({ present: true, cells: 60, clipped: [], sideways: "opp-prices: 1500 px of 1100 px" }, "1440px")[0], /scrolls sideways/);
-  assert.match(boardFitProblems({ present: false }, "1440px")[0], /no Opportunities price board/);
+const whole = { present: true, cells: 60, clipped: [], sideways: null, beyond: null, hubs: 5, priced: 12, reading: 0, dated: 4, simulated: 12 };
+
+test("a cut figure, an ellipsis, a sideways scroll or a board past its panel is a problem; a whole board is not", () => {
+  assert.deepEqual(boardFitProblems(whole, "1920px"), []);
+  assert.match(boardFitProblems({ ...whole, clipped: ['WD NBP-offer: "182.…" needs 52 px in 46 px'] }, "1920px")[0], /a figure is cut/);
+  assert.match(boardFitProblems({ ...whole, sideways: "the board's wrapper holds 1227 px in 1146 px" }, "1920px")[0], /scrolls sideways/);
+  assert.match(boardFitProblems({ ...whole, beyond: "the board ends at 1500, the panel at 1300" }, "1440px")[0], /past its panel/);
+  assert.match(boardFitProblems({ present: false } as never, "1440px")[0], /no Opportunities price board/);
 });
 
-test("the widest realistic figures are the character budget the columns are sized for", () => {
-  assert.equal(WIDEST.nbp.length, 6);
-  assert.equal(WIDEST.eur.length, 7);
-  assert.equal(WIDEST.chg.length, 7);
+test("a board still reading, or with fewer than five hubs, is never read as fitting (the old check passed on one)", () => {
+  // The board that was 81 px too wide was read before its quotes arrived: no figures, a narrow table.
+  const early = { ...whole, reading: 12, priced: 0 };
+  assert.equal(boardReady(early), false);
+  assert.match(boardFitProblems(early, "1920px")[0], /not ready to measure/);
+  assert.equal(boardReady({ ...whole, hubs: 3 }), false);
+  assert.equal(boardReady(whole), true);
+});
+
+test("the widest figures: 7 characters at 1440, 6 at 1920 where five hubs of four columns leave no room for more", () => {
+  const narrow = widestFor(1440);
+  assert.equal(narrow.eur.length, 7);
+  assert.equal(narrow.chg.length, 7);
+  const wide = widestFor(1920);
+  assert.equal(wide.nbp.length, 6);
+  assert.equal(wide.eur.length, 6);
+  assert.equal(wide.chg.length, 6);
 });
 
 test("board columns take what their figures need, cells never end in an ellipsis, and the dated chip is in the flow", () => {
   const opp = read("../src/components/opportunities/opportunities-screen.css");
   assert.match(opp, /\.opp-screen \.opp-prices \.trader-board-grid \{\s*table-layout: auto;/);
+  // The budget: padding between neighbouring figures stays 8 px, and the table is no wider than its wrapper's 1146 / 894 px.
+  assert.match(opp, /--board-col-contract: 54px;/);
+  assert.match(opp, /1131 px with a chip in every\s+hub, against 1146/);
+  const widths = ["bid", "offer", "last", "chg"].map((name) => Number(new RegExp(`--board-col-${name}: (\\d+)px`).exec(opp)![1]));
+  assert.ok(54 + 5 * widths.reduce((sum, width) => sum + width, 0) <= 1146, "five hubs of four columns, no chips, fit 1146 px");
+  assert.ok(54 + 5 * (widths[0] + widths[1] + widths[3]) <= 894, "five hubs of three columns fit 894 px");
   const trader = read("../src/components/trader-screen.css");
   assert.doesNotMatch(trader, /text-overflow:\s*ellipsis/);
   assert.match(trader, /\.trader-board-grid td \{\s*overflow: clip;/);
