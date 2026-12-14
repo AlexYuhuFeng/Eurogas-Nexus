@@ -425,6 +425,21 @@
     min-width: 0;
   }
 
+  /* A detail that fills its panel (Chart `fit`): it takes what the panel leaves and the chart
+     inside takes what the detail leaves, with `min-height: 0` all the way down, so nothing
+     drawn can make the box it is measured from taller. */
+  .trader-detail.is-fit,
+  .trader-detail.is-fit > .trader-detail-front {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .trader-detail.is-fit > .trader-detail-front {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ds-space-2);
+  }
+
   .trader-detail-stale {
     align-self: flex-start;
   }

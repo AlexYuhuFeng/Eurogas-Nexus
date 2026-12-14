@@ -708,3 +708,39 @@ export function chartStructureSignature(data: ChartData, frame: ChartFrame): str
     rules,
   ]);
 }
+
+/* ------------------------------------------------------------------ a chart that fills its box */
+
+/** The smallest plot a box may give: under it the axes would not fit. */
+export const FIT_MIN_HEIGHT = 96;
+
+/**
+ * Consecutive observations that each found the box taller than the plot just drawn into it. The
+ * plot is positioned inside the box and cannot make it taller, so this never happens in a laid-out
+ * page; if some stylesheet ever lets the plot push its box, the chart stops following after this
+ * many steps instead of growing for ever.
+ */
+export const FIT_MAX_GROWS = 4;
+
+export interface FitState {
+  /** The height last applied, null before the first. */
+  applied: number | null;
+  /** Observations in a row that asked for a taller plot. */
+  grows: number;
+}
+
+export const FIT_START: FitState = { applied: null, grows: 0 };
+
+/**
+ * What a chart that fills its box does with one observation of that box: the next state and the
+ * height to apply (null: nothing to do). The same box in gives the same height out and never
+ * more; an observation equal to what is applied changes nothing.
+ */
+export function fitStep(state: FitState, measured: number, min = FIT_MIN_HEIGHT): { state: FitState; apply: number | null } {
+  if (!Number.isFinite(measured) || measured <= 0) return { state, apply: null };
+  const height = Math.max(min, Math.floor(measured));
+  if (height === state.applied) return { state: { ...state, grows: 0 }, apply: null };
+  const grows = state.applied !== null && height > state.applied ? state.grows + 1 : 0;
+  if (grows > FIT_MAX_GROWS) return { state, apply: null };
+  return { state: { applied: height, grows }, apply: height };
+}
