@@ -86,9 +86,9 @@ HEDGE_DAYS = 40
 COMPLETED_DAYS = 45
 #: A completed cargo and its rows are removed this many days after its send-out ended.
 KEEP_DAYS = 60
-#: Send-out rate: a cargo sends out over 11 to 13 gas days, longer than the spacing (10 days, a
+#: Send-out rate: a cargo sends out over 12 or 13 gas days, longer than the spacing (10 days, a
 #: day either way), so one is always sending out.
-SEND_OUT_GWH_D = 10.0
+SEND_OUT_GWH_D = 5.4
 #: MWh per m3 of LNG (the desk's assumed factor, for the stored volume only).
 MWH_PER_M3 = 6.6
 #: MMBtu per MWh, for the cargo contract's quantity.
@@ -188,9 +188,10 @@ def planned(number: int) -> PlannedCargo:
     eta_day = EPOCH + timedelta(days=number * SPACING_DAYS + rng.choice((-1, 0, 0, 1)))
     eta = _day_start(eta_day) + timedelta(hours=rng.randint(1, 14))
     voyage = rng.randint(11, 16)
-    # A small-scale carrier (about 17,000 to 20,000 m3): a two-person desk's size (the demo
-    # desk's scale, acceptance 2026-12-03 finding 3), not a utility's 1 TWh cargoes.
-    energy = round(rng.uniform(110.0, 130.0), 1)
+    # A small-scale carrier (about 9,000 to 10,600 m3): a two-person desk's size, so the whole
+    # demo book stays within a few TWh (acceptance 2026-12-03 finding 3,
+    # tests/api/test_demo_desk_scale.py), not a utility's 1 TWh cargoes.
+    energy = round(rng.uniform(60.0, 70.0), 1)
     days = math.ceil(energy / SEND_OUT_GWH_D)
     port, port_lat, port_lon = LOAD_PORTS[rng.randrange(len(LOAD_PORTS))]
     terminal, country, lat, lon, hub = TERMINALS[number % len(TERMINALS)]
@@ -347,8 +348,8 @@ def _ensure_book(session, now: datetime, counts: dict[str, int]) -> None:
         session.add(TraderMandateRecord(
             mandate_id=MANDATE_ID, trader=TRADER, display_name="LNG desk trader",
             book_ids=[BOOK_ID], hubs=["TTF", "ZTP"],
-            # Three cargoes of about 120 GWh send out in a month (an open one unsold).
-            max_net_mwh_per_month=400_000, max_tenor_months=6, physical_allowed=True,
+            # Three cargoes of about 65 GWh send out in a month (an open one unsold).
+            max_net_mwh_per_month=250_000, max_tenor_months=6, physical_allowed=True,
             financial_allowed=True, valid_until=date(now.year + 1, 9, 30),
             updated_by="demo-seed", updated_at_utc=now,
         ))
