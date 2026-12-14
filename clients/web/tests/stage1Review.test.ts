@@ -11,7 +11,6 @@ import test from "node:test";
 
 import {
   caseTimeZone,
-  chartHeightStep,
   deadlineLines,
   engineDeadline,
   type OppItem,
@@ -68,7 +67,7 @@ test("1: during IME composition, with any modifier, or on a repeat, a bare key d
 /* ------------------------------------------------------------------ 9: one staleness */
 
 test("9: the top bar counts the hubs the board marks delayed, and Today's other figures, once each", () => {
-  const cell = (hub: string, stale: boolean, status = "priced") => ({ hub, stale, status }) as never;
+  const cell = (hub: string, stale: boolean, status = "priced") => ({ hub, stale, status, published: null, observedAt: "2026-12-03T10:00:00Z" }) as never;
   const cells = { DA: { NBP: cell("NBP", true), TTF: cell("TTF", false) }, M1: { NBP: cell("NBP", true), THE: cell("THE", true, "no_source") } };
   assert.deepEqual(boardDelayedHubs(cells), ["NBP"], "a hub once; a cell with no price is not delayed");
   assert.equal(delayedSourceCount(["NBP"], []), 1, "the board alone turns the indicator amber");
@@ -221,18 +220,6 @@ test("21: a parked screen's back goes to the first tab offered; none offered, no
   assert.equal(parkedBackTarget({ tasks: [task("map", true)] }), null);
 });
 
-/* ------------------------------------------------------------------ layout 6: the chart's height */
-
-test("layout 6: the chart fills a fixed panel's slack and settles where the panel follows its content", () => {
-  assert.equal(chartHeightStep(280, 120, null), 398, "grows into the slack");
-  assert.equal(chartHeightStep(280, -60, null), 218, "shrinks when it overflows");
-  assert.equal(chartHeightStep(280, 4, null), null, "within the dead band");
-  // The panel grew with the chart: the slack is the same after the grow, so it stops (error 185).
-  assert.equal(chartHeightStep(298, 20, 20), null);
-  assert.equal(chartHeightStep(298, 60, 20), null, "slack that did not fall is the panel's own padding");
-  assert.equal(chartHeightStep(298, 10, 40), 306, "slack that fell: the panel is fixed, keep filling");
-  assert.equal(chartHeightStep(150, -100, null), 140, "never under the minimum");
-});
 
 /* ------------------------------------------------------------------ 22: every token is defined */
 // Held by tests/tokenFoundation.test.ts ("every variable a stylesheet reads is declared

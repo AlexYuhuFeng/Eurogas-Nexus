@@ -739,6 +739,9 @@ const MARKET_QUOTE_PAGES = 6;
 /** A price history read: rows per page and the most pages one read follows. */
 const HISTORY_PAGE_SIZE = 1000;
 const HISTORY_PAGES = 8;
+/** A day's stored quotes of one product: rows per page and the most pages one read follows. */
+const QUOTE_HISTORY_PAGE_SIZE = 2000;
+const QUOTE_HISTORY_PAGES = 4;
 
 async function get<T, M = ApiMeta>(
   path: string,
@@ -1420,6 +1423,25 @@ export const api = {
     const rows = [...page.data];
     for (let read = 1; read < HISTORY_PAGES && page.meta?.continuation?.has_more && page.meta.continuation.cursor; read += 1) {
       page = await get<MarketObsDTO[], MarketQuotesMeta>("/market/observations", { ...query, cursor: page.meta.continuation.cursor }, options);
+      rows.push(...page.data);
+    }
+    return { rows, complete: !page.meta?.continuation?.has_more };
+  },
+
+  /**
+   * The quotes the server holds for one hub and product since `from_utc` (a gas day's start): raw
+   * rows, newest first, not the newest of each series. Follows `meta.continuation` up to
+   * `QUOTE_HISTORY_PAGES` pages; a walk that stops there says so (`complete: false`).
+   */
+  marketQuoteHistory: async (
+    range: { hub: string; product: string; from_utc: string },
+    options?: ApiRequestOptions,
+  ): Promise<{ rows: MarketQuoteDTO[]; complete: boolean }> => {
+    const query = { hub: range.hub, product: range.product, from_utc: range.from_utc, limit: String(QUOTE_HISTORY_PAGE_SIZE) };
+    let page = await get<MarketQuoteDTO[], MarketQuotesMeta>("/market/quotes", query, options);
+    const rows = [...page.data];
+    for (let read = 1; read < QUOTE_HISTORY_PAGES && page.meta?.continuation?.has_more && page.meta.continuation.cursor; read += 1) {
+      page = await get<MarketQuoteDTO[], MarketQuotesMeta>("/market/quotes", { ...query, cursor: page.meta.continuation.cursor }, options);
       rows.push(...page.data);
     }
     return { rows, complete: !page.meta?.continuation?.has_more };
