@@ -660,12 +660,21 @@ export function mcmToGwh(mcm: number, gcvKwhPerM3: number): number {
   return mcm * gcvKwhPerM3;
 }
 
-/** Hubs with a priced cell the board shows as delayed (its age mark), once each. */
+/** A cell with a live quote in it (a dated published figure alone is not one). */
+function liveCell(cell: BoardCell | undefined): cell is BoardCell {
+  return Boolean(cell) && cell!.status === "priced" && (cell!.published === null || cell!.quotedBeside);
+}
+
+/**
+ * Hubs the board's header calls delayed, once each: a hub is delayed when its feed is, that is
+ * when its newest live quote is itself past its cadence. One old cell (a series the feed quotes
+ * rarely) marks that cell, not the hub: the cell's own mark and the "N delayed" count say it.
+ */
 export function boardDelayedHubs(cells: Record<string, Record<string, BoardCell>>): string[] {
   const hubs = new Set<string>();
   for (const row of Object.values(cells)) {
-    for (const cell of Object.values(row)) {
-      if (cell.status === "priced" && cell.stale) hubs.add(cell.hub);
+    for (const hub of Object.keys(row)) {
+      if (hubDelayedSince(cells, hub) !== null) hubs.add(row[hub].hub);
     }
   }
   return [...hubs].sort();
@@ -686,22 +695,24 @@ export function delayedSourceCount(boardHubs: readonly string[], staleFigures: r
 }
 
 /**
- * The oldest observation among a hub's delayed quotes (review round 3, A2): the hub's head says
- * "TTF · delayed 4 min" once, so no age is written over a price. Null when none is delayed.
+ * The age the hub's head states, "TTF · delayed 4 min": the observation time of the hub's NEWEST
+ * live quote, and only when every live quote the hub holds is delayed (the feed is alive while
+ * any of its series ticked within its cadence). Null otherwise; no age is written over a price.
  */
 export function hubDelayedSince(cells: Record<string, Record<string, BoardCell>>, hub: string): string | null {
-  let oldest: string | null = null;
-  let oldestMs = Infinity;
+  let newest: string | null = null;
+  let newestMs = -Infinity;
   for (const row of Object.values(cells)) {
     const cell = row[hub];
-    if (!cell || cell.status !== "priced" || !cell.stale || !cell.observedAt) continue;
+    if (!liveCell(cell) || !cell.observedAt) continue;
+    if (!cell.stale) return null;
     const at = Date.parse(cell.observedAt);
-    if (Number.isFinite(at) && at < oldestMs) {
-      oldestMs = at;
-      oldest = cell.observedAt;
+    if (Number.isFinite(at) && at > newestMs) {
+      newestMs = at;
+      newest = cell.observedAt;
     }
   }
-  return oldest;
+  return newest;
 }
 
 /** Rounded to the hub's quoted precision (NBP 2, continent 3), for a copy that matches the board. */

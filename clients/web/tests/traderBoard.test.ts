@@ -229,7 +229,7 @@ test("a live quote stands beside a dated published figure: bid and offer from th
   const html = renderToStaticMarkup(h(PriceBoard, { contracts, cells, t }));
   const cell = html.slice(html.indexOf('data-cell="WD:NBP"'));
   assert.match(cell, /^[^>]*>\s*<span class="ds-cell-flash">117\.23</, "the bid column shows the simulated bid (40 GBP/MWh in p/th), not the index's day");
-  assert.match(cell, /data-col="NBP-last"[^>]*>\s*<span class="ds-cell-flash">221\.45<span class="trader-published-day/, "the Last column shows the index with its day and kind");
+  assert.match(cell, /<td[^>]*data-col="NBP-last"[^>]*>\s*<span class="ds-cell-flash">221\.45<span class="trader-published-tag"/, "the Last column shows the index with its marker");
   assert.match(html, /trader-published-tag/);
   assert.match(html, /data-state="simulated"/);
   // The cell's title names both sources.
@@ -304,6 +304,43 @@ test("delayed: a series whose delivery window is over is not on the board and ne
   // A dated figure's window is over by definition: it is exempt and still shown.
   const pastIndex = published({ hub: "NBP", product: "day-ahead", source_system: "NATIONAL_GAS_PRICES", currency: "GBP", unit: "GBP/MWh", last_price: 75, delivery_start_utc: "2026-11-25T05:00:00Z", delivery_end_utc: "2026-11-26T05:00:00Z" }, {});
   assert.equal(buildBoard([pastIndex], contracts, BOARD_HUBS, NOW).DA.NBP.published?.day, "2026-11-26");
+});
+
+test("the hub's head is delayed by its newest live quote, not its oldest cell; stale cells keep their own mark", () => {
+  const contracts = boardContracts(GAS_DAY);
+  const fresh = quote({ hub: "TTF", product: "day-ahead", observed_at_utc: "2026-11-27T09:59:30Z" });
+  const oldBom = quote({ hub: "TTF", product: "balance-of-month", delivery_start_utc: "2026-11-20T05:00:00Z", delivery_end_utc: "2026-12-01T05:00:00Z", observed_at_utc: "2026-11-27T00:30:00Z" });
+  const alive = buildBoard([fresh, oldBom], contracts, BOARD_HUBS, NOW);
+  assert.equal(alive.BOM.TTF.stale, true, "the old cell is marked on the cell");
+  assert.equal(alive.DA.TTF.stale, false);
+  assert.equal(hubDelayedSince(alive, "TTF"), null, "the feed is alive: the head is silent");
+  assert.deepEqual(boardDelayedHubs(alive), []);
+  // Every live quote late: the head states the NEWEST one's age.
+  const late = quote({ hub: "TTF", product: "day-ahead", observed_at_utc: "2026-11-27T09:00:00Z" });
+  const dead = buildBoard([late, oldBom], contracts, BOARD_HUBS, NOW);
+  assert.equal(hubDelayedSince(dead, "TTF"), "2026-11-27T09:00:00Z");
+  assert.deepEqual(boardDelayedHubs(dead), ["TTF"]);
+  // A dated figure alone is not a live quote and never delays a hub.
+  const dated = published({ hub: "NBP", product: "within-day", source_system: "NATIONAL_GAS_PRICES", currency: "GBP", unit: "GBP/MWh", last_price: 75 }, {});
+  assert.equal(hubDelayedSince(buildBoard([dated], contracts, BOARD_HUBS, NOW), "NBP"), null);
+});
+
+test("the dated Last is a compact marker beside the figure, never inline text that can overflow its column", async () => {
+  const contracts = boardContracts(GAS_DAY);
+  const sap = published({ hub: "NBP", product: "within-day", source_system: "NATIONAL_GAS_PRICES", currency: "GBP", unit: "GBP/MWh", last_price: 75.561, close_price: 75.0 }, {});
+  const sim = quote({ hub: "NBP", product: "within-day", source_system: "ICE_Sim", simulated: true, currency: "GBP", unit: "GBP/MWh" });
+  const cells = buildBoard([sap, sim], contracts, BOARD_HUBS, NOW);
+  const { load } = await loadApiStore();
+  const { PriceBoard } = await load<typeof import("../src/components/TraderScreen.tsx")>("/src/components/TraderScreen.tsx");
+  const html = renderToStaticMarkup(h(PriceBoard, { contracts, cells, t }));
+  const last = /<td[^>]*data-col="NBP-last"[^>]*>(.*?)<\/td>/s.exec(html)![1];
+  // The figure is its own text; the tag is a separate element with a one-glyph marker and the words hidden visually.
+  assert.match(last, /<span class="ds-cell-flash">221\.45<span class="trader-published-tag"/);
+  assert.match(last, /<span aria-hidden="true">board\.published\.mark\.reference_index<\/span><span class="ds-visually-hidden">board\.published\.day\(dd=26,mm=11,mon=Nov\) board\.published\.kind\.reference_index<\/span>/);
+  assert.doesNotMatch(last, /trader-published-day/, "no inline date text in the cell");
+  const css = readFileSync(new URL("../src/components/trader-screen.css", import.meta.url), "utf8");
+  assert.match(css, /\.trader-published-tag \{\s*position: absolute;/);
+  assert.match(css, /\.trader-board-grid td \{\s*overflow: hidden;\s*text-overflow: ellipsis;/);
 });
 
 /* ------------------------------------------------------------------ spreads */

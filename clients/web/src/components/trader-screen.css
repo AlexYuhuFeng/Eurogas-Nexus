@@ -244,9 +244,29 @@
     white-space: nowrap;
   }
 
-  /* The dated figure beside a live quote: its day and kind stand next to the Last. */
+  /* The dated figure beside a live quote: a compact marker in the Last cell's left padding (the
+     columns have no room for the date inline); the figure itself stays right-aligned and dated
+     by its slanted face. Words: screen readers, the title and the contract drawer. */
   .trader-published-tag {
-    margin-inline-start: var(--ds-space-1);
+    position: absolute;
+    top: 50%;
+    left: var(--ds-space-05);
+    transform: translateY(-50%);
+    color: var(--ds-text-3);
+    font-size: var(--ds-text-xs);
+    font-style: normal;
+    line-height: 1;
+    pointer-events: none;
+  }
+
+  .trader-board-grid td.trader-published-last {
+    font-style: italic;
+  }
+
+  /* A cell never paints outside its column: clipped with an ellipsis as the last resort. */
+  .trader-board-grid td {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .trader-published-day[data-consent-withdrawn] {

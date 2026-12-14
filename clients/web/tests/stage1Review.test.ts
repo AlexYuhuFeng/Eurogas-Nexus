@@ -68,7 +68,7 @@ test("1: during IME composition, with any modifier, or on a repeat, a bare key d
 /* ------------------------------------------------------------------ 9: one staleness */
 
 test("9: the top bar counts the hubs the board marks delayed, and Today's other figures, once each", () => {
-  const cell = (hub: string, stale: boolean, status = "priced") => ({ hub, stale, status }) as never;
+  const cell = (hub: string, stale: boolean, status = "priced") => ({ hub, stale, status, published: null, observedAt: "2026-12-03T10:00:00Z" }) as never;
   const cells = { DA: { NBP: cell("NBP", true), TTF: cell("TTF", false) }, M1: { NBP: cell("NBP", true), THE: cell("THE", true, "no_source") } };
   assert.deepEqual(boardDelayedHubs(cells), ["NBP"], "a hub once; a cell with no price is not delayed");
   assert.equal(delayedSourceCount(["NBP"], []), 1, "the board alone turns the indicator amber");
