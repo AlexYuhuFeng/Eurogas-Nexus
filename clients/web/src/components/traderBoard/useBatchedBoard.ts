@@ -58,6 +58,8 @@ export function sameBoardCell(a: BoardCell | undefined, b: BoardCell | undefined
     a.source === b.source &&
     a.unit === b.unit &&
     a.closeDay === b.closeDay &&
+    a.quotedBeside === b.quotedBeside &&
+    a.publishedSource === b.publishedSource &&
     samePublished(a.published, b.published)
   );
 }

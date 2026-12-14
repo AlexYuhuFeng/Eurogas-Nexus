@@ -69,7 +69,7 @@ export function publishedTitle(cell: BoardCell, t: Translate): string {
   const delivery = published.deliveryStart && published.deliveryEnd && published.deliveryStart !== published.deliveryEnd ? `${published.deliveryStart} – ${published.deliveryEnd}` : published.deliveryStart ?? published.day;
   return [
     t("board.published.title", {
-      name: published.name || sourceSystemLabel(cell.source ?? ""),
+      name: published.name || sourceSystemLabel(cell.publishedSource ?? cell.source ?? ""),
       kind: t(`board.published.kind_long.${published.kind}`),
       day: published.day,
       delivery,
@@ -111,6 +111,8 @@ export interface PriceBoardProps {
   selected?: string | null;
   /** Quotes not read yet: each cell says it is reading, never "no source" before the answer. */
   loading?: boolean;
+  /** The quotes read failed: an unpriced cell shows a dash, never "no source" (the read is missing, not the source). */
+  unread?: boolean;
   /** Last column per hub (default). Opportunities at 1440 leaves it to the contract drawer. */
   withLast?: boolean;
 }
@@ -118,7 +120,7 @@ export interface PriceBoardProps {
 export { quoteAge } from "@/components/ui/countdownModel";
 
 /** Contracts down, hubs across; Bid | Offer | Last | Chg under each hub, in its quotation. */
-export function PriceBoard({ contracts, cells, hubs = HUBS, t, formatTime = (iso) => iso ?? "", compact = false, onSelect, selected = null, loading = false, withLast = true }: PriceBoardProps) {
+export function PriceBoard({ contracts, cells, hubs = HUBS, t, formatTime = (iso) => iso ?? "", compact = false, onSelect, selected = null, loading = false, unread = false, withLast = true }: PriceBoardProps) {
   const rows = useMemo<BoardRow[]>(() => contracts.map((contract) => ({ contract, cells: cells[contract.key] ?? {} })), [contracts, cells]);
   // A delayed quote's age is said once, in its hub's head ("TTF · delayed 4 min") and on hover,
   // never written over a price (review round 3, A2). Re-read each half minute.
@@ -180,13 +182,15 @@ export function PriceBoard({ contracts, cells, hubs = HUBS, t, formatTime = (iso
         const cell = cellOf(row);
         if (!cell || cell.status === "no_source") return t("board.no_source_long", { hub, contract: row.contract.label });
         if (cell.status === "unit") return t("board.unit_long");
-        if (cell.published) return publishedTitle(cell, t);
+        if (cell.published && !cell.quotedBeside) return publishedTitle(cell, t);
         const text = t("board.cell_title", {
           source: cell.simulated ? t("board.simulated_source", { source: sourceSystemLabel(cell.source ?? "") }) : sourceSystemLabel(cell.source ?? ""),
           time: formatTime(cell.observedAt),
           unit: cell.unit,
         });
-        return cell.stale ? `${text} · ${t("board.hub_delayed", { age: delayedAges[hub] ?? "" })}` : text;
+        const quoted = cell.stale ? `${text} · ${t("board.hub_delayed", { age: delayedAges[hub] ?? "" })}` : text;
+        // A live quote beside a dated figure: each says its own source, so no one reads them as one.
+        return cell.published ? `${quoted} · ${t("board.published.beside_title", { last: publishedTitle(cell, t) })}` : quoted;
       };
       const priced = (row: BoardRow) => cellOf(row)?.status === "priced";
       out.push(
@@ -202,10 +206,10 @@ export function PriceBoard({ contracts, cells, hubs = HUBS, t, formatTime = (iso
             const cell = cellOf(row);
             const key = `price:${row.contract.key}:${hub}`;
             const content = !cell || cell.status !== "priced" ? (
-              <span className="trader-no-source" data-no-source={loading ? undefined : hub} data-reading={loading ? hub : undefined}>
-                {loading ? t("board.reading") : cell?.status === "unit" ? t("board.unit_short") : t("board.no_source")}
+              <span className="trader-no-source" data-no-source={loading || unread ? undefined : hub} data-reading={loading ? hub : undefined} data-unread={!loading && unread ? hub : undefined}>
+                {loading ? t("board.reading") : unread ? "–" : cell?.status === "unit" ? t("board.unit_short") : t("board.no_source")}
               </span>
-            ) : cell.published ? (
+            ) : cell.published && !cell.quotedBeside ? (
               // A published daily figure has no bid: its place says the day the figure is for.
               <span className="trader-published-day" data-published-day={cell.published.day} data-consent-withdrawn={cell.published.consentWithdrawn ? "true" : undefined}>
                 {publishedDay(cell.published.day, t)}
@@ -244,8 +248,9 @@ export function PriceBoard({ contracts, cells, hubs = HUBS, t, formatTime = (iso
             const cell = cellOf(row);
             if (!cell || cell.status !== "priced") return "";
             // ...and the offer's place says what it is (an index, a daily price), never a side.
-            if (cell.published) return <span className="trader-published-kind">{t(`board.published.kind.${cell.published.kind}`)}</span>;
-            return price(cell.offer, hub);
+            if (cell.published && !cell.quotedBeside) return <span className="trader-published-kind">{t(`board.published.kind.${cell.published.kind}`)}</span>;
+            // A simulated quote beside a real dated figure keeps its mark at the quote's own place.
+            return <>{price(cell.offer, hub)}{cell.quotedBeside && cell.simulated ? <SimMark t={t} /> : null}</>;
           },
           // The quote's own stale mark, once per hub and contract, in the offer's reserved glyph
           // place; its age is on hover and in the hub's head, never over a figure.
@@ -264,7 +269,19 @@ export function PriceBoard({ contracts, cells, hubs = HUBS, t, formatTime = (iso
           group,
           keepWhenEmpty: true,
           value: (row) => cellOf(row)?.last ?? null,
-          render: (row) => (priced(row) ? price(cellOf(row)!.last, hub) : ""),
+          render: (row) => {
+            const cell = cellOf(row);
+            if (!cell || cell.status !== "priced") return "";
+            // The dated figure beside a live quote says its day and kind where it stands.
+            return cell.quotedBeside && cell.published ? (
+              <>
+                {price(cell.last, hub)}
+                <span className="trader-published-day trader-published-tag" data-published-day={cell.published.day} data-consent-withdrawn={cell.published.consentWithdrawn ? "true" : undefined}>
+                  {publishedDay(cell.published.day, t)} {t(`board.published.kind.${cell.published.kind}`)}
+                </span>
+              </>
+            ) : price(cell.last, hub);
+          },
           flash: true,
           flashTone: "direction",
           flashQuiet: (row) => Boolean(cellOf(row)?.stale),
@@ -288,8 +305,9 @@ export function PriceBoard({ contracts, cells, hubs = HUBS, t, formatTime = (iso
               <>
                 {/* The change on the day in its direction colour and glyph; a delayed (stale) or
                     published daily figure takes none (its own mark says what it is). */}
-                <SignedFigure value={cell.change} neutral={cell.stale || cell.published !== null}>{change(cell.change, hub)}</SignedFigure>
-                {cell.simulated ? <SimMark t={t} /> : null}
+                {/* Without the Last column the index's change would stand beside a quote's bid and offer: it waits for the drawer. */}
+                {cell.quotedBeside && !withLast ? null : <SignedFigure value={cell.change} neutral={cell.stale || cell.published !== null}>{change(cell.change, hub)}</SignedFigure>}
+                {cell.simulated && !cell.quotedBeside ? <SimMark t={t} /> : null}
               </>
             );
           },
@@ -304,7 +322,7 @@ export function PriceBoard({ contracts, cells, hubs = HUBS, t, formatTime = (iso
     }
     return out;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- delayedKey stands for delayedAges
-  }, [hubs, t, formatTime, onSelect, selected, loading, withLast, delayedKey]);
+  }, [hubs, t, formatTime, onSelect, selected, loading, unread, withLast, delayedKey]);
   // The board is one tab stop: arrows move between prices, Enter opens one (B11).
   const boardRef = useRef<HTMLDivElement | null>(null);
   useRovingGrid(boardRef, ".trader-cell-button", `${selected}|${rows.length}|${loading}`);

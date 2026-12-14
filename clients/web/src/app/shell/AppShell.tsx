@@ -268,7 +268,11 @@ function AuthenticatedShell({ controller }: AuthenticatedShellProps) {
     void changeAppLanguage(language);
     saveRemotePreference("language", language);
   };
+  // A theme is presentation only (UX rule 19): it sets the document's class and is saved with the
+  // person's preferences. It reads nothing, keys nothing and changes no identity the screens
+  // depend on; the save is a presentation write (api/client.ts), so no kept answer goes stale.
   const chooseTheme = (mode: ThemeMode) => {
+    if (mode === theme.mode) return;
     theme.setMode(mode);
     saveRemotePreference("theme", mode);
   };

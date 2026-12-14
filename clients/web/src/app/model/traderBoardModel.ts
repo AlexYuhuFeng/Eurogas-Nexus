@@ -13,8 +13,12 @@
  *   never a number. Real and simulated quotes never compete: a real quote wins its cell.
  * - **A published daily price** (a reference index, a daily price, fetched from its publisher
  *   under written consent: THE, National Gas, MIBGAS, EEX) is a real price with a date, never a
- *   live quote: its cell has no bid or offer, shows the figure as *last* with the day it is for
- *   and what it is (`published`), and a live real quote of the same contract wins over it.
+ *   live quote: its cell shows the figure as *last* with the day it is for and what it is
+ *   (`published`). With no live quote its cell has no bid or offer. With one (a real licensed
+ *   quote, else a simulated one) the cell shows both: the live bid and offer, and the dated
+ *   figure as last unless a real live quote carries its own last (owner, 2026-12-13). The two
+ *   keep their own sources: the cell's `source`, `simulated` and `stale` are the quote's, the
+ *   published figure's are `published` and `publishedSource`.
  * - **Spreads** come from the server's spread board (`/api/research/spreads/board?pairs=`);
  *   this module applies the owner's transport rule to its figures (the published short-term
  *   capacity price plus the flow charge by default; the flow charge alone where the firm's
@@ -195,6 +199,13 @@ export interface BoardCell {
   quoteId: string | null;
   /** A published daily price (not a live quote): what it is, its day and who published it. */
   published: PublishedPrice | null;
+  /** The publisher's source system when `published` is shown (its own, not the quote's). */
+  publishedSource: string | null;
+  /**
+   * A live quote's bid and offer stand beside the published figure (which is the Last): the
+   * cell's `source`, `simulated`, `stale` and `observedAt` are then the quote's, not the figure's.
+   */
+  quotedBeside: boolean;
 }
 
 /** What the board says about a published daily price (on demand, in the cell's title). */
@@ -244,10 +255,24 @@ function better(candidate: MarketQuoteDTO, held: MarketQuoteDTO | undefined, hub
   const fits = (quote: MarketQuoteDTO) => inHubUnit(hub, 1, quote.currency, quote.unit) !== null;
   if (fits(held) !== fits(candidate)) return fits(candidate);
   if (held.simulated !== candidate.simulated) return held.simulated;
-  // Among real prices, a live quote wins over a published daily figure of the same contract.
+  // Among real prices, a live quote wins over a published daily figure of the same contract
+  // (the board keeps the best of each kind and shows both: see `buildBoard`).
   const published = (quote: MarketQuoteDTO) => publishedPrice(quote) !== null;
   if (published(held) !== published(candidate)) return published(held);
   return Date.parse(candidate.observed_at_utc) > Date.parse(held.observed_at_utc);
+}
+
+/**
+ * A prompt product (WD, DA, WE, BOM) is found by its name alone, so a series whose delivery
+ * window is over (yesterday's day-ahead, last month's balance-of-month) would still land in
+ * today's cell and, being old, be counted "delayed". A live quote for a window that has ended
+ * is not tradable and is not the board's. A published daily figure is dated, not live: exempt.
+ */
+function windowOver(quote: MarketQuoteDTO, nowMs: number): boolean {
+  if (publishedPrice(quote) !== null) return false;
+  if (!PROMPT_PRODUCTS[quote.product.toLowerCase().replace(/[_\s]+/g, "-")]) return false;
+  const end = Date.parse(quote.delivery_end_utc);
+  return Number.isFinite(end) && end <= nowMs;
 }
 
 /**
@@ -261,15 +286,20 @@ export function buildBoard(
   nowMs: number,
 ): Record<string, Record<string, BoardCell>> {
   const wanted = new Set(hubs.map((hub) => hub.toUpperCase()));
-  const best = new Map<string, MarketQuoteDTO>();
+  // The best live quote and the best published daily figure of each cell are kept apart: the
+  // cell shows both when it holds both (bid and offer from the quote, the dated figure as last).
+  const live = new Map<string, MarketQuoteDTO>();
+  const dated = new Map<string, MarketQuoteDTO>();
   const closes = new Map<string, MarketQuoteDTO>();
   for (const quote of quotes) {
     const hub = quote.hub.toUpperCase();
     if (!wanted.has(hub)) continue;
     const contract = contractOfQuote(quote, contracts);
     if (!contract) continue;
+    if (windowOver(quote, nowMs)) continue;
     const key = `${contract.key}|${hub}`;
-    if (better(quote, best.get(key))) best.set(key, quote);
+    const group = publishedPrice(quote) !== null ? dated : live;
+    if (better(quote, group.get(key))) group.set(key, quote);
     // A streamed quote arrives without its close: keep the newest that carries one, per source,
     // so a change on the day never mixes one feed's mid with another's close.
     const closeKey = `${key}|${quote.source_system}`;
@@ -280,27 +310,50 @@ export function buildBoard(
     const row: Record<string, BoardCell> = {};
     for (const hubCode of hubs) {
       const hub = hubCode.toUpperCase();
-      const quote = best.get(`${contract.key}|${hub}`);
+      const key = `${contract.key}|${hub}`;
       const unit = hubPriceUnit(hub);
-      if (!quote) {
-        row[hub] = { hub, contract: contract.key, status: "no_source", bid: null, offer: null, last: null, change: null, unit, simulated: false, stale: false, source: null, observedAt: null, closeDay: null, quoteId: null, published: null };
+      let quote = live.get(key);
+      let figure = dated.get(key);
+      // A quote the board can put in the hub's quotation wins over one it cannot.
+      if (quote && figure) {
+        const fits = (item: MarketQuoteDTO) => inHubUnit(hub, 1, item.currency, item.unit) !== null;
+        if (fits(quote) !== fits(figure)) {
+          if (fits(quote)) figure = undefined;
+          else quote = undefined;
+        }
+      }
+      const nativeOf = (source: MarketQuoteDTO) => (value: number | null | undefined) => inHubUnit(hub, value, source.currency, source.unit);
+      const closeOf = (source: MarketQuoteDTO) => {
+        const closeQuote = closes.get(`${key}|${source.source_system}`);
+        return { close: closeQuote ? nativeOf(source)(closeQuote.close_price) : null, day: closeQuote?.close_day ?? null };
+      };
+      // The published figure stands as Last unless a real live quote carries its own last (a
+      // simulated quote's last is its own mid: it never takes the place of a real dated figure).
+      const figureLast = figure ? nativeOf(figure)(figure.last_price) : null;
+      const liveLast = quote ? nativeOf(quote)(quote.last_price) : null;
+      const dateOwnsLast = figure !== undefined && figureLast !== null && !(quote && !quote.simulated && liveLast !== null);
+      if (!quote && !figure) {
+        row[hub] = { hub, contract: contract.key, status: "no_source", bid: null, offer: null, last: null, change: null, unit, simulated: false, stale: false, source: null, observedAt: null, closeDay: null, quoteId: null, published: null, publishedSource: null, quotedBeside: false };
         continue;
       }
-      const native = (value: number | null | undefined) => inHubUnit(hub, value, quote.currency, quote.unit);
+      // The cell's own quote: the live one, else the published figure alone.
+      const main = (quote ?? figure)!;
+      const native = nativeOf(main);
       // The screen's own native figures when the import kept them (NBP in p/th as printed).
-      const nativeUnit = typeof quote.metadata_json?.native_unit === "string" ? String(quote.metadata_json.native_unit) : null;
+      const nativeUnit = typeof main.metadata_json?.native_unit === "string" ? String(main.metadata_json.native_unit) : null;
       const useNative = nativeUnit !== null && inHubUnit(hub, 1, "", nativeUnit) === 1;
-      const bid = useNative ? metaNumber(quote, "native_bid") ?? native(quote.bid_price) : native(quote.bid_price);
-      const offer = useNative ? metaNumber(quote, "native_ask") ?? native(quote.ask_price) : native(quote.ask_price);
-      const last = native(quote.last_price);
-      const closeQuote = closes.get(`${contract.key}|${hub}|${quote.source_system}`);
-      const close = closeQuote ? native(closeQuote.close_price) : null;
-      const published = publishedPrice(quote);
+      const bid = useNative ? metaNumber(main, "native_bid") ?? native(main.bid_price) : native(main.bid_price);
+      const offer = useNative ? metaNumber(main, "native_ask") ?? native(main.ask_price) : native(main.ask_price);
+      const owner = dateOwnsLast ? figure! : main;
+      const last = dateOwnsLast ? figureLast : native(main.last_price);
+      const { close, day: closeDay } = closeOf(owner);
+      const published = dateOwnsLast ? publishedPrice(figure!) : quote ? null : publishedPrice(main);
       // A published daily figure changes against the publication before it (its "close").
-      const mid = published ? last : native(quoteMid(quote));
+      const mid = dateOwnsLast ? figureLast : published ? last : native(quoteMid(main));
       const priced = bid !== null || offer !== null || last !== null;
       const convertible = native(1) !== null;
-      const ageSeconds = Math.max((nowMs - Date.parse(quote.observed_at_utc)) / 1000, 0);
+      const ageSeconds = Math.max((nowMs - Date.parse(main.observed_at_utc)) / 1000, 0);
+      const quotedBeside = Boolean(quote) && dateOwnsLast;
       row[hub] = {
         hub,
         contract: contract.key,
@@ -310,14 +363,17 @@ export function buildBoard(
         last,
         change: mid !== null && close !== null ? mid - close : null,
         unit,
-        simulated: Boolean(quote.simulated),
+        // The quote's own nature: the published figure beside it keeps its own (`published`).
+        simulated: Boolean(main.simulated),
         // A published figure is dated, not stale: its day is shown with it.
-        stale: published ? false : isQuoteStale(quote, Number.isFinite(ageSeconds) ? ageSeconds : null, quote.stale_after_seconds ?? null),
-        source: quote.source_system,
-        observedAt: quote.observed_at_utc,
-        closeDay: closeQuote?.close_day ?? null,
-        quoteId: quote.quote_id,
+        stale: publishedPrice(main) !== null ? false : isQuoteStale(main, Number.isFinite(ageSeconds) ? ageSeconds : null, main.stale_after_seconds ?? null),
+        source: main.source_system,
+        observedAt: main.observed_at_utc,
+        closeDay,
+        quoteId: main.quote_id,
         published,
+        publishedSource: published ? (dateOwnsLast ? figure!.source_system : main.source_system) : null,
+        quotedBeside,
       };
     }
     out[contract.key] = row;
@@ -330,7 +386,8 @@ export function boardSimulation(cells: Record<string, Record<string, BoardCell>>
   return Object.values(cells)
     .flatMap((row) => Object.values(row))
     .filter((cell) => cell.status === "priced")
-    .map((cell) => cell.simulated);
+    // A real dated figure beside a simulated quote is a real figure on the board too.
+    .flatMap((cell) => (cell.quotedBeside && cell.simulated ? [cell.simulated, false] : [cell.simulated]));
 }
 
 /* ------------------------------------------------------------------ spreads */
@@ -488,7 +545,8 @@ export function timeSpreads(
     const unit = hubPriceUnit(hub);
     const da = cells.DA?.[hub];
     const wd = cells.WD?.[hub];
-    const mid = (cell: BoardCell | undefined) => (cell && cell.bid !== null && cell.offer !== null ? (cell.bid + cell.offer) / 2 : null);
+    // A quote shown beside a dated figure is display only here: the spread reads what it read before.
+    const mid = (cell: BoardCell | undefined) => (cell && !cell.quotedBeside && cell.bid !== null && cell.offer !== null ? (cell.bid + cell.offer) / 2 : null);
     // One source for both legs: a spread across two feeds' quotes would be a feed difference.
     const sameSource = Boolean(da && wd && da.source === wd.source);
     const daMid = sameSource ? mid(da) : null;
