@@ -26,6 +26,7 @@ import {
   intradayState,
   intradaySummary,
   priceWindow,
+  quoteHistoryPoints,
   observationSeries,
   spreadHistory,
   type BoardSelection,
@@ -97,17 +98,36 @@ function PriceDetail(props: DetailProps & { selection: Extract<BoardSelection, {
     return mine.sort((a, b) => Number(a.simulated) - Number(b.simulated) || b.observed_at_utc.localeCompare(a.observed_at_utc))[0] ?? null;
   }, [quotes, contracts, selection.hub, contract]);
   const series = useMemo(() => observationSeries(history.data?.rows ?? [], selection.hub), [history.data, selection.hub]);
+  // Today's stored quotes of this series, read when the chart opens (the server holds them all
+  // day); the prices that arrive afterwards join them.
+  const start = gasDayStartIso(gasDay);
+  const quoteProduct = quote?.product ?? null;
+  const stored = useCachedRead(
+    quoteProduct ? readKey("/market/quote-history", { hub: selection.hub, product: quoteProduct, from_utc: start }) : null,
+    (signal) => api.marketQuoteHistory({ hub: selection.hub, product: quoteProduct!, from_utc: start }, { signal }),
+  );
   const unit = hubPriceUnit(selection.hub);
   const title = t("board.detail.price_title", { hub: selection.hub, contract: contract?.label ?? selection.contract });
-  const start = gasDayStartIso(gasDay);
   // The prices this window has been told about today join the stored ones (same instant, one point).
   const received = heldTicks(tickKey(selection.hub, selection.contract, Boolean(quote?.simulated)), start);
+  const storedQuotes = useMemo(
+    () => quoteHistoryPoints(stored.data?.rows ?? [], contracts, selection.contract, selection.hub, Boolean(quote?.simulated), start),
+    [stored.data, contracts, selection.contract, selection.hub, quote?.simulated, start],
+  );
   const todayPoints = useMemo(() => {
-    const instants = new Set(series.points.filter((point) => point.at >= start).map((point) => point.at));
-    return [...series.points, ...received.filter((point) => !instants.has(point.at))];
+    const instants = new Set<string>();
+    const merged: typeof series.points = [];
+    for (const point of [...series.points, ...storedQuotes, ...received]) {
+      if (point.at >= start) {
+        if (instants.has(point.at)) continue;
+        instants.add(point.at);
+      }
+      merged.push(point);
+    }
+    return merged.sort((a, b) => a.at.localeCompare(b.at));
     // `received` is read each render; the quotes (its source) are the dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [series.points, start, quotes]);
+  }, [series.points, storedQuotes, start, quotes]);
   // Today first; until today holds enough prices for a line, the panel opens on the month.
   const today = useMemo(() => intradaySummary(todayPoints, start, quote, selection.hub), [todayPoints, start, quote, selection.hub]);
   const todayState = intradayState(today, quote, start, Boolean(props.quotesLoading));
@@ -138,7 +158,7 @@ function PriceDetail(props: DetailProps & { selection: Extract<BoardSelection, {
         series: [{ id: "price", label: title, values: today.points.map((point) => point.value), style: "step", simulated: series.simulated || Boolean(quote?.simulated), decimals: 3 }],
         rules: close !== null ? [{ id: "close", value: close, label: t("board.detail.prior_close", { value: formatMeasure("price", close) }), kind: "threshold" }] : [],
       };
-      if (received.length > 0 && !history.data?.rows.some((row) => (row.observed_at_utc ?? "") >= start)) notes.push(t("board.detail.intraday_held"));
+      if (received.length > 0 && storedQuotes.length === 0) notes.push(t("board.detail.intraday_held"));
     }
   } else {
     const days = range === "1m" ? 31 : 366;

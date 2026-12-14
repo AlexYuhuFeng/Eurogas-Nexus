@@ -273,6 +273,20 @@ function stackedAreaPaths(bases: (number | null)[], raw: readonly (number | null
   };
 }
 
+/**
+ * What the canvas ended up with, as data attributes on its host: the y and x scale the plot
+ * holds and how many points it was given. A picture cannot be read by a test or a support call;
+ * these can (they change nothing on screen).
+ */
+function publishScales(host: HTMLElement, plot: uPlot, points: number): void {
+  const { y, x } = plot.scales;
+  host.dataset.yMin = String(y?.min ?? "");
+  host.dataset.yMax = String(y?.max ?? "");
+  host.dataset.xMin = String(x?.min ?? "");
+  host.dataset.xMax = String(x?.max ?? "");
+  host.dataset.points = String(points);
+}
+
 export function Chart({
   id,
   title,
@@ -390,6 +404,7 @@ export function Chart({
       // shorter window never keeps the frame of the data it replaced.
       const [low, high] = yRange ?? prepared.range ?? [0, 1];
       earlier.plot.setScale("y", { min: low, max: high });
+      publishScales(host, earlier.plot, xs.length);
       return undefined;
     }
     disposePlot();
@@ -487,7 +502,8 @@ export function Chart({
       },
       scales: {
         x: { time: false, range: xRangeOf },
-        y: { range: () => (yRange ?? m().range ?? [0, 1]) as uPlot.Range.MinMax },
+        // Never auto-ranged from the points in view: the axis covers every point drawn (valueRange).
+        y: { auto: false, range: () => (yRange ?? m().range ?? [0, 1]) as uPlot.Range.MinMax },
       },
       bands: bandPairs.map(([high, low]) => ({ series: [high, low] as [number, number], fill: withAlpha(palette.muted, 0.18) })),
       axes: [
@@ -616,6 +632,7 @@ export function Chart({
     host.replaceChildren();
     const plot = new UPlot(opts, [xs, ...values] as uPlot.AlignedData, host);
     plotInstance.current = plot;
+    publishScales(host, plot, xs.length);
     // The canvas is a picture; the table, the summary and the live region carry the data.
     plot.root.setAttribute("aria-hidden", "true");
 
