@@ -171,7 +171,11 @@ def _date(value: Any, what: str) -> date:
         raise _error(f"{what} is not a date") from exc
 
 
-def _number(change: Mapping[str, Any], name: str, low: float, high: float) -> float | None:
+def _number(
+    change: Mapping[str, Any], name: str, low: float, high: float, *, zero: bool = False
+) -> float | None:
+    """A figure of the change, above ``low`` (or at it, with ``zero``) and at most ``high``."""
+
     value = change.get(name)
     if value is None:
         return None
@@ -179,8 +183,9 @@ def _number(change: Mapping[str, Any], name: str, low: float, high: float) -> fl
         number = float(value)
     except (TypeError, ValueError) as exc:
         raise _error(f"{name} is not a number") from exc
-    if not low < number <= high:
-        raise _error(f"{name} is above {low:g} and at most {high:,.0f}")
+    if not (low <= number if zero else low < number) or number > high:
+        floor = "at least" if zero else "above"
+        raise _error(f"{name} is {floor} {low:g} and at most {high:,.0f}")
     return number
 
 
@@ -325,7 +330,7 @@ def resolve(
             raise _error(f"no send-out rate is held for {name}: give send_out_mwh_per_day")
         rate, rate_source = held
         assumptions.append(f"{label}: sent out at up to {rate:,.0f} MWh a gas day, {held[1]}.")
-    sailing = _number(change, "sailing_days", -1e-9, float(MAX_SAILING_DAYS)) or 0.0
+    sailing = _number(change, "sailing_days", 0.0, float(MAX_SAILING_DAYS), zero=True) or 0.0
     book_id = str(change.get("book") or "")
     if book_id:
         held_books = {item.book_id for item in (*book.inflows, *book.outflows) if item.book_id}

@@ -304,7 +304,9 @@ def changed(
     ``delay``: every gas day of the line moves ``days`` later; what moves past the plan's
     last gas day leaves the plan. ``outage``: the line or link carries at most
     ``available_pct`` of what it could, from ``first_day`` to ``last_day``. A route keeps
-    what has already flowed on it today: there the outage is for the hours left.
+    what has already flowed on it today: there the outage is for the hours left. An added
+    cargo (``whole_book_add_cargo.AddedCargo``, read by ``what_if`` with the book) brings its
+    gas in, and at a terminal its own tank and send-out.
 
     Raises:
         WhatIfError: A change names nothing in the book, or its figures do not fit.
@@ -655,8 +657,9 @@ def what_if(
     Returns:
         ``what_if`` (``answer``'s result with ``as_of_utc`` and ``timing``; ``None`` when
         nothing was asked or there is nothing to answer), ``choices`` (what the book offers
-        to ask about) and ``empty`` (``no_book``: no line in the plan's gas days;
-        ``not_in_scope``: the caller does not see every book in it).
+        to ask about; under ``cargo``, what a cargo can be added with) and ``empty``
+        (``no_book``: no line in the plan's gas days; ``not_in_scope``: the caller does not
+        see every book in it).
     """
 
     from eurogas_nexus.application import whole_book_add_cargo as adding
