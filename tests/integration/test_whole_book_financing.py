@@ -28,6 +28,7 @@ from eurogas_nexus.db.models import (
 )
 from eurogas_nexus.domain.valuation.assumptions import AssumptionValue, values_digest
 from eurogas_nexus.optimization.whole_book import Worth, optimise
+from tests.integration.whole_book_pricing import month_priced  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]
 #: The plan's gas days run to the month's last day: only the stock left at the end is for the
@@ -180,6 +181,7 @@ def test_stock_left_for_the_next_month_counts_for_less_at_the_approved_rate(engi
     assert after.value == pytest.approx(before.value - after.money.financing, abs=0.01)
 
 
+@pytest.mark.usefixtures("month_priced")
 def test_a_dearer_rate_stops_gas_being_bought_to_keep_for_the_next_month(engine) -> None:
     with Session(engine) as session:
         _approve_rate(session, "5")
