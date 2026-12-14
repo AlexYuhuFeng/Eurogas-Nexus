@@ -128,7 +128,11 @@ simulated quote's own last never takes a real dated figure's place, and the cell
 contract drawer name both sources. With only a published price the cell has no bid and no offer.
 A cell no consented publisher or feed covers shows "no source" until the feed is connected. A
 prompt product whose delivery window is over (yesterday's day-ahead) is not on the board and is
-never counted as delayed.
+never counted as delayed. A delayed quote is marked on its own cell (and counted in "N delayed"); a
+hub's head says "delayed" with the age of the hub's newest live quote only when every live quote the
+hub holds is late, so one rarely quoted series never marks a live hub. A dated figure sits in the
+Last cell as a compact marker beside the figure, its date and kind in the cell's hover, its
+screen-reader text and the contract drawer; no cell paints outside its column.
 
 **Arranging the panels.** On a desktop-width window (1200 px and up) "Arrange panels" (on the first
 shown panel, or Ctrl K) lets a person move a panel (drag its bar, or the earlier, later, up and down
