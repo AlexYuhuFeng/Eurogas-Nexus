@@ -62,8 +62,8 @@ PREFERENCE_VOCABULARY: dict[str, tuple[str, ...]] = {
     "market_view": ("overview", "curves", "network"),
     # Quote layout: hub board (hubs down) or execution-screen ladder (products down).
     "market_board_layout": ("board", "ladder"),
-    # Profit colour: green (Europe, Americas), red (China and much of Asia), or blue with
-    # orange loss, the colour-vision friendly scheme (UX R1).
+    # Price colours (profit, rises and falls): green up (Europe, Americas), red up (China and
+    # much of Asia), or blue up with orange down, the colour-vision friendly scheme (UX R1).
     "pnl_colors": ("green_up", "red_up", "blue_orange"),
     # Row height (UX R11): comfortable 32 px rows, or compact 28 px for more rows above the
     # fold. Only rows change; controls, type and spacing keep their sizes.

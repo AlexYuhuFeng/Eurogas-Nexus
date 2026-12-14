@@ -2,8 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { api, type GasForPowerDayDTO } from "@/api/client";
 import { ReportExport } from "./ReportExport";
-import { DataGrid, Field, Select, type DataGridColumn } from "@/components/ui";
-import { pnlClass } from "@/app/model/pnlColor";
+import { DataGrid, Field, Select, signedClass, type DataGridColumn } from "@/components/ui";
 import { formatMeasure, type Measure } from "@/app/time/valueFormat";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -51,7 +50,7 @@ export function GasForPowerPanel({ t }: { t: Translate }) {
       type: "number",
       value: (row) => pick(row) ?? null,
       format: (value) => num(value as number | null, measure, decimals),
-      cellClassName: signed ? (row) => pnlClass(pick(row)) || undefined : undefined,
+      cellClassName: signed ? (row) => signedClass(pick(row)) || undefined : undefined,
     });
     return [
       { id: "day", header: t("gfp.day"), rowHeader: true, value: (row) => row.day },

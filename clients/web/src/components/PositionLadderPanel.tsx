@@ -6,7 +6,7 @@ import { hubCurrency } from "@/app/contractChoices";
 import { ReportExport } from "./ReportExport";
 import { MethodNote } from "./MethodNote";
 import { MarksAsOf, marksRowAttributes } from "./MarksAsOf";
-import { CopyExcelButton, DataGrid, EmptyState, ExampleFrame, Field, Fold, KeyFigure, Segmented, Select, Skeleton, Toolbar, useExampleView, type DataGridColumn } from "@/components/ui";
+import { CopyExcelButton, DataGrid, EmptyState, ExampleFrame, Field, Fold, KeyFigure, Segmented, Select, signedClass, Skeleton, Toolbar, useExampleView, type DataGridColumn } from "@/components/ui";
 import { examplePositionLadder } from "@/app/experience/examples";
 import {
   barShare,
@@ -16,7 +16,6 @@ import {
   ladderMonthLabel,
   overallHedgeRatio,
 } from "@/app/model/positionLadderModel";
-import { pnlClass } from "@/app/model/pnlColor";
 import { ladderNotes } from "@/app/model/ladderNotes";
 import { unitLabel } from "@/app/model/instrumentPicker";
 import { formatMeasure } from "@/app/time/valueFormat";
@@ -580,7 +579,7 @@ function TenorShockScenario({
       {failure && <p role="alert">{failure}</p>}
       {result && (
         <div className="position-scenario-result" role="status">
-          <strong className={pnlClass(result.pnl)}>
+          <strong className={signedClass(result.pnl)}>
             {t("position.scenario_pnl")}: {money(result.pnl)} {ladder.reporting_currency ?? ""}
           </strong>
           {result.unshocked.length > 0 && (
