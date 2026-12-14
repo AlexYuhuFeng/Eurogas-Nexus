@@ -748,28 +748,62 @@ def _what_if_terminal(terminal, known) -> Any | None:
     return None
 
 
+def _offered_book(session, offered: dict[str, Any] | None):
+    """The what-if's own choices for the caller's book (``choices.cargo``): the ids of the
+    terminals it offers and its hubs; ``None`` when they cannot be read (then nothing is
+    checked here and the what-if itself answers)."""
+
+    if offered is None:
+        try:
+            from eurogas_nexus.application.whole_book_what_if import cargo_choices
+
+            offered = cargo_choices(session)
+        except Exception:  # noqa: BLE001 - a book that cannot be read is the what-if's to say
+            offered = None
+    if offered is None:
+        return None
+    return (
+        {str(item["id"]) for item in offered.get("terminals") or []},
+        {str(hub).upper() for hub in offered.get("hubs") or []},
+    )
+
+
 def what_if_changes(
     session, request: dict[str, Any], energy: dict[str, Any], arrival: dict[str, Any],
     rows: list[dict[str, Any]], terminals: list, today: date, price_offered: bool,
-) -> None:
+    offered: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
     """Give each row the whole-book what-if's ``add_cargo`` change for it, built here from the
     figures of this answer (the size as read, the arrival gas day, the send-out rate the answer
     used, the offered price as ``price-terms/v1``), so a client forwards it as it is.
 
     ``what_if_change`` is ``None`` with ``what_if_notes`` saying why when the what-if cannot
-    take the row. The terminal is the what-if's own record of the same terminal where the
-    registers link them; else the row's hub, with a note naming the terminal the what-if has no
-    record of (``hub_fallback``). The send-out is the rate the answer used; the what-if reads
-    the cargo's gas in kind from its own record and works out the last gas day itself.
+    take the row. What it can take is what the what-if offers for the caller's book
+    (``offered`` = ``choices.cargo``, read when not given): the what-if's own record of the same
+    terminal where the registers link them; else the row's hub when the book has a market
+    there, with a note naming the terminal the what-if has no record of (``hub_fallback``);
+    else nothing (``no_market``), never a change the what-if would refuse. ``what_if_at`` says
+    which. The send-out is the rate the answer used; the what-if reads the cargo's gas in kind
+    from its own record and works out the last gas day itself.
+
+    Returns ``what_if_pick``: the best-ranked row the book can take (``is_top`` false when the
+    top row cannot be), or ``None`` when no row can be taken.
     """
 
     from eurogas_nexus.application.lng_cargo_economics import known_terminals
 
     known = known_terminals(session)
     by_id = {t.terminal_id: t for t in terminals}
+    book = None
+    if request["delivery_term"] == "DES" and any(
+        row.get("reason") is None and (row.get("send_out") or {}).get("rate_mwh_per_day")
+        for row in rows
+    ):
+        book = _offered_book(session, offered)
     for row in rows:
         notes: list[dict[str, Any]] = []
         change: dict[str, Any] | None = None
+        at: dict[str, str] | None = None
         rate = (row.get("send_out") or {}).get("rate_mwh_per_day")
         if request["delivery_term"] != "DES":
             notes.append({"key": "not_des", "text": "The what-if adds a cargo delivered "
@@ -778,21 +812,34 @@ def what_if_changes(
             notes.append({"key": "not_priced", "text": "This terminal was not priced, so "
                           "there is no send-out to add to the book."})
         else:
-            linked = _what_if_terminal(by_id[row["terminal_id"]], known)
-            change = {
-                "kind": "add_cargo",
-                "at": linked.terminal_id if linked is not None else row["hub"],
-                "energy_mwh": _f(energy["mwh"], _Q2),
-                "arrival_day": arrival["gas_day"].isoformat(),
-                "send_out_mwh_per_day": rate,
-            }
-            if linked is None:
+            on_offer = known if book is None else [k for k in known if k.terminal_id in book[0]]
+            linked = _what_if_terminal(by_id[row["terminal_id"]], on_offer)
+            hub = str(row["hub"] or "").upper()
+            if linked is not None:
+                at = {"kind": "terminal", "id": linked.terminal_id}
+            elif book is None or hub in book[1]:
+                at = {"kind": "hub", "id": row["hub"]}
+            if at is None:
+                notes.append({
+                    "key": "no_market", "hub": row["hub"], "terminal": row["name"],
+                    "text": f"The whole book has no market at {row['hub']}: a cargo cannot be "
+                    "added there.",
+                })
+            else:
+                change = {
+                    "kind": "add_cargo",
+                    "at": at["id"],
+                    "energy_mwh": _f(energy["mwh"], _Q2),
+                    "arrival_day": arrival["gas_day"].isoformat(),
+                    "send_out_mwh_per_day": rate,
+                }
+            if change is not None and at["kind"] == "hub":
                 notes.append({
                     "key": "hub_fallback", "hub": row["hub"], "terminal": row["name"],
                     "text": f"Added at the hub {row['hub']}: the what-if has no terminal record "
                     f"for {row['name']}.",
                 })
-            if price_offered and request.get("price"):
+            if change is not None and price_offered and request.get("price"):
                 terms, why = _what_if_price(request["price"], arrival["month"], today)
                 if terms is not None:
                     change["price_terms"] = terms
@@ -801,8 +848,20 @@ def what_if_changes(
                                   "text": f"The offered price is not carried to the what-if "
                                   f"({why}): the cargo's own cost is left out there."})
         row["what_if_change"] = change
+        row["what_if_at"] = at if change is not None else None
         row["what_if_notes"] = notes
-
+    ranked = sorted((row for row in rows if row.get("rank")), key=lambda row: row["rank"])
+    pick = next((row for row in ranked if row["what_if_change"] is not None), None)
+    if pick is None:
+        return None
+    top = ranked[0]
+    return {
+        "terminal_id": pick["terminal_id"], "name": pick["name"], "hub": pick["hub"],
+        "rank": pick["rank"], "at": pick["what_if_at"]["kind"],
+        "is_top": pick is top,
+        "top": {"terminal_id": top["terminal_id"], "name": top["name"], "hub": top["hub"],
+                "rank": top["rank"]},
+    }
 
 
 def cargo_hypothetical(
@@ -990,7 +1049,9 @@ def cargo_hypothetical(
             }
         )
 
-    what_if_changes(session, request, energy, arrival, rows, fitting, today, not probe)
+    what_if_pick = what_if_changes(
+        session, request, energy, arrival, rows, fitting, today, not probe
+    )
     best = next((row for row in rows if row["rank"] == 1), None)
     assumptions = _assumptions(request, energy, arrival, found, rows, probe, term, product, metas)
     headline = (
@@ -1055,6 +1116,7 @@ def cargo_hypothetical(
         "excluded": excluded,
         "assumptions": assumptions,
         "best_terminal_id": best["terminal_id"] if best else None,
+        "what_if_pick": what_if_pick,
         "no_winner": prompt.no_winner,
         "blocked": evaluated.blocked,
         "simulated": any(row["simulated"] for row in rows if row["rank"]),
