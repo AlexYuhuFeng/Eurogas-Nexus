@@ -47,6 +47,8 @@ import {
   formatSigned,
   gasDayLabel,
   gasDayTicks,
+  gasDayTickLabel,
+  isolatedIndices,
   nextPointIndex,
   periodLabel,
   periodTicks,
@@ -384,6 +386,10 @@ export function Chart({
     const signature = chartStructureSignature(data, { height, compact, xPad, syncKey, room: labelRoom ?? prepared.room, theme: themeKey, simulated: anySimulated, yRange });
     if (earlier && signature !== null && earlier.signature === signature && earlier.host === host && earlier.UPlot === UPlot && host.contains(earlier.plot.root)) {
       earlier.plot.setData([xs, ...values] as uPlot.AlignedData, true);
+      // The y axis follows the data held now: its range covers every point drawn, so a longer or
+      // shorter window never keeps the frame of the data it replaced.
+      const [low, high] = yRange ?? prepared.range ?? [0, 1];
+      earlier.plot.setScale("y", { min: low, max: high });
       return undefined;
     }
     disposePlot();
@@ -418,7 +424,11 @@ export function Chart({
       if (data.axis === "period") return periodLabel(data.x[Math.round(value)] ?? "");
       if (data.axis === "season") return seasonTicks(data.x, 99).find((tick) => tick.index === value)?.label ?? "";
       const at = xs.indexOf(value);
-      if (data.axis === "gas-day") return at >= 0 ? gasDayLabel(data.x[at]) : "";
+      if (data.axis === "gas-day") {
+        // A tick that is not one of the points (the axis was re-ranged) reads its own day.
+        const key = at >= 0 ? data.x[at] : new Date(value * 1000).toISOString().slice(0, 10);
+        return gasDayTickLabel(key, data.x.length > 1 ? Math.round((xs[xs.length - 1] - xs[0]) / 86_400) : 0);
+      }
       return new Date(value * 1000).toISOString().slice(11, 16);
     });
 
@@ -442,7 +452,10 @@ export function Chart({
           width: item.reference ? 1 : item.ghost ? 1.25 : 2,
           dash,
           spanGaps: false,
-          points: { show: markers, size: 6, stroke: colour, fill: palette.surface, width: 2 },
+          // A price standing alone between gaps cannot be a line: it is drawn as a mark.
+          points: markers
+            ? { show: true, size: 6, stroke: colour, fill: palette.surface, width: 2 }
+            : { show: true, size: 6, stroke: colour, fill: colour, width: 2, filter: (u, seriesIndex) => isolatedIndices(u.data[seriesIndex] as (number | null)[]) },
         };
         if (style === "bar") {
           return { ...base, width: 0, fill: role === "forecast" ? withAlpha(colour, 0.5) : colour, stroke: colour, paths: barPaths(bases.get(item.id), item.values), points: { show: false } };

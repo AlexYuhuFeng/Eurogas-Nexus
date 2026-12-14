@@ -734,6 +734,9 @@ function newsParams(filters: NewsFilterInput): Record<string, string> {
 /** The board's quote read: series per page and the most pages one read follows. */
 const MARKET_QUOTE_PAGE_SIZE = 500;
 const MARKET_QUOTE_PAGES = 6;
+/** A price history read: rows per page and the most pages one read follows. */
+const HISTORY_PAGE_SIZE = 1000;
+const HISTORY_PAGES = 8;
 
 async function get<T, M = ApiMeta>(
   path: string,
@@ -878,9 +881,35 @@ async function del<T>(path: string): Promise<ApiResponse<T>> {
   return parseResponse<ApiResponse<T>>(response);
 }
 
-async function put<T>(path: string, body: unknown): Promise<ApiResponse<T>> {
-  // A write may change what any read answers: kept answers are refreshed on next view.
-  notifyApiWrite();
+/**
+ * Personal choices that change how the interface looks or lays out and nothing a read answers:
+ * saving one is not a reason to call every kept answer stale (the read cache, app/data/readCache.ts).
+ * Without this, choosing a theme marked every kept read stale and each page read again on its
+ * next view, over a server that may take seconds to answer. Language is not here: some answers are
+ * worded by the server. Everything not named here (a start page, the market view, the strip's
+ * thresholds, an organisation default) can change what a read answers and stays a write.
+ */
+export const PRESENTATION_PREFERENCE_KEYS: ReadonlySet<string> = new Set([
+  "theme",
+  "density",
+  "pnl_colors",
+  "time_zone",
+  "market_board_layout",
+  "hints_seen",
+  "strip_hidden",
+  "screen_layouts",
+]);
+
+/** Whether a preferences patch holds only {@link PRESENTATION_PREFERENCE_KEYS}. */
+export function isPresentationPatch(patch: object): boolean {
+  const keys = Object.keys(patch);
+  return keys.length > 0 && keys.every((key) => PRESENTATION_PREFERENCE_KEYS.has(key));
+}
+
+async function put<T>(path: string, body: unknown, { quiet = false }: { quiet?: boolean } = {}): Promise<ApiResponse<T>> {
+  // A write may change what any read answers: kept answers are refreshed on next view. A write the
+  // caller says changes no answer (a presentation choice) does not say so.
+  if (!quiet) notifyApiWrite();
   const response = await trackedFetch(apiUrl(path), requestInit({
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -1371,6 +1400,28 @@ export const api = {
       ...(range.cursor ? { cursor: range.cursor } : {}),
       ...(range.limit ? { limit: String(range.limit) } : {}),
     }),
+
+  /**
+   * One product's observations over a window, newest first, following `meta.continuation` for up
+   * to `HISTORY_PAGES` pages. A page holds the newest `limit` rows, so one page alone answers
+   * only the last days of a product that ticks densely and a "1 year" chart drawn from it holds
+   * a few days at its right edge; a walk that stops at the page cap says so (`complete: false`)
+   * and the chart says where its history starts instead of passing for a year.
+   */
+  marketObservationHistory: async (
+    range: { from_utc: string; to_utc?: string; product: string },
+    options?: ApiRequestOptions,
+  ): Promise<{ rows: MarketObsDTO[]; complete: boolean }> => {
+    const limit = String(HISTORY_PAGE_SIZE);
+    const query = { from_utc: range.from_utc, product: range.product, limit, ...(range.to_utc ? { to_utc: range.to_utc } : {}) };
+    let page = await get<MarketObsDTO[], MarketQuotesMeta>("/market/observations", query, options);
+    const rows = [...page.data];
+    for (let read = 1; read < HISTORY_PAGES && page.meta?.continuation?.has_more && page.meta.continuation.cursor; read += 1) {
+      page = await get<MarketObsDTO[], MarketQuotesMeta>("/market/observations", { ...query, cursor: page.meta.continuation.cursor }, options);
+      rows.push(...page.data);
+    }
+    return { rows, complete: !page.meta?.continuation?.has_more };
+  },
 
   normalizedMarketObservations: (options?: ApiRequestOptions, limit = 500) =>
     get<NormalizedMarketObsDTO[]>("/market/normalized", { limit: String(limit) }, options),
@@ -2223,7 +2274,7 @@ export const api = {
   myPreferences: (options?: ApiRequestOptions) => get<PreferencesDTO>("/me/preferences", undefined, options),
   /** Merge personal choices; `null` clears one back to the organisation default. */
   saveMyPreferences: (patch: Partial<Record<PreferenceKey, string | null>> | WorkspacePreferencePatch | ScreenLayoutsPatch) =>
-    put<PreferencesDTO>("/me/preferences", patch),
+    put<PreferencesDTO>("/me/preferences", patch, { quiet: isPresentationPatch(patch) }),
   organisationSettings: () => get<OrganisationSettingsDTO>("/settings/organisation"),
   saveOrganisationSettings: (settings: OrganisationSettingsDTO) =>
     put<OrganisationSettingsDTO>("/settings/organisation", settings),

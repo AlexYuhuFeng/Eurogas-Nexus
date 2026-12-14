@@ -157,6 +157,96 @@ export function intradaySummary(points: readonly PricePoint[], gasDayStartIso: s
   };
 }
 
+/* ------------------------------------------------------------------ the drawn window */
+
+const DAY_MS = 86_400_000;
+
+/** A gas day ("2026-12-13") moved by whole days. */
+export function addDays(day: string, days: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** Whole days from `from` to `to` (both gas days). */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+}
+
+/**
+ * Two closes this many days apart or fewer are one line: a weekend, a holiday weekend. Farther
+ * apart, the days between hold no price and the line stops there instead of crossing them.
+ */
+export const MAX_BRIDGE_DAYS = 4;
+
+export interface PriceWindow {
+  /** The gas days drawn: the window's two ends, every close, and a day inside each gap. */
+  x: string[];
+  /** The close of each gas day; null for a day the chart draws empty (a gap, an end of the window). */
+  values: (number | null)[];
+  /** The first gas day with a close, when the history starts later than the window does. */
+  startsOn: string | null;
+  /** The gas day after which the line breaks (a stretch with no prices), oldest first. */
+  gaps: string[];
+}
+
+/**
+ * The closes of one window as the chart draws them (the placement of points, no arithmetic on
+ * prices): the window runs from `fromDay` to `toDay` whatever is held, so a history that starts
+ * late leaves the early part visibly empty; a stretch of more than {@link MAX_BRIDGE_DAYS} days
+ * with no close is an empty day inside the line, so the line breaks there. Closes are one per
+ * gas day, oldest first (`dailyCloses`).
+ */
+export function priceWindow(closes: readonly PricePoint[], fromDay: string, toDay: string): PriceWindow {
+  if (closes.length === 0) return { x: [], values: [], startsOn: null, gaps: [] };
+  const x: string[] = [];
+  const values: (number | null)[] = [];
+  const gaps: string[] = [];
+  const first = closes[0]!.at;
+  if (first > fromDay) {
+    x.push(fromDay);
+    values.push(null);
+  }
+  closes.forEach((close, at) => {
+    const before = closes[at - 1];
+    if (before && daysBetween(before.at, close.at) > MAX_BRIDGE_DAYS) {
+      const empty = addDays(before.at, 1);
+      x.push(empty);
+      values.push(null);
+      gaps.push(before.at);
+    }
+    x.push(close.at);
+    values.push(close.value);
+  });
+  const last = closes[closes.length - 1]!.at;
+  if (last < toDay) {
+    x.push(toDay);
+    values.push(null);
+  }
+  return { x, values, startsOn: daysBetween(fromDay, first) > MAX_BRIDGE_DAYS ? first : null, gaps };
+}
+
+/* ------------------------------------------------------------------ today's trace */
+
+/**
+ * What the Today view can say: `trace` (enough prices to draw), `reading` (the quotes are still
+ * being read), `not_quoted` (no price of this series today: no quote at all, or the newest is
+ * from an earlier gas day) and `waiting` (quoted today, but fewer prices received than a trace
+ * needs; `count` of them so far).
+ */
+export type IntradayState = "trace" | "reading" | "not_quoted" | "waiting";
+
+export function intradayState(
+  summary: IntradaySummary,
+  quote: Pick<MarketQuoteDTO, "observed_at_utc"> | null,
+  gasDayStartIso: string,
+  quotesLoading: boolean,
+): { state: IntradayState; count: number } {
+  const count = summary.points.length;
+  if (summary.enough) return { state: "trace", count };
+  if (count === 0 && !quote && quotesLoading) return { state: "reading", count };
+  if (count === 0 && (!quote || quote.observed_at_utc < gasDayStartIso)) return { state: "not_quoted", count };
+  return { state: "waiting", count };
+}
+
 const MONTH_TENOR = /^\d{4}-\d{2}$/;
 
 export interface CurveSnapshot {

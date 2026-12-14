@@ -95,7 +95,7 @@ import { KeptSlot } from "@/app/data/keepAlive";
 import { NewsItemDetail } from "@/components/NewsItemDetail";
 import { FLOW_POINTS, fundamentalSections, type Translate } from "@/components/traderBoard/fundamentalSections";
 import { useBatchedBoard } from "@/components/traderBoard/useBatchedBoard";
-import { Book, Fundamentals, PriceBoard, Spreads } from "@/components/traderBoard/TraderBoardPanels";
+import { Book, Fundamentals, PriceBoard, Spreads, publishedDay, publishedTitle } from "@/components/traderBoard/TraderBoardPanels";
 
 const HUBS: readonly string[] = BOARD_HUBS;
 const FLOW_PATTERNS: Readonly<Record<string, RegExp>> = Object.fromEntries(FLOW_POINTS.map((item) => [item.key, item.pattern]));
@@ -118,6 +118,10 @@ export interface OpportunitiesScreenProps {
   quotesLoading?: boolean;
   /** The quotes read failed (its own error, not another panel's). */
   quotesFailed?: boolean;
+  /** The quotes read has been in flight past `PRICES_SLOW_AFTER_MS`: the board says so. */
+  quotesSlow?: boolean;
+  /** Read the prices again (the slow and the failed notice offer it). */
+  onRetryPrices?: () => void;
   /** The five-second clock the board ages its quotes by. */
   nowMs: number;
   t: Translate;
@@ -189,7 +193,7 @@ function cellPrice(value: number | null, hub: string): string {
 
 /* ------------------------------------------------------------------ the screen */
 
-export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = false, quotesFailed = false, nowMs, t, canSeeBook, compact = false, administers = false, onOpen }: OpportunitiesScreenProps) {
+export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = false, quotesFailed = false, quotesSlow = false, onRetryPrices, nowMs, t, canSeeBook, compact = false, administers = false, onOpen }: OpportunitiesScreenProps) {
   const { layout, stacked } = useScreenLayout();
   const words = useCountdownWords();
   // The panel arrangement (customisable workspace): desktop layouts only; the tablet and the
@@ -267,6 +271,8 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
   const allCells = Object.values(cells).flatMap((row) => Object.values(row));
   const staleCount = allCells.filter((cell) => cell.status === "priced" && cell.stale).length;
   const newest = allCells.map((cell) => cell.observedAt).filter((value): value is string => Boolean(value)).sort().pop() ?? null;
+  // The prices read failed and nothing is shown: cells show a dash and the panel says why.
+  const pricesUnread = priced === 0 && !quotesLoading && quotesFailed;
   const state = screenState({
     pricesLoading: quotesLoading,
     listLoading: opportunities.loading || regas.loading,
@@ -357,6 +363,7 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
       selection={sel}
       contracts={contracts}
       quotes={quotes}
+      quotesLoading={quotesLoading}
       markets={markets}
       spreads={spreads.data}
       flows={flows.data}
@@ -375,7 +382,7 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
       <header className="nx-ph">
         <h2 id="opp-prices-title">{t("board.prices_title")}</h2>
         <span className="nx-meta">
-          {newest ? t(layout === "desk" ? "opp.prices.meta_no_last" : layout === "tablet" || layout === "phone" ? "opp.prices.meta_glance" : "opp.prices.meta", { time: formatTime(newest) }) : quotesLoading ? "" : t("opp.prices.no_feed")}
+          {newest ? t(layout === "desk" ? "opp.prices.meta_no_last" : layout === "tablet" || layout === "phone" ? "opp.prices.meta_glance" : "opp.prices.meta", { time: formatTime(newest) }) : quotesLoading || pricesUnread ? "" : t("opp.prices.no_feed")}
         </span>
         {staleCount > 0 ? <span className="nx-attn" data-stale-count={staleCount}>{t("opp.prices.delayed", { count: staleCount })}</span> : null}
         <span className="nx-ph-actions">
@@ -401,14 +408,24 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
       <div className="nx-pb">
         {layout === "tablet" ? (
           <SimulatedScope scope={scope} notice={t("board.all_simulated")}>
-            <GlanceBoard cells={cells} contracts={contracts} t={t} loading={quotesLoading} onSelect={choose} />
+            <GlanceBoard cells={cells} contracts={contracts} t={t} loading={quotesLoading} unread={pricesUnread} onSelect={choose} />
           </SimulatedScope>
         ) : (
           <SimulatedScope scope={scope} notice={t("board.all_simulated")}>
-            <PriceBoard contracts={contracts} cells={cells} t={t} formatTime={formatTime} compact={compact} onSelect={choose} selected={chosen} loading={quotesLoading} withLast={layout !== "desk"} />
+            <PriceBoard contracts={contracts} cells={cells} t={t} formatTime={formatTime} compact={compact} onSelect={choose} selected={chosen} loading={quotesLoading} unread={pricesUnread} withLast={layout !== "desk"} />
           </SimulatedScope>
         )}
       </div>
+      {/* The prices read never waits silently: past its bound it says it is slow, and a failed
+          read says so; both offer a retry (the answer, however late, is still shown). */}
+      {priced === 0 && quotesLoading && quotesSlow ? (
+        <p className="nx-quiet" role="status" data-prices-read="slow">
+          <span>{t("opp.prices.slow")}</span>
+          {onRetryPrices ? <Button size="sm" variant="quiet" onClick={onRetryPrices}>{t("opp.retry")}</Button> : null}
+        </p>
+      ) : pricesUnread ? (
+        <div data-prices-read="failed"><ErrLine text={t("opp.error.prices")} t={t} onRetry={onRetryPrices ?? retry} /></div>
+      ) : null}
       {/* The selected contract's net sits under the board, outside its scroll, so no layout
           clips it (B4: missing at 1440, cut at 1920 Comfortable). */}
         {canSeeBook ? (
@@ -758,14 +775,14 @@ function ErrLine({ text, t, onRetry }: { text: string; t: Translate; onRetry: ()
 }
 
 /** The tablet's prices: each hub's day-ahead and front month, bid and offer. */
-function GlanceBoard({ cells, contracts, t, loading, onSelect }: { cells: Record<string, Record<string, BoardCell>>; contracts: readonly BoardContract[]; t: Translate; loading: boolean; onSelect: (selection: BoardSelection) => void }) {
+function GlanceBoard({ cells, contracts, t, loading, unread = false, onSelect }: { cells: Record<string, Record<string, BoardCell>>; contracts: readonly BoardContract[]; t: Translate; loading: boolean; unread?: boolean; onSelect: (selection: BoardSelection) => void }) {
   const front = contracts.find((item) => item.key === "M1");
   // No simulated price unmarked at any width (review item 2): the scope above says it once when
   // every price is simulated; otherwise each simulated price carries its tag.
   const pills = useSimulatedPills();
   const value = (contract: string, hub: string, side: "bid" | "offer") => {
     const cell = cells[contract]?.[hub];
-    if (!cell || cell.status !== "priced") return loading ? <span className="nx-quiet">{t("board.reading")}</span> : side === "bid" ? <NoSource /> : null;
+    if (!cell || cell.status !== "priced") return loading ? <span className="nx-quiet">{t("board.reading")}</span> : unread ? <span className="nx-quiet" data-unread="">–</span> : side === "bid" ? <NoSource /> : null;
     const shown = cellPrice(side === "bid" ? cell.bid : cell.offer, hub);
     return (
       <button type="button" className="opp-glance-cell" onClick={() => onSelect({ kind: "price", contract, hub })} data-stale={cell.stale ? "true" : undefined}>
@@ -854,11 +871,22 @@ function ContractFigures({ selection, cells, contracts, t, formatTime, loading =
     <div className="opp-figures" data-contract-figures={`${selection.contract}:${selection.hub}`}>
       {figure(t("board.bid"), cell.bid)}
       {figure(t("board.offer"), cell.offer)}
-      {figure(t("board.last"), cell.last, cell.stale ? <ValueMark kind="stale" /> : null)}
+      {figure(t("board.last"), cell.last, cell.published ? <span className="trader-published-day trader-published-tag" data-published-day={cell.published.day}>{publishedDay(cell.published.day, t)} {t(`board.published.kind.${cell.published.kind}`)}</span> : cell.stale ? <ValueMark kind="stale" /> : null)}
       {figure(t("board.chg"), cell.change)}
-      <p className="nx-quiet opp-figures-source">
-        {cell.simulated ? t("opp.drawer.simulated_source") : t("opp.drawer.source", { source: cell.source ?? "–", time: formatTime(cell.observedAt) })}
-      </p>
+      {cell.published && cell.quotedBeside ? (
+        <>
+          <p className="nx-quiet opp-figures-source" data-figure-source="quote">
+            {t("opp.drawer.bid_offer_source", { source: cell.simulated ? t("board.simulated_source", { source: sourceSystemLabel(cell.source ?? "") }) : sourceSystemLabel(cell.source ?? ""), time: formatTime(cell.observedAt) })}
+          </p>
+          <p className="nx-quiet opp-figures-source" data-figure-source="last">
+            {t("board.published.beside_title", { last: publishedTitle(cell, t) })}
+          </p>
+        </>
+      ) : (
+        <p className="nx-quiet opp-figures-source">
+          {cell.published ? publishedTitle(cell, t) : cell.simulated ? t("opp.drawer.simulated_source") : t("opp.drawer.source", { source: cell.source ?? "–", time: formatTime(cell.observedAt) })}
+        </p>
+      )}
     </div>
   );
 }
@@ -1148,7 +1176,11 @@ function OppEmpty({ t, administers, onOpen }: { t: Translate; administers: boole
 /** The board's sources by name, for the copy's header line. */
 function boardSourceName(cells: Record<string, Record<string, BoardCell>>): string {
   const names = new Set<string>();
-  for (const row of Object.values(cells)) for (const cell of Object.values(row)) if (cell.status === "priced" && cell.source) names.add(sourceSystemLabel(cell.source));
+  for (const cell of Object.values(cells).flatMap((row) => Object.values(row))) {
+    if (cell.status !== "priced" || !cell.source) continue;
+    names.add(sourceSystemLabel(cell.source));
+    if (cell.publishedSource) names.add(sourceSystemLabel(cell.publishedSource));
+  }
   return [...names].join(", ") || "–";
 }
 
