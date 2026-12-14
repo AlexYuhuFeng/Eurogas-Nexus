@@ -393,3 +393,39 @@ def test_the_regas_cases_open_over_the_api(tmp_path, monkeypatch):
     for case_id in ids:
         response = client.get(f"/api/desk/regas-auctions/{case_id}")
         assert response.status_code == 200, (case_id, response.text)
+
+
+def test_a_three_day_suspend_ages_the_book_in_one_roll_and_a_second_roll_changes_nothing(session):
+    """The sandbox was suspended for 3 days 5 hours (processes frozen, then resumed): the one
+    roll after it ages every cargo as three daily rolls would have, and agrees with a store
+    that stayed up (rolled every 6 hours)."""
+
+    seed = _load()
+    _seed_desk(seed, session, SEEDED, 20)
+    session.commit()
+    resumed = SEEDED + timedelta(days=3, hours=5)
+    seed.roll_forward(session, resumed)
+    session.commit()
+    _check_groups(seed, session, resumed)
+    before = _book_state(session)
+    again = seed.roll_demo_book(session, resumed)
+    session.commit()
+    assert not {key: value for key, value in again.items() if value}, again
+    assert _book_state(session) == before
+
+    def cargoes(db):
+        return {row.cargo_id: (row.status, _aware(row.eta_utc))
+                for row in db.query(LngCargoRecord) if row.cargo_id.startswith("demo-bk-")}
+
+    jumped = cargoes(session)
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as steady:
+        _seed_desk(seed, steady, SEEDED, 20)
+        steady.commit()
+        at = SEEDED
+        while at < resumed:
+            at = min(at + timedelta(hours=6), resumed)
+            seed.roll_forward(steady, at)
+            steady.commit()
+        assert cargoes(steady) == jumped
