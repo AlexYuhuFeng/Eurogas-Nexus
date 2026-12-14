@@ -273,3 +273,56 @@ def test_a_caller_who_does_not_see_every_book_cannot_add_a_cargo(tmp_path, monke
         "choices": None,
         "empty": {"code": "not_in_scope"},
     }
+
+
+def test_the_cargo_choices_carry_a_stable_id_and_the_accepted_price_terms(tmp_path, monkeypatch):
+    client, who, _engine = _client(tmp_path, monkeypatch)
+
+    body = client.post(PATH, json={}, headers=who["trader"])
+    assert body.status_code == 200, body.text
+    offered = body.json()["data"]["choices"]["cargo"]
+    assert set(offered) == {
+        "terminals", "hubs", "books", "days", "arrival_day", "price", "price_terms",
+        "lng_mwh_per_m3", "max_cargoes",
+    }
+    for row in offered["terminals"]:
+        assert set(row) == {
+            "id", "terminal", "label", "hub", "send_out_mwh_per_day", "rate_source",
+            "gas_in_kind_pct",
+        }
+        # The id is never empty and is one ``at`` takes (``terminal`` is the same value).
+        assert row["id"] and row["id"] == row["terminal"]
+    rotterdam = next(row for row in offered["terminals"] if row["label"] == "Rotterdam terminal")
+    assert (rotterdam["id"], rotterdam["hub"]) == ("demo-gate", "TTF")
+    # Asked at by its id, the cargo berths at that terminal (not at its hub).
+    asked = {"changes": [CARGO | {"at": rotterdam["id"]}]}
+    found = client.post(PATH, json=asked, headers=who["trader"]).json()["data"]["what_if"]
+    assert found["asked"]["changes"][0]["terminal"] == "demo-gate"
+    accepted = offered["price_terms"]
+    assert accepted["schema"] == "price-terms/v1" and accepted["refused"] == ["formula"]
+    fixed, index = accepted["accepted"]
+    assert fixed == {"basis": "fixed", "units": ["EUR/MWh", "GBP/MWh", "GBp/th", "USD/MMBtu"]}
+    assert index["basis"] == "index" and "TTF" in index["indexes"]
+    assert index["products"] == ["day_ahead", "month_ahead", "pricing_month"]
+    assert "pricing_month" in index["averagings"] and index["pricing_month"] is True
+    assert offered["price"]["indexes"] == index["indexes"]
+
+
+def test_a_rate_on_record_that_cannot_send_the_cargo_out_is_not_defaulted(tmp_path, monkeypatch):
+    client, who, _engine = _client(tmp_path, monkeypatch)
+    offered = client.post(PATH, json={}, headers=who["trader"]).json()["data"]["choices"]["cargo"]
+    held = next(r for r in offered["terminals"] if r["label"] == "Rotterdam terminal")
+    assert held["send_out_mwh_per_day"] > 0
+    # A cargo of the largest size at the rate on record: not sent out in a window a plan holds.
+    big = {k: v for k, v in CARGO.items() if k not in {"volume_m3", "send_out_mwh_per_day"}}
+    asked = {"changes": [big | {"energy_mwh": 1_900_000}]}
+    body = client.post(PATH, json=asked, headers=who["trader"])
+    assert body.status_code == 422, body.text
+    message = body.json()["detail"]["message"]
+    assert "rate on record" in message and "state the send-out rate" in message
+    # Stating the rate is what the desk is asked for; then the cargo is asked as stated.
+    stated = {"changes": [big | {"energy_mwh": 1_900_000, "send_out_mwh_per_day": 400_000}]}
+    assert client.post(PATH, json=stated, headers=who["trader"]).status_code == 200
+    # A cargo the rate on record does send out in the plan is still defaulted, as before.
+    small = {"changes": [big | {"energy_mwh": 3 * held["send_out_mwh_per_day"]}]}
+    assert client.post(PATH, json=small, headers=who["trader"]).status_code == 200
