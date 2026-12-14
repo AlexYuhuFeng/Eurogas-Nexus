@@ -653,7 +653,12 @@ def open_price_book(
     import time as _time
 
     from eurogas_nexus.application.caller import caller_of
-    from eurogas_nexus.db.session import get_session_factory, resolve_database_url
+    from eurogas_nexus.db.session import (
+        get_session_factory,
+        resolve_database_url,
+        session_database_url,
+        session_dialect,
+    )
 
     known = _aware(known_at)
     moment = known or _aware(now) or datetime.now(UTC)
@@ -680,7 +685,7 @@ def open_price_book(
             return load(active)
 
     dialect = (
-        session.get_bind().dialect.name
+        session_dialect(session)
         if session is not None
         else ("postgresql" if (resolve_database_url() or "").startswith("postgresql") else "sqlite")
     )
@@ -689,7 +694,8 @@ def open_price_book(
         candidates = load_fresh()
     else:
         db_url = (
-            str(session.get_bind().url) if session is not None else (resolve_database_url() or "")
+            session_database_url(session) if session is not None
+            else (resolve_database_url() or "")
         )
         cache_key = (
             db_url,

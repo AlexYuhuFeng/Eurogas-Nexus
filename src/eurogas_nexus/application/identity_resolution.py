@@ -556,7 +556,9 @@ def cached_identity_report(session, *, now: float | None = None) -> dict[str, di
     import copy
     import time
 
-    key = str(session.get_bind().url)
+    from eurogas_nexus.db.session import session_database_url
+
+    key = session_database_url(session)
     version = _identity_data_version(session)
     moment = time.monotonic() if now is None else now
     cached = _IDENTITY_CACHE.get(key)
