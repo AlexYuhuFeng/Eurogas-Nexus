@@ -14,14 +14,15 @@ the caller may already see on its own page.
 from __future__ import annotations
 
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from eurogas_nexus.api.routes.public.portfolio_common import env as _env
 from eurogas_nexus.application.refreshable_reads import FORMAT_DESCRIPTION, REFRESH_FORMAT_PATTERN
 from eurogas_nexus.application.warm_views import ViewSpec, warm_view
+from eurogas_nexus.domain.contracts.price_terms import PriceTerms
 
 router = APIRouter(tags=["desk"])
 
@@ -344,6 +345,50 @@ class WholeBookChange(BaseModel):
     available_pct: float | None = Field(default=None, ge=0, le=100)
 
 
+class WholeBookAddedCargo(BaseModel):
+    """A cargo that is not in the book, added to the what-if: where it berths, its size,
+    when, how fast it is sent out, what it costs and the book it would sit in."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    kind: Literal["add_cargo"]
+    #: A terminal's id or name, or a hub, as the read's ``choices.cargo`` names them.
+    at: str = Field(min_length=2, max_length=128)
+    #: Its size: energy aboard (MWh) or liquid LNG (m3), one of the two.
+    energy_mwh: float | None = Field(default=None, gt=0, le=2_000_000)
+    volume_m3: float | None = Field(default=None, gt=0, le=300_000)
+    #: MWh per m3 of liquid LNG for ``volume_m3``; the desk's assumed factor when not given.
+    mwh_per_m3: float | None = Field(default=None, ge=5.5, le=7.5)
+    #: The gas day it berths (tomorrow's when not given).
+    arrival_day: date | None = None
+    #: Send-out a gas day (the terminal's rate on record when not given) and the last gas
+    #: day of its send-out window (the cargo plan's last gas day of send-out when not given).
+    send_out_mwh_per_day: float | None = Field(default=None, gt=0, le=1_000_000)
+    send_out_last_day: date | None = None
+    #: Days the ship still sails before it berths: the size is then what was loaded, and
+    #: boil-off over them is taken off.
+    sailing_days: float | None = Field(default=None, ge=0, le=60)
+    #: Its purchase price (``price-terms/v1``, as a cargo contract holds it): fixed, or a hub
+    #: index with a premium or discount. Not given: its cost is not in the plan's money.
+    price_terms: PriceTerms | None = None
+    #: The book it would sit in, one the plan holds lines of.
+    book: str | None = Field(default=None, min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def _one_size(self) -> WholeBookAddedCargo:
+        if (self.energy_mwh is None) == (self.volume_m3 is None):
+            raise ValueError("an added cargo states its energy_mwh or its volume_m3, one of them")
+        if self.mwh_per_m3 is not None and self.volume_m3 is None:
+            raise ValueError("mwh_per_m3 goes with volume_m3")
+        terms = self.price_terms
+        if terms is not None:
+            if terms.unit not in ("EUR/MWh", "GBP/MWh", "GBp/th", "USD/MMBtu"):
+                raise ValueError("a cargo is priced in EUR/MWh, GBP/MWh, GBp/th or USD/MMBtu")
+            if terms.basis == "formula":
+                raise ValueError("a cargo here is priced fixed or at a hub index")
+        return self
+
+
 class WholeBookLimits(BaseModel):
     """What the plan may use: only these hubs to trade at, only these books' lines, and what
     is left alone (``trades``, ``capacity``, ``takes``)."""
@@ -358,8 +403,18 @@ class WholeBookLimits(BaseModel):
 class WholeBookWhatIfRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    changes: list[WholeBookChange] = Field(default_factory=list, max_length=12)
+    changes: list[
+        Annotated[WholeBookChange | WholeBookAddedCargo, Field(discriminator="kind")]
+    ] = Field(default_factory=list, max_length=12)
     limits: WholeBookLimits = Field(default_factory=WholeBookLimits)
+
+    @model_validator(mode="after")
+    def _few_cargoes(self) -> WholeBookWhatIfRequest:
+        from eurogas_nexus.application.whole_book_add_cargo import MAX_CARGOES
+
+        if sum(1 for item in self.changes if item.kind == "add_cargo") > MAX_CARGOES:
+            raise ValueError(f"at most {MAX_CARGOES} added cargoes in one question")
+        return self
 
 
 @router.post("/api/desk/whole-book/what-if")
@@ -367,16 +422,20 @@ def post_whole_book_what_if(body: WholeBookWhatIfRequest, request: Request) -> d
     """What a change the caller names would do to the whole book, and the steps that answer it
     (WB-10).
 
-    全账簿假设分析：取消或推迟一条业务线、假设一次停运，或限定可用的枢纽与账簿；返回影响与应对步骤（只读，不保存）。
+    全账簿假设分析：取消或推迟一条业务线、假设一次停运、加入一船不在账簿中的货物，或限定可用的枢纽与账簿；返回影响与应对步骤（只读，不保存）。
 
     The book is read as the live run reads it and planned by the same engine without and with
     what was asked (``application/whole_book_what_if``): ``changes`` cancel a line (a cargo, a
-    supply contract, a delivery), delay it by gas days, or cap a line or a route for some gas
-    days; ``limits`` name the only hubs to trade at, the only books to plan, and what to leave
-    alone (new hub trades, new capacity, nominated takes). The answer is the money and the
-    firm gas the change costs with the best plan, and that plan with its steps to take now,
-    each marked against the plan without the change. With nothing asked it returns only
-    ``choices``: the lines, routes, hubs and books that can be named. ``what_if`` is ``null``
+    supply contract, a delivery), delay it by gas days, cap a line or a route for some gas
+    days, or add a cargo that is not in the book (``add_cargo``: at a terminal or a hub, its
+    size in MWh or m3 of LNG, its berth gas day, send-out rate and window, and its price as
+    ``price-terms/v1``); ``limits`` name the only hubs to trade at, the only books to plan,
+    and what to leave alone (new hub trades, new capacity, nominated takes). The answer is the
+    money and the firm gas the change costs with the best plan, and that plan with its steps
+    to take now, each marked against the plan without the change. With nothing asked it returns only
+    ``choices``: the lines, routes, hubs and books that can be named, and under ``cargo`` the
+    terminals (with the send-out rate on record), books, gas days and price terms a cargo can
+    be added with. ``what_if`` is ``null``
     with ``empty.code`` when no line is in the plan's gas days (``no_book``) or the caller does
     not see every book in it (``not_in_scope``). Needs ``portfolio.read``. Nothing is stored,
     told, traded, booked or nominated, and no model is called.
@@ -398,7 +457,7 @@ def post_whole_book_what_if(body: WholeBookWhatIfRequest, request: Request) -> d
     if resolve_database_url() is None:
         raise HTTPException(status_code=503, detail={"code": "runtime_db_not_configured"})
     limits = body.limits.model_dump()
-    changes = [item.model_dump(exclude_none=True) for item in body.changes]
+    changes = [item.model_dump(exclude_none=True, by_alias=True) for item in body.changes]
     try:
         with get_session_factory()() as session:
             payload = what_if(session, changes=changes, limits=limits)

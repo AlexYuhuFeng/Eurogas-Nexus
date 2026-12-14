@@ -1,6 +1,7 @@
 /**
  * Gas days, the what-if on the whole book (WB-10): the desk names a change (a line of the book
- * goes or arrives later, a line or a route is out) and what the plan may use, and reads what
+ * goes or arrives later, a line or a route is out, a cargo that is not in the book is added)
+ * and what the plan may use, and reads what
  * it costs with the best plan and the steps that answer it. The book is read and planned by
  * the server for this question only (`POST /api/desk/whole-book/what-if`): nothing is stored,
  * nothing here trades, books or nominates (AGENTS.md rule 8), and nothing is recomputed here.
@@ -8,12 +9,15 @@
 import { useCallback, useState } from "react";
 
 import { ApiError, api } from "@/api/client";
-import type { WholeBookAppliedChangeDTO, WholeBookChangeBody, WholeBookChoicesDTO, WholeBookFixed, WholeBookWhatIfDTO } from "@/api/wholeBook";
-import { daySpan, moneyText, nowStepKey, quantityText, signedMoney, splitPlans, stockText } from "@/app/model/wholeBookModel";
+import type { WholeBookAddCargoBody, WholeBookAppliedChangeDTO, WholeBookCargoChoicesDTO, WholeBookChangeBody, WholeBookChoicesDTO, WholeBookFixed, WholeBookWhatIfDTO } from "@/api/wholeBook";
+import { daySpan, moneyText, nowStepKey, priceText, quantityText, signedMoney, splitPlans, stockText } from "@/app/model/wholeBookModel";
 import {
   MAX_CHANGES,
   appliedKey,
+  cargoBody,
+  cargoPlaces,
   changeBody,
+  emptyCargo,
   emptyDraft,
   impactKind,
   limitsAsk,
@@ -22,9 +26,12 @@ import {
   question,
   targetOptions,
   toggled,
+  type CargoDraft,
   type ChangeDraft,
   type ChangeKind,
   type LimitsDraft,
+  type PriceBasisDraft,
+  type PriceIndexDraft,
 } from "@/app/model/wholeBookWhatIfModel";
 import { formatGasDay } from "@/app/time/timeFormat";
 import { useInstantFormatter } from "@/app/time/useInstant";
@@ -34,6 +41,9 @@ import { Button, EmptyState, Field, Select, Skeleton, StatusBadge, Toolbar } fro
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 const KINDS: readonly ChangeKind[] = ["cancel", "delay", "outage"];
+const ADD_CARGO = "add_cargo";
+const PRICE_BASES: readonly PriceBasisDraft[] = ["none", "fixed", "index"];
+const INDEX_PRODUCTS: readonly PriceIndexDraft[] = ["pricing_month", "month_ahead", "day_ahead"];
 
 const mwhText = (mwh: number) => stockText(Math.abs(mwh));
 
@@ -44,7 +54,7 @@ function Applied({ change, currency, t, language }: { change: WholeBookAppliedCh
     <li className="wb-text" data-whole-book="asked" data-change={change.kind}>
       {t(appliedKey(change), { name: change.label, days, count: change.days ?? 0, pct: change.available_pct ?? 0, quantity: mwhText(change.mwh) })}
       {change.kind === "delay" && (change.after_plan_mwh ?? 0) > 0.5 && <span className="wb-meta muted"> {t("wholebook.whatif.after_plan", { quantity: mwhText(change.after_plan_mwh ?? 0) })}</span>}
-      {change.priced === false && <span className="wb-meta muted"> {t("wholebook.whatif.not_priced")}</span>}
+      {change.kind === "add_cargo" ? <AddedCargo change={change} currency={currency} t={t} language={language} /> : change.priced === false && <span className="wb-meta muted"> {t("wholebook.whatif.not_priced")}</span>}
       {change.ending && (
         <span className="wb-meta muted">
           {" "}
@@ -52,6 +62,114 @@ function Applied({ change, currency, t, language }: { change: WholeBookAppliedCh
         </span>
       )}
     </li>
+  );
+}
+
+/** An added cargo as the server took it: its size, what it costs, and where the best plan sends it by gas day. */
+function AddedCargo({ change, currency, t, language }: { change: WholeBookAppliedChangeDTO; currency: string; t: Translate; language: string }) {
+  const size = change.size;
+  const price = change.price;
+  return (
+    <span data-whole-book="added-cargo">
+      {size?.given === "volume" && (
+        <span className="wb-meta muted">
+          {" "}
+          {t(size.factor_given ? "wholebook.whatif.cargo.converted_given" : "wholebook.whatif.cargo.converted", {
+            volume: Math.round(size.volume_m3 ?? 0).toLocaleString("en-GB"),
+            factor: size.mwh_per_m3 ?? 0,
+            quantity: mwhText(size.energy_mwh),
+          })}
+        </span>
+      )}
+      {(change.gas_in_kind_mwh ?? 0) > 0.5 && <span className="wb-meta muted"> {t("wholebook.whatif.cargo.in_kind", { quantity: mwhText(change.gas_in_kind_mwh ?? 0) })}</span>}
+      {(change.boil_off_mwh ?? 0) > 0.5 && <span className="wb-meta muted"> {t("wholebook.whatif.cargo.boil_off", { quantity: mwhText(change.boil_off_mwh ?? 0) })}</span>}
+      {price && price.cost_per_mwh !== undefined ? (
+        <span className="wb-meta">
+          {" "}
+          {t("wholebook.whatif.cargo.cost", { words: price.words, cost: moneyText(price.cost ?? 0, currency), price: priceText(price.cost_per_mwh), currency })}
+          {price.input_class === "simulated" && ` · ${t("wholebook.simulated")}`}
+        </span>
+      ) : (
+        <span className="wb-meta muted"> {t(price ? "wholebook.whatif.cargo.price_unread" : "wholebook.whatif.cargo.no_price")}</span>
+      )}
+      {change.planned && change.planned.length > 0 && (
+        <span className="wb-meta" data-whole-book="added-cargo-planned">
+          {" "}
+          {t("wholebook.whatif.cargo.planned")}{" "}
+          {change.planned
+            .map((row) => t("wholebook.whatif.cargo.planned_day", { day: formatGasDay(row.day, language), sent: mwhText(row.send_out_mwh), tank: mwhText(row.tank_mwh) }))
+            .join("; ")}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** The form for a cargo to add: where, how big, when, how fast, and at what price. */
+function CargoForm({ cargo, draft, setDraft, books, t, language }: { cargo: WholeBookCargoChoicesDTO; draft: CargoDraft; setDraft: (next: CargoDraft) => void; books: readonly string[]; t: Translate; language: string }) {
+  const places = cargoPlaces(cargo);
+  const place = places.find((item) => item.value === draft.at);
+  const dayOptions = cargo.days.map((day) => ({ value: day, label: formatGasDay(day, language) }));
+  return (
+    <>
+      <Field label={t("wholebook.whatif.cargo.at")} inline>
+        <Select value={draft.at} onChange={(at) => setDraft({ ...draft, at })} options={places.map((item) => ({ value: item.value, label: item.label }))} />
+      </Field>
+      <Field label={t("wholebook.whatif.cargo.size")} inline>
+        <input className="wb-input" size={9} inputMode="decimal" maxLength={16} value={draft.size} onChange={(event) => setDraft({ ...draft, size: event.target.value })} />
+      </Field>
+      <Field label={t("wholebook.whatif.cargo.unit")} inline>
+        <Select value={draft.sizeUnit} onChange={(sizeUnit) => setDraft({ ...draft, sizeUnit: sizeUnit as CargoDraft["sizeUnit"] })} options={[{ value: "m3", label: t("wholebook.whatif.cargo.unit.m3") }, { value: "mwh", label: "MWh" }]} />
+      </Field>
+      <Field label={t("wholebook.whatif.cargo.arrival")} inline>
+        <Select value={draft.arrivalDay} onChange={(arrivalDay) => setDraft({ ...draft, arrivalDay, lastDay: draft.lastDay && draft.lastDay < arrivalDay ? "" : draft.lastDay })} options={dayOptions} />
+      </Field>
+      <Field label={t("wholebook.whatif.cargo.rate")} inline>
+        <input
+          className="wb-input"
+          size={8}
+          inputMode="decimal"
+          maxLength={16}
+          value={draft.rate}
+          placeholder={place?.heldRate ? Math.round(place.heldRate).toLocaleString("en-GB") : t("wholebook.whatif.cargo.rate_needed")}
+          onChange={(event) => setDraft({ ...draft, rate: event.target.value })}
+        />
+      </Field>
+      <Field label={t("wholebook.whatif.cargo.last_day")} inline>
+        <Select value={draft.lastDay} onChange={(lastDay) => setDraft({ ...draft, lastDay })} options={[{ value: "", label: t("wholebook.whatif.cargo.last_day_plan") }, ...dayOptions.filter((day) => day.value >= draft.arrivalDay)]} />
+      </Field>
+      <Field label={t("wholebook.whatif.cargo.price")} inline>
+        <Select value={draft.priceBasis} onChange={(priceBasis) => setDraft({ ...draft, priceBasis: priceBasis as PriceBasisDraft })} options={PRICE_BASES.map((basis) => ({ value: basis, label: t(`wholebook.whatif.cargo.basis.${basis}`) }))} />
+      </Field>
+      {draft.priceBasis === "fixed" && (
+        <Field label={t("wholebook.whatif.cargo.fixed")} inline>
+          <input className="wb-input" size={7} inputMode="decimal" maxLength={12} value={draft.fixedPrice} onChange={(event) => setDraft({ ...draft, fixedPrice: event.target.value })} />
+        </Field>
+      )}
+      {draft.priceBasis === "index" && (
+        <>
+          <Field label={t("wholebook.whatif.cargo.index")} inline>
+            <Select value={draft.index} onChange={(index) => setDraft({ ...draft, index })} options={cargo.price.indexes.map((index) => ({ value: index, label: index }))} />
+          </Field>
+          <Field label={t("wholebook.whatif.cargo.product")} inline>
+            <Select value={draft.indexProduct} onChange={(indexProduct) => setDraft({ ...draft, indexProduct: indexProduct as PriceIndexDraft })} options={INDEX_PRODUCTS.map((product) => ({ value: product, label: t(`wholebook.whatif.cargo.product.${product}`) }))} />
+          </Field>
+          {draft.indexProduct === "pricing_month" && (
+            <Field label={t("wholebook.whatif.cargo.month")} inline>
+              <input className="wb-input" size={7} maxLength={7} placeholder="YYYY-MM" value={draft.pricingMonth} onChange={(event) => setDraft({ ...draft, pricingMonth: event.target.value })} />
+            </Field>
+          )}
+          <Field label={t("wholebook.whatif.cargo.premium")} inline>
+            <input className="wb-input" size={6} inputMode="decimal" maxLength={12} value={draft.premium} onChange={(event) => setDraft({ ...draft, premium: event.target.value })} />
+          </Field>
+        </>
+      )}
+      {books.length > 0 && (
+        <Field label={t("wholebook.whatif.cargo.book")} inline>
+          <Select value={draft.book} onChange={(book) => setDraft({ ...draft, book })} options={[{ value: "", label: t("wholebook.whatif.cargo.no_book") }, ...books.map((book) => ({ value: book, label: book }))]} />
+        </Field>
+      )}
+    </>
   );
 }
 
@@ -117,6 +235,9 @@ export function WholeBookWhatIf({ t, language, nowMs }: { t: Translate; language
   const [empty, setEmpty] = useState<"no_book" | "not_in_scope" | null>(null);
   const [draft, setDraft] = useState<ChangeDraft | null>(null);
   const [changes, setChanges] = useState<WholeBookChangeBody[]>([]);
+  const [cargoes, setCargoes] = useState<WholeBookAddCargoBody[]>([]);
+  const [cargoDraft, setCargoDraft] = useState<CargoDraft | null>(null);
+  const [adding, setAdding] = useState(false);
   const [limits, setLimits] = useState<LimitsDraft | null>(null);
   const [found, setFound] = useState<WholeBookWhatIfDTO | null>(null);
   const [busy, setBusy] = useState(false);
@@ -133,6 +254,8 @@ export function WholeBookWhatIf({ t, language, nowMs }: { t: Translate; language
       setChanges((kept) => kept.filter((change) => named.has(change.target)));
       setDraft((kept) => (kept && named.has(kept.target) ? kept : emptyDraft(offered.choices!, kept?.kind ?? "cancel")));
       setLimits((kept) => kept ?? openLimits(offered.choices!));
+      const cargo = offered.choices.cargo;
+      setCargoDraft((kept) => (cargo ? (kept && cargoPlaces(cargo).some((item) => item.value === kept.at) ? kept : emptyCargo(cargo)) : null));
     } catch {
       setError("failed");
     }
@@ -140,7 +263,7 @@ export function WholeBookWhatIf({ t, language, nowMs }: { t: Translate; language
 
   const ask = useCallback(async () => {
     if (!choices || !limits) return;
-    const body = question(changes, limits, choices);
+    const body = question(changes, limits, choices, cargoes);
     if (!body) return;
     setBusy(true);
     setError(null);
@@ -157,11 +280,22 @@ export function WholeBookWhatIf({ t, language, nowMs }: { t: Translate; language
     } finally {
       setBusy(false);
     }
-  }, [changes, choices, limits, read]);
+  }, [cargoes, changes, choices, limits, read]);
 
   const days = choices?.days ?? [];
   const dayOptions = days.map((day) => ({ value: day, label: formatGasDay(day, language) }));
   const next = draft ? changeBody(draft, days) : null;
+  const cargo = choices?.cargo ?? null;
+  const nextCargo = adding && cargo && cargoDraft ? cargoBody(cargoDraft, cargo) : null;
+  const room = changes.length + cargoes.length < MAX_CHANGES && (!adding || cargoes.length < (cargo?.max_cargoes ?? 0));
+  const places = new Map((cargo ? cargoPlaces(cargo) : []).map((item) => [item.value, item.label]));
+  const saidCargo = (body: WholeBookAddCargoBody) =>
+    t("wholebook.whatif.change.add_cargo", {
+      name: places.get(body.at) ?? body.at,
+      size: (body.volume_m3 ?? body.energy_mwh ?? 0).toLocaleString("en-GB"),
+      unit: body.volume_m3 !== undefined ? t("wholebook.whatif.cargo.unit.m3") : "MWh",
+      day: formatGasDay(body.arrival_day ?? cargo?.arrival_day ?? "", language),
+    });
   const labels = new Map([...(choices?.lines ?? []), ...(choices?.routes ?? [])].map((item) => [item.target, item.label]));
   const said = (change: WholeBookChangeBody) => {
     const name = labels.get(change.target) ?? change.target;
@@ -184,28 +318,43 @@ export function WholeBookWhatIf({ t, language, nowMs }: { t: Translate; language
             label={t("wholebook.whatif.change")}
             className="wb-form"
             end={
-              <Button size="sm" variant="quiet" disabled={!next || changes.length >= MAX_CHANGES} onClick={() => next && setChanges([...changes, next])}>
+              <Button
+                size="sm"
+                variant="quiet"
+                disabled={!room || (adding ? !nextCargo : !next)}
+                onClick={() => (adding ? nextCargo && setCargoes([...cargoes, nextCargo]) : next && setChanges([...changes, next]))}
+              >
                 {t("wholebook.whatif.add")}
               </Button>
             }
           >
             <Field label={t("wholebook.whatif.change")} inline>
-              <Select value={draft.kind} onChange={(kind) => setDraft({ ...emptyDraft(choices, kind), target: targetOptions(choices, kind).some((item) => item.value === draft.target) ? draft.target : emptyDraft(choices, kind).target })} options={KINDS.map((kind) => ({ value: kind, label: t(`wholebook.whatif.kind.${kind}`) }))} />
+              <Select
+                value={adding ? ADD_CARGO : draft.kind}
+                onChange={(picked) => {
+                  setAdding(picked === ADD_CARGO);
+                  if (picked === ADD_CARGO) return;
+                  const kind = picked as ChangeKind;
+                  setDraft({ ...emptyDraft(choices, kind), target: targetOptions(choices, kind).some((item) => item.value === draft.target) ? draft.target : emptyDraft(choices, kind).target });
+                }}
+                options={[...KINDS.map((kind) => ({ value: kind, label: t(`wholebook.whatif.kind.${kind}`) })), ...(cargo ? [{ value: ADD_CARGO, label: t("wholebook.whatif.kind.add_cargo") }] : [])]}
+              />
             </Field>
-            <Field label={t("wholebook.whatif.what")} inline>
+            {adding && cargo && cargoDraft && <CargoForm cargo={cargo} draft={cargoDraft} setDraft={setCargoDraft} books={cargo.books} t={t} language={language} />}
+            {!adding && <Field label={t("wholebook.whatif.what")} inline>
               <Select value={draft.target} onChange={(target) => setDraft({ ...draft, target })} options={targetOptions(choices, draft.kind)} />
-            </Field>
-            {draft.kind === "cancel" && (
+            </Field>}
+            {!adding && draft.kind === "cancel" && (
               <Field label={t("wholebook.whatif.from")} inline>
                 <Select value={draft.fromDay} onChange={(fromDay) => setDraft({ ...draft, fromDay })} options={dayOptions} />
               </Field>
             )}
-            {draft.kind === "delay" && (
+            {!adding && draft.kind === "delay" && (
               <Field label={t("wholebook.whatif.days_later")} inline>
                 <input className="wb-input" size={3} inputMode="numeric" maxLength={2} value={draft.days} onChange={(event) => setDraft({ ...draft, days: event.target.value })} />
               </Field>
             )}
-            {draft.kind === "outage" && (
+            {!adding && draft.kind === "outage" && (
               <>
                 <Field label={t("wholebook.whatif.from")} inline>
                   <Select value={draft.firstDay} onChange={(firstDay) => setDraft({ ...draft, firstDay, lastDay: draft.lastDay < firstDay ? firstDay : draft.lastDay })} options={dayOptions} />
@@ -219,8 +368,16 @@ export function WholeBookWhatIf({ t, language, nowMs }: { t: Translate; language
               </>
             )}
           </Toolbar>
-          {changes.length > 0 && (
+          {changes.length + cargoes.length > 0 && (
             <ul className="wb-list" data-whole-book="what-if-changes">
+              {cargoes.map((body, index) => (
+                <li key={`add_cargo|${body.at}|${index}`} className="wb-text" data-change="add_cargo">
+                  {saidCargo(body)}{" "}
+                  <Button size="sm" variant="quiet" onClick={() => setCargoes(cargoes.filter((_item, at) => at !== index))}>
+                    {t("wholebook.whatif.remove")}
+                  </Button>
+                </li>
+              ))}
               {changes.map((change, index) => (
                 <li key={`${change.kind}|${change.target}|${index}`} className="wb-text">
                   {said(change)}{" "}
@@ -260,7 +417,7 @@ export function WholeBookWhatIf({ t, language, nowMs }: { t: Translate; language
               </label>
             ))}
           </fieldset>
-          <Button size="sm" loading={busy} disabled={!question(changes, limits, choices)} onClick={() => void ask()}>
+          <Button size="sm" loading={busy} disabled={!question(changes, limits, choices, cargoes)} onClick={() => void ask()}>
             {t("wholebook.whatif.ask")}
           </Button>
           {found && <Answer found={found} t={t} language={language} nowMs={nowMs} />}
