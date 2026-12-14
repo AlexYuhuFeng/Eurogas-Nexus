@@ -244,29 +244,36 @@
     white-space: nowrap;
   }
 
-  /* The dated figure beside a live quote: a compact marker in the Last cell's left padding (the
-     columns have no room for the date inline); the figure itself stays right-aligned and dated
-     by its slanted face. Words: screen readers, the title and the contract drawer. */
+  /* The dated figure beside a live quote: a small chip before the figure, in the flow (the cell
+     grows to hold it), with its own background and air so it is a tag and never a letter stuck to
+     a digit. Words: screen readers, the title and the contract drawer. */
   .trader-published-tag {
-    position: absolute;
-    top: 50%;
-    left: var(--ds-space-05);
-    transform: translateY(-50%);
+    display: inline-block;
+    margin-inline-end: var(--ds-space-1);
+    padding: 0 var(--ds-space-1);
+    border: 1px solid var(--ds-border);
+    border-radius: var(--ds-radius-sm);
+    background: var(--ds-surface-2);
     color: var(--ds-text-3);
     font-size: var(--ds-text-xs);
     font-style: normal;
-    line-height: 1;
-    pointer-events: none;
+    line-height: 1.1;
+    vertical-align: baseline;
   }
 
   .trader-board-grid td.trader-published-last {
     font-style: italic;
   }
 
-  /* A cell never paints outside its column: clipped with an ellipsis as the last resort. */
+  /* A figure is never cut with an ellipsis: a number that cannot fit makes its column grow (the
+     Opportunities board sizes its columns to their content). Clipping stays only as a safety. */
   .trader-board-grid td {
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow: clip;
+  }
+
+  /* "no source" is written across its empty cells: it is not clipped to its own. */
+  .trader-board-grid td.is-empty {
+    overflow: visible;
   }
 
   .trader-published-day[data-consent-withdrawn] {

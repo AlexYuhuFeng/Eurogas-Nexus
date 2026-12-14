@@ -229,7 +229,7 @@ test("a live quote stands beside a dated published figure: bid and offer from th
   const html = renderToStaticMarkup(h(PriceBoard, { contracts, cells, t }));
   const cell = html.slice(html.indexOf('data-cell="WD:NBP"'));
   assert.match(cell, /^[^>]*>\s*<span class="ds-cell-flash">117\.23</, "the bid column shows the simulated bid (40 GBP/MWh in p/th), not the index's day");
-  assert.match(cell, /<td[^>]*data-col="NBP-last"[^>]*>\s*<span class="ds-cell-flash">221\.45<span class="trader-published-tag"/, "the Last column shows the index with its marker");
+  assert.match(cell, /<td[^>]*data-col="NBP-last"[^>]*>\s*<span class="ds-cell-flash"><span class="trader-published-tag"[^]*?<\/span><\/span>221\.45</, "the Last column shows the index with its chip");
   assert.match(html, /trader-published-tag/);
   assert.match(html, /data-state="simulated"/);
   // The cell's title names both sources.
@@ -334,13 +334,14 @@ test("the dated Last is a compact marker beside the figure, never inline text th
   const { PriceBoard } = await load<typeof import("../src/components/TraderScreen.tsx")>("/src/components/TraderScreen.tsx");
   const html = renderToStaticMarkup(h(PriceBoard, { contracts, cells, t }));
   const last = /<td[^>]*data-col="NBP-last"[^>]*>(.*?)<\/td>/s.exec(html)![1];
-  // The figure is its own text; the tag is a separate element with a one-glyph marker and the words hidden visually.
-  assert.match(last, /<span class="ds-cell-flash">221\.45<span class="trader-published-tag"/);
+  // The chip comes first, in the flow, as its own element; the figure stays its own text.
+  assert.match(last, /<span class="ds-cell-flash"><span class="trader-published-tag"/);
+  assert.match(last, /<\/span><\/span>221\.45</);
   assert.match(last, /<span aria-hidden="true">board\.published\.mark\.reference_index<\/span><span class="ds-visually-hidden">board\.published\.day\(dd=26,mm=11,mon=Nov\) board\.published\.kind\.reference_index<\/span>/);
   assert.doesNotMatch(last, /trader-published-day/, "no inline date text in the cell");
   const css = readFileSync(new URL("../src/components/trader-screen.css", import.meta.url), "utf8");
-  assert.match(css, /\.trader-published-tag \{\s*position: absolute;/);
-  assert.match(css, /\.trader-board-grid td \{\s*overflow: hidden;\s*text-overflow: ellipsis;/);
+  assert.match(css, /\.trader-published-tag \{\s*display: inline-block;/);
+  assert.doesNotMatch(css, /text-overflow:\s*ellipsis/);
 });
 
 /* ------------------------------------------------------------------ spreads */

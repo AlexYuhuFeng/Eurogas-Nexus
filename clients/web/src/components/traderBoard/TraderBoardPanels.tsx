@@ -276,13 +276,14 @@ export function PriceBoard({ contracts, cells, hubs = HUBS, t, formatTime = (iso
             // The dated figure beside a live quote says its day and kind where it stands.
             return cell.quotedBeside && cell.published ? (
               <>
-                {price(cell.last, hub)}
-                {/* A compact marker in the cell's own padding: the columns are too narrow for the date
-                    inline. Its words are for screen readers and the title; the drawer says them in full. */}
+                {/* A chip in the flow, before the figure: the cell grows to hold it, so it can neither
+                    overlap the figure nor read as one of its digits. Its words are for screen readers
+                    and the title; the drawer says them in full. */}
                 <span className="trader-published-tag" data-published-day={cell.published.day} data-consent-withdrawn={cell.published.consentWithdrawn ? "true" : undefined}>
                   <span aria-hidden="true">{t(`board.published.mark.${cell.published.kind}`)}</span>
                   <span className="ds-visually-hidden">{publishedDay(cell.published.day, t)} {t(`board.published.kind.${cell.published.kind}`)}</span>
                 </span>
+                {price(cell.last, hub)}
               </>
             ) : price(cell.last, hub);
           },
