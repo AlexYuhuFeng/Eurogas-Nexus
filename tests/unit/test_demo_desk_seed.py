@@ -1473,7 +1473,9 @@ def test_the_database_enforces_the_contract_foreign_keys_here(fk_session):
     seed = _load()
     seed.seed(fk_session, datetime(2026, 11, 7, 9, tzinfo=UTC), history_days=3)
     fk_session.commit()
-    _clone_contract(fk_session, "demo-haldor-24", "t-child", master_contract_id="demo-mspa-atlantic")
+    _clone_contract(
+        fk_session, "demo-haldor-24", "t-child", master_contract_id="demo-mspa-atlantic"
+    )
     fk_session.commit()
     with pytest.raises(IntegrityError):
         fk_session.query(UpstreamResourceContractRecord).filter_by(
@@ -1569,7 +1571,9 @@ def test_a_reseed_removes_a_testers_contract_naming_a_demo_cargo_and_hedges_on_i
     assert removed["lng_cargo_hedges"] == ["hedge-1"]
 
 
-def test_a_failed_seed_names_the_blocking_constraint_and_exits_nonzero(tmp_path, monkeypatch, capsys):
+def test_a_failed_seed_names_the_blocking_constraint_and_exits_nonzero(
+    tmp_path, monkeypatch, capsys
+):
     from eurogas_nexus.db.session import dispose_cached_engines
 
     seed = _load()

@@ -551,7 +551,7 @@ def _clear_contract_dependants(
 ) -> None:
     """Remove what PostgreSQL or the product ties to a demo contract, so its delete succeeds.
 
-    ``upstream_contract_revisions.contract_id`` and ``upstream_resource_contracts.master_contract_id``
+    ``upstream_contract_revisions.contract_id`` and the contracts' ``master_contract_id``
     are RESTRICT foreign keys: a revision of a demo contract, or a contract a tester made
     under a demo master (or one naming a demo cargo), blocks the delete (2026-12-14: a tester's
     LNG cargo contract under ``demo-mspa-atlantic`` kept the demo down for ten minutes). The
