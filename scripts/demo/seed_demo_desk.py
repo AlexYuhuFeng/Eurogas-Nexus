@@ -1417,8 +1417,9 @@ def seed_lng_disruption_case(session, now: datetime) -> dict[str, int]:
     ``T`` (10 days, 100 GWh/d) and is due on ``T + 2`` (medium confidence); Halcyon is
     due at Rotterdam on ``T`` for a slot from ``T + 2``; Solace discharges at Huelva from
     ``T - 2`` (20 days at 50 GWh/d) against a firm 45,000 MWh/d delivery; a Dunkerque slot
-    from ``T + 4`` is spare; a pipeline supply delivers 98,000 MWh/d at ZTP, more than ZTP's
-    stated prompt depth (40 GWh/d), so a plan books capacity to sell the rest at PEG and TTF.
+    from ``T + 4`` is spare; a pipeline supply delivers 30,000 MWh/d at ZTP, and a spot flow
+    68,000 more today and tomorrow, more than ZTP's stated prompt depth (40 GWh/d), so a plan
+    books capacity to sell the rest at PEG and TTF.
 
     LNG-4: Meridian's demurrage is 76,000 USD/day under its voyage terms (converted at
     the reader's FX choice); Huelva offers interruptible capacity, so swapping Meridian
@@ -1573,15 +1574,24 @@ def seed_lng_disruption_case(session, now: datetime) -> dict[str, int]:
     session.add(PipelineSupplyRecord(
         supply_id="demo-d1-pipe", book_id=D1_BOOK, label="North Sea pipeline (ZTP)",
         contract_id=None, hub="ZTP", point="ZTP", first_gas_day=today,
-        last_gas_day=today + timedelta(days=60),
-        # More than ZTP's stated prompt depth (demo_market.DEPTH_GWH_D, 40 GWh/d) and PEG's
-        # together: the plan sells ZTP to its depth and books capacity to PEG and then TTF
-        # for the rest (2026-12-14; it was 30,000 against a 12,000 clip read as depth).
-        mwh_per_day=98_000.0, cost_eur_mwh=None,
+        last_gas_day=today + timedelta(days=60), mwh_per_day=30_000.0, cost_eur_mwh=None,
         curtailed=[], source_system=D1_SOURCE, source_reference=D1_LABEL, updated_at_utc=now,
         # LNG-4: the asset its gas flows through, so a REMIT message naming it curtails it.
         depends_on=[{"asset_name": "North Sea entry point", "kind": "entry point"}],
         outage_mode=None,
+    ))
+    # Extra Norwegian flow bought for today and tomorrow only, delivered at ZTP: with it ZTP
+    # holds 98,000 MWh a gas day, more than its stated prompt depth and PEG's together
+    # (demo_market.DEPTH_GWH_D, 40 GWh/d each), so the plan sells ZTP to its depth and books
+    # capacity to PEG and then TTF for the rest (2026-12-14: the 30,000 above did that
+    # against a 12,000 clip read as depth). Prompt days only, so the paper sold against the
+    # late cargo at ZTP is still left over when the cargo is cancelled.
+    session.add(PipelineSupplyRecord(
+        supply_id="demo-d1-pipe-prompt", book_id=D1_BOOK,
+        label="Norwegian spot flow (ZTP)", contract_id=None, hub="ZTP", point="ZTP",
+        first_gas_day=today, last_gas_day=today + timedelta(days=1), mwh_per_day=68_000.0,
+        cost_eur_mwh=None, curtailed=[], source_system=D1_SOURCE, source_reference=D1_LABEL,
+        updated_at_utc=now, depends_on=[], outage_mode=None,
     ))
     session.flush()
     return {"cargoes": len(cargoes), "slots": len(slots), "offers": len(D1_OFFERS)}

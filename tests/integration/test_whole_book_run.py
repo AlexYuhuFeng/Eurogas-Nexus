@@ -428,10 +428,15 @@ def test_a_firm_delivery_and_a_pipeline_supply_of_a_book_enter_the_run(engine) -
     assert (supply.kind, supply.node, supply.maximum_mwh, supply.priced) == (
         "pipeline",
         "ZTP",
-        98000.0,  # 2026-12-14: above ZTP's stated depth, so the capacity case still arises
+        30000.0,
         False,
     )
     assert "demo-lng-nwe" in composed.books
+    # 2026-12-14: a spot flow of 68,000 more today and tomorrow puts ZTP above its stated depth.
+    spot = [i for i in composed.book.inflows if i.inflow_id == "supply:demo-d1-pipe-prompt"]
+    assert [(i.node, i.day, i.maximum_mwh) for i in spot] == [
+        ("ZTP", TODAY, 68000.0), ("ZTP", DAYS[1], 68000.0)
+    ]
     assert "North Sea pipeline (ZTP): no cost recorded; taken as scheduled" in composed.left_out
     # ZTP has gas in and nothing out: the best plan sells to the quote's depth there and
     # books capacity to sell the rest where it nets most, at PEG to its depth and then at TTF.
