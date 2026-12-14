@@ -42,6 +42,7 @@ import { inspectReferenceIndexInteraction } from "./referenceIndexInteraction.mj
 import { readStripShape, situationStripInteraction, stripShapeProblems } from "./situationStrip.mjs";
 import { contractKindsInteraction } from "./contractKindsInteraction.mjs";
 import { operationsRowClippingCheck } from "./operationsRowClipping.mjs";
+import { chartFitCheck } from "./chartFit.mjs";
 import { checkPageContract, ENUM_RULE_EXEMPT_ROUTES, findIdInputs, findVisibleEnums, ID_INPUT_EXEMPT_ROUTES, JSON_UPLOAD_PENDING_REMOVAL, measurePhoneOverflow, PHONE_ROUTES, PURPOSE_ROUTES } from "./phoneOverflow.mjs";
 
 const require = createRequire(import.meta.url);
@@ -2725,6 +2726,12 @@ export async function runWorkflowSmoke() {
       await recoverPage("en");
       await setLanguage(page, "en");
       await operationsRowClippingCheck(page, { base: BASE, recordFailure, failures });
+
+      // The Opportunities price chart fits its panel and stays that size (the runaway chart).
+      currentScope = "market/chart-fit";
+      await recoverPage("en");
+      await setLanguage(page, "en");
+      await chartFitCheck(page, { base: BASE, recordFailure, failures });
     }
 
     if (shard.stages.includes("phone-overflow")) {

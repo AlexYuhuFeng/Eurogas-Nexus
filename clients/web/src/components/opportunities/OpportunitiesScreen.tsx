@@ -56,7 +56,6 @@ import { sourceSystemLabel } from "@/app/model/enumLabels";
 import { deskDatesIn, deskPeriod } from "@/app/time/timeFormat";
 import {
   caseTimeZone,
-  chartHeightStep,
   chartSubtitle,
   spreadInputStale,
   deadlineLines,
@@ -153,40 +152,6 @@ function useScreenLayout(): { layout: ScreenLayout; stacked: boolean } {
   return { layout: screenLayout(width), stacked: screenStacks(width) };
 }
 
-/**
- * The chart's height from its panel (review items 6 and 8): what the panel's body leaves after
- * the detail's own header, tabs and caption, so every axis label shows at every width and a tall
- * panel gives the chart the height. Re-measured when the panel resizes.
- */
-function useChartHeight(fallback: number, min = 140) {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [height, setHeight] = useState(fallback);
-  const current = useRef(fallback);
-  // Slack seen before the last grow. A panel whose height follows its content grows with the
-  // chart, so its slack never falls; growing again would never settle (React error 185).
-  const lastGrow = useRef<number | null>(null);
-  useLayoutEffect(() => {
-    const body = ref.current;
-    if (!body || typeof ResizeObserver === "undefined") return;
-    const measure = () => {
-      const detail = body.firstElementChild as HTMLElement | null;
-      if (!detail) return;
-      const next = chartHeightStep(current.current, body.clientHeight - detail.offsetHeight, lastGrow.current, min);
-      if (next === null) return;
-      lastGrow.current = next > current.current ? body.clientHeight - detail.offsetHeight : null;
-      current.current = next;
-      setHeight(next);
-    };
-    const reset = () => { lastGrow.current = null; measure(); };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(body);
-    window.addEventListener("resize", reset);
-    return () => { observer.disconnect(); window.removeEventListener("resize", reset); };
-  }, [min]);
-  return [ref, height] as const;
-}
-
 function cellPrice(value: number | null, hub: string): string {
   return formatMeasure("price", value, { decimals: priceDecimals(hub) });
 }
@@ -264,7 +229,10 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
     [items, calendarLines, nowMs, t, layout],
   );
 
-  const [chartBody, chartHeight] = useChartHeight(compact ? 220 : 280);
+  // Where the layout gives the chart panel a definite height (the desk, wide and ultra grids) the
+  // chart fills it; stacked layouts have no such height and draw a fixed one.
+  const chartFits = layout === "ultra" || layout === "wide" || (layout === "desk" && !stacked);
+  const chartHeight = compact ? 220 : 280;
   const flags = boardSimulation(cells);
   const scope = simulatedScopeOf(flags);
   const priced = flags.length;
@@ -356,9 +324,10 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
   );
   const entry = (id: string): ReactNode => (entryHost === id ? entryButton : null);
 
-  const detail = (sel: BoardSelection, height: number, frontWhenEmpty = false) => (
+  const detail = (sel: BoardSelection, height: number, frontWhenEmpty = false, fit = false) => (
     <TraderDetail
       frontWhenEmpty={frontWhenEmpty}
+      fit={fit}
       gcv={gcv}
       selection={sel}
       contracts={contracts}
@@ -504,7 +473,7 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
         <h2 id="opp-chart-title">{t("opp.chart.title")}</h2>
         <span className="nx-meta" data-chart-subtitle="">{chartSubtitle(selection, contracts, t)}</span>
       </header>
-      <div className="nx-pb opp-chart-body" ref={chartBody}>{detail(selection, chartHeight, true)}</div>
+      <div className="nx-pb opp-chart-body" data-chart-fit={chartFits ? "true" : undefined}>{detail(selection, chartHeight, true, chartFits)}</div>
       <footer className="nx-pf"><span>{t("opp.chart.foot")}</span></footer>
     </section>
   );

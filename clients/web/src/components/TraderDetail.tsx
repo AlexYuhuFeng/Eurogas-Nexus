@@ -62,6 +62,11 @@ interface DetailProps {
   frontWhenEmpty?: boolean;
   /** The GB calorific value held (MJ/m3): GB flows in mcm/d, as the board shows them. */
   gcv?: number | null;
+  /**
+   * Fill the box the panel gives (charts.css `.is-fit`) instead of drawing `height` px: the panel's
+   * body is a flex column with `min-height: 0` and the detail takes what is left of it.
+   */
+  fit?: boolean;
   /** The board's quote read has not answered yet (Today says it is reading, not "not quoted"). */
   quotesLoading?: boolean;
 }
@@ -81,7 +86,7 @@ function gasDayStartIso(gasDay: string): string {
 }
 
 function PriceDetail(props: DetailProps & { selection: Extract<BoardSelection, { kind: "price" }>; stale: string | null }) {
-  const { selection, contracts, quotes, gasDay, nowMs, t, height, stale } = props;
+  const { selection, contracts, quotes, gasDay, nowMs, t, height, fit, stale } = props;
   const [chosenRange, setRange] = useState<PriceRange | null>(null);
   const contract = contracts.find((item) => item.key === selection.contract) ?? null;
   const product = contract ? historyProduct(contract, selection.hub) : null;
@@ -227,6 +232,7 @@ function PriceDetail(props: DetailProps & { selection: Extract<BoardSelection, {
       data={data}
       t={t}
       height={height}
+      fit={fit}
       asOf={series.asOf ?? quote?.observed_at_utc ?? null}
       state={stale}
       simulated={series.simulated}
@@ -241,7 +247,7 @@ function PriceDetail(props: DetailProps & { selection: Extract<BoardSelection, {
   );
 }
 
-function CurveDetail({ selection, markets, t, height, stale }: DetailProps & { selection: Extract<BoardSelection, { kind: "curve" }>; stale: string | null }) {
+function CurveDetail({ selection, markets, t, height, fit, stale }: DetailProps & { selection: Extract<BoardSelection, { kind: "curve" }>; stale: string | null }) {
   const since = new Date(Date.now() - 9 * 86_400_000).toISOString().slice(0, 10);
   const recent = useCachedRead(readKey("/market/observations", { from_utc: since, limit: 2000 }), () =>
     api.marketObservations({ from_utc: `${since}T00:00:00Z`, limit: 2000 }).then((response) => response.data),
@@ -270,6 +276,7 @@ function CurveDetail({ selection, markets, t, height, stale }: DetailProps & { s
       data={data}
       t={t}
       height={height}
+      fit={fit}
       asOf={curve.asOf}
       state={stale}
       simulated={curve.simulated}
@@ -279,7 +286,7 @@ function CurveDetail({ selection, markets, t, height, stale }: DetailProps & { s
   );
 }
 
-function SpreadDetail({ selection, spreads, t, height, stale }: DetailProps & { selection: Extract<BoardSelection, { kind: "spread" }>; stale: string | null }) {
+function SpreadDetail({ selection, spreads, t, height, fit, stale }: DetailProps & { selection: Extract<BoardSelection, { kind: "spread" }>; stale: string | null }) {
   const rows = hubSpreadRows(spreads);
   const row = rows.find((item) => item.pair === selection.pair);
   const figure = selection.tenor === "DA" ? row?.da : row?.ma;
@@ -307,6 +314,7 @@ function SpreadDetail({ selection, spreads, t, height, stale }: DetailProps & { 
       data={data}
       t={t}
       height={height}
+      fit={fit}
       asOf={history.asOf}
       state={stale}
       simulated={history.simulated}
@@ -316,7 +324,7 @@ function SpreadDetail({ selection, spreads, t, height, stale }: DetailProps & { 
   );
 }
 
-function StorageDetail({ selection, t, height, stale }: DetailProps & { selection: Extract<BoardSelection, { kind: "storage" }>; stale: string | null }) {
+function StorageDetail({ selection, t, height, fit, stale }: DetailProps & { selection: Extract<BoardSelection, { kind: "storage" }>; stale: string | null }) {
   const code = selection.code;
   const read = useCachedRead(readKey("/fundamentals/storage", { region: "eu", season: code }), (signal) =>
     api.fundamentalsStorage({ region: "eu", season: [code] }, { signal }).then((response) => response.data),
@@ -353,6 +361,7 @@ function StorageDetail({ selection, t, height, stale }: DetailProps & { selectio
       compare={chart.compare}
       t={t}
       height={height}
+      fit={fit}
       asOf={entity.as_of}
       state={stale}
       simulated={entity.simulated}
@@ -415,7 +424,7 @@ export function flowSeries(
 }
 
 function FlowDetail(props: DetailProps & { selection: Extract<BoardSelection, { kind: "flow" }>; stale: string | null; patterns: Readonly<Record<string, RegExp>> }) {
-  const { selection, flows, lng, points, t, height, stale, patterns } = props;
+  const { selection, flows, lng, points, t, height, fit, stale, patterns } = props;
   const title = t("board.detail.flow_title", { name: selection.key.startsWith("lng-") ? t("board.fund.lng_country", { country: selection.key.slice(4) }) : t(`board.fund.flow.${selection.key}`) });
   const series = flowSeries(selection.key, flows, lng, points, patterns, props.gcv ?? null);
   if (!series) return <NoSourceChart title={title} reason={t("board.detail.flow_no_source")} t={t} />;
@@ -433,6 +442,7 @@ function FlowDetail(props: DetailProps & { selection: Extract<BoardSelection, { 
       data={data}
       t={t}
       height={height}
+      fit={fit}
       asOf={series.asOf}
       state={stale}
       simulated={series.simulated}
@@ -457,7 +467,7 @@ export function TraderDetail(props: DetailProps & { patterns: Readonly<Record<st
   // held is ignored) and touches no React state, so the chart shows a tick in the render it arrives.
   useMemo(() => recordQuoteTicks(quotes, contracts, gasDayStartIso(gasDay)), [quotes, contracts, gasDay]);
   return (
-    <div className="trader-detail" data-detail={selection.kind} data-detail-stale={stale ? "true" : undefined}>
+    <div className={props.fit ? "trader-detail is-fit" : "trader-detail"} data-detail={selection.kind} data-detail-stale={stale ? "true" : undefined}>
       {stale ? (
         <StatusBadge tone="stale" className="trader-detail-stale">
           {stale}

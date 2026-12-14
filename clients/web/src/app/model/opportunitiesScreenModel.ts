@@ -408,20 +408,6 @@ export function screenStacks(width: number): boolean {
 }
 
 /**
- * Next chart height for a panel with `slack` spare pixels below the chart (negative when the
- * chart overflows), or null to keep the current height. `lastGrowSlack` is the slack measured
- * before the previous grow: if growing did not reduce it, the panel follows its content and a
- * further grow would loop forever, so the chart stays put.
- */
-export function chartHeightStep(current: number, slack: number, lastGrowSlack: number | null, min = 140): number | null {
-  const delta = slack - 2;
-  if (Math.abs(delta) <= 4) return null;
-  if (delta > 0 && lastGrowSlack !== null && slack >= lastGrowSlack - 2) return null;
-  const next = Math.max(min, Math.floor(current + delta));
-  return next === current ? null : next;
-}
-
-/**
  * A spread's inputs for one tenor: its two hubs' quotes in that tenor (day-ahead "DA", the
  * month-ahead "M1"). Either one delayed makes that tenor's figures stale, not the other's.
  */

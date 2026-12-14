@@ -23,7 +23,7 @@
  *   Nothing animates, so reduced motion needs no special case.
  */
 import { displayTime } from "@/app/time/displayTime";
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type uPlot from "uplot";
 import { useUplot } from "./uplotLoader";
 import { nearestPoint, sparkGeometry, sparkPath, sparkSummary, sparkValue, sparkWhen, stepPoint, type SparkAxis } from "./sparklineModel";
@@ -35,6 +35,8 @@ import { useSimulatedPills } from "../SimulatedScope";
 import {
   axisTickLabels,
   bandAt,
+  fitStep,
+  FIT_START,
   chartCsv,
   chartStructureSignature,
   DASH,
@@ -76,6 +78,13 @@ export interface ChartProps {
   t: Translate;
   /** Plot height in px (the head, legend and actions are outside it). F.2: lead 260, standard 200, multiple 120. */
   height?: number;
+  /**
+   * Fill the box the chart is given instead of drawing `height` px: the plot is measured from its
+   * frame, which takes the parent's remaining height (flex, `min-height: 0`), and the canvas sits
+   * inside it without being able to resize it (charts.css `.is-fit`). `height` is then only the
+   * size before the first measure.
+   */
+  fit?: boolean;
   /** When the plotted data was observed or published (ISO), shown in the head and the tooltip. */
   asOf?: string | null;
   /** The data's state in words ("Current", "Late 3 h"), beside the as-of instant. */
@@ -292,7 +301,8 @@ export function Chart({
   title,
   data,
   t,
-  height = 220,
+  height: heightProp = 220,
+  fit = false,
   asOf,
   state,
   simulated = false,
@@ -308,6 +318,9 @@ export function Chart({
   xPad = false,
 }: ChartProps) {
   const [view, setView] = useState<"chart" | "table">("chart");
+  // A chart that fills its box draws at the height of that box; before the first measure, at the prop.
+  const [fitted, setFitted] = useState<number | null>(null);
+  const height = fit && fitted !== null ? fitted : heightProp;
   const [index, setIndex] = useState<number | null>(null);
   const plotRef = useRef<HTMLDivElement | null>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
@@ -323,6 +336,31 @@ export function Chart({
   }, [UPlot]);
   const titleId = `chart-${id}-title`;
   const hasData = data.x.length > 0 && data.series.some((item) => !item.reference && !item.ghost && item.values.some((value) => value != null));
+  // Fill mode: follow the plot box's height, one observation per frame, each through `fitStep`
+  // (the same box gives the same height; a box that keeps growing is not followed).
+  const showsPlot = view === "chart";
+  useLayoutEffect(() => {
+    const host = plotRef.current;
+    if (!fit || !host || !showsPlot) return undefined;
+    let state = FIT_START;
+    let frame = 0;
+    const apply = (measured: number) => {
+      const step = fitStep(state, measured);
+      state = step.state;
+      if (step.apply !== null) setFitted(step.apply);
+    };
+    apply(host.clientHeight);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver((entries) => {
+      const measured = entries[0]?.contentRect.height ?? host.clientHeight;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => apply(measured));
+    });
+    observer?.observe(host);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+    };
+  }, [fit, showsPlot, hasData]);
   const anySimulated = simulated || data.series.some((item) => item.simulated);
   // A page that says once that every figure is simulated (SimulatedScope) drops the head badge;
   // the dashed line and the tooltip still say it.
@@ -358,7 +396,7 @@ export function Chart({
 
   useEffect(() => {
     const host = plotRef.current;
-    if (!host || !UPlot || view !== "chart" || !hasData) {
+    if (!host || !UPlot || view !== "chart" || !hasData || (fit && fitted === null)) {
       disposePlot();
       return undefined;
     }
@@ -658,7 +696,7 @@ export function Chart({
       },
     };
     return undefined;
-  }, [data, prepared, height, hasData, themeKey, view, UPlot, yRange, compact, syncKey, xPad, labelRoom, looks, anySimulated]);
+  }, [data, prepared, height, fit, fitted, hasData, themeKey, view, UPlot, yRange, compact, syncKey, xPad, labelRoom, looks, anySimulated]);
 
   /** Move the cursor to a point (keyboard), as a pointer would. */
   function focusPoint(at: number) {
@@ -777,7 +815,7 @@ export function Chart({
 
   return (
     <figure
-      className={`ds-chart${compact ? " is-compact" : ""}`}
+      className={`ds-chart${compact ? " is-compact" : ""}${fit ? " is-fit" : ""}`}
       data-chart={id}
       data-chart-points={data.x.length}
       data-chart-view={view}
@@ -852,7 +890,7 @@ export function Chart({
           <div
             className="ds-chart-plot"
             ref={plotRef}
-            style={{ minHeight: `${height}px` }}
+            style={fit ? undefined : { minHeight: `${height}px` }}
             tabIndex={0}
             role="group"
             aria-roledescription={t("chart.role")}
