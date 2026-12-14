@@ -5,7 +5,8 @@
  * arranges and formats, it computes nothing.
  */
 
-import type { CargoHypotheticalDTO, CargoHypotheticalRequestDTO, CargoHypotheticalRowDTO } from "../../api/cargoHypothetical.ts";
+import type { CargoHypotheticalDTO, CargoHypotheticalRequestDTO, CargoHypotheticalRowDTO, CargoWhatIfNoteDTO } from "../../api/cargoHypothetical.ts";
+import { addCargoQuestion, type WholeBookWhatIfBody } from "../../api/wholeBook.ts";
 import type { AnswerText } from "../answer/answerModel.ts";
 import { missingFields, type CargoQuestion } from "../answer/cargoQuestion.ts";
 
@@ -97,10 +98,13 @@ export interface CargoStudyPrefill {
   q_load_mmbtu: number;
   terminal_ids: string[];
   price: CargoHypotheticalDTO["request"]["price"];
+  /** Names this hand-off, so a study that is already open applies it (and applies it once). */
+  handoff?: string;
 }
 
-export function studyPrefill(result: CargoHypotheticalDTO): CargoStudyPrefill {
+export function studyPrefill(result: CargoHypotheticalDTO, handoff?: string): CargoStudyPrefill {
   return {
+    ...(handoff ? { handoff } : {}),
     term: result.request.delivery_term,
     arrival_month: result.request.arrival.month,
     q_load_mmbtu: result.request.energy_mmbtu,
@@ -127,4 +131,24 @@ export function reportCargoFromSearch(search: string): { question: string; cargo
   } catch {
     return null;
   }
+}
+
+/** The permission the whole-book what-if needs (the server also checks the caller sees every book). */
+export const WHAT_IF_PERMISSION = "portfolio.read";
+
+/**
+ * The "See it in the whole book" action for a row: ready with the server's own `add_cargo` change
+ * wrapped as the what-if's question (the change object itself, not a copy of its figures), or
+ * blocked with the reason (no permission, or the server could not hand this row over).
+ */
+export type WhatIfAction =
+  | { state: "ready"; body: WholeBookWhatIfBody; notes: CargoWhatIfNoteDTO[] }
+  | { state: "blocked"; reason: "forbidden" | "unavailable"; notes: CargoWhatIfNoteDTO[] };
+
+export function whatIfAction(row: CargoHypotheticalRowDTO | null, permissions: readonly string[]): WhatIfAction | null {
+  if (!row) return null;
+  const notes = row.what_if_notes ?? [];
+  if (!permissions.includes(WHAT_IF_PERMISSION)) return { state: "blocked", reason: "forbidden", notes };
+  if (!row.what_if_change) return { state: "blocked", reason: "unavailable", notes };
+  return { state: "ready", body: addCargoQuestion([row.what_if_change]), notes };
 }

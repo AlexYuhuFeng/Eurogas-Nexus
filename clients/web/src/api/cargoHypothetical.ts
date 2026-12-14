@@ -5,6 +5,16 @@
  */
 
 import type { CargoMultiplier, CargoPrice, CargoUnit } from "@/app/answer/cargoQuestion";
+import type { WholeBookAddCargoBody } from "./wholeBook";
+
+/** A word the server says about the hand-off to the whole-book what-if (`hub_fallback`, `price_not_carried`, ...). */
+export interface CargoWhatIfNoteDTO {
+  key: string;
+  text: string;
+  hub?: string;
+  terminal?: string;
+  reason?: string;
+}
 
 export interface CargoHypotheticalRequestDTO {
   delivery_term: "DES" | "FOB";
@@ -88,6 +98,9 @@ export interface CargoHypotheticalRowDTO {
   not_held: { key: string; text: string; override?: string }[];
   grade: string;
   simulated: boolean;
+  /** The whole-book what-if's `add_cargo` change for this row, built by the server from this answer; forwarded as it is. Null when the what-if cannot take the row. */
+  what_if_change: WholeBookAddCargoBody | null;
+  what_if_notes: CargoWhatIfNoteDTO[];
   arrival_month_view: { month: string; hub_price: number | null; reason: string | null; break_even: CargoBreakEvenDTO | null };
 }
 

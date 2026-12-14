@@ -28,7 +28,14 @@ Usage (local PostgreSQL or SQLite runtime store, migrations already applied):
     RUNTIME_STORE_DATABASE_URL=... python scripts/demo/seed_demo_desk.py
 
 Re-running replaces the demo rows (ids start with ``demo-`` or belong to the demo
-counterparties); it touches nothing else.
+counterparties). A re-seed REPLACES the demo desk: a tester's row that depends on a demo row
+cannot outlive it. So it also removes, whatever their id prefix, the contracts a tester made
+under a demo master agreement (or naming a demo cargo, ``kind_terms.lng_cargo_id``), with
+their revisions, terms, documents, capacity, nominations, deliveries, hedge bands and alerts,
+and the hedges, slots and decisions a tester recorded on a demo cargo; the revisions of a demo
+contract go too. PostgreSQL restricts those deletes (``fk_upstream_contract_revision_contract``,
+``fk_upstream_contract_master``). The output lists what was removed (count per table, and the
+ids). A tester's row that depends on no demo row is untouched.
 
 ``--roll-forward`` only appends what a paused server missed (``roll_forward``): the series
 end at the current gas day again, and nothing stored, including testers' edits, is
@@ -47,6 +54,8 @@ from datetime import UTC, date, datetime, timedelta
 from datetime import time as clock_time
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+from sqlalchemy import or_
 
 from eurogas_nexus.application import simulated_tariffs as _simulated_tariffs
 from eurogas_nexus.application.pipeline_supply import LANDING_POINTS
@@ -461,6 +470,203 @@ def _seed_simulated_vessels(session, now: datetime) -> None:
         )
 
 
+def _purge(session, report: dict[str, list[str]], label: str, model, key, condition) -> None:
+    """Delete the rows of ``model`` matching ``condition``; record their ``key`` values."""
+
+    keys = [str(value) for (value,) in session.query(key).filter(condition)]
+    if not keys:
+        return
+    session.query(model).filter(condition).delete(synchronize_session=False)
+    report.setdefault(label, []).extend(keys)
+
+
+def _demo_contract_ids(session) -> set[str]:
+    """Every contract id the re-seed replaces: the desk's own, the typed ones, the LNG book's."""
+
+    prefix = f"{_load_demo_book().PREFIX}%"
+    ids = {row[0] for row in CONTRACTS} | {CROSS_BORDER_CONTRACT} | set(TYPED_DEMO_CONTRACTS)
+    ids |= {
+        cid for (cid,) in session.query(UpstreamResourceContractRecord.contract_id).filter(
+            UpstreamResourceContractRecord.contract_id.like(prefix)
+        )
+    }
+    return ids
+
+
+def _demo_cargo_ids(session) -> set[str]:
+    """Every cargo id the re-seed replaces: the D1 case, the simulated vessels, the book."""
+
+    prefix = f"{_load_demo_book().PREFIX}%"
+    ids = set(D1_CARGOES)
+    ids |= {
+        cid for (cid,) in session.query(LngCargoRecord.cargo_id).filter(
+            (LngCargoRecord.source_system == SIMULATED_VESSEL_SOURCE)
+            | LngCargoRecord.cargo_id.like(prefix)
+        )
+    }
+    return ids
+
+
+def _contracts_depending_on(session, replaced: set[str], cargoes: set[str]) -> list[set[str]]:
+    """The contracts that cannot outlive the demo rows being replaced, deepest level last.
+
+    A contract depends on a demo row when its master agreement is one (``master_contract_id``,
+    a RESTRICT foreign key), or when it names a demo cargo (``kind_terms.lng_cargo_id``, no
+    foreign key, but the cargo it names is replaced). The relation is followed transitively
+    (a confirmation of a confirmation). Level 0 holds the direct dependants; a deleter
+    removes the last level first. Contracts that are themselves demo rows are not listed.
+    """
+
+    rows = {
+        cid: (master, terms)
+        for cid, master, terms in session.query(
+            UpstreamResourceContractRecord.contract_id,
+            UpstreamResourceContractRecord.master_contract_id,
+            UpstreamResourceContractRecord.kind_terms,
+        )
+    }
+    dependent: dict[str, int] = {}
+    level = 0
+    frontier = set(replaced)
+    while True:
+        found = {
+            cid for cid, (master, terms) in rows.items()
+            if cid not in replaced and cid not in dependent and (
+                master in frontier
+                or (level == 0 and isinstance(terms, dict) and terms.get("lng_cargo_id") in cargoes)
+            )
+        }
+        if not found:
+            return [
+                {cid for cid, depth in dependent.items() if depth == d}
+                for d in range(level)
+            ]
+        dependent.update({cid: level for cid in found})
+        frontier = found
+        level += 1
+
+
+def _clear_contract_dependants(
+    session, report: dict[str, list[str]], cargoes: set[str]
+) -> None:
+    """Remove what PostgreSQL or the product ties to a demo contract, so its delete succeeds.
+
+    ``upstream_contract_revisions.contract_id`` and the contracts' ``master_contract_id``
+    are RESTRICT foreign keys: a revision of a demo contract, or a contract a tester made
+    under a demo master (or one naming a demo cargo), blocks the delete (2026-12-14: a tester's
+    LNG cargo contract under ``demo-mspa-atlantic`` kept the demo down for ten minutes). The
+    re-seed replaces the desk, so those go with it, whatever their id prefix, deepest first,
+    with the rows that name them by id (terms, documents, capacity, nominations, deliveries,
+    hedge bands, obligations, alerts, change requests). ``report`` records what was removed.
+    """
+
+    from eurogas_nexus.db.models import (
+        BeachDailyQuantityRecord,
+        CapacityBookingRecord,
+        CapacityProfileRecord,
+        ChangeRequestRecord,
+        ContractDocumentRecord,
+        ContractTermRecord,
+        GasDayDelegationRecord,
+        GasDayNominationEventRecord,
+        GasDayScheduleLineRecord,
+        LngDeliveryObligationRecord,
+        MonitoringAlertRecord,
+        PipelineSupplyRecord,
+        UpstreamContractRevisionRecord,
+    )
+
+    replaced = _demo_contract_ids(session)
+    levels = _contracts_depending_on(session, replaced, cargoes)
+    tester = set().union(*levels) if levels else set()
+    # Revisions are append-only evidence of a contract; the contract goes, so they go.
+    _purge(session, report, "upstream_contract_revisions",
+           UpstreamContractRevisionRecord,
+           UpstreamContractRevisionRecord.contract_revision_id,
+           UpstreamContractRevisionRecord.contract_id.in_(replaced | tester))
+    if not tester:
+        return
+    ids = sorted(tester)
+    refs = [f"contract:{cid}" for cid in ids]
+    for label, model, key, condition in (
+        ("contract_terms", ContractTermRecord, ContractTermRecord.contract_id,
+         ContractTermRecord.contract_id.in_(ids)),
+        ("contract_documents", ContractDocumentRecord, ContractDocumentRecord.contract_id,
+         ContractDocumentRecord.contract_id.in_(ids)),
+        ("capacity_profiles", CapacityProfileRecord, CapacityProfileRecord.contract_id,
+         CapacityProfileRecord.contract_id.in_(ids)),
+        ("capacity_bookings", CapacityBookingRecord, CapacityBookingRecord.booking_id,
+         CapacityBookingRecord.contract_id.in_(ids)),
+        ("gas_day_schedule_lines", GasDayScheduleLineRecord, GasDayScheduleLineRecord.contract_id,
+         GasDayScheduleLineRecord.contract_id.in_(ids)),
+        ("gas_day_nomination_events", GasDayNominationEventRecord,
+         GasDayNominationEventRecord.line_ref,
+         GasDayNominationEventRecord.line_ref.in_(refs)),
+        ("gas_day_delegations", GasDayDelegationRecord, GasDayDelegationRecord.line_ref,
+         GasDayDelegationRecord.line_ref.in_(refs)),
+        ("beach_daily_quantities", BeachDailyQuantityRecord, BeachDailyQuantityRecord.contract_id,
+         BeachDailyQuantityRecord.contract_id.in_(ids)),
+        ("contract_daily_deliveries", ContractDeliveryRecord, ContractDeliveryRecord.contract_id,
+         ContractDeliveryRecord.contract_id.in_(ids)),
+        ("hedge_approvals", HedgeApprovalRecord, HedgeApprovalRecord.contract_id,
+         HedgeApprovalRecord.contract_id.in_(ids)),
+        ("lng_delivery_obligations", LngDeliveryObligationRecord,
+         LngDeliveryObligationRecord.obligation_id,
+         LngDeliveryObligationRecord.contract_id.in_(ids)),
+        ("pipeline_supplies", PipelineSupplyRecord, PipelineSupplyRecord.supply_id,
+         PipelineSupplyRecord.contract_id.in_(ids)),
+        ("change_requests", ChangeRequestRecord, ChangeRequestRecord.change_id,
+         ChangeRequestRecord.resource.in_([f"hedge_approval:{cid}" for cid in ids])),
+        ("monitoring_alerts", MonitoringAlertRecord, MonitoringAlertRecord.alert_id,
+         (MonitoringAlertRecord.entity_type == "contract_delivery")
+         & or_(*(MonitoringAlertRecord.entity_id.like(f"{cid}:%") for cid in ids))),
+    ):
+        _purge(session, report, label, model, key, condition)
+    # Their own dependants first (deepest level), then the contracts themselves.
+    for contracts in reversed(levels):
+        session.query(UpstreamResourceContractRecord).filter(
+            UpstreamResourceContractRecord.contract_id.in_(sorted(contracts))
+        ).delete(synchronize_session=False)
+    report["contracts"] = ids
+
+
+def _clear_cargo_dependants(session, report: dict[str, list[str]], cargoes: set[str]) -> None:
+    """Remove the rows that name a demo cargo and that the book's own clear does not reach.
+
+    No foreign key, but a hedge, a slot, voyage terms, a disruption decision or an alert of a
+    cargo that is replaced would name a cargo that no longer exists. The demo rows of these
+    tables are already gone, so what is left was made by a tester.
+    """
+
+    from eurogas_nexus.db.models import (
+        LngCargoHedgeRecord,
+        LngDisruptionDecisionRecord,
+        LngVoyageTermsRecord,
+        MonitoringAlertRecord,
+        RegasSlotRecord,
+    )
+
+    if not cargoes:
+        return
+    ids = sorted(cargoes)
+    for label, model, key, condition in (
+        ("lng_cargo_hedges", LngCargoHedgeRecord, LngCargoHedgeRecord.link_id,
+         LngCargoHedgeRecord.cargo_id.in_(ids)),
+        ("regas_slots", RegasSlotRecord, RegasSlotRecord.slot_id,
+         RegasSlotRecord.cargo_id.in_(ids)),
+        ("lng_voyage_terms", LngVoyageTermsRecord, LngVoyageTermsRecord.cargo_id,
+         LngVoyageTermsRecord.cargo_id.in_(ids)),
+        ("lng_disruption_decisions", LngDisruptionDecisionRecord,
+         LngDisruptionDecisionRecord.cargo_id,
+         LngDisruptionDecisionRecord.cargo_id.in_(ids)),
+        ("monitoring_alerts", MonitoringAlertRecord, MonitoringAlertRecord.alert_id,
+         (MonitoringAlertRecord.entity_type == "lng_cargo")
+         & MonitoringAlertRecord.entity_id.in_(ids)),
+    ):
+        _purge(session, report, label, model, key, condition)
+
+
+
 def _clear(session) -> None:
     """Remove the demo rows, in bounded batches for the tables a live feed fills.
 
@@ -471,14 +677,26 @@ def _clear(session) -> None:
 
     The batched deletes commit per batch, so the caller must not hold uncommitted writes
     here; only rows of the simulated sources are removed, exactly as before.
+
+    Policy: a re-seed REPLACES the demo desk, so a tester's row that depends on a demo row
+    cannot outlive it and is removed with it, whatever its id prefix (see the module
+    docstring). What was removed beyond the demo rows is left in
+    ``session.info["demo_reseed_removed"]`` (table -> ids) for the caller to print.
     """
 
+    report: dict[str, list[str]] = {}
+    session.info["demo_reseed_removed"] = report
     with _seed_clear_lock(session):
         for model, condition in _BATCHED_CLEAR:
             _delete_in_batches(session, model, condition)
 
+        cargoes = _demo_cargo_ids(session)
+        # First: what a tester made that depends on a demo contract or cargo, before any
+        # demo contract is deleted (the foreign keys restrict it).
+        _clear_contract_dependants(session, report, cargoes)
         clear_lng_disruption_case(session)
         _load_demo_book().clear_book(session)  # the LNG book is written again from its date
+        _clear_cargo_dependants(session, report, cargoes)
         ids = [row[0] for row in CONTRACTS] + [CROSS_BORDER_CONTRACT]
         _clear_demo_beach(session)
         # Confirmations before their master (the master is restricted while one names it).
@@ -3922,6 +4140,35 @@ def evaluate_demo_desk(now: datetime, reason: str) -> dict:
     }
 
 
+def describe_reseed_removed(removed: dict[str, list[str]]) -> str:
+    """The operator's line for what a re-seed removed beyond the demo rows (count and ids)."""
+
+    if not removed:
+        return "Re-seed removed no tester rows that depended on demo rows."
+    lines = ["Re-seed removed tester rows that depended on demo rows (policy: the re-seed "
+             "replaces the demo desk):"]
+    for table in sorted(removed):
+        ids = removed[table]
+        shown = ", ".join(ids[:25]) + (f", ... (+{len(ids) - 25})" if len(ids) > 25 else "")
+        lines.append(f"  {table}: {len(ids)} ({shown})")
+    return "\n".join(lines)
+
+
+def describe_seed_failure(exc: BaseException) -> str:
+    """One loud message for a failed seed: the database's own words, so the blocking
+    constraint and table are visible (``violates foreign key constraint "x" on table "y"``)."""
+
+    detail = getattr(exc, "orig", None) or exc
+    return (
+        "DEMO SEED FAILED and was rolled back (the simulated series cleared in batches before "
+        "the failure stay cleared until the roll-forward writes them again): "
+        f"{type(exc).__name__}: {detail}\n"
+        "A row the seed must delete is still referenced (constraint and table above). "
+        "Delete that row, or its dependants, in the database and change "
+        "EUROGAS_NEXUS_DEMO_RESET_TOKEN again."
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
 
@@ -3960,7 +4207,13 @@ def main(argv: list[str] | None = None) -> int:
         print("Opportunity evaluation: " + json.dumps(evaluate_demo_desk(now, "roll-forward")))
         return 0
     with get_session_factory()() as session:
-        sizing = seed(session, now)
+        try:
+            sizing = seed(session, now)
+        except Exception as exc:
+            session.rollback()
+            print(describe_seed_failure(exc), file=sys.stderr, flush=True)
+            return 1
+        print(describe_reseed_removed(session.info.get("demo_reseed_removed") or {}), flush=True)
         session.commit()
         # The LNG book from its date (completed, in progress, upcoming): written by the demo's
         # own entry points (here and the roll-forward), not by ``seed`` itself, so the seeded

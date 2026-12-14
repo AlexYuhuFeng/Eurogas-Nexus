@@ -274,3 +274,93 @@ def test_words_the_bar_sends_are_read_by_the_server(session):
     assert "price_currency" in {item["key"] for item in usd["assumptions"]}
     assert usd["rows"][0]["margin"] is not None
     assert hypo._slope({"slope_percent": 115}) == pytest.approx(1.15)
+
+
+# ---------------------------------------------------------------- the whole-book what-if hand-off
+
+
+def _rows(answer):
+    return {row["terminal_id"]: row for row in answer["rows"]}
+
+
+def test_each_row_carries_the_what_if_change_built_from_the_answers_own_figures(session):
+    answer = _answer(session)
+    rows = _rows(answer)
+    gate = rows["gate"]
+    change = gate["what_if_change"]
+    # The firm's own terminal is the what-if's own record: added there, not at its hub.
+    assert change["kind"] == "add_cargo" and change["at"] == "gate"
+    # The size is the server's read (140,000 m3 at 6.5), the arrival and rate those the answer used.
+    assert change["energy_mwh"] == answer["request"]["energy_mwh"] == 910_000.0
+    assert change["arrival_day"] == answer["request"]["arrival"]["gas_day"] == "2026-12-14"
+    assert change["send_out_mwh_per_day"] == gate["send_out"]["rate_mwh_per_day"]
+    assert "price_terms" not in change and gate["what_if_notes"] == []
+
+
+def test_a_terminal_the_what_if_has_no_record_of_is_added_at_its_hub_and_says_so(
+    session, monkeypatch
+):
+    from eurogas_nexus.application import lng_cargo_economics
+
+    # The what-if holds no record of any terminal here: Gate is added at its hub, never swapped
+    # for another terminal, and the note names both.
+    monkeypatch.setattr(lng_cargo_economics, "known_terminals", lambda _session: [])
+    row = _answer(session)["rows"][0]
+    assert row["terminal_id"] == "gate" and row["what_if_change"]["at"] == "TTF"
+    (note,) = row["what_if_notes"]
+    assert note["key"] == "hub_fallback" and note["hub"] == "TTF" and note["terminal"] == "Gate"
+    assert note["text"] == "Added at the hub TTF: the what-if has no terminal record for Gate."
+
+
+def test_a_terminal_the_published_reference_knows_by_another_id_is_linked(session):
+    from types import SimpleNamespace
+
+    published = SimpleNamespace(known_as=lambda key: key in {"gate-terminal", "demo-gate"})
+    ranked = SimpleNamespace(terminal_id="gate-terminal", name="Gate terminal", published=published)
+    known = [SimpleNamespace(terminal_id="demo-gate", name="Rotterdam terminal")]
+    assert hypo._what_if_terminal(ranked, known) is known[0]
+    other = SimpleNamespace(terminal_id="fos-cavaou", name="Fos Cavaou", published=None)
+    assert hypo._what_if_terminal(other, known) is None
+
+
+def test_a_fixed_and_an_index_price_are_carried_as_price_terms(session):
+    fixed = _answer(session, {"price": {"mode": "fixed", "value": 60.0}})["rows"][0]
+    assert fixed["what_if_change"]["price_terms"] == {
+        "schema": "price-terms/v1", "basis": "fixed", "unit": "EUR/MWh", "fixed_price": 60.0,
+    }
+    index = _answer(
+        session,
+        {"price": {"mode": "index", "benchmark": "TTF", "benchmark_month": "--01",
+                   "premium": -0.1}},
+    )["rows"][0]["what_if_change"]["price_terms"]
+    assert index == {
+        "schema": "price-terms/v1", "basis": "index", "unit": "EUR/MWh",
+        "index": {"index": "TTF", "product": "pricing_month", "averaging": "pricing_month"},
+        "premium": -0.1, "pricing_month": "2027-01",
+    }
+    usd = _answer(
+        session, {"price": {"mode": "fixed", "value": 9.5, "unit": "per_mmbtu"}}
+    )["rows"][0]["what_if_change"]["price_terms"]
+    assert (usd["unit"], usd["fixed_price"]) == ("USD/MMBtu", 9.5)
+
+
+def test_a_price_the_what_if_cannot_take_is_left_out_with_a_note(session):
+    row = _answer(
+        session,
+        {"price": {"mode": "index", "benchmark": "TTF", "slope_percent": 115, "premium": 0.5}},
+    )["rows"][0]
+    assert "price_terms" not in row["what_if_change"]
+    (note,) = [n for n in row["what_if_notes"] if n["key"] == "price_not_carried"]
+    assert "slope" in note["reason"]
+
+
+def test_a_fob_cargo_is_not_handed_to_the_what_if(session):
+    row = {"terminal_id": "gate", "name": "Gate", "hub": "TTF", "reason": None,
+           "send_out": {"rate_mwh_per_day": 1000.0}}
+    arrival = {"gas_day": D(2026, 12, 14), "month": "2026-12"}
+    energy = {"mwh": Decimal(1000)}
+    hypo.what_if_changes(
+        session, {"delivery_term": "FOB"}, energy, arrival, [row], [], D(2026, 12, 13), False
+    )
+    assert row["what_if_change"] is None
+    assert [n["key"] for n in row["what_if_notes"]] == ["not_des"]

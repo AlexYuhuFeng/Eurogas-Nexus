@@ -1417,3 +1417,179 @@ def test_a_real_price_observed_after_now_never_sets_the_level(session):
     session.add(later)
     session.commit()
     assert seed._real_level_factor(session, now) == 1.0
+
+
+# --- A re-seed replaces the demo desk: a tester's dependants go with the demo rows ---------
+
+
+@pytest.fixture
+def fk_session():
+    """SQLite that enforces foreign keys, as PostgreSQL does (``ON DELETE RESTRICT``)."""
+
+    from sqlalchemy import event
+
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+
+    @event.listens_for(engine, "connect")
+    def _on(dbapi_connection, _record):
+        dbapi_connection.execute("PRAGMA foreign_keys=ON")
+
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        yield db
+
+
+def _clone_contract(session, source_id, contract_id, **overrides):
+    source = session.get(UpstreamResourceContractRecord, source_id)
+    values = {
+        column.name: getattr(source, column.name)
+        for column in UpstreamResourceContractRecord.__table__.columns
+    }
+    values.update(contract_id=contract_id, contract_name=f"Tester {contract_id}",
+                  book_id=None, **overrides)
+    row = UpstreamResourceContractRecord(**values)
+    session.add(row)
+    session.flush()
+    return row
+
+
+def _revision(session, contract_id, number=1):
+    from eurogas_nexus.db.models import UpstreamContractRevisionRecord
+
+    session.add(UpstreamContractRevisionRecord(
+        contract_revision_id=f"rev-{contract_id}-{number}", contract_id=contract_id,
+        revision_number=number, schema_version="t", capture_origin="legacy_capture",
+        snapshot_json="{}", display_metadata_json="{}", content_hash="h",
+        recorded_at_utc=datetime(2026, 11, 7, tzinfo=UTC), recorded_by="tester",
+    ))
+    session.flush()
+
+
+def test_the_database_enforces_the_contract_foreign_keys_here(fk_session):
+    """Guards the fixture: without enforcement the tests below would prove nothing."""
+
+    from sqlalchemy.exc import IntegrityError
+
+    seed = _load()
+    seed.seed(fk_session, datetime(2026, 11, 7, 9, tzinfo=UTC), history_days=3)
+    fk_session.commit()
+    _clone_contract(
+        fk_session, "demo-haldor-24", "t-child", master_contract_id="demo-mspa-atlantic"
+    )
+    fk_session.commit()
+    with pytest.raises(IntegrityError):
+        fk_session.query(UpstreamResourceContractRecord).filter_by(
+            contract_id="demo-mspa-atlantic").delete()
+    fk_session.rollback()
+
+
+def test_a_reseed_removes_a_testers_contract_under_a_demo_master_and_reports_it(fk_session):
+    from eurogas_nexus.db.models import (
+        ChangeRequestRecord,
+        ContractDeliveryRecord,
+        ContractTermRecord,
+        HedgeApprovalRecord,
+        UpstreamContractRevisionRecord,
+    )
+
+    seed = _load()
+    now = datetime(2026, 11, 7, 9, tzinfo=UTC)
+    seed.seed(fk_session, now, history_days=3)
+    fk_session.commit()
+    # The 2026-12-14 incident: an LNG cargo contract under the demo master, with revisions;
+    # and a confirmation of that confirmation; and an independent tester contract.
+    _clone_contract(fk_session, "demo-haldor-24", "test-late-ttf-cn",
+                    master_contract_id="demo-mspa-atlantic", contract_kind="LNG_CARGO")
+    _clone_contract(fk_session, "demo-haldor-24", "test-grandchild",
+                    master_contract_id="test-late-ttf-cn")
+    _clone_contract(fk_session, "demo-haldor-24", "test-independent")
+    for cid in ("test-late-ttf-cn", "test-grandchild", "test-independent", "demo-haldor-24"):
+        _revision(fk_session, cid)
+    fk_session.add(ContractDeliveryRecord(
+        contract_id="test-late-ttf-cn", gas_day=now.date(), nominated_mwh=1.0, allocated_mwh=1.0,
+        source_system="t", source_reference="t", updated_at_utc=now,
+    ))
+    fk_session.add(ChangeRequestRecord(
+        change_id="chg-1", action="risk.hedge_approval.update", kind="hedge_approval",
+        resource="hedge_approval:test-late-ttf-cn", target_key="x", subject="x", payload={},
+        after_json={}, state="pending", proposed_by="t", proposed_at_utc=now,
+    ))
+    fk_session.add(ContractTermRecord(
+        term_row_id="term-1", contract_id="test-independent", term_key="k", term_type="k",
+        revision=1, status="proposed", params_json={}, origin="hand", recorded_by="t",
+        recorded_at_utc=now,
+    ))
+    fk_session.commit()
+
+    seed.seed(fk_session, now, history_days=3)  # PostgreSQL's RESTRICT would have failed here
+    fk_session.commit()
+
+    ids = {row[0] for row in fk_session.query(UpstreamResourceContractRecord.contract_id)}
+    assert "test-late-ttf-cn" not in ids and "test-grandchild" not in ids
+    assert "test-independent" in ids  # depends on no demo row: untouched
+    assert {r[0] for r in fk_session.query(UpstreamContractRevisionRecord.contract_id)} == {
+        "test-independent"}
+    assert fk_session.query(ContractDeliveryRecord).filter_by(
+        contract_id="test-late-ttf-cn").count() == 0
+    assert fk_session.query(ChangeRequestRecord).count() == 0
+    assert fk_session.query(ContractTermRecord).count() == 1
+    removed = fk_session.info["demo_reseed_removed"]
+    assert sorted(removed["contracts"]) == ["test-grandchild", "test-late-ttf-cn"]
+    assert sorted(removed["upstream_contract_revisions"]) == [
+        "rev-demo-haldor-24-1", "rev-test-grandchild-1", "rev-test-late-ttf-cn-1"]
+    assert removed["contract_daily_deliveries"] == ["test-late-ttf-cn"]
+    text = seed.describe_reseed_removed(removed)
+    assert "test-late-ttf-cn" in text and "contracts: 2" in text
+    assert HedgeApprovalRecord is not None
+
+
+def test_a_reseed_removes_a_testers_contract_naming_a_demo_cargo_and_hedges_on_it(fk_session):
+    from eurogas_nexus.db.models import LngCargoHedgeRecord
+
+    seed = _load()
+    now = datetime(2026, 11, 7, 9, tzinfo=UTC)
+    seed.seed(fk_session, now, history_days=3)
+    seed.seed_lng_disruption_case(fk_session, now)  # the D1 cargoes (demo-lng-a ...)
+    fk_session.commit()
+    _clone_contract(fk_session, "demo-haldor-24", "test-names-cargo",
+                    contract_kind="LNG_CARGO", kind_terms={"lng_cargo_id": "demo-lng-a"})
+    _clone_contract(fk_session, "demo-haldor-24", "test-other-cargo",
+                    contract_kind="LNG_CARGO", kind_terms={"lng_cargo_id": "tester-vessel"})
+    fk_session.add(LngCargoHedgeRecord(
+        link_id="hedge-1", cargo_id="demo-lng-a", hub="TTF", delivery_month="2026-12",
+        mwh=-1000, created_at_utc=now, created_by="tester"))
+    fk_session.commit()
+
+    seed.seed(fk_session, now, history_days=3)
+    fk_session.commit()
+
+    ids = {row[0] for row in fk_session.query(UpstreamResourceContractRecord.contract_id)}
+    assert "test-names-cargo" not in ids and "test-other-cargo" in ids
+    assert fk_session.query(LngCargoHedgeRecord).count() == 0
+    removed = fk_session.info["demo_reseed_removed"]
+    assert removed["contracts"] == ["test-names-cargo"]
+    assert removed["lng_cargo_hedges"] == ["hedge-1"]
+
+
+def test_a_failed_seed_names_the_blocking_constraint_and_exits_nonzero(
+    tmp_path, monkeypatch, capsys
+):
+    from eurogas_nexus.db.session import dispose_cached_engines
+
+    seed = _load()
+    url = f"sqlite+pysqlite:///{(tmp_path / 'demo.sqlite').as_posix()}"
+    monkeypatch.setenv("RUNTIME_STORE_DATABASE_URL", url)
+    engine = create_engine(url)
+    Base.metadata.create_all(engine)
+
+    def boom(session, now, **kwargs):
+        raise RuntimeError('violates foreign key constraint "fk_x" on table "t"')
+
+    monkeypatch.setattr(seed, "seed", boom)
+    try:
+        assert seed.main(["--now", "2026-11-07T09:00:00+00:00"]) == 1
+    finally:
+        engine.dispose()
+        dispose_cached_engines()
+    err = capsys.readouterr().err
+    assert "DEMO SEED FAILED" in err and 'constraint "fk_x" on table "t"' in err

@@ -45,7 +45,7 @@ import {
   withSet,
   formFromConfirmation,
   formFromHypothetical,
-  hypotheticalFromSearch,
+  pendingHypothetical,
   desUnitLabel,
   stackRows,
   stackVersion,
@@ -95,6 +95,11 @@ export function CargoStudy() {
   const [confirmations, setConfirmations] = useState<UpstreamContractDTO[]>([]);
   const [masters, setMasters] = useState<UpstreamContractDTO[]>([]);
   const seq = useRef(0);
+  // The cargo question handed over last (its id), and the form as it stands, for a hand-off that
+  // arrives while the study is already open.
+  const appliedHandoff = useRef<string | null>(null);
+  const formNow = useRef<CargoForm | null>(null);
+  useEffect(() => { formNow.current = form; }, [form]);
 
   const run = useCallback(async (next: CargoForm) => {
     const mine = ++seq.current;
@@ -161,8 +166,9 @@ export function CargoStudy() {
       }
       // A cargo question priced in the answer bar ("Open cargo study"): its term, month, size,
       // terminals and offered price; consumed, so a reload opens the study as usual.
-      const handed = typeof window === "undefined" ? null : hypotheticalFromSearch(window.location.search);
+      const handed = typeof window === "undefined" ? null : pendingHypothetical(window.location.search, appliedHandoff.current);
       if (handed) {
+        appliedHandoff.current = handed.handoff ?? null;
         initial = formFromHypothetical(initial, handed);
         const url = new URL(window.location.href);
         url.searchParams.delete("hypothetical");
@@ -172,6 +178,26 @@ export function CargoStudy() {
       void run(initial);
     });
     return () => { live = false; };
+  }, [run]);
+
+  // A cargo question handed over while the study is already open (the shell puts it in the URL
+  // and signals a navigation): applied on every hand-off, each once; consumed like the first.
+  useEffect(() => {
+    const onHandoff = () => {
+      const current = formNow.current;
+      if (!current) return; // still opening: the opening read applies it
+      const handed = pendingHypothetical(window.location.search, appliedHandoff.current);
+      if (!handed) return;
+      appliedHandoff.current = handed.handoff ?? null;
+      const url = new URL(window.location.href);
+      url.searchParams.delete("hypothetical");
+      window.history.replaceState(window.history.state, "", url);
+      const next = formFromHypothetical(current, handed);
+      setForm(next);
+      void run(next);
+    };
+    window.addEventListener("popstate", onHandoff);
+    return () => window.removeEventListener("popstate", onHandoff);
   }, [run]);
 
   const update = (patch: Partial<CargoForm>, now = false) => {

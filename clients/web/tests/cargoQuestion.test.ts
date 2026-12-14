@@ -153,6 +153,8 @@ const RESULT: CargoHypotheticalDTO = {
       cost_lines: [{ key: "regas", per_mwh: -0.95, total: -864500, input_class: "firm_mark", source: "firm_terms" }],
       not_held: [{ key: "demurrage", text: "Laytime and demurrage: not assessed" }],
       grade: "simulated", simulated: true,
+      what_if_change: { kind: "add_cargo", at: "gate", energy_mwh: 910000, arrival_day: "2026-12-15", send_out_mwh_per_day: 45500 },
+      what_if_notes: [],
       arrival_month_view: { month: "2026-12", hub_price: 42, reason: null, break_even: null },
     },
     {
@@ -160,6 +162,7 @@ const RESULT: CargoHypotheticalDTO = {
       size: null, delivered: { delivered_mwh: 910000, sent_out_mwh: null, gas_in_kind_pct: null, boil_off: "seller" }, send_out: {},
       basis: { view: "send_out", hub_price: null, unit: "EUR/MWh", input_class: "missing", source: "", simulated: false },
       break_even: null, margin: null, cost_lines: [], not_held: [], grade: "missing", simulated: false,
+      what_if_change: null, what_if_notes: [{ key: "not_priced", text: "x" }],
       arrival_month_view: { month: "2026-12", hub_price: null, reason: "no_hub_price", break_even: null },
     },
   ],
@@ -211,7 +214,7 @@ test("the row and the panel: understood, missing, running, error, answer", async
   assert.match(row, /data-answer-kind="cargo"/);
   assert.match(row, /answer\.cargo\.understood/);
   assert.match(row, /answer\.cargo\.offer/);
-  const controller = (state: unknown) => ({ state, allowed: true, start: () => {}, update: () => {}, choose: () => {}, retry: () => {}, close: () => {} }) as never;
+  const controller = (state: unknown) => ({ state, allowed: true, permissions: ["market.read", "portfolio.read"], whatIf: { status: "idle" }, openWhatIf: () => {}, closeWhatIf: () => {}, start: () => {}, update: () => {}, choose: () => {}, retry: () => {}, close: () => {} }) as never;
   const render = (state: unknown) => renderToStaticMarkup(React.createElement(CargoPanel, { controller: controller(state), onOpenStudy: () => {}, onOpenReport: () => {} }));
   const missing = render({ status: "editing", text: "q", question: { ...question, volume: null }, missing: ["volume"] });
   assert.match(missing, /data-cargo-missing="volume"/);

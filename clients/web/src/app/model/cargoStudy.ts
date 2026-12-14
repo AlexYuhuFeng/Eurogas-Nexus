@@ -468,6 +468,8 @@ export interface HypotheticalPrefill {
   arrival_month: string;
   q_load_mmbtu: number;
   terminal_ids: string[];
+  /** Names the hand-off: a study already open applies a new one, and each only once. */
+  handoff?: string;
   price: {
     mode: "fixed" | "index";
     value?: number;
@@ -490,6 +492,18 @@ export function hypotheticalFromSearch(search: string): HypotheticalPrefill | nu
   } catch {
     return null;
   }
+}
+
+/**
+ * The hand-off waiting in the URL that the study has not applied yet. A hand-off carries an id;
+ * the one already applied (`applied`) is not applied again, a new one is, so the study applies
+ * every hand-off whether it was open or not when the cargo question was handed over.
+ */
+export function pendingHypothetical(search: string, applied: string | null): HypotheticalPrefill | null {
+  const handed = hypotheticalFromSearch(search);
+  if (!handed) return null;
+  if (handed.handoff && handed.handoff === applied) return null;
+  return handed;
 }
 
 /**
