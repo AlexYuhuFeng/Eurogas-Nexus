@@ -182,8 +182,9 @@ def instrumented(meter: Meter, *, inline_threads: bool):
         event.remove(Engine, "after_cursor_execute", after)
 
 
-def install_read_only_connections() -> None:
-    """Make every connection the process opens from now on read-only."""
+@contextmanager
+def read_only_connections():
+    """Every connection opened inside the block is read-only (and the hook is removed after)."""
 
     from sqlalchemy import event
     from sqlalchemy.pool import Pool
@@ -201,8 +202,11 @@ def install_read_only_connections() -> None:
         if "sqlite" not in module:
             dbapi_connection.commit()
 
-    if not event.contains(Pool, "connect", on_connect):
-        event.listen(Pool, "connect", on_connect)
+    event.listen(Pool, "connect", on_connect)
+    try:
+        yield
+    finally:
+        event.remove(Pool, "connect", on_connect)
 
 
 # --------------------------------------------------------------------------- principal / app
@@ -522,6 +526,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
+    held_warm_views = os.environ.get("EUROGAS_NEXUS_WARM_VIEWS")
     os.environ["EUROGAS_NEXUS_WARM_VIEWS"] = args.warm_views
     try:
         paths = [_check_path(path) for path in args.path]
@@ -529,19 +534,24 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if resolve_database_url() is None:
             raise ProfileError("no runtime database is configured (RUNTIME_STORE_DATABASE_URL)")
-        install_read_only_connections()
-        principal = resolve_principal(args.principal)
-        asgi = build_app(principal)
-        results: list[dict[str, Any]] = []
-        for path in paths:
-            results.append(measure(asgi, path, repeat=args.repeat, profile=args.profile,
-                                   revalidate=args.revalidate, top=args.top,
-                                   sort=args.sort, dump=args.dump))
-            if args.concurrent:
-                results.append(concurrent(asgi, path, copies=args.concurrent))
+        with read_only_connections():
+            principal = resolve_principal(args.principal)
+            asgi = build_app(principal)
+            results: list[dict[str, Any]] = []
+            for path in paths:
+                results.append(measure(asgi, path, repeat=args.repeat, profile=args.profile,
+                                       revalidate=args.revalidate, top=args.top,
+                                       sort=args.sort, dump=args.dump))
+                if args.concurrent:
+                    results.append(concurrent(asgi, path, copies=args.concurrent))
     except ProfileError as exc:
         print(f"profile_read: {exc}", file=sys.stderr)
         return 2
+    finally:
+        if held_warm_views is None:
+            os.environ.pop("EUROGAS_NEXUS_WARM_VIEWS", None)
+        else:
+            os.environ["EUROGAS_NEXUS_WARM_VIEWS"] = held_warm_views
     if args.json:
         print(json.dumps({"principal": principal.name, "results": results}, indent=2))
     else:

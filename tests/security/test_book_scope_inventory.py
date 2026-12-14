@@ -372,3 +372,32 @@ def test_a_core_insert_into_a_book_table_gets_the_flush_rule(seeded):
     # Outside a request (a worker) nothing is narrowed.
     with Session(engine) as session:
         book_scope.check_core_insert(session, table, None)
+
+
+def test_the_scope_criteria_are_built_once_per_scope_and_caller():
+    """The same reader's statements reuse one set of criteria; another scope or caller gets its
+    own. Building them for every statement was most of a scoped reader's Python time."""
+
+    import contextvars
+
+    from eurogas_nexus.security.portfolio_scope import scope_from_data_scopes, set_request_scope
+
+    def criteria(scopes: tuple[str, ...], who: str):
+        def run():
+            set_request_scope(scopes, who)
+            return book_scope._criteria(scope_from_data_scopes(scopes))
+
+        return contextvars.copy_context().run(run)
+
+    europe = ("BOOKS:REGION:europe",)
+    first = criteria(europe, "p-one")
+    assert criteria(europe, "p-one") is first
+    assert criteria(europe, "p-two") is not first, "decision cases follow their author"
+    assert criteria(("BOOKS:ENTITY:NL",), "p-one") is not first
+    narrowed = set()
+    for option in first:
+        target = getattr(option, "root_entity", None) or getattr(option, "entity", None)
+        table = getattr(getattr(target, "class_", target), "__table__", None)
+        if table is not None:
+            narrowed.add(table.name)
+    assert set(book_scope.scoped_tables()) == narrowed, "every scoped table, as before"
