@@ -562,3 +562,25 @@ def test_solve_time_and_model_size_stay_inside_their_bound_at_every_size() -> No
         by_count.setdefault(count, set()).add(arcs)
     assert all(len(sizes) == 1 for sizes in by_count.values()), by_count
     assert max(seconds for *_rest, seconds in rows) < SOLVE_SECONDS
+
+
+def test_the_audit_finds_a_plan_that_does_not_balance_or_add_up() -> None:
+    # The checks are not empty: one MWh more sold on one gas day breaks the balance at the
+    # hub, the money and the step; one MWh more in a tank breaks its stock.
+    book = generated(_shape(65_000.0, 1, "absorbers"))
+    result = optimise(book)
+    plan = result.best
+    day = next(d for d in plan.days if d.sells)
+    node, mwh = day.sells[0]
+    sold_more = replace(day, sells=((node, mwh + 1.0), *day.sells[1:]))
+    broken = replace(plan, days=tuple(sold_more if d is day else d for d in plan.days))
+    found = audit(book, replace(result, plans=(broken,)))
+
+    assert any("gas in less gas out" in text for text in found)
+    assert any("money sold_at_hubs" in text for text in found)
+    assert any("steps sell" in text for text in found)
+    day = next(d for d in plan.days if d.stock)
+    store_id, kept = day.stock[0]
+    fuller = replace(day, stock=((store_id, kept + 1.0), *day.stock[1:]))
+    broken = replace(plan, days=tuple(fuller if d is day else d for d in plan.days))
+    assert any("but flows give" in text for text in audit(book, replace(result, plans=(broken,))))
