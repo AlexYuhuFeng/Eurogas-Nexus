@@ -1,6 +1,11 @@
 import { IDLE_DECISION_ACTION_STATE } from "../app/model/decisionActionModel.ts";
 
 export const DEFAULT_WORKSPACE_READ_TIMEOUT_MS = 10_000;
+/**
+ * The market lane's bound: long enough that a slow answer is still shown (the board says the
+ * read is slow from `PRICES_SLOW_AFTER_MS`), short enough that a dead request ends as a failure.
+ */
+export const MARKET_READ_TIMEOUT_MS = 60_000;
 export const DEFAULT_LOGOUT_TIMEOUT_MS = 5_000;
 /**
  * How long the two governed Decision computes wait for an answer.

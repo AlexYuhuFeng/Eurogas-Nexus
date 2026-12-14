@@ -8545,6 +8545,8 @@
   "opp.empty.deals_link": "Book, close of day",
   "opp.error.all": "Prices and opportunities could not be read at {{time}}. Rely on the trading screen until they are back.",
   "opp.error.list": "Opportunities could not be read.",
+  "opp.prices.slow": "Prices are slow to answer: still reading. They are shown as soon as they arrive.",
+  "opp.error.prices": "Prices could not be read. Rely on the trading screen until they are back.",
   "opp.error.spreads": "Spreads could not be read.",
   "opp.retry": "Retry",
   "opp.fund.foot": "Public sources (AGSI+, ENTSOG, TSO data); a line opens its history",

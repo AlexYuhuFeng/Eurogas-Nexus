@@ -8545,6 +8545,8 @@
   "opp.empty.deals_link": "账簿，日终结账",
   "opp.error.all": "{{time}} 无法读取价格和机会。恢复之前请以交易屏幕为准。",
   "opp.error.list": "无法读取机会。",
+  "opp.prices.slow": "价格响应缓慢：仍在读取，一到即显示。",
+  "opp.error.prices": "无法读取价格。恢复之前请以交易屏幕为准。",
   "opp.error.spreads": "无法读取价差。",
   "opp.retry": "重试",
   "opp.fund.foot": "公开来源（AGSI+、ENTSOG、TSO 数据）；点击一行查看其历史",

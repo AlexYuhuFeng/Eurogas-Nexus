@@ -113,6 +113,8 @@ export interface PriceBoardProps {
   selected?: string | null;
   /** Quotes not read yet: each cell says it is reading, never "no source" before the answer. */
   loading?: boolean;
+  /** The quotes read failed: an unpriced cell shows a dash, never "no source" (the read is missing, not the source). */
+  unread?: boolean;
   /** Last column per hub (default). Opportunities at 1440 leaves it to the contract drawer. */
   withLast?: boolean;
 }
@@ -120,7 +122,7 @@ export interface PriceBoardProps {
 export { quoteAge } from "@/components/ui/countdownModel";
 
 /** Contracts down, hubs across; Bid | Offer | Last | Chg under each hub, in its quotation. */
-export function PriceBoard({ contracts, cells, hubs = HUBS, t, formatTime = (iso) => iso ?? "", compact = false, onSelect, selected = null, loading = false, withLast = true }: PriceBoardProps) {
+export function PriceBoard({ contracts, cells, hubs = HUBS, t, formatTime = (iso) => iso ?? "", compact = false, onSelect, selected = null, loading = false, unread = false, withLast = true }: PriceBoardProps) {
   const rows = useMemo<BoardRow[]>(() => contracts.map((contract) => ({ contract, cells: cells[contract.key] ?? {} })), [contracts, cells]);
   // A delayed quote's age is said once, in its hub's head ("TTF · delayed 4 min") and on hover,
   // never written over a price (review round 3, A2). Re-read each half minute.
@@ -204,8 +206,8 @@ export function PriceBoard({ contracts, cells, hubs = HUBS, t, formatTime = (iso
             const cell = cellOf(row);
             const key = `price:${row.contract.key}:${hub}`;
             const content = !cell || cell.status !== "priced" ? (
-              <span className="trader-no-source" data-no-source={loading ? undefined : hub} data-reading={loading ? hub : undefined}>
-                {loading ? t("board.reading") : cell?.status === "unit" ? t("board.unit_short") : t("board.no_source")}
+              <span className="trader-no-source" data-no-source={loading || unread ? undefined : hub} data-reading={loading ? hub : undefined} data-unread={!loading && unread ? hub : undefined}>
+                {loading ? t("board.reading") : unread ? "–" : cell?.status === "unit" ? t("board.unit_short") : t("board.no_source")}
               </span>
             ) : cell.published ? (
               // A published daily figure has no bid: its place says the day the figure is for.
@@ -305,7 +307,7 @@ export function PriceBoard({ contracts, cells, hubs = HUBS, t, formatTime = (iso
     }
     return out;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- delayedKey stands for delayedAges
-  }, [hubs, t, formatTime, onSelect, selected, loading, withLast, delayedKey]);
+  }, [hubs, t, formatTime, onSelect, selected, loading, unread, withLast, delayedKey]);
   // The board is one tab stop: arrows move between prices, Enter opens one (B11).
   const boardRef = useRef<HTMLDivElement | null>(null);
   useRovingGrid(boardRef, ".trader-cell-button", `${selected}|${rows.length}|${loading}`);

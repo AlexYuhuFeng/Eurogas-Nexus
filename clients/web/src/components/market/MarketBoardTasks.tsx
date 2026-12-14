@@ -7,7 +7,9 @@
  * clock are read here instead, at the screen that draws them, and the frame subscribes to none
  * of them (app/hooks/apiSlices.ts states the layering).
  */
+import { useState } from "react";
 import { useApiStore } from "@/stores/api";
+import { pricesReadState } from "@/app/model/opportunitiesScreenModel";
 import { useNow } from "@/app/data/connection";
 import { readStoredDensity } from "@/app/model/density";
 import { OpportunitiesScreen, type OppTarget } from "@/components/opportunities/OpportunitiesScreen";
@@ -31,20 +33,35 @@ export function OpportunitiesBoardTask({
   const nowMs = useNow(5_000);
   const quotes = useApiStore((state) => state.marketQuotes);
   const markets = useApiStore((state) => state.normalizedMarkets);
-  // Until the first workspace read has answered, an empty board is "reading", not "no source".
-  const quotesLoading = useApiStore(
-    (state) => state.marketQuotes.length === 0 && (state.workspaceLoading || state.workspaceLoadsCommitted === 0),
-  );
+  // Where the prices read stands (app/model/opportunitiesScreenModel.ts `pricesReadState`): the
+  // market lane's own read in flight, else, until the first reads answer, the time the board
+  // started waiting. It says "reading", then "slow" with a retry, or "failed" - never "reading"
+  // for good, and never "no source" before an answer says so.
+  const [waitingSince] = useState(() => Date.now());
+  const hasQuotes = useApiStore((state) => state.marketQuotes.length > 0);
+  const readStartedAtMs = useApiStore((state) => state.marketReadStartedAtMs);
   // The quotes' own read failed (review item 16), not another panel's.
-  const quotesFailed = useApiStore(
-    (state) => state.marketQuotes.length === 0 && Boolean(state.endpointErrors?.marketQuotes || state.endpointErrors?.marketContext),
+  const failed = useApiStore(
+    (state) => Boolean(state.endpointErrors?.marketQuotes || state.endpointErrors?.marketContext),
   );
+  const firstReadPending = useApiStore(
+    (state) => state.marketContext === null && (state.workspaceLoading || state.workspaceLoadsCommitted === 0),
+  );
+  const retryPrices = useApiStore((state) => state.retryMarketData);
+  const read = pricesReadState({
+    hasQuotes,
+    pendingSinceMs: readStartedAtMs ?? (firstReadPending && !failed ? waitingSince : null),
+    failed,
+    nowMs,
+  });
   return (
     <OpportunitiesScreen
       quotes={quotes}
       markets={markets}
-      quotesLoading={quotesLoading}
-      quotesFailed={quotesFailed}
+      quotesLoading={read === "reading" || read === "slow"}
+      quotesFailed={read === "failed"}
+      quotesSlow={read === "slow"}
+      onRetryPrices={() => void retryPrices()}
       nowMs={nowMs}
       t={t}
       canSeeBook={canSeeBook}
