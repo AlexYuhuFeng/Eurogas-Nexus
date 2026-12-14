@@ -86,6 +86,9 @@ class NewsSource:
     #: What identifies an entry: its ``guid`` (or link), or ``link_and_day`` where the feed
     #: has no guid and reuses one link for every release of a report.
     entry_ref: str = "guid"
+    #: The desk categories (``categories.CATEGORIES``) this source would feed; the News panel
+    #: names an unconnected licensed source against an empty category it would fill.
+    desk_categories: tuple[str, ...] = ()
 
     @property
     def home_host(self) -> str:
@@ -298,6 +301,7 @@ EXCLUDED_SOURCES: tuple[NewsSource, ...] = (
         attribution="",
         notes="A paid news feed would be a licensed family under GOV-1, read with the "
         "customer's own credentials; none is shipped or polled.",
+        desk_categories=("supply", "demand", "market"),
     ),
     NewsSource(
         source_id="eex-website",
@@ -481,6 +485,7 @@ def registry_rows() -> list[dict[str, object]]:
                 "feed_confirmed": source.feed_confirmed,
                 "categories": list(source.categories),
                 "keywords": list(source.keywords),
+                "desk_categories": list(source.desk_categories),
                 "polled": refusal == "",
                 "included": source in NEWS_SOURCES,
                 "not_polled_because": refusal or None,

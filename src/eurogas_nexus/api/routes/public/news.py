@@ -2,7 +2,11 @@
 
 ``GET /api/news`` lists items from the registered public sources (REMIT messages the platform
 holds, official feeds whose terms permit reuse), filtered by hub, country, event type, source
-or time, with the items that touch the caller's book first. ``GET /api/news/{item_id}`` returns
+or time, with the items that touch the caller's book first. Each item carries its desk
+category (``category``: an outage planned, unplanned or unspecified, supply, demand, storage,
+policy, geopolitical, market or other), assigned by the declared rules of
+``domain/news/categories``; ``meta.category_counts`` is the number per category under every
+other filter, so a reader's tabs can show counts. ``GET /api/news/{item_id}`` returns
 one item with its source and terms, the exposures it touches, related items and the
 deterministic note with its citations. ``POST /api/news/{item_id}/note`` asks for the AI note
 ("what this means for my book"): governed as the AI use ``news_note`` (switch, provider,
@@ -49,6 +53,12 @@ def list_news(
         default=None, max_length=24,
         description="outage, sanction, policy, weather, strike or geopolitical",
     ),
+    category: list[str] | None = Query(
+        default=None, max_length=24,
+        description="Desk category, repeatable: outage_unplanned, outage_planned, "
+        "outage_unspecified (or outage for all three), supply, demand, storage, policy, "
+        "geopolitical, market, other",
+    ),
     source: str | None = Query(default=None, max_length=48, description="Registry source id"),
     since: str | None = Query(default=None, max_length=40, description="ISO 8601 instant"),
     mine: bool = Query(default=False, description="Only items that touch my book"),
@@ -64,16 +74,18 @@ def list_news(
 
     from eurogas_nexus.application.news_reads import (
         NewsQueryError,
-        list_items,
+        list_page,
         parse_filters,
         sources_state,
     )
     from eurogas_nexus.db.session import get_session_factory, resolve_database_url
+    from eurogas_nexus.domain.news.categories import CATEGORIES
     from eurogas_nexus.security.portfolio_scope import visible_book_ids
 
     try:
         filters = parse_filters(hub=hub, country=country, event_type=type, source=source,
-                                since=since, mine=mine, order=order, limit=limit)
+                                since=since, mine=mine, order=order, limit=limit,
+                                category=category or ())
     except NewsQueryError as exc:
         raise HTTPException(status_code=422, detail={"code": exc.code,
                                                      "message": exc.message}) from exc
@@ -81,21 +93,23 @@ def list_news(
         envelope = _env([], request, "runtime-db-not-configured",
                         ["Runtime DB is not configured; news is unavailable."])
         envelope["meta"]["sources"] = []
+        envelope["meta"]["category_counts"] = dict.fromkeys(CATEGORIES, 0)
         return envelope
     book_allowed = _book_access(request)
     try:
         with get_session_factory()() as session:
             visible = visible_book_ids(session) if book_allowed else set()
-            rows = list_items(session, filters, book_allowed=book_allowed,
-                              visible_books=visible, now=datetime.now(UTC))
+            page = list_page(session, filters, book_allowed=book_allowed,
+                             visible_books=visible, now=datetime.now(UTC))
             sources = sources_state(session)
     except SQLAlchemyError as exc:
         raise _db_unavailable(exc) from exc
     warnings = [] if book_allowed else [
         "Matches to the book are shown only to a caller who may read the portfolio."
     ]
-    envelope = _env(rows, request, "runtime-postgresql:news", warnings)
+    envelope = _env(page.rows, request, "runtime-postgresql:news", warnings)
     envelope["meta"].update({"sources": sources, "order": filters.order,
+                             "category_counts": page.category_counts,
                              "advisory": "Decision support: a person decides."})
     return envelope
 
