@@ -4331,7 +4331,7 @@ def demo_board_rows(
         currency = currencies[hub]
         for code, kind in _BOARD_PROMPT:
             delivery = _delivery(code, board_day)
-            if delivery is None or (hub in fed and code in RUNNING_PROMPT):
+            if delivery is None or (hub in fed and code in FEED_PROMPT):
                 continue
             _period, start, end = delivery
             mid = prompts[hub][_PROMPT_TENOR[code]]
@@ -4357,10 +4357,13 @@ def demo_board_rows(
     return quotes
 
 
-#: Prompt products written at every roll-forward (a running snapshot), not once a day, and
-#: left to the demo exchange feed while it quotes a hub: every prompt product the feed quotes
-#: (``exchange_feed.PROMPT_PRODUCTS``), so none of them is a once-a-day quote that goes stale.
-RUNNING_PROMPT = frozenset({"WD", "DA", "WE", "BOM"})
+#: Prompt products written at every roll-forward (a running snapshot), not once a day.
+RUNNING_PROMPT = frozenset({"WD", "DA"})
+#: Prompt products the demo exchange feed quotes while it quotes a hub, which the board then
+#: leaves to it (``exchange_feed.PROMPT_PRODUCTS``): a once-a-day board quote of weekend or
+#: balance-of-month beside the feed's would go stale (live demo, 14 Dec 2026). Without the
+#: feed the board quotes them as before, so the seeded desk's prices are unchanged.
+FEED_PROMPT = frozenset({"WD", "DA", "WE", "BOM"})
 #: The demo start-up setting for the continuous demo exchange feed (``scripts/demo/
 #: exchange_feed.py``): on unless it says off, the one meaning the start-up, the feed and the
 #: roll-forward use.
