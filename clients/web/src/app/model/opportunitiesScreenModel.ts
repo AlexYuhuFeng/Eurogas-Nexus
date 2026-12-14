@@ -16,6 +16,8 @@
 import type { OpportunityListDTO, OpportunityRowDTO, TodayNeedsMeItemDTO } from "../../api/client.ts";
 import type { RegasAnswerDTO, RegasCaseDTO } from "../../api/regasAuction.ts";
 import type { BoardEvent } from "./traderEventsModel.ts";
+import type { BoardSelection } from "./traderDetailModel.ts";
+import type { BoardContract } from "./traderBoardModel.ts";
 import { deskTimeZone, UK_TIME_ZONE } from "../../components/ui/countdownModel.ts";
 import { MARKET_TIME_ZONE } from "../time/timeFormat.ts";
 
@@ -410,4 +412,27 @@ export function oppListAllLabel(
   pending: boolean,
 ): string {
   return pending ? t("opp.list.all_pending") : t("opp.list.all", { count: total });
+}
+
+/**
+ * The chart panel's subtitle: what the chart shows now, named as the chart's own heading names it
+ * (the panel's title is fixed, "Price history"; the series follows the last choice).
+ */
+export function chartSubtitle(
+  selection: BoardSelection,
+  contracts: readonly BoardContract[],
+  t: (key: string, options?: Record<string, unknown>) => string,
+): string {
+  switch (selection.kind) {
+    case "price":
+      return t("board.detail.price_title", { hub: selection.hub, contract: contracts.find((item) => item.key === selection.contract)?.label ?? selection.contract });
+    case "curve":
+      return t("board.detail.curve_title", { hub: selection.hub });
+    case "spread":
+      return t("board.detail.spread_title", { pair: selection.pair.replace("–", " − "), tenor: t(`board.spread.${selection.tenor.toLowerCase()}`) });
+    case "storage":
+      return t("board.detail.storage_title", { name: selection.code === "EU" ? t("board.fund.eu_total") : selection.code });
+    case "flow":
+      return t("board.detail.flow_title", { name: selection.key.startsWith("lng-") ? t("board.fund.lng_country", { country: selection.key.slice(4) }) : t(`board.fund.flow.${selection.key}`) });
+  }
 }

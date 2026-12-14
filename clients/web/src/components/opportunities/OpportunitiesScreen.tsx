@@ -20,6 +20,8 @@
  * Today read); where none prices a value it says "no source".
  */
 import { useDeskSelection } from "@/stores/deskSelection";
+import { useScreenLayoutStore } from "@/stores/screenLayouts";
+import { useArrangeRequestStore } from "@/stores/arrangeRequest";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { api, type MarketQuoteDTO, type NormalizedMarketObsDTO, type OpportunityListDTO, type OpportunityRowDTO } from "@/api/client";
@@ -55,6 +57,7 @@ import { deskDatesIn, deskPeriod } from "@/app/time/timeFormat";
 import {
   caseTimeZone,
   chartHeightStep,
+  chartSubtitle,
   spreadInputStale,
   deadlineLines,
   dueElsewhere,
@@ -73,6 +76,17 @@ import {
 } from "@/app/model/opportunitiesScreenModel";
 import { countdown, deskTimeZone, type CountdownWords } from "@/components/ui/countdownModel";
 import { Button, CopyExcelButton, Drawer, NoSource, Segmented, Skeleton, StatusBadge, ValueMark, useCountdownWords } from "@/components/ui";
+import { showToast } from "@/components/ui/toastStore";
+import { ArrangeBar, PanelGrid } from "@/components/workspace/PanelGrid";
+import { NewsPanel } from "@/components/opportunities/NewsPanel";
+import { newsLines } from "@/app/model/newsPanelModel";
+import {
+  OPPORTUNITIES_PANEL_TITLES,
+  OPPORTUNITIES_SCREEN_ID,
+  OPPORTUNITIES_SPEC,
+  opportunitiesVariant,
+} from "@/app/workspace/opportunitiesWorkspace";
+import { applySaved, defaultLayout, isDefaultLayout, toPayload, visiblePanels, type PanelLayout } from "@/app/workspace/panelLayout";
 import { SimulatedScope, simulatedScopeOf, useSimulatedPills } from "@/components/ui/SimulatedScope";
 import { TraderDetail } from "@/components/TraderDetail";
 import { useFitHeight } from "@/components/TraderScreen";
@@ -178,6 +192,17 @@ function cellPrice(value: number | null, hub: string): string {
 export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = false, quotesFailed = false, nowMs, t, canSeeBook, compact = false, administers = false, onOpen }: OpportunitiesScreenProps) {
   const { layout, stacked } = useScreenLayout();
   const words = useCountdownWords();
+  // The panel arrangement (customisable workspace): desktop layouts only; the tablet and the
+  // phone keep their stacked order. The built-in arrangement renders the fixed screen below,
+  // unchanged; a saved or an in-progress arrangement renders the panel grid.
+  const arrangeable = layout === "desk" || layout === "wide" || layout === "ultra";
+  const variant = opportunitiesVariant(layout);
+  const savedLayout = useScreenLayoutStore((state) => state.local.screens[OPPORTUNITIES_SCREEN_ID]?.payload ?? null);
+  const arrangement = useMemo(() => applySaved(OPPORTUNITIES_SPEC, savedLayout, variant), [savedLayout, variant]);
+  const builtIn = isDefaultLayout(OPPORTUNITIES_SPEC, arrangement, variant);
+  const [arranging, setArranging] = useState(false);
+  const [said, setSaid] = useState("");
+  const useGrid = arrangeable && (arranging || !builtIn);
   const [selection, setSelection] = useState<BoardSelection>(DEFAULT_SELECTION);
   const [drawer, setDrawer] = useState<DrawerState>(null);
   const [spreadTenor, setSpreadTenor] = useState<"da" | "ma">("da");
@@ -218,6 +243,7 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
   const bookHubs = useMemo(() => new Set((ladder.data?.rows ?? []).filter((row) => Math.abs(row.net_mwh) > 0).map((row) => row.hub.toUpperCase())), [ladder.data]);
   const calendarLines = useMemo(() => calendarEvents(calendar.data ?? [], bookHubs, nowMs, t), [calendar.data, bookHubs, nowMs, t]);
   const events = useMemo(() => boardEvents(outages.data ?? [], news.data?.items ?? [], bookHubs, calendarLines), [outages.data, news.data, bookHubs, calendarLines]);
+  const newsList = useMemo(() => newsLines(news.data?.items ?? [], bookHubs), [news.data, bookHubs]);
   const items = useMemo(() => rankedItems(opportunities.data, regas.data?.cases ?? [], nowMs), [opportunities.data, regas.data, nowMs]);
   const needs = useMemo(() => {
     const row = desk.today?.rows.find((entry) => entry?.key === "needs_me");
@@ -295,6 +321,35 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
     regas.refresh();
   };
 
+  const changeArrangement = (next: PanelLayout, text?: string) => {
+    useScreenLayoutStore.getState().save(OPPORTUNITIES_SCREEN_ID, toPayload(OPPORTUNITIES_SPEC, next, variant, savedLayout));
+    if (text) setSaid(text);
+  };
+  const startArranging = () => {
+    setDrawer(null);
+    setArranging(true);
+    setSaid(t("workspace.arrange.said_on"));
+  };
+  // "Arrange panels" from the command palette (or anywhere that asks for this screen's panels).
+  const arrangeAsked = useArrangeRequestStore((state) => state.pending === OPPORTUNITIES_SCREEN_ID);
+  useEffect(() => {
+    if (!arrangeAsked) return;
+    useArrangeRequestStore.getState().clear();
+    if (arrangeable) startArranging();
+    else showToast(t("workspace.arrange.unavailable"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per request
+  }, [arrangeAsked]);
+  useEffect(() => {
+    if (!arrangeable) setArranging(false);
+  }, [arrangeable]);
+  // The way in sits in the first shown panel that carries it (the prices, unless hidden).
+  const entryHosts = ["prices", "opportunities", "spreads", "due", "deadlines"];
+  const entryHost = !arrangeable || arranging ? null : useGrid ? visiblePanels(arrangement).map((item) => item.id).find((id) => entryHosts.includes(id)) ?? null : "prices";
+  const entryButton = (
+    <Button size="sm" variant="quiet" onClick={startArranging} title={t("workspace.arrange.enter_hint")} data-wsp-enter="">{t("workspace.arrange.enter")}</Button>
+  );
+  const entry = (id: string): ReactNode => (entryHost === id ? entryButton : null);
+
   const detail = (sel: BoardSelection, height: number, frontWhenEmpty = false) => (
     <TraderDetail
       frontWhenEmpty={frontWhenEmpty}
@@ -340,6 +395,7 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
               chg: t("board.chg"),
             })}
           />
+          {entry("prices")}
         </span>
       </header>
       <div className="nx-pb">
@@ -393,6 +449,7 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
       onRetry={retry}
       evaluatedAt={opportunities.data?.as_of_utc ?? null}
       formatTime={formatTime}
+      headerAction={entry("opportunities")}
     />
   );
 
@@ -402,9 +459,10 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
         <h2 id="opp-spreads-title">{t("board.spreads_title")}</h2>
         <span className="nx-meta">{t("opp.spreads.meta")}</span>
         {/* 1440 shows one tenor at a time; the front month's net is a click away (B4). */}
-        {layout === "desk" ? (
+        {layout === "desk" || entry("spreads") ? (
           <span className="nx-ph-actions">
-            <Segmented label={t("opp.spreads.tenor")} value={spreadTenor} onChange={setSpreadTenor} options={[{ value: "da", label: t("board.spread.da") }, { value: "ma", label: t("board.spread.ma") }]} />
+            {layout === "desk" ? <Segmented label={t("opp.spreads.tenor")} value={spreadTenor} onChange={setSpreadTenor} options={[{ value: "da", label: t("board.spread.da") }, { value: "ma", label: t("board.spread.ma") }]} /> : null}
+            {entry("spreads")}
           </span>
         ) : null}
       </header>
@@ -425,7 +483,9 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
   const chartPanel = (
     <section className="nx-pnl opp-chart" aria-labelledby="opp-chart-title" data-opp-panel="chart" data-trader-panel="detail">
       <header className="nx-ph">
-        <h2 id="opp-chart-title" className="ds-visually-hidden">{t("board.detail.title")}</h2>
+        {/* A title of its own (what the panel is); the series it shows follows the last choice. */}
+        <h2 id="opp-chart-title">{t("opp.chart.title")}</h2>
+        <span className="nx-meta" data-chart-subtitle="">{chartSubtitle(selection, contracts, t)}</span>
       </header>
       <div className="nx-pb opp-chart-body" ref={chartBody}>{detail(selection, chartHeight, true)}</div>
       <footer className="nx-pf"><span>{t("opp.chart.foot")}</span></footer>
@@ -452,6 +512,7 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
       <header className="nx-ph">
         <h2 id="opp-due-title">{layout === "phone" || layout === "tablet" ? t("opp.due.title_short") : t("opp.due.title")}</h2>
         {layout === "tablet" ? <span className="nx-meta">{t("opp.due.meta")}</span> : null}
+        {entry("due") ? <span className="nx-ph-actions">{entry("due")}</span> : null}
       </header>
       {/* A scrolling list is reachable from the keyboard (axe scrollable-region-focusable),
           named apart from its panel (axe landmark-unique). */}
@@ -471,6 +532,7 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
       <header className="nx-ph">
         <h2 id="opp-deadlines-title">{t("opp.deadlines.title")}</h2>
         <span className="nx-meta">{t("opp.deadlines.meta")}</span>
+        {entry("deadlines") ? <span className="nx-ph-actions">{entry("deadlines")}</span> : null}
       </header>
       <div className="nx-pb" tabIndex={0} role="region" aria-label={t("opp.deadlines.list_label")}>
         {deadlines.length === 0 ? (
@@ -507,11 +569,34 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
     </section>
   );
 
-  // At 1920 and 1440 the screen is one screen: it fills the window and never scrolls the page.
-  const fitRef = useFitHeight(layout === "ultra" || layout === "wide" || (layout === "desk" && !stacked));
+  const newsPanel = (
+    <NewsPanel
+      lines={newsList}
+      loading={news.loading}
+      failed={Boolean(news.error)}
+      t={t}
+      onRetry={news.refresh}
+      onOpen={(line) => setDrawer({ kind: "news", itemId: line.id, title: line.title })}
+    />
+  );
+  const panelNodes: Record<string, ReactNode> = {
+    prices: pricesPanel,
+    opportunities: listPanel,
+    spreads: spreadsPanel,
+    chart: chartPanel,
+    fundamentals: fundPanel,
+    due: duePanel,
+    deadlines: deadlinesPanel,
+    news: newsPanel,
+  };
+  const panelTitles = Object.fromEntries(Object.entries(OPPORTUNITIES_PANEL_TITLES).map(([id, key]) => [id, t(key)]));
+
+  // At 1920 and 1440 the built-in screen is one screen: it fills the window and never scrolls the
+  // page. An arranged screen has rows of a fixed height, so the page scrolls instead.
+  const fitRef = useFitHeight(!useGrid && (layout === "ultra" || layout === "wide" || (layout === "desk" && !stacked)));
 
   return (
-    <div ref={fitRef} className="trader-screen opp-screen" data-trader-screen="" data-opp-screen="" data-layout={layout} data-stacked={stacked ? "" : undefined} data-state={state} data-density={compact ? "compact" : undefined} data-drawer={drawer ? drawer.kind : undefined}>
+    <div ref={fitRef} className="trader-screen opp-screen" data-trader-screen="" data-opp-screen="" data-layout={layout} data-stacked={stacked ? "" : undefined} data-state={state} data-density={compact ? "compact" : undefined} data-drawer={drawer ? drawer.kind : undefined} data-arranged={useGrid ? "" : undefined} data-arranging={arranging && useGrid ? "" : undefined}>
       {state === "error" ? <ErrLine text={t("opp.error.all", { time: formatTime(new Date(nowMs).toISOString()) })} t={t} onRetry={retry} /> : null}
       {layout === "phone" ? (
         <>
@@ -524,6 +609,24 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
           {pricesPanel}
           {duePanel}
           {listPanel}
+        </>
+      ) : useGrid ? (
+        <>
+          {arranging ? (
+            <ArrangeBar
+              spec={OPPORTUNITIES_SPEC}
+              layout={arrangement}
+              titles={panelTitles}
+              said={said}
+              builtIn={builtIn}
+              onChange={changeArrangement}
+              onReset={() => changeArrangement(defaultLayout(OPPORTUNITIES_SPEC, variant), t("workspace.arrange.said_reset"))}
+              onDone={() => { setArranging(false); setSaid(t("workspace.arrange.said_off")); }}
+              t={t}
+            />
+          ) : null}
+          {!arranging && !entryHost ? <div className="wsp-entry-row">{entryButton}</div> : null}
+          <PanelGrid spec={OPPORTUNITIES_SPEC} layout={arrangement} arranging={arranging} panels={panelNodes} titles={panelTitles} onChange={changeArrangement} t={t} />
         </>
       ) : layout === "desk" ? (
         <>
@@ -911,7 +1014,7 @@ function useRowBoundary(total: number, off: boolean): [RefObject<HTMLDivElement 
   return [ref, below];
 }
 
-function OpportunityList({ items, state, nowMs, t, canSeeBook, loading, failed, partial, readOnly, twoLine, administers, onOpen, onRetry, evaluatedAt, formatTime, words }: {
+function OpportunityList({ items, state, nowMs, t, canSeeBook, loading, failed, partial, readOnly, twoLine, administers, onOpen, onRetry, evaluatedAt, formatTime, words, headerAction }: {
   items: readonly OppItem[];
   state: string;
   nowMs: number;
@@ -929,6 +1032,8 @@ function OpportunityList({ items, state, nowMs, t, canSeeBook, loading, failed, 
   evaluatedAt: string | null;
   formatTime: (iso: string | null) => string;
   words: CountdownWords;
+  /** The way into arrange mode, when this panel carries it. */
+  headerAction?: ReactNode;
 }) {
   const total = items.length;
   const [rowsRef, below] = useRowBoundary(total, twoLine);
@@ -938,6 +1043,7 @@ function OpportunityList({ items, state, nowMs, t, canSeeBook, loading, failed, 
         <h2 id="opp-list-title">{t("opp.list.title")}</h2>
         <span className="nx-meta">{t("opp.list.meta")}</span>
         <span className="nx-ph-actions">
+          {headerAction}
           <Button size="sm" variant="quiet" onClick={() => onOpen({ kind: "all" })} data-opp-all="">{oppListAllLabel(t, total, loading || failed || !canSeeBook)}</Button>
         </span>
       </header>

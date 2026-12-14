@@ -497,8 +497,28 @@ export interface WorkspacePreferencePatch {
   workspace_places?: string[] | null;
 }
 
+/**
+ * A person's panel arrangement on one screen (`screen_layouts`, `app/workspace/panelLayout.ts`):
+ * versioned and bounded, validated again by the server. `null` puts the built-in one back.
+ */
+export interface ScreenLayoutPayloadDTO {
+  v: number;
+  /** Version 2: one arrangement per window variant (`wide`, `desk`). */
+  variants?: Record<string, { id: string; c: number; r: number; h?: 1 }[]>;
+  /** Version 1 (read only): one list for every variant. */
+  panels?: { id: string; c: number; r: number; h?: 1 }[];
+}
+
+export interface ScreenLayoutsPatch {
+  screen_layouts: Record<string, ScreenLayoutPayloadDTO | null> | null;
+}
+
 export interface PreferencesDTO {
-  personal: Partial<Record<PreferenceKey, string>> & { start_place?: string; workspace_places?: string[] };
+  personal: Partial<Record<PreferenceKey, string>> & {
+    start_place?: string;
+    workspace_places?: string[];
+    screen_layouts?: Record<string, ScreenLayoutPayloadDTO>;
+  };
   organisation_defaults: Partial<Record<PreferenceKey, string>> & { enabled_languages?: string[] };
   effective: Record<PreferenceKey, string> & { enabled_languages: string[] };
   updated_at_utc: string | null;

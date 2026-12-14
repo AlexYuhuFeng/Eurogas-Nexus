@@ -1,0 +1,153 @@
+/*
+ * The customisable workspace (PanelGrid.tsx): a 12-column grid in reading order, and the arrange
+ * controls over each panel. Tokens only (scripts/cssTokenLint.mjs). The built-in arrangement of a
+ * screen keeps its own fixed layout (opportunities-screen.css); this applies once a person has
+ * arranged their panels, or while they arrange.
+ */
+
+@layer ds-components {
+  /* One row is 7 rem (about 112 px): a 4-row panel is the 488 px board of the built-in layout. */
+  .wsp-grid {
+    display: grid;
+    grid-auto-flow: row;
+    grid-auto-rows: 7rem;
+    gap: var(--ds-space-3);
+    min-height: 0;
+  }
+
+  /* An arranged screen is a column: the error line, the arrange strip, then the grid. The page
+     scrolls (rows have a fixed height), so the fitted height of the built-in screen is off. */
+  .trader-screen[data-arranged] {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ds-space-3);
+    height: auto;
+  }
+
+  .wsp-cell {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .wsp-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .wsp-body > .nx-pnl {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  /* Arranging: the panel is shown as it is, under its bar, dimmed so the bar leads. */
+  .wsp-cell[data-drop-target] {
+    outline: 2px dashed var(--ds-border-strong);
+    outline-offset: calc(-1 * var(--ds-space-1));
+  }
+
+  .wsp-cell[data-dragging] {
+    opacity: 0.55;
+  }
+
+  .wsp-grid[data-arranging] .wsp-body {
+    opacity: 0.8;
+  }
+
+  .wsp-bar {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ds-space-1) var(--ds-space-2);
+    padding: var(--ds-space-1) var(--ds-space-2);
+    border: 1px solid var(--ds-border-strong);
+    border-bottom: 0;
+    border-radius: var(--ds-radius-md) var(--ds-radius-md) 0 0;
+    background: var(--ds-surface-2);
+  }
+
+  .wsp-handle {
+    display: inline-flex;
+    flex: 1 1 8rem;
+    align-items: center;
+    gap: var(--ds-space-2);
+    min-width: 0;
+    cursor: grab;
+    user-select: none;
+  }
+
+  .wsp-handle:active {
+    cursor: grabbing;
+  }
+
+  .wsp-grip {
+    color: var(--ds-text-3);
+    letter-spacing: -0.2em;
+  }
+
+  .wsp-name {
+    overflow: hidden;
+    font-size: var(--ds-text-sm);
+    font-weight: var(--ds-weight-semibold);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .wsp-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ds-space-1);
+  }
+
+  .wsp-arrange {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ds-space-2);
+    padding: var(--ds-space-2) var(--ds-space-3);
+    border: 1px solid var(--ds-border-strong);
+    border-radius: var(--ds-radius-md);
+    background: var(--ds-surface);
+  }
+
+  .wsp-arrange:focus-visible {
+    outline: var(--ds-focus-outline);
+    box-shadow: var(--ds-focus);
+  }
+
+  .wsp-arrange-head,
+  .wsp-hidden {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ds-space-2);
+  }
+
+  .wsp-arrange-head h2 {
+    margin: 0;
+    font-size: var(--ds-text-md);
+    font-weight: var(--ds-weight-semibold);
+    line-height: var(--ds-line-md);
+  }
+
+  .wsp-arrange-help {
+    flex: 1 1 20rem;
+    white-space: normal;
+  }
+
+  /* The way in, when no panel that carries the button is shown. */
+  .wsp-entry-row {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .wsp-cell {
+      transition: opacity var(--ds-duration-fast) var(--ds-ease-out);
+    }
+  }
+}

@@ -13,7 +13,9 @@ import { useDensityStore } from "@/stores/density";
 import { TIME_ZONE_STORAGE_KEY, useTimePreferenceStore } from "@/stores/timePreference";
 import { isTimeZonePreference } from "@/app/time/timeFormat";
 import { useDisplayPreferenceStore } from "@/stores/displayPreference";
+import { useApiStore } from "@/stores/api";
 import { useHintsSeenStore } from "@/stores/hintsSeen";
+import { useScreenLayoutStore } from "@/stores/screenLayouts";
 import { applyStripPreferences, setLocalHidden } from "./stripPreferences";
 
 /**
@@ -124,6 +126,11 @@ export interface LoadRemotePreferencesOptions {
   canWrite?: boolean;
 }
 
+/** Whether the person a read was made for is still the one signed in. */
+function stillSignedIn(principalId: string): boolean {
+  return useApiStore.getState().currentUser?.principal_id === principalId;
+}
+
 /** Load and apply once per signed-in principal; a failed read keeps the local copy. */
 export async function loadRemotePreferences(
   principalId: string,
@@ -131,8 +138,15 @@ export async function loadRemotePreferences(
 ): Promise<PreferencesDTO | null> {
   try {
     const response = await api.myPreferences();
+    // A read that finishes after another person signed in is not theirs: nothing of it is applied
+    // (language, theme, the arrangements), whoever it was for.
+    if (!stillSignedIn(principalId)) return null;
     const { effective, seed } = resolveSignInPreferences(response.data, locallyChosen(principalId));
     await applyEffectivePreferences(effective, principalId);
+    if (!stillSignedIn(principalId)) return null;
+    // The panel arrangements follow the person: the server's copy wins, a change this device
+    // never managed to send is sent again (a failed read never reaches here).
+    useScreenLayoutStore.getState().hydrate(principalId, response.data.personal?.screen_layouts ?? {});
     if (canWrite && Object.keys(seed).length > 0) void api.saveMyPreferences(seed).catch(() => undefined);
     return response.data;
   } catch {

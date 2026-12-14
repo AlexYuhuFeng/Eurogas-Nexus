@@ -124,3 +124,12 @@ price fetched under written consent ([DATA_SOURCE_TERMS.md](../legal/DATA_SOURCE
 it as a dated Last with no bid and no offer, never stale-marked and never read as a live quote. A
 cell no consented publisher covers shows "no source" until the feed is connected; a simulated
 quote never stands in a cell a real price holds.
+
+**Arranging the panels.** On a desktop-width window (1200 px and up) "Arrange panels" (on the first
+shown panel, or Ctrl K) lets a person move a panel (drag its bar, or the earlier, later, up and down
+buttons), make it narrower, wider, shorter or taller within limits that keep it usable, hide it, and
+add a hidden one back (News is hidden until added). "Done" leaves the mode; "Reset to default" puts
+the built-in arrangement back. Outside the mode nothing about a panel changes, and the built-in
+arrangement is exactly the screen above. The arrangement is saved per person with their preferences
+(and kept on the device for an instant, offline start), so it follows them to another device; tablet
+and phone keep the stacked order.

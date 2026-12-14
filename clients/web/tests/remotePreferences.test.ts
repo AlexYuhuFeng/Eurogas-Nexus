@@ -83,12 +83,26 @@ test("loadRemotePreferences skips PUT /me/preferences when canWrite is false and
       "/src/app/preferences/remotePreferences.ts",
     );
 
+    // The store the module under test imports (the harness's own copy carries a test suffix).
+    const { useApiStore: live } = await harness.load<{ useApiStore: typeof harness.store }>("/src/stores/api.ts");
+    live.setState({ currentUser: { principal_id: "dev-operator-1" } as never });
     await loadRemotePreferences("dev-operator-1", { canWrite: false });
     assert.equal(harness.calls.filter((call) => call.method === "myPreferences").length, 1);
     assert.equal(harness.calls.filter((call) => call.method === "saveMyPreferences").length, 0);
 
     await loadRemotePreferences("dev-operator-1");
     assert.equal(harness.calls.filter((call) => call.method === "saveMyPreferences").length, 1);
+
+    // A read for person A that returns after person B signed in applies nothing and hydrates nothing.
+    const { useScreenLayoutStore } = await harness.load<typeof import("../src/stores/screenLayouts.ts")>("/src/stores/screenLayouts.ts");
+    const layout = { v: 2, variants: { desk: [{ id: "chart", c: 3, r: 4 }] } };
+    harness.answer("myPreferences", () => ({ data: server({ screen_layouts: { opportunities: layout } }), meta: {} }));
+    live.setState({ currentUser: { principal_id: "person-b" } as never });
+    assert.equal(await loadRemotePreferences("person-a", { canWrite: false }), null);
+    assert.equal(useScreenLayoutStore.getState().local.screens.opportunities, undefined);
+    live.setState({ currentUser: { principal_id: "person-a" } as never });
+    await loadRemotePreferences("person-a", { canWrite: false });
+    assert.deepEqual(useScreenLayoutStore.getState().local.screens.opportunities?.payload, layout);
 
     const shell = readFileSync(new URL("../src/app/shell/AppShell.tsx", import.meta.url), "utf8");
     assert.match(shell, /const hasCsrf = Boolean\(api\.currentUser\?\.csrf_token\);/);

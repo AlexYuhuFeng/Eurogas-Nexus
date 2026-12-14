@@ -93,7 +93,8 @@ export interface PaletteCommand {
       | "link-channel-4"
       | "unlink-window"
       | "reading-large"
-      | "reading-standard";
+      | "reading-standard"
+      | "arrange-panels";
     /** A cargo to open on Desk · Cargoes (QA-L-05). */
     readonly cargo?: string;
     /** A board contract to open in Opportunities' contract drawer ("M1:TTF"; hub optional). */
@@ -475,6 +476,17 @@ export function utilityCommands(): PaletteCommand[] {
       target: { utility: "reading-standard" },
     },
     {
+      // Panels of the Opportunities screen can be moved, resized, hidden and added back
+      // (components/workspace/PanelGrid.tsx); the palette opens the screen in arrange mode.
+      id: "utility.arrange-panels",
+      group: "utility",
+      labelKey: "palette.arrange_panels",
+      keywords: ["layout", "customise", "customize", "move", "resize", "hide", "panel", "workspace"],
+      consequence: "utility",
+      placement: actionPlacement("utility"),
+      target: { utility: "arrange-panels" },
+    },
+    {
       id: "utility.report-problem",
       group: "utility",
       labelKey: "topbar.report_problem",
@@ -579,6 +591,10 @@ export function paletteCommandAvailable(
   }
   if (command.target.utility === "access-identity") {
     return availability.capabilities.includes("access.manage") || availability.capabilities.includes("audit.read");
+  }
+  if (command.target.utility === "arrange-panels") {
+    // Only whoever can open the Opportunities board has panels to arrange (its task needs market.read).
+    return availability.capabilities.includes("market.read");
   }
   if (command.target.utility === "brief-morning" || command.target.utility === "brief-eod") {
     return availability.capabilities.includes("portfolio.read");

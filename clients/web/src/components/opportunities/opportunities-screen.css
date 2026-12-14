@@ -620,6 +620,61 @@
     white-space: nowrap;
   }
 
+  /* ------------------------------------------------------------------ news (an added panel) */
+  .opp-news-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .opp-news-list li {
+    border-bottom: 1px solid var(--ds-border-subtle);
+  }
+
+  .opp-news-item {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ds-space-05);
+    width: 100%;
+    padding: var(--ds-space-1) 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .opp-news-item:hover .opp-news-title {
+    text-decoration: underline;
+  }
+
+  .opp-news-item:focus-visible {
+    outline: var(--ds-focus-outline);
+    box-shadow: var(--ds-focus);
+  }
+
+  .opp-news-title {
+    font-size: var(--ds-text-sm);
+    line-height: var(--ds-line-sm);
+  }
+
+  .opp-news-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ds-space-1);
+    color: var(--ds-text-3);
+    font-size: var(--ds-text-xs);
+    line-height: var(--ds-line-xs);
+  }
+
+  .opp-news-list li[data-touches-book] .opp-news-title {
+    font-weight: var(--ds-weight-semibold);
+  }
+
   /* ------------------------------------------------------------------ drawers */
   .opp-figures {
     display: grid;
