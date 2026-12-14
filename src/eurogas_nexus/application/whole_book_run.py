@@ -2054,9 +2054,7 @@ def _formula_price(
 
     import json
 
-    from eurogas_nexus.application.contract_pricing import IndexLookup
     from eurogas_nexus.domain.contracts import kinds
-    from eurogas_nexus.domain.contracts.price_terms import IndexPoint, evaluate
 
     name = str(contract.contract_name or contract.contract_id)
     terms = kinds.terms_of(contract.contract_kind, contract.kind_terms)
@@ -2073,6 +2071,21 @@ def _formula_price(
     )
     if formula is None:
         return None, str(why or "no price recorded")
+    price, said, _result = terms_price(session, caller, money, formula, name, day, today)
+    return price, said
+
+
+def terms_price(
+    session, caller, money: _Money, formula: Any, name: str, day: date, today: date
+) -> tuple[float | None, str, Any]:
+    """A price formula (``price-terms/v1``) for one gas day, in EUR per MWh, read as a
+    contract's is (``_formula_price``), what to say about it, and the formula's evaluation
+    (``price_terms.PriceResult``: its words, inputs and their class)."""
+
+    from eurogas_nexus.application.contract_pricing import IndexLookup
+    from eurogas_nexus.domain.contracts import kinds
+    from eurogas_nexus.domain.contracts.price_terms import IndexPoint, evaluate
+
     published = IndexLookup(session, caller, today=today)
     estimated: list[tuple[str, str]] = []
 
@@ -2094,11 +2107,11 @@ def _formula_price(
 
     result = evaluate(formula, day, day, lookup)
     if result.value is None:
-        return None, "; ".join(result.missing) or "no price recorded"
+        return None, "; ".join(result.missing) or "no price recorded", result
     amount, currency = kinds.price_per_mwh(float(result.value), result.unit)
     rate = money.rate(currency, day)
     if rate is None:
-        return None, f"no {currency}/{CURRENCY} rate held"
+        return None, f"no {currency}/{CURRENCY} rate held", result
     if estimated:
         hub, basis = estimated[0]
         said = (
@@ -2108,7 +2121,7 @@ def _formula_price(
         )
     else:
         said = f"{name}: priced by its formula for {{days}} ({result.words})."
-    return amount * rate, said
+    return amount * rate, said, result
 
 
 def _names(names: list[str], limit: int = 6) -> str:
