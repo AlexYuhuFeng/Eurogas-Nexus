@@ -15,8 +15,11 @@ session statistics (open/high/low, VWAP, volume, count, prior settlement). The r
 hub's curve (months to M+12, quarters, the next winter, two calendar years) requotes with the
 front in whole curve moves, so a strip stays its months' average: no arbitrage within a hub. The
 prices start on the demo board of the gas day (``seed_demo_desk.demo_board_now``, priced by
-``demo_market.py``) and revert to it, a common factor moves the hubs together and each hub's own
-part is bounded so a locational spread stays inside the demo market's arbitrage band; the
+``demo_market.py``) and revert to it, except that an instrument with a stored quote less than
+a day old (:func:`load_resume`) goes on from it (a restart, a suspend, a new gas day is
+invisible on a chart) and rejoins the board over about an hour of running time; a common
+factor moves the hubs together and each hub's own part is bounded so a locational spread
+stays inside the demo market's arbitrage band; the
 planted P1/P2 prompt cases are laid on the path on their schedule. It writes straight through
 ``application.market_ticks.ingest_ticks`` (the path a licensed connector's batches take), so the
 live stream's ``prices`` notices fire as for a real feed.
@@ -506,6 +509,17 @@ QUOTE_JITTER = 0.3
 BATCH_SECONDS = 0.5
 #: Behind by more than this (a paused machine): reschedule instead of replaying the gap.
 MAX_CATCH_UP = timedelta(seconds=30)
+#: A loop pass this long after the one before means the process was frozen (a suspended
+#: sandbox): the status clock restarts so the rate is not averaged over the pause.
+PAUSE_GAP = timedelta(minutes=2)
+#: A restart resumes each instrument from its own last stored quote when that is newer than
+#: this; an instrument with no quote that recent starts on the demo board.
+RESUME_MAX_AGE = timedelta(hours=24)
+#: The resumed offset from the board decays with this time constant of the screen's own
+#: running time (a pause does not use it up): the screen rejoins the board smoothly.
+CARRY_TAU_SECONDS = 3600.0
+#: A stored mid further than this ratio from the board is not a price to continue from.
+RESUME_RATIO = (0.5, 2.0)
 
 
 def feed_enabled(environ=os.environ) -> bool:
@@ -527,6 +541,15 @@ def feed_session(environ=os.environ) -> str:
 
 def in_session(at: datetime, session: str) -> bool:
     return session == "24h" or in_trading_hours(at)
+
+
+@dataclass(frozen=True)
+class Resume:
+    """Where an instrument last quoted (native mid, half-width before the quote jitter)."""
+
+    mid: float
+    half: float
+    at: datetime
 
 
 @dataclass(frozen=True)
@@ -625,6 +648,65 @@ def load_anchors(session, now: datetime) -> dict[tuple[str, str], Anchor]:
     return anchors
 
 
+def _aware(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def load_resume(session, now: datetime,
+                max_age: timedelta | None = None) -> dict[tuple[str, str], Resume]:
+    """Each instrument's last stored feed quote no older than ``max_age`` (:data:`RESUME_MAX_AGE`).
+
+    The stored rows name a delivery window, not the feed's product code; each row's gas day
+    maps the window back to the code (the same resolution the tick intake applies), so the
+    screen of a restart (or a new gas day, or the end of a pause) continues from the prices it
+    last quoted instead of the board's. Newest row per instrument wins.
+    """
+
+    from eurogas_nexus.db.models import MarketQuoteRecord as Q
+    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_nexus.domain.market.products import ProductCodeError, resolve_product
+
+    oldest = now - (max_age or RESUME_MAX_AGE)
+    naive = session.get_bind().dialect.name == "sqlite"
+
+    def bound(value: datetime) -> datetime:
+        return value.replace(tzinfo=None) if naive else value
+
+    rows = (session.query(Q).filter(Q.source_system == FEED_SOURCE,
+                                    Q.source_reference == FEED_REFERENCE,
+                                    Q.observed_at_utc >= bound(oldest),
+                                    Q.observed_at_utc <= bound(now))
+            .order_by(Q.observed_at_utc.desc()).limit(8000).all())
+    hubs = feed_hubs()
+    windows: dict[date, dict[tuple[datetime, datetime], str]] = {}
+    out: dict[tuple[str, str], Resume] = {}
+    for row in rows:
+        meta = row.metadata_json or {}
+        bid, ask = meta.get("native_bid"), meta.get("native_ask")
+        hub = str(row.hub or "").upper()
+        if hub not in hubs or bid is None or ask is None or float(ask) < float(bid):
+            continue
+        observed = _aware(row.observed_at_utc)
+        day = date.fromisoformat(gas_day_label(observed))
+        if day not in windows:
+            table: dict[tuple[datetime, datetime], str] = {}
+            for code in (*PROMPT_PRODUCTS, *CURVE_PRODUCTS):
+                try:
+                    period = resolve_product(code, day)
+                except ProductCodeError:
+                    continue
+                table.setdefault((_aware(period.delivery_start_utc),
+                                  _aware(period.delivery_end_utc)), code)
+            windows[day] = table
+        code = windows[day].get((_aware(row.delivery_start_utc), _aware(row.delivery_end_utc)))
+        if code is None or (hub, code) in out:
+            continue
+        out[(hub, code)] = Resume((float(bid) + float(ask)) / 2,
+                                  (float(ask) - float(bid)) / 2 / (1 + QUOTE_JITTER / 2),
+                                  observed)
+    return out
+
+
 def _listed_products(at: datetime) -> frozenset[str]:
     """The product codes that deliver from the gas day at ``at`` (BOM not on its last day).
 
@@ -674,7 +756,8 @@ class LiveScreen:
 
     def __init__(self, anchors: dict[tuple[str, str], Anchor], rng: random.Random,
                  start: datetime, *, dislocations_per_hour: float = 6.0,
-                 planted: bool = True) -> None:
+                 planted: bool = True,
+                 resume: dict[tuple[str, str], Resume] | None = None) -> None:
         self.rng = rng
         self.t = start
         self.planted = planted
@@ -697,6 +780,21 @@ class LiveScreen:
                         if (hub, "WD") in self.books and (hub, "DA") in self.books}
         self.shock = dict.fromkeys(self.premium, 0.0)
         self.sequence = 0
+        # Continuity: an instrument that last quoted at ``resume`` starts there, not on the
+        # board; the offset from the board (and of the half-width) decays with the screen's
+        # own running time, so it rejoins the board smoothly. ``active`` counts that time
+        # (a pause does not run it).
+        self.active = 0.0
+        self.carry: dict[tuple[str, str], float] = {}
+        self.half_carry: dict[tuple[str, str], float] = {}
+        self.base_half = {key: book.half for key, book in self.books.items()}
+        low, high = RESUME_RATIO
+        for key, last in (resume or {}).items():
+            book = self.books.get(key)
+            if book is None or not last.mid > 0 or not low <= last.mid / book.anchor <= high:
+                continue
+            self.carry[key] = last.mid - self._natural(key)
+            self.half_carry[key] = (max(book.tick, min(last.half, 3 * book.half)) - book.half)
         self.due = {key: start + timedelta(seconds=rng.uniform(0.0, CADENCE_SECONDS[1]))
                     for key in self.books if key[1] in FAST_PRODUCTS}
         self.curve_due = {hub: start + timedelta(seconds=rng.uniform(*CURVE_MOVE_SECONDS))
@@ -709,6 +807,7 @@ class LiveScreen:
         if dt <= 0:
             return
         self.t = to
+        self.active += dt
         rng, root = self.rng, math.sqrt(dt)
         draw = rng.gauss(0.0, LIVE_SIGMA_EUR * root)
         self.prompt_common = self.prompt_common * math.exp(-KAPPA * dt) + draw
@@ -732,19 +831,29 @@ class LiveScreen:
     def mid(self, key: tuple[str, str]) -> float:
         """The instrument's mid now (native unit), before the touch is put on the tick."""
 
+        return self._natural(key) + self._carried(self.carry, key)
+
+    def _carried(self, offsets: dict, key: tuple[str, str]) -> float:
+        offset = offsets.get(key)
+        return 0.0 if not offset else offset * math.exp(-self.active / CARRY_TAU_SECONDS)
+
+    def _natural(self, key: tuple[str, str]) -> float:
+        """The path's mid without the resumed offset (the board plus the live factors)."""
+
         hub, code = key
         anchor = self.books[key].anchor
         if code not in PROMPT_PRODUCTS:
             return anchor + _to_native(hub, self.level[hub])
         if code == "WD" and hub in self.premium:
             day_ahead = self.books[(hub, "DA")].anchor
-            mid = self.mid((hub, "DA")) + (anchor - day_ahead) + self.premium[hub] + self.shock[hub]
+            mid = (self._natural((hub, "DA")) + (anchor - day_ahead) + self.premium[hub]
+                   + self.shock[hub])
             if self.planted and hub == "TTF":
                 mid += planted_p1(self.t)
             return mid
         mid = anchor + _to_native(hub, self.prompt_common + self.prompt_own[hub])
         if self.planted and key == ("NBP", "DA") and ("TTF", "DA") in self.books:
-            ttf = self.mid(("TTF", "DA"))
+            ttf = self._natural(("TTF", "DA"))
             eur = _pth_to_eur(mid)
             if planted_p2(self.t):
                 eur = ttf + BBL_ROUTE_COST + P2_EXCESS
@@ -765,6 +874,7 @@ class LiveScreen:
               printable: bool = True) -> None:
         book = self.books[key]
         book.mid = self.mid(key)
+        book.half = self.base_half[key] + self._carried(self.half_carry, key)
         self.sequence += 1
         if printable and self.rng.random() < self._print_chance(key):
             printed = book.trade(self.rng, at, self.sequence)
@@ -781,8 +891,10 @@ class LiveScreen:
         quotes: list[dict] = []
         trades: list[dict] = []
         if now - self.t > MAX_CATCH_UP:
-            # Far behind (a paused machine): start the clocks again from now.
-            self.advance(now)
+            # Far behind (a suspended machine): continue from now, leaving a gap. The
+            # processes stand still over the pause (no random move for a gap nobody quoted),
+            # so the first quote after it is where the last one was; no back-dated burst.
+            self.t = now
             for key in self.due:
                 self.due[key] = now + timedelta(seconds=self.rng.uniform(0.0, CADENCE_SECONDS[1]))
             for hub in self.curve_due:
@@ -990,10 +1102,20 @@ def run_continuous(dislocations: float, *, clock=lambda: datetime.now(UTC),
     status_since = last_prune = started
     thinned_until: datetime | None = None
     paused_for_seed = False
+    last_pass = started
     while True:
         now = clock()
         if stop_after is not None and (now - started).total_seconds() >= stop_after:
             return 0
+        if now - last_pass > PAUSE_GAP and not paused_for_seed:
+            # The process was frozen (a suspended sandbox) or the clock jumped: carry on from
+            # now. No back-dated ticks; the status rate is not averaged over the pause.
+            print(json.dumps({"feed": "continuing after a pause",
+                              "paused_seconds": int((now - last_pass).total_seconds())}),
+                  flush=True)
+            status_since = now
+            counts = {"quotes": 0, "trades": 0, "last": counts["last"]}
+        last_pass = now
         if seed_clear_in_progress(lock_connection):
             # The demo seed is removing the simulated rows: writing now would add quotes to
             # the table it is walking (and to the rows it just cleared). Wait it out.
@@ -1028,11 +1150,16 @@ def run_continuous(dislocations: float, *, clock=lambda: datetime.now(UTC),
         if screen is None or day != gas_day:
             with factory() as session:
                 anchors = load_anchors(session, now)
+                resume = load_resume(session, now)
+            # Each instrument goes on from its own last stored quote (a restart, a pause, a new
+            # gas day) and rejoins the board over time; only one with no recent quote starts
+            # on the board.
             screen = LiveScreen(anchors, rng, now, dislocations_per_hour=dislocations,
-                                planted=True)
+                                planted=True, resume=resume)
             gas_day = day
             print(json.dumps({"feed": "session", "gas_day": day, "hubs": screen.hubs,
-                              "instruments": len(screen.books)}), flush=True)
+                              "instruments": len(screen.books),
+                              "resumed_from_last_quote": len(screen.carry)}), flush=True)
         quotes, trades = screen.step(now)
         if quotes or trades:
             with seed_clear_guard(lock_connection) as allowed:
