@@ -19,7 +19,14 @@ constraint is answered for the whole book at once:
   paid for at the short price. Neither is ever better than the hub's own quote, so the hub is
   traded first; no gas the book may leave is taken, and no gas it need not sell is sold, to
   be settled at cash-out; and each is reported as an imbalance with its price, never as a
-  step;
+  step. Gas left long is gas the book had to take, on a gas day it stands at that hub on its
+  way from where it was forced on the book (directly, out of a cargo's tank, over a route);
+  gas kept in storage on a gas day it could have been left long is the book's to keep and is
+  not left long later;
+- **unplaced**: gas the book has to take and has nowhere to put at a level, at any price, is
+  left at its node with no value (unknown is not zero). Placing gas comes before any price,
+  so what is left unplaced is the least the level cannot place, and no gas is taken to be
+  left there;
 - **links**: transport between two nodes, on capacity the book holds or on capacity it
   would have to book;
 - **stores**: storage the book holds, carrying gas from one gas day to the next;
@@ -49,8 +56,10 @@ constraint is answered for the whole book at once:
 
 The result is never one answer (Decision 36): it is the complete plan at each level of new
 commitment, ranked. ``held`` uses only what the book already holds; ``trade`` adds hub
-trades; ``book`` adds new capacity; ``trade_and_book`` adds both. A level that changes
-nothing against a lighter one is left out. Every new commitment is an action a person takes;
+trades; ``book`` adds new capacity; ``trade_and_book`` adds both. Every lighter level's plan
+is open to a heavier one, so a heavier level is never ranked below a lighter level it
+contains: it keeps the lighter plan where its own ranks lower. A level that changes nothing
+against a lighter one is left out. Every new commitment is an action a person takes;
 nothing here trades, books or nominates (AGENTS rule 8).
 
 Money is in one currency, stated on the result; the caller converts before the run. Gas days
@@ -457,8 +466,10 @@ class Shortfall:
 
 @dataclass(frozen=True, slots=True)
 class Unplaced:
-    """Gas that arrives and has nowhere to go at this level: left long at ``node``, not
-    valued (no cash-out price is given for the node that gas day)."""
+    """Gas the book has to take and has nowhere to go at this level, at any price: left long
+    at ``node``, not valued. Gas the book may leave long at a cash-out price is left long
+    there instead (an ``Imbalance``); unplaced gas stands where no long price is given that
+    gas day, or is gas the book kept in storage where it could have been left long."""
 
     node: str
     first_day: date
