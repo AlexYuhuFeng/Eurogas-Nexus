@@ -1,3 +1,4 @@
+@layer legacy {
 /* The answer bar's cargo question (CargoAnswer.tsx): dense, tabular, tokens only. */
 .cargo-answer-understood {
   display: flex;
@@ -92,4 +93,5 @@
 
 .cargo-answer-table tr[aria-selected="true"] {
   background: var(--ds-accent-soft);
+}
 }
