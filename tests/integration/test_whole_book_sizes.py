@@ -241,3 +241,49 @@ def test_cancelling_an_added_cargo_gives_back_the_plan_without_it(engine, compos
     assert [(p.key, p.value) for p in again.plans] == [(p.key, p.value) for p in before.plans]
     for mine, theirs in zip(again.plans, before.plans, strict=True):
         assert _steps(mine) == _steps(theirs)
+
+
+@pytest.fixture(scope="module")
+def rolled(tmp_path_factory):
+    """The demo as it runs: the seeded desk and its LNG book rolled to the day."""
+
+    path = tmp_path_factory.mktemp("rolled") / "desk.sqlite"
+    url = f"sqlite+pysqlite:///{path.as_posix()}"
+    engine = create_engine(url, future=True)
+    Base.metadata.create_all(engine)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("RUNTIME_STORE_DATABASE_URL", url)
+        patch.delenv("DATABASE_URL", raising=False)
+        patch.setenv("EUROGAS_NEXUS_DEMO_MARKS", "1")
+        spec = importlib.util.spec_from_file_location(
+            "seed_demo_desk_rolled", ROOT / "scripts" / "demo" / "seed_demo_desk.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with Session(engine) as session:
+            module.seed(session, NOW, history_days=5)
+            session.flush()
+            module.roll_demo_book(session, NOW)
+            session.commit()
+        yield engine
+
+
+def test_a_standard_cargo_added_on_the_demo_is_placed_by_hub_sales(rolled) -> None:
+    # The owner's case (2026-12-14): a 140,000 m3 cargo added at Rotterdam went mostly to
+    # cash-out because the mandate, not the market, capped the sales at TTF. At the declared
+    # scale it is sold at the hubs over its send-out window, inside every mandate.
+    with Session(rolled) as session:
+        composed = whole_book.compose(session, now=NOW)
+        change = {"kind": "add_cargo", "at": TERMINAL, "volume_m3": 140_000}
+        after, (told,) = asking.changed(
+            composed, adding.resolved(session, composed, [change], now=NOW)
+        )
+    result = optimise(after.book)
+    best = result.best
+
+    assert told["delivered_mwh"] == pytest.approx(140_000 * 6.5 * (1 - 0.009), abs=0.01)
+    assert audit(after.book, result) == []
+    assert best.imbalance_long_mwh == 0.0 and best.unplaced_mwh == 0.0
+    sent = sum(mwh for d in best.days for key, mwh in d.flows if key == "sendout:added:1")
+    tank = dict(best.days[-1].stock).get("tank:added:1", 0.0)
+    assert sent + tank == pytest.approx(told["delivered_mwh"], abs=1e-3)
