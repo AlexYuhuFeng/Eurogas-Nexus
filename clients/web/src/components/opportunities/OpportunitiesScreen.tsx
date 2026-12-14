@@ -95,7 +95,7 @@ import { KeptSlot } from "@/app/data/keepAlive";
 import { NewsItemDetail } from "@/components/NewsItemDetail";
 import { FLOW_POINTS, fundamentalSections, type Translate } from "@/components/traderBoard/fundamentalSections";
 import { useBatchedBoard } from "@/components/traderBoard/useBatchedBoard";
-import { Book, Fundamentals, PriceBoard, Spreads } from "@/components/traderBoard/TraderBoardPanels";
+import { Book, Fundamentals, PriceBoard, Spreads, publishedDay, publishedTitle } from "@/components/traderBoard/TraderBoardPanels";
 
 const HUBS: readonly string[] = BOARD_HUBS;
 const FLOW_PATTERNS: Readonly<Record<string, RegExp>> = Object.fromEntries(FLOW_POINTS.map((item) => [item.key, item.pattern]));
@@ -871,11 +871,22 @@ function ContractFigures({ selection, cells, contracts, t, formatTime, loading =
     <div className="opp-figures" data-contract-figures={`${selection.contract}:${selection.hub}`}>
       {figure(t("board.bid"), cell.bid)}
       {figure(t("board.offer"), cell.offer)}
-      {figure(t("board.last"), cell.last, cell.stale ? <ValueMark kind="stale" /> : null)}
+      {figure(t("board.last"), cell.last, cell.published ? <span className="trader-published-day trader-published-tag" data-published-day={cell.published.day}>{publishedDay(cell.published.day, t)} {t(`board.published.kind.${cell.published.kind}`)}</span> : cell.stale ? <ValueMark kind="stale" /> : null)}
       {figure(t("board.chg"), cell.change)}
-      <p className="nx-quiet opp-figures-source">
-        {cell.simulated ? t("opp.drawer.simulated_source") : t("opp.drawer.source", { source: cell.source ?? "–", time: formatTime(cell.observedAt) })}
-      </p>
+      {cell.published && cell.quotedBeside ? (
+        <>
+          <p className="nx-quiet opp-figures-source" data-figure-source="quote">
+            {t("opp.drawer.bid_offer_source", { source: cell.simulated ? t("board.simulated_source", { source: sourceSystemLabel(cell.source ?? "") }) : sourceSystemLabel(cell.source ?? ""), time: formatTime(cell.observedAt) })}
+          </p>
+          <p className="nx-quiet opp-figures-source" data-figure-source="last">
+            {t("board.published.beside_title", { last: publishedTitle(cell, t) })}
+          </p>
+        </>
+      ) : (
+        <p className="nx-quiet opp-figures-source">
+          {cell.published ? publishedTitle(cell, t) : cell.simulated ? t("opp.drawer.simulated_source") : t("opp.drawer.source", { source: cell.source ?? "–", time: formatTime(cell.observedAt) })}
+        </p>
+      )}
     </div>
   );
 }
@@ -1165,7 +1176,11 @@ function OppEmpty({ t, administers, onOpen }: { t: Translate; administers: boole
 /** The board's sources by name, for the copy's header line. */
 function boardSourceName(cells: Record<string, Record<string, BoardCell>>): string {
   const names = new Set<string>();
-  for (const row of Object.values(cells)) for (const cell of Object.values(row)) if (cell.status === "priced" && cell.source) names.add(sourceSystemLabel(cell.source));
+  for (const cell of Object.values(cells).flatMap((row) => Object.values(row))) {
+    if (cell.status !== "priced" || !cell.source) continue;
+    names.add(sourceSystemLabel(cell.source));
+    if (cell.publishedSource) names.add(sourceSystemLabel(cell.publishedSource));
+  }
   return [...names].join(", ") || "–";
 }
 
