@@ -478,6 +478,7 @@ def _clear(session) -> None:
             _delete_in_batches(session, model, condition)
 
         clear_lng_disruption_case(session)
+        _load_demo_book().clear_book(session)  # the LNG book is written again from its date
         ids = [row[0] for row in CONTRACTS] + [CROSS_BORDER_CONTRACT]
         _clear_demo_beach(session)
         # Confirmations before their master (the master is restricted while one names it).

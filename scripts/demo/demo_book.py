@@ -77,7 +77,7 @@ REF_SLOT = "demo:book-slot"
 PREFIX = "demo-bk-"
 #: Cargo 0 arrives on this gas day; cargo n about ``n * SPACING_DAYS`` later.
 EPOCH = date(2026, 1, 3)
-SPACING_DAYS = 7
+SPACING_DAYS = 10
 #: A cargo enters the book (planned lifting) this many days before its ETA: the upcoming horizon.
 KNOWN_DAYS = 90
 #: The hedged policies sell forward this many days before the ETA.
@@ -86,9 +86,9 @@ HEDGE_DAYS = 40
 COMPLETED_DAYS = 45
 #: A completed cargo and its rows are removed this many days after its send-out ended.
 KEEP_DAYS = 60
-#: Send-out rate: a cargo sends out over 8 or 9 gas days, longer than the spacing, so one is
-#: always sending out.
-SEND_OUT_GWH_D = 125.0
+#: Send-out rate: a cargo sends out over 11 to 13 gas days, longer than the spacing (10 days, a
+#: day either way), so one is always sending out.
+SEND_OUT_GWH_D = 10.0
 #: MWh per m3 of LNG (the desk's assumed factor, for the stored volume only).
 MWH_PER_M3 = 6.6
 #: MMBtu per MWh, for the cargo contract's quantity.
@@ -188,7 +188,9 @@ def planned(number: int) -> PlannedCargo:
     eta_day = EPOCH + timedelta(days=number * SPACING_DAYS + rng.choice((-1, 0, 0, 1)))
     eta = _day_start(eta_day) + timedelta(hours=rng.randint(1, 14))
     voyage = rng.randint(11, 16)
-    energy = round(rng.uniform(930.0, 1_010.0), 1)
+    # A small-scale carrier (about 17,000 to 20,000 m3): a two-person desk's size (the demo
+    # desk's scale, acceptance 2026-12-03 finding 3), not a utility's 1 TWh cargoes.
+    energy = round(rng.uniform(110.0, 130.0), 1)
     days = math.ceil(energy / SEND_OUT_GWH_D)
     port, port_lat, port_lon = LOAD_PORTS[rng.randrange(len(LOAD_PORTS))]
     terminal, country, lat, lon, hub = TERMINALS[number % len(TERMINALS)]
@@ -345,8 +347,8 @@ def _ensure_book(session, now: datetime, counts: dict[str, int]) -> None:
         session.add(TraderMandateRecord(
             mandate_id=MANDATE_ID, trader=TRADER, display_name="LNG desk trader",
             book_ids=[BOOK_ID], hubs=["TTF", "ZTP"],
-            # Four or five cargoes of about 1 TWh send out in a month (an open one unsold).
-            max_net_mwh_per_month=5_000_000, max_tenor_months=6, physical_allowed=True,
+            # Three cargoes of about 120 GWh send out in a month (an open one unsold).
+            max_net_mwh_per_month=400_000, max_tenor_months=6, physical_allowed=True,
             financial_allowed=True, valid_until=date(now.year + 1, 9, 30),
             updated_by="demo-seed", updated_at_utc=now,
         ))
@@ -399,6 +401,9 @@ def _roll_cargo(session, cargo: PlannedCargo, now: datetime, seed, counts: dict[
     order = {"stage": 0, "case_open": 1, "hedge": 2, "case_decide": 3, "expire": 4}
     for moment, kind, value in sorted(steps, key=lambda item: (item[0], order[item[1]])):
         if kind == "stage":
+            if value == "delivered" and hedges_ours:
+                # Settled with the delivery: one revision says both.
+                _bump(counts, "book_hedges_settled", _settle(session, cargo.cargo_id, moment))
             _store_cargo(session, cargo, value, moment, with_slot=value == "loading")
             _bump(counts, f"book_cargo_{value}")
             if value == "loading" and cargo.share is None:
@@ -406,8 +411,6 @@ def _roll_cargo(session, cargo: PlannedCargo, now: datetime, seed, counts: dict[
                     changed_contracts.append(cargo.contract_id)
                     _bump(counts, "book_contracts")
             if value == "delivered":
-                if hedges_ours:
-                    _bump(counts, "book_hedges_settled", _settle(session, cargo.cargo_id, moment))
                 _withdraw_alerts(session, cargo.cargo_id, moment)
         elif kind == "hedge":
             _bump(counts, "book_hedge_legs", _place_hedges(session, cargo, moment, seed))
@@ -615,7 +618,7 @@ def _case_steps(session, cargo: PlannedCargo, now: datetime, steps: list) -> Non
 
     opened = cargo.hedge_at - timedelta(hours=2)
     row = session.get(DecisionCaseRecord, cargo.case_id)
-    if row is None and opened <= now and cargo.decided_at > now - timedelta(days=KEEP_DAYS):
+    if row is None and opened <= now and cargo.slot_end > now - timedelta(days=KEEP_DAYS):
         steps.append((opened, "case_open", None))
         if cargo.decided_at <= now:
             steps.append((cargo.decided_at, "case_decide", None))
@@ -665,6 +668,11 @@ def _open_case(session, cargo: PlannedCargo, moment: datetime) -> int:
     return 1
 
 
+def _front_month(moment: datetime) -> str:
+    first = (moment.date().replace(day=28) + timedelta(days=4)).replace(day=1)
+    return f"{first:%Y-%m}"
+
+
 def _decide_case(session, cargo: PlannedCargo, moment: datetime) -> int:
     """Decide the case at ``moment``, its prices frozen as they were known then."""
 
@@ -682,7 +690,9 @@ def _decide_case(session, cargo: PlannedCargo, moment: datetime) -> int:
         return 0
     reader = open_valuation_snapshot(session, caller=firm_caller(session=session),
                                      as_of_utc=moment, book_id=BOOK_ID, demo_desk=True)
-    for month in sorted(_planned_months(cargo)):
+    # The cargo's own months (a month further out than the front one may have had no price
+    # held then, and the snapshot says so) and the front month the desk was quoting.
+    for month in sorted(_planned_months(cargo) | {_front_month(moment)}):
         year, number = (int(part) for part in month.split("-"))
         reader.price(cargo.hub, DeliveryPeriod.month(year, number))
     manifest = freeze_snapshot(session, reader, purpose="decision_case", created_by=TRADER)
@@ -818,6 +828,33 @@ def _prune(session, now: datetime) -> int:
         removed += 1
     session.flush()
     return removed
+
+
+def clear_book(session) -> None:
+    """Remove every programme row (a re-seed writes the book again from its date)."""
+
+    from eurogas_nexus.db.models import (
+        LngCargoHedgeRecord,
+        LngCargoRecord,
+        RegasSlotRecord,
+        UpstreamResourceContractRecord,
+    )
+    from eurogas_nexus.db.models.decision import DecisionCaseDecisionRecord, DecisionCaseRecord
+
+    pattern = f"{PREFIX}%"
+    session.query(LngCargoHedgeRecord).filter(
+        LngCargoHedgeRecord.cargo_id.like(pattern)).delete(synchronize_session=False)
+    session.query(RegasSlotRecord).filter(
+        RegasSlotRecord.slot_id.like(pattern)).delete(synchronize_session=False)
+    session.query(LngCargoRecord).filter(
+        LngCargoRecord.cargo_id.like(pattern)).delete(synchronize_session=False)
+    session.query(UpstreamResourceContractRecord).filter(
+        UpstreamResourceContractRecord.contract_id.like(pattern)).delete(synchronize_session=False)
+    cases = f"case-{PREFIX}%"
+    session.query(DecisionCaseDecisionRecord).filter(
+        DecisionCaseDecisionRecord.case_id.like(cases)).delete(synchronize_session=False)
+    session.query(DecisionCaseRecord).filter(
+        DecisionCaseRecord.case_id.like(cases)).delete(synchronize_session=False)
 
 
 def _cargo_of(cargo_id: str) -> PlannedCargo | None:
