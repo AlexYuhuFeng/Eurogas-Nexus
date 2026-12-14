@@ -40,7 +40,6 @@ MAX_WINDOW_DAYS = 60
 PRICE_UNITS = ("EUR/MWh", "GBP/MWh", "GBp/th", "USD/MMBtu")
 #: The indexes and products a hub-indexed price may name.
 PRICE_PRODUCTS = ("day_ahead", "month_ahead", "pricing_month")
-_EUROPEAN = ("TTF", "NBP", "THE", "PEG", "ZTP", "PSV", "PVB", "CEGH")
 _MOVED = 0.5  # MWh
 
 
@@ -62,6 +61,16 @@ class AddedCargo:
     volume: dict[date, float] = field(default_factory=dict)
     assumptions: tuple[str, ...] = ()
     left_out: tuple[str, ...] = ()
+
+
+def _indexes() -> tuple[str, ...]:
+    """The hubs a cargo's price may be indexed to: the registry's European gas hubs that a
+    price formula reads (``price_terms.INDEX_NAMES``)."""
+
+    from eurogas_nexus.domain.contracts.price_terms import INDEX_NAMES
+    from eurogas_nexus.domain.ontology.markets import european_gas_hubs
+
+    return tuple(code for code in european_gas_hubs() if code in INDEX_NAMES)
 
 
 def _error(message: str) -> Exception:
@@ -155,7 +164,7 @@ def choices(session, composed) -> dict[str, Any]:
         "arrival_day": days[1].isoformat() if len(days) > 1 else days[0].isoformat(),
         "price": {
             "bases": ["fixed", "index"],
-            "indexes": [code for code in _EUROPEAN],
+            "indexes": list(_indexes()),
             "products": list(PRICE_PRODUCTS),
             "units": list(PRICE_UNITS),
         },
@@ -212,8 +221,8 @@ def _price_terms(value: Any):
         raise _error(f"price_terms: a cargo is priced in {', '.join(PRICE_UNITS)}")
     if terms.basis == "formula":
         raise _error("price_terms: a cargo here is priced fixed or at a hub index")
-    if terms.basis == "index" and terms.index.index.upper() not in _EUROPEAN:
-        raise _error(f"price_terms: the index is one of {', '.join(_EUROPEAN)}")
+    if terms.basis == "index" and terms.index.index.upper() not in _indexes():
+        raise _error(f"price_terms: the index is one of {', '.join(_indexes())}")
     return terms
 
 
