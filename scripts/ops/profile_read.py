@@ -33,14 +33,12 @@ It never writes:
 Warm views (``application/warm_views.py``) are off by default, so each repetition computes the
 read; ``--warm-views on`` keeps them, to see what a repeat read costs when kept.
 
-Usage (inside the API container, with the deployment's environment):
+Usage (inside the API container, with the deployment's environment; each one line):
 
-    python scripts/ops/profile_read.py --path /api/projections/market-context \\
-        --principal demo.trader --repeat 5 --profile
-    python scripts/ops/profile_read.py --path /api/sources --path /api/desk/today \\
-        --principal demo.trader --repeat 3 --json
-    python scripts/ops/profile_read.py --path /api/projections/market-context \\
-        --principal demo.trader --concurrent 6
+    P=/api/projections/market-context
+    python scripts/ops/profile_read.py --path $P --principal demo.trader --repeat 5 --profile
+    python scripts/ops/profile_read.py --path /api/sources --principal demo.trader --json
+    python scripts/ops/profile_read.py --path $P --principal demo.trader --concurrent 6
 """
 
 from __future__ import annotations

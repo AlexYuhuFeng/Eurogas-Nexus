@@ -53,7 +53,8 @@ def store(tmp_path, monkeypatch):
             session.add(MarketQuoteRecord(
                 quote_id=f"q-{n}", source_system="EEX", source_record_id=None, venue="EEX",
                 instrument_id="EEX-TTF-DA", hub="TTF", product="day-ahead",
-                delivery_start_utc=NOW + timedelta(days=1), delivery_end_utc=NOW + timedelta(days=2),
+                delivery_start_utc=NOW + timedelta(days=1),
+                delivery_end_utc=NOW + timedelta(days=2),
                 bid_price=30.0 + n, ask_price=31.0 + n, last_price=None, bid_quantity_mwh=None,
                 ask_quantity_mwh=None, currency="EUR", unit="EUR/MWh", observed_at_utc=at,
                 received_at_utc=at, source_reference="fixture", freshness="live",
