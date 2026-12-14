@@ -1536,7 +1536,8 @@ def test_a_cargo_lands_in_its_slots_tank_and_when_it_is_sent_out_is_the_runs_cho
     # and the slot sends out 100 GWh a day. With hub trades alone 174 GWh has no place.
     alone = next(plan for plan in result.plans if plan.key == "trade")
     assert [(u.node, u.first_day, u.last_day, u.mwh_per_day) for u in alone.unplaced] == [
-        ("ZTP", TODAY, DAYS[1], 18000.0),
+        # 2026-12-14: the pipeline's 98,000 less ZTP's stated depth (40,000); was 30,000 - 12,000.
+        ("ZTP", TODAY, DAYS[1], 58000.0),
         (ZEE, BERTH, BERTH, 174106.375),
     ]
     # The best plan books the extra send-out and, for what that still leaves over the right,
