@@ -428,7 +428,7 @@ def test_a_firm_delivery_and_a_pipeline_supply_of_a_book_enter_the_run(engine) -
     assert (supply.kind, supply.node, supply.maximum_mwh, supply.priced) == (
         "pipeline",
         "ZTP",
-        30000.0,
+        98000.0,  # 2026-12-14: above ZTP's stated depth, so the capacity case still arises
         False,
     )
     assert "demo-lng-nwe" in composed.books
@@ -440,8 +440,9 @@ def test_a_firm_delivery_and_a_pipeline_supply_of_a_book_enter_the_run(engine) -
     assert best.key == "trade_and_book" and best.unplaced_mwh == 0
     booked = [a for a in best.actions if a.where.startswith("capacity:")]
     assert [(a.where, a.mwh_per_day, a.first_day, a.last_day) for a in booked] == [
-        ("capacity:ZTP>PEG", 12000.0, TODAY, DAYS[1]),
-        ("capacity:ZTP>TTF", 6000.0, TODAY, DAYS[1]),
+        # 2026-12-14: ZTP and PEG to their stated depth (40 GWh/d each), the rest to TTF.
+        ("capacity:ZTP>PEG", 40000.0, TODAY, DAYS[1]),
+        ("capacity:ZTP>TTF", 18000.0, TODAY, DAYS[1]),
     ]
     assert {plan.key for plan in result.plans} == {"trade_and_book", "trade", "book", "held"}
 
