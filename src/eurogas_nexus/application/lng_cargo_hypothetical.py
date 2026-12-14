@@ -684,6 +684,127 @@ def _monthly_view(row, option, reader, month: str) -> dict[str, Any]:
     }
 
 
+# ------------------------------------------------------------------ the whole-book what-if
+
+#: How an offered price's unit and currency read as an added cargo's price unit
+#: (``whole_book_add_cargo.PRICE_UNITS``); anything else is not carried.
+_WHAT_IF_UNITS = {
+    ("per_mwh", "EUR"): "EUR/MWh",
+    ("per_mwh", "GBP"): "GBP/MWh",
+    ("per_mmbtu", "USD"): "USD/MMBtu",
+    ("p_th", "GBP"): "GBp/th",
+}
+
+
+def _what_if_price(price: dict[str, Any], arrival_month: str, today: date):
+    """The offered price as ``price-terms/v1`` for an added cargo, or ``(None, why)``."""
+
+    from eurogas_nexus.application.whole_book_add_cargo import _indexes
+
+    unit = price.get("unit") or "per_mwh"
+    currency = price.get("currency") or ("USD" if unit == "per_mmbtu" else "EUR")
+    if unit == "p_th":
+        currency = "GBP"
+    carried = _WHAT_IF_UNITS.get((unit, currency))
+    if carried is None:
+        return None, f"{currency} {unit.replace('per_', 'per ')} is not a unit a cargo is priced in"
+    if price.get("mode") == "fixed":
+        if price.get("value") is None:
+            return None, "no fixed price value"
+        return {"schema": "price-terms/v1", "basis": "fixed", "unit": carried,
+                "fixed_price": float(price["value"])}, None
+    index = (price.get("benchmark") or "TTF").upper()
+    if index not in _indexes():
+        return None, f"{index} is not an index an added cargo is priced at"
+    if _slope(price) != 1.0:
+        return None, "a slope other than 1 is a formula, which an added cargo does not take"
+    return {
+        "schema": "price-terms/v1",
+        "basis": "index",
+        "unit": carried,
+        "index": {"index": index, "product": "pricing_month", "averaging": "pricing_month"},
+        "premium": float(price.get("premium") or 0),
+        "pricing_month": _month_code(price.get("benchmark_month"), today) or arrival_month,
+    }, None
+
+
+def _what_if_terminal(terminal, known) -> Any | None:
+    """The what-if's own terminal record for a ranked terminal, by identity: the same id, an id
+    the published reference knows it by, or the name the what-if itself reads ``at`` by. ``None``
+    when the what-if holds no record of it (never a different terminal)."""
+
+    from eurogas_nexus.application.lng_in_transit import _normal
+
+    published = terminal.published
+    for item in known:
+        if item.terminal_id == terminal.terminal_id:
+            return item
+    for item in known:
+        if published is not None and (published.known_as(item.terminal_id)):
+            return item
+    for item in known:
+        if _normal(item.name) == _normal(terminal.name):
+            return item
+    return None
+
+
+def what_if_changes(
+    session, request: dict[str, Any], energy: dict[str, Any], arrival: dict[str, Any],
+    rows: list[dict[str, Any]], terminals: list, today: date, price_offered: bool,
+) -> None:
+    """Give each row the whole-book what-if's ``add_cargo`` change for it, built here from the
+    figures of this answer (the size as read, the arrival gas day, the send-out rate the answer
+    used, the offered price as ``price-terms/v1``), so a client forwards it as it is.
+
+    ``what_if_change`` is ``None`` with ``what_if_notes`` saying why when the what-if cannot
+    take the row. The terminal is the what-if's own record of the same terminal where the
+    registers link them; else the row's hub, with a note naming the terminal the what-if has no
+    record of (``hub_fallback``). The send-out is the rate the answer used; the what-if reads
+    the cargo's gas in kind from its own record and works out the last gas day itself.
+    """
+
+    from eurogas_nexus.application.lng_cargo_economics import known_terminals
+
+    known = known_terminals(session)
+    by_id = {t.terminal_id: t for t in terminals}
+    for row in rows:
+        notes: list[dict[str, Any]] = []
+        change: dict[str, Any] | None = None
+        rate = (row.get("send_out") or {}).get("rate_mwh_per_day")
+        if request["delivery_term"] != "DES":
+            notes.append({"key": "not_des", "text": "The what-if adds a cargo delivered "
+                          "(DES); a FOB cargo's voyage is not modelled there."})
+        elif row.get("reason") is not None or not rate:
+            notes.append({"key": "not_priced", "text": "This terminal was not priced, so "
+                          "there is no send-out to add to the book."})
+        else:
+            linked = _what_if_terminal(by_id[row["terminal_id"]], known)
+            change = {
+                "kind": "add_cargo",
+                "at": linked.terminal_id if linked is not None else row["hub"],
+                "energy_mwh": _f(energy["mwh"], _Q2),
+                "arrival_day": arrival["gas_day"].isoformat(),
+                "send_out_mwh_per_day": rate,
+            }
+            if linked is None:
+                notes.append({
+                    "key": "hub_fallback", "hub": row["hub"], "terminal": row["name"],
+                    "text": f"Added at the hub {row['hub']}: the what-if has no terminal record "
+                    f"for {row['name']}.",
+                })
+            if price_offered and request.get("price"):
+                terms, why = _what_if_price(request["price"], arrival["month"], today)
+                if terms is not None:
+                    change["price_terms"] = terms
+                else:
+                    notes.append({"key": "price_not_carried", "reason": why,
+                                  "text": f"The offered price is not carried to the what-if "
+                                  f"({why}): the cargo's own cost is left out there."})
+        row["what_if_change"] = change
+        row["what_if_notes"] = notes
+
+
+
 def cargo_hypothetical(
     session,
     request: dict[str, Any],
@@ -869,6 +990,7 @@ def cargo_hypothetical(
             }
         )
 
+    what_if_changes(session, request, energy, arrival, rows, fitting, today, not probe)
     best = next((row for row in rows if row["rank"] == 1), None)
     assumptions = _assumptions(request, energy, arrival, found, rows, probe, term, product, metas)
     headline = (
