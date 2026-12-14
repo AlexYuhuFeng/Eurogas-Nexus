@@ -57,6 +57,9 @@ class ReportRequest(BaseModel):
     energy_unit: Literal["MWh", "th", "MMBtu"] | None = None
     language: Literal["en", "zh-CN"] = "en"
     use_model: bool = True
+    #: The answer bar's hypothetical cargo (``POST /api/lng/cargo-hypothetical``'s body), for
+    #: a ``cargo_hypothetical`` section.
+    cargo: dict[str, Any] | None = None
 
 
 class ReportTitle(BaseModel):
@@ -336,6 +339,19 @@ def post_market_report(body: ReportRequest, request: Request) -> dict:
     editor = _editor_for(principal) if body.use_model else None
     model = None
     raw = body.model_dump(exclude={"language", "use_model"}, exclude_none=True)
+    if body.cargo is not None:
+        from pydantic import ValidationError
+
+        from eurogas_nexus.api.routes.public.lng import (
+            CargoHypotheticalBody,
+            hypothetical_payload,
+        )
+
+        try:
+            raw["cargo"] = hypothetical_payload(CargoHypotheticalBody.model_validate(body.cargo))
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail={"code": "cargo_invalid",
+                                                         "message": str(exc)[:500]}) from exc
     trigger = {"type": "user"}
     if body.alert_id:
         trigger = {"type": "alert", "alert_id": body.alert_id}

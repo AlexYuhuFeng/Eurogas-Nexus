@@ -45,7 +45,7 @@ def client(tmp_path, monkeypatch):
     now = datetime.now(UTC)
     headers = {}
     with Session(engine) as db:
-        for name, role in (("viewer", "VIEWER"), ("admin", "ADMIN")):
+        for name, role in (("viewer", "VIEWER"), ("analyst", "ANALYST"), ("admin", "ADMIN")):
             row = identity_repository.create_identity_principal(
                 db, name=name, display_name=name, role=role, data_scopes=["*"]
             )
@@ -125,3 +125,39 @@ def test_refusals_and_permissions(client):
     # Commercial data: platform administration alone may not read it; no credential, no answer.
     assert http.post(PATH, json=BODY, headers=headers["admin"]).status_code == 403
     assert http.post(PATH, json=BODY).status_code in {401, 403}
+
+
+def test_open_as_report_stores_the_same_answer_as_a_report(client):
+    http, headers = client
+    question = "If I have a DES cargo 140,000 m3 arriving tomorrow at NWE, how should I price it?"
+    response = http.post(
+        "/api/reports/market",
+        json={"kind": "ask", "audience": "internal", "question": question,
+              "sections": ["cargo_hypothetical"], "cargo": BODY, "use_model": False},
+        headers=headers["analyst"],
+    )
+    assert response.status_code == 200, response.text
+    report_id = response.json()["data"]["report_id"]
+    html = http.get(f"/api/reports/market/{report_id}/html", headers=headers["analyst"]).text
+    assert "Hypothetical cargo" in html
+    assert "Gate" in html and "break-even" in html.lower()
+    assert "Send-out gas days and the product that priced them" in html
+    # The plan keeps the cargo it priced, so the report can be reopened as it was.
+    meta = http.get(f"/api/reports/market/{report_id}", headers=headers["analyst"]).json()
+    assert meta["data"]["report_id"] == report_id
+    # A cargo the bar never sent is refused, and the section is never proposed without one.
+    bad = http.post(
+        "/api/reports/market",
+        json={"kind": "ask", "question": question, "sections": ["cargo_hypothetical"],
+              "use_model": False},
+        headers=headers["analyst"],
+    )
+    assert bad.status_code == 422
+    assert bad.json()["detail"]["code"] == "cargo_section_needs_cargo"
+    invalid = http.post(
+        "/api/reports/market",
+        json={"kind": "ask", "question": question, "sections": ["cargo_hypothetical"],
+              "cargo": {**BODY, "volume_unit": "barrels"}, "use_model": False},
+        headers=headers["analyst"],
+    )
+    assert invalid.status_code == 422 and invalid.json()["detail"]["code"] == "cargo_invalid"

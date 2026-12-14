@@ -191,7 +191,8 @@ def plan_payload(question: str, audience: str) -> dict[str, Any]:
     return {
         "question": question,
         "sections": [{"key": s.key, "description": f"{s.title}: {s.description}"}
-                     for s in SECTIONS if s.key != "situation_event"
+                     # The answer bar's cargo opens its own section; never proposed.
+                     for s in SECTIONS if s.key not in {"situation_event", "cargo_hypothetical"}
                      and (audience == "internal" or not s.internal_only)],
         "hubs": sorted(known_hubs()),
         "countries": list(NWE_COUNTRIES),
