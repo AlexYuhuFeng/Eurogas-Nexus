@@ -97,10 +97,30 @@ HALF_WIDTH = {
     "TTF": 0.025, "NBP": 0.03, "THE": 0.04, "PEG": 0.06, "ZTP": 0.06, "PSV": 0.05,
     "CEGH": 0.075, "PVB": 0.10, "ETF": 0.10,
 }
-#: Size shown at the best bid and offer, MWh per gas day of delivery (invented, by liquidity).
-QUOTE_DEPTH_MWH = {"TTF": 24000, "NBP": 14400, "THE": 14400, "PEG": 12000, "ZTP": 12000,
-                   "PSV": 12000}
-DEFAULT_DEPTH_MWH = 7200
+#: The one table of simulated tradable depth: what a desk could trade at about the quoted
+#: price over a gas day, GWh per gas day of delivery, by hub and product tier (invented, by
+#: liquidity; "the simulation provides what a real exchange provides", owner 2026-12-13). Deep
+#: for TTF and NBP prompt and front months, medium for THE, PEG, ZTP and PSV, thin for PVB,
+#: CEGH and ETF and for every far-dated contract. Both the seeded board (``seed_demo_desk``)
+#: and the live feed (``exchange_feed.py``) state it as each simulated quote's bid and ask
+#: quantity (MWh per gas day, the unit every intake stores a quote's quantity in), so the
+#: whole-book planner caps a hub trade at it. Deterministic; spreads are not affected.
+#: (hub, (prompt, front, far)) - prompt: WD, DA, WE, BOM; front: M+1, M+2, Q+1; far: the rest.
+DEPTH_GWH_D: dict[str, tuple[float, float, float]] = {
+    "TTF": (150.0, 120.0, 30.0),
+    "NBP": (120.0, 100.0, 25.0),
+    "THE": (60.0, 45.0, 12.0),
+    "PEG": (40.0, 30.0, 8.0),
+    "ZTP": (40.0, 30.0, 8.0),
+    "PSV": (40.0, 30.0, 8.0),
+    "PVB": (15.0, 10.0, 3.0),
+    "CEGH": (15.0, 10.0, 3.0),
+    "ETF": (10.0, 8.0, 2.0),
+}
+#: A hub the table does not name is quoted as thin as the thinnest named hub.
+DEFAULT_DEPTH_GWH_D = (10.0, 8.0, 2.0)
+PROMPT_TIER = ("WD", "DA", "WE", "BOM")
+FRONT_TIER = ("M+1", "M+2", "Q+1")
 #: Width multiplier by product kind.
 WIDTH_FACTOR = {
     "within_day": 1.5, "day_ahead": 1.0, "weekend": 1.3, "balance_of_month": 1.4,
@@ -261,8 +281,16 @@ def prompt_basis(hub: str, day: date) -> float:
                      for k in range(25)), 6)
 
 
-def depth_of(hub: str) -> float:
-    return float(QUOTE_DEPTH_MWH.get(hub, DEFAULT_DEPTH_MWH))
+def depth_tier(code: str) -> int:
+    """0 prompt, 1 front, 2 far, for a rolling product code (``DA``, ``M+1``, ``Cal+2``)."""
+
+    return 0 if code in PROMPT_TIER else 1 if code in FRONT_TIER else 2
+
+
+def depth_of(hub: str, code: str = "DA") -> float:
+    """Simulated tradable depth of a quote, MWh per gas day (:data:`DEPTH_GWH_D`)."""
+
+    return DEPTH_GWH_D.get(hub, DEFAULT_DEPTH_GWH_D)[depth_tier(code)] * 1_000.0
 
 
 def tick_of(hub: str) -> float:

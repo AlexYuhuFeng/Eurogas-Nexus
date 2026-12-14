@@ -38,9 +38,14 @@ WD/DA (:func:`session_events`, one ``random.Random`` stream of its own,
 * **Cadence.** Arrivals are exponential with a two-state regime (calm: about one event every
   four seconds per instrument; burst: several per second), switching at random, as screens do
   around news and the close.
-* **Book and prints.** Top of book on the hub's tick with a width by hub and product; sizes in
-  MW (NBP therms/day) per side. About one event in four is a trade: an aggressor lifts the offer
-  or hits the bid for part of the quoted size (screen), or, rarely, a larger block at the mid.
+* **Book and prints.** Top of book on the hub's tick with a width by hub and product. The size
+  each side states is the simulated tradable depth over a gas day of the hub and product tier
+  (``demo_market.DEPTH_GWH_D``: deep for TTF and NBP prompt and front months, medium for THE,
+  PEG, ZTP and PSV, thin for PVB, CEGH, ETF and far-dated contracts), in MW (NBP therms/day),
+  so a planner reading the quote sees what a liquid hub lets a desk trade; a print takes part
+  of a screen order's size (5-50 MW, NBP 25-150k therms/day). About one event in four is a
+  trade: an aggressor lifts the offer or hits the bid for part of a screen order (screen), or,
+  rarely, a larger block at the mid.
   Session open/high/low, VWAP, volume and count (screen prints only) travel with every quote,
   with yesterday's demo close as the prior settlement. No open interest (spot products).
 
@@ -112,11 +117,15 @@ class Book:
         s = self.stats
         vwap = round(s["pv"] / s["volume"], 4) if s["volume"] else None
         self.bid, self.ask = round(bid, digits), round(ask, digits)
+        # The touch: what one print lifts or hits (a screen order's size).
         self.bid_qty, self.ask_qty = rng.choice(sizes), rng.choice(sizes)
+        # The stated quantity: the simulated tradable depth of the hub and product tier
+        # (``demo_market.DEPTH_GWH_D``), in the screen's unit (MW, NBP therms/day).
+        depth = screen_size(self.hub, self.product)
         return {
             "hub": self.hub, "product": self.product, "exchange_time": at.isoformat(),
             "sequence": sequence, "bid": self.bid, "ask": self.ask,
-            "bid_qty": self.bid_qty, "ask_qty": self.ask_qty,
+            "bid_qty": depth, "ask_qty": depth,
             "last": s["last"], "last_qty": s["last_qty"], "open": s["open"], "high": s["high"],
             "low": s["low"], "vwap": vwap, "volume": s["volume"] or None,
             "trade_count": s["count"], "prior_settlement": self.prior_settlement,
@@ -587,6 +596,26 @@ def load_anchors(session, now: datetime) -> dict[tuple[str, str], Anchor]:
         anchors = {key: Anchor(FALLBACK[key], tick, half)
                    for key, (tick, half) in INSTRUMENTS.items()}
     return anchors
+
+
+_DEPTH_CACHE: dict[tuple[str, str], float] = {}
+THERMS_PER_MWH = 34.12141633
+
+
+def screen_size(hub: str, product: str) -> float:
+    """A quote's stated size in the screen's unit: the demo market's tradable depth.
+
+    ``demo_market.DEPTH_GWH_D`` is the one table (GWh per gas day by hub and product tier);
+    the tick intake stores a size in MW (NBP: therms/day) as MWh per gas day, so the size sent
+    is the depth over 24 hours (NBP: in therms a day).
+    """
+
+    key = (hub, product)
+    if key not in _DEPTH_CACHE:
+        mwh_d = _seed_module()._load_demo_market().depth_of(hub, product)
+        _DEPTH_CACHE[key] = (round(mwh_d * THERMS_PER_MWH) if hub == "NBP"
+                             else round(mwh_d / 24.0, 1))
+    return _DEPTH_CACHE[key]
 
 
 def _to_native(hub: str, eur_mwh: float) -> float:
