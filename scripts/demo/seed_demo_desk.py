@@ -2169,6 +2169,85 @@ def seed_demo_gas_day(session, now: datetime) -> dict[str, int]:
     return counts
 
 
+#: Closed gas days kept with their schedule and nomination records (the completed group): a
+#: fresh seed writes them, a roll after a pause fills the days it missed.
+GAS_DAY_HISTORY_DAYS = 14
+
+
+def backfill_demo_gas_days(session, now: datetime, days: int = GAS_DAY_HISTORY_DAYS) -> int:
+    """Write each of the last ``days`` closed gas days the store lacks, as it was recorded.
+
+    Each day is written by :func:`seed_demo_gas_day` at that day's own morning (09:00 UTC on
+    the gas day), so its schedule lines and the scheduling import's statuses carry the times
+    they would have been recorded at; a day already held is skipped (fixed ids, a tester's
+    change kept). Returns the days written.
+    """
+
+    from eurogas_nexus.db.models import GasDayScheduleLineRecord
+    from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_for_date
+
+    if session.get(TradingBookRecord, "demo-uk-nbp") is None:
+        return 0
+    today = date.fromisoformat(gas_day_label(now))
+    written = 0
+    for back in range(days, 0, -1):
+        day = today - timedelta(days=back)
+        if session.get(GasDayScheduleLineRecord,
+                       f"demo-gd-{day:%Y%m%d}-{DEMO_GAS_DAY_SCHEDULE[0][0]}") is not None:
+            continue
+        seed_demo_gas_day(session, gas_day_start_for_date(day) + timedelta(hours=4))
+        written += 1
+    session.flush()
+    return written
+
+
+def close_demo_gas_days(session, now: datetime, days: int = GAS_DAY_HISTORY_DAYS) -> int:
+    """Record the TSO's confirmation of each closed demo gas day's step still open.
+
+    A demo step the scheduling import left "to send" or "sent" on a gas day that has ended is
+    confirmed an hour after that day's nomination deadline, as the import would have recorded
+    it (``origin="import"``, simulated). A step whose newest status someone entered by hand is
+    left as they recorded it. Idempotent by fixed id. Returns the confirmations written.
+    """
+
+    import hashlib
+
+    from eurogas_nexus.db.models import GasDayNominationEventRecord
+    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_nexus.domain.market.hub_cutoffs import nomination_deadline
+
+    today = date.fromisoformat(gas_day_label(now))
+    newest: dict[tuple[date, str], GasDayNominationEventRecord] = {}
+    for row in (session.query(GasDayNominationEventRecord)
+                .filter(GasDayNominationEventRecord.gas_day < today,
+                        GasDayNominationEventRecord.gas_day >= today - timedelta(days=days))
+                .order_by(GasDayNominationEventRecord.recorded_at_utc,
+                          GasDayNominationEventRecord.event_id)):
+        newest[(row.gas_day, row.line_ref)] = row
+    written = 0
+    for (day, ref), row in sorted(newest.items()):
+        if (row.status not in ("to_send", "sent") or row.origin != "import"
+                or row.source_system != SOURCE or not row.event_id.startswith("demo-")):
+            continue
+        event_id = f"demo-close-{day:%Y%m%d}-{hashlib.sha1(ref.encode()).hexdigest()[:16]}"
+        if session.get(GasDayNominationEventRecord, event_id) is not None:
+            continue
+        at = max(nomination_deadline(day) + timedelta(hours=1), _aware(row.recorded_at_utc))
+        session.add(GasDayNominationEventRecord(
+            event_id=event_id, gas_day=day, line_ref=ref, hub=row.hub, book_id=row.book_id,
+            step=row.step, status="confirmed", quantity_mwh=row.quantity_mwh, agent=row.agent,
+            origin="import", recorded_by="Transmission operator", recorded_at_utc=at,
+            note="simulated: confirmed after the gas day's deadline", source_system=SOURCE,
+            counterparty=row.counterparty, direction=row.direction, point=row.point,
+            shipper_code=row.shipper_code,
+            counterparty_shipper_code=row.counterparty_shipper_code,
+            counterparty_quantity_mwh=row.counterparty_quantity_mwh,
+        ))
+        written += 1
+    session.flush()
+    return written
+
+
 #: Operations (web client stage 2) on a first run: a cargo sending out over several gas days at
 #: the Rotterdam terminal (the desk's cargo), an agency slot sending out an owner's cargo (the
 #: owner keeps the gas), and the capacity they and the Easington beach contract run on. Every
@@ -3956,7 +4035,9 @@ def roll_demo_book(session, now: datetime) -> dict[str, int]:
 
     import types
 
-    counts = _load_demo_book().roll_book(session, now, types.SimpleNamespace(**globals()))
+    counts = {"gas_days_backfilled": backfill_demo_gas_days(session, now),
+              "gas_days_closed": close_demo_gas_days(session, now)}
+    counts.update(_load_demo_book().roll_book(session, now, types.SimpleNamespace(**globals())))
     counts.update(refresh_demo_regas_cases(session, now))
     return counts
 
