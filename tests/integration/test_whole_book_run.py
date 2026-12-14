@@ -141,8 +141,9 @@ def test_the_stored_book_is_read_into_one_network(engine) -> None:
     }
     assert bookable == {("NBP", "TTF"): pytest.approx(2.7), ("TTF", "NBP"): pytest.approx(2.82)}
     # Each hub is a market at the snapshot's bid and ask, to the depth the quote holds.
+    # 2026-12-14: the seeded quotes state TTF's prompt tradable depth (150 GWh/d), not the clip.
     ttf = next(item for item in book.markets if item.node == "TTF" and item.day == TODAY)
-    assert (ttf.bid, ttf.ask, ttf.max_buy_mwh) == (38.095, 38.175, 24000.0)
+    assert (ttf.bid, ttf.ask, ttf.max_buy_mwh) == (38.095, 38.175, 150000.0)
     nbp = next(item for item in book.markets if item.node == "NBP" and item.day == TODAY)
     assert nbp.bid == pytest.approx(33.54 * 1.1723, rel=1e-3) and nbp.bid < nbp.ask
 
