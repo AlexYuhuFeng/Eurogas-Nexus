@@ -306,7 +306,7 @@ export function CargoPanel({ controller, onOpenStudy, onOpenReport }: CargoPanel
           </details>
           {(result.excluded.length > 0 || (rows?.unpriced.length ?? 0) > 0) && (
             <details className="answer-ask-facts" data-cargo-left-out="true">
-              <summary>{t("answer.cargo.left_out", { count: result.excluded.length + (rows?.unpriced.length ?? 0) })}</summary>
+              <summary>{t("answer.cargo.left_out", { count: [...result.excluded, ...(rows?.unpriced ?? [])].length })}</summary>
               <ul>
                 {result.excluded.map((item) => <li key={item.terminal_id}><span>{item.name}</span><small>{t(`answer.cargo.reason.${item.reason}`, { defaultValue: item.reason })} · {item.detail}</small></li>)}
                 {rows?.unpriced.map((row) => <li key={row.terminal_id}><span>{row.name}</span><small>{t(`answer.cargo.reason.${row.reason ?? "not_priced"}`, { defaultValue: row.reason ?? "" })}</small></li>)}

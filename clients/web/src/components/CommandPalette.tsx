@@ -109,7 +109,7 @@ export function CommandPalette({
   const { t: translate } = useTranslation();
   const [copied, setCopied] = useState<string | null>(null);
   const ask = answerBar?.ask ?? { status: "idle" as const };
-  const cargoOpen = (answerBar?.cargo.state.status ?? "idle") !== "idle";
+  const cargoOpen = (answerBar?.cargo?.state.status ?? "idle") !== "idle";
   const askOpen = ask.status !== "idle" || cargoOpen;
   const answer = askOpen ? null : answerBar?.answer ?? null;
   const askRow = !askOpen && answerBar?.askOffered ? answerBar.askQuestion : null;
@@ -232,7 +232,7 @@ export function CommandPalette({
   /** Enter or a click on one of the rows above the results. */
   function chooseLeading(row: "answer" | "ask" | "cargo") {
     if (row === "cargo") {
-      if (cargoRoute && cargoRoute.kind === "cargo") answerBar?.cargo.start(cargoRoute.text, cargoRoute.question);
+      if (cargoRoute && cargoRoute.kind === "cargo") answerBar?.cargo?.start(cargoRoute.text, cargoRoute.question);
       return;
     }
     if (row === "ask") {
@@ -315,7 +315,7 @@ export function CommandPalette({
           onChange={(event) => {
             if (askOpen) {
               answerBar?.cancelAsk();
-              answerBar?.cargo.close();
+              answerBar?.cargo?.close();
             }
             onQueryChange(event.target.value);
           }}

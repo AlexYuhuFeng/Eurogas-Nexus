@@ -28,6 +28,7 @@ const INPUT_RECOGNISERS: Record<string, string[]> = {
   "app/answer/gasDay.ts": ["气日"],
   "app/answer/intent.ts": ["授信", "气化"],
   "app/answer/units.ts": ["撒姆"],
+  "app/answer/cargoQuestion.ts": ["货船"],
 };
 
 const CJK = /[\u4e00-\u9fff]/;

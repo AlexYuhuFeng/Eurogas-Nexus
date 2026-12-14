@@ -100,7 +100,7 @@ const UNIT_WORDS: [RegExp, CargoUnit][] = [
 const MULTIPLIER_WORDS: Record<string, CargoMultiplier> = {
   k: "thousand", thousand: "thousand", 千: "thousand", mn: "million", million: "million", 万: "ten_thousand",
 };
-const VOLUME = /(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(k|thousand|mn|million|千|万)?\s*(m3|m³|cbm|cubic\s+met(?:re|er)s?|sm3|scm|nm3|mwh|gwh|twh|mmbtu|tbtu|therms?|thm|立方米|方)(?![a-z0-9])/i;
+const VOLUME = /(?<![\d,.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(k|thousand|mn|million|千|万)?\s*(m3|m³|cbm|cubic\s+met(?:re|er)s?|sm3|scm|nm3|mwh|gwh|twh|mmbtu|tbtu|therms?|thm|立方米|方)(?![a-z0-9])/i;
 
 /** A cargo size as typed ("140k m3", "140,000 cbm", "3.4 TBtu", "14万方"), or null. */
 export function parseVolume(raw: string): CargoVolume | null {
