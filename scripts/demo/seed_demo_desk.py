@@ -3981,8 +3981,8 @@ def main(argv: list[str] | None = None) -> int:
 # The demo market: every product of every demo hub (scripts/demo/demo_market.py)
 # ---------------------------------------------------------------------------
 
-#: Fixed (dated) quarters, seasons and years are kept as closes for this many recent days; the
-#: rolling Q+1/S+1/Cal+1 series carry the long history backtests and z-scores need.
+#: Fixed (dated) months, quarters, seasons and years are kept as closes for this many recent
+#: days; the rolling Q+1/S+1/Cal+1 series carry the long history backtests and z-scores need.
 FIXED_PRODUCT_HISTORY_DAYS = 30
 #: Board quotes older than this are removed by the roll-forward (only the demo's own).
 DEMO_QUOTE_KEEP_DAYS = 3
@@ -4228,7 +4228,11 @@ def demo_market_rows(session, now: datetime, days: int) -> tuple[list, list]:
                 closes.append(_close_row(hub, currency, tenor_key, code, period.kind, price,
                                          observed, start, end, day, None))
             if (newest - day).days < FIXED_PRODUCT_HISTORY_DAYS:
-                for code in ("Q+1", "Q+2", "Q+3", "Q+4", "S+1", "S+2", "Cal+1", "Cal+2"):
+                # Every contract the board lists keeps a daily history under its own name
+                # (``TTF Jan-27``), months as well as strips, priced as the board prices it,
+                # so its price chart has no gap and no step to today's quote.
+                for code in (*(f"M+{n}" for n in range(1, 13)), "Q+1", "Q+2", "Q+3", "Q+4",
+                             "S+1", "S+2", "Cal+1", "Cal+2"):
                     delivery = _delivery(code, day)
                     if delivery is None:
                         continue
