@@ -72,3 +72,46 @@ def test_every_board_product_has_a_daily_history_without_a_step(monkeypatch):
             # Today's board follows on from the last close (no level step to the quote). The
             # running prompt is quoted on the day's own path and may sit further from it.
             assert abs(listed[product] / prices[-1] - 1) <= MAX_DAILY_MOVE, product
+
+
+def test_a_demo_that_stays_up_writes_each_days_close_once_the_day_has_ended(monkeypatch):
+    """The hourly roll-forward (start_public_demo's demo-events round) writes the close of
+    every day that has ended, once, at the level the history runs at, labelled simulated; a
+    day still running has none yet (its prices are the board's and the feed's)."""
+
+    from datetime import timedelta
+
+    monkeypatch.setenv("EUROGAS_NEXUS_DEMO_MARKS", "true")
+    spec = importlib.util.spec_from_file_location("seed_demo_desk", SCRIPT)
+    seed = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(seed)
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    started = datetime(2026, 12, 12, 0, 13, tzinfo=UTC)
+
+    def closes(session, product):
+        return {_aware(row.observed_at_utc).date(): row for row in session.query(
+            MarketObservationRecord).filter(MarketObservationRecord.product == product,
+                                            MarketObservationRecord.source_system == seed.SOURCE)
+            if row.source_reference in ("demo:history", "demo:market")}
+
+    with Session(engine) as session:
+        seed.seed(session, started, history_days=10)
+        session.commit()
+        for hours in range(1, 52, 7):  # rounds through the next two days
+            seed.roll_forward(session, started + timedelta(hours=hours))
+            session.commit()
+        now = started + timedelta(hours=50)
+        again = seed.roll_forward(session, now)
+        session.commit()
+        assert again["month_ahead_rows"] == 0 and again.get("market_close_rows", 0) == 0
+        for product in ("TTF month-ahead", "TTF DA", "NBP month-ahead", "PVB Jan-27"):
+            held = closes(session, product)
+            days = sorted(held)
+            assert days[-1] == now.date() - timedelta(days=1), product  # yesterday's close
+            assert now.date() not in held  # today's gas day has not closed
+            assert all((b - a).days == 1 for a, b in zip(days, days[1:], strict=False)), product
+            prices = [held[day].price for day in days]
+            assert max(abs(b / a - 1) for a, b in zip(prices, prices[1:], strict=False)) <= (
+                MAX_DAILY_MOVE), product
+            assert all((held[day].metadata_json or {}).get("simulated") for day in days)

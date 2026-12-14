@@ -629,3 +629,26 @@ def test_a_market_event_tick_builds_the_plan_and_a_second_changes_nothing(tmp_pa
     assert "failed" not in again and again["processed"] == 0 and "first_plan" not in again
     with factory() as session:
         assert session.query(OptimizationRunRecord).count() == 1
+
+
+def test_each_hourly_round_logs_what_the_roll_wrote_or_why_it_failed(monkeypatch):
+    """A demo whose price history stopped growing logged only "exit 1" (live demo, 14 Dec
+    2026): each round now says what the roll-forward wrote, or its last error lines."""
+
+    start = _load()
+    logged: list[str] = []
+    monkeypatch.setattr(start, "log", logged.append)
+    monkeypatch.setattr(start, "scan_alerts", lambda: None)
+
+    class _Ran:
+        def __init__(self, code, out="", err=""):
+            self.returncode, self.stdout, self.stderr = code, out, err
+
+    monkeypatch.setattr(start.subprocess, "run", lambda command, **_: _Ran(
+        0, 'Demo desk rolled forward: {"market_close_rows": 243, "month_ahead_rows": 9}\n'))
+    assert start.demo_events_round() is True
+    assert logged[-1].startswith("Demo desk rolled forward") and "month_ahead_rows" in logged[-1]
+    monkeypatch.setattr(start.subprocess, "run", lambda command, **_: _Ran(
+        1, "", "Traceback (most recent call last):\n  ...\nTimeoutError: timed out\n"))
+    assert start.demo_events_round() is False
+    assert "exit 1" in logged[-1] and "TimeoutError: timed out" in logged[-1]
