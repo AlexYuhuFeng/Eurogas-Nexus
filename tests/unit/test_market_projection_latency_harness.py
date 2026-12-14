@@ -652,3 +652,21 @@ def test_the_fake_connection_poisons_further_statements_until_rollback() -> None
     connection.rollback()
 
     assert connection.execute("SELECT count(*) FROM market_observations").scalar() is not None
+
+
+def test_the_quotes_slice_is_measured_as_the_projection_reads_it() -> None:
+    """The harness times the newest-per-series read the projection runs, and the anti-join it
+    replaced, over the same series key and lookback the code uses."""
+
+    from eurogas_nexus.application.projections.market_reads import LATEST_QUOTE_LOOKBACK_DAYS
+    from eurogas_nexus.db.repositories.market_intelligence import QUOTE_SERIES_KEY
+
+    module = _harness()
+    statements = dict(module._statements())
+    ranked = statements["quotes.latest_per_series"]
+    assert "row_number() OVER (PARTITION BY" in ranked and "NOT EXISTS" not in ranked
+    assert "NOT EXISTS" in statements["quotes.latest_per_series_anti_join"]
+    assert module._QUOTE_SERIES_COLUMNS == ", ".join(
+        f"market_quotes.{name}" for name in QUOTE_SERIES_KEY
+    )
+    assert module._QUOTE_LOOKBACK == f"now() - interval '{LATEST_QUOTE_LOOKBACK_DAYS} days'"
