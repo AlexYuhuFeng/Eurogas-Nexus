@@ -278,3 +278,4 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   proposed first; the accepted outcome becomes a line here.
 - No placeholder packages or directories.
 - The Opportunities screen's panels can be moved, resized, hidden and added back per person (arrange mode, desktop widths only); the arrangement is a versioned, server-validated preference that follows the person across devices, and the built-in arrangement stays the default (owner request, 2026-12-13).
+- The Opportunities price board shows a live quote's bid and offer (real, else simulated and marked) beside a published daily price held as the dated Last, each under its own source, instead of the index hiding the live cell (owner, 2026-12-13).

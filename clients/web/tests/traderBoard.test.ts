@@ -16,6 +16,9 @@ import {
   BOARD_HUBS,
   THERMS_PER_MWH,
   boardContracts,
+  boardDelayedHubs,
+  boardSimulation,
+  hubDelayedSince,
   buildBoard,
   contractOfQuote,
   inHubUnit,
@@ -176,12 +179,13 @@ test("a published daily price is a dated real price in its cell: no bid or offer
     { price_kind: "daily_price", delivery_start: "2026-12-01", delivery_end: "2026-12-31" },
   );
   const simulated = quote({ hub: "NBP", product: "within-day", source_system: "ICE_Sim", simulated: true, currency: "GBP", unit: "GBP/MWh" });
-  const cells = buildBoard([simulated, sap, mibgas], contracts, BOARD_HUBS, NOW);
+  const cells = buildBoard([sap, mibgas], contracts, BOARD_HUBS, NOW);
   const wd = cells.WD.NBP;
-  assert.equal(wd.source, "NATIONAL_GAS_PRICES", "the real published price wins over the simulated feed");
+  assert.equal(wd.source, "NATIONAL_GAS_PRICES");
   assert.equal(wd.simulated, false);
   assert.equal(wd.bid, null);
   assert.equal(wd.offer, null);
+  assert.equal(wd.quotedBeside, false);
   assert.ok(Math.abs((wd.last ?? 0) - (75.561 * 100) / THERMS_PER_MWH) < 1e-9, "NBP in p/th");
   assert.equal(wd.stale, false, "a dated figure is not a stale quote");
   assert.equal(wd.published?.day, "2026-11-26");
@@ -199,6 +203,107 @@ test("a published daily price is a dated real price in its cell: no bid or offer
   assert.match(html, /data-cell="WD:NBP"[^>]*data-published="reference_index"/);
   assert.match(html, /fetched under written consent/);
   assert.doesNotMatch(html, /data-cell="WD:NBP"[^>]*data-stale="true"/);
+});
+
+test("a live quote stands beside a dated published figure: bid and offer from the quote, the dated figure as Last", async () => {
+  const contracts = boardContracts(GAS_DAY);
+  const sap = published({ hub: "NBP", product: "within-day", source_system: "NATIONAL_GAS_PRICES", currency: "GBP", unit: "GBP/MWh", last_price: 75.561, close_price: 75.0 }, {});
+  const sim = quote({ hub: "NBP", product: "within-day", source_system: "ICE_Sim", simulated: true, currency: "GBP", unit: "GBP/MWh", bid_price: 40, ask_price: 40.2, last_price: 40.1 });
+  const cells = buildBoard([sap, sim], contracts, BOARD_HUBS, NOW);
+  const wd = cells.WD.NBP;
+  assert.equal(wd.status, "priced");
+  assert.ok(Math.abs((wd.bid ?? 0) - (40 * 100) / THERMS_PER_MWH) < 1e-9, "the simulated bid, not the index");
+  assert.ok(Math.abs((wd.offer ?? 0) - (40.2 * 100) / THERMS_PER_MWH) < 1e-9);
+  assert.ok(Math.abs((wd.last ?? 0) - (75.561 * 100) / THERMS_PER_MWH) < 1e-9, "the dated figure is the Last, not the simulated mid");
+  assert.equal(wd.simulated, true, "the quote keeps its simulated mark");
+  assert.equal(wd.source, "ICE_Sim");
+  assert.equal(wd.published?.day, "2026-11-26");
+  assert.equal(wd.publishedSource, "NATIONAL_GAS_PRICES", "the figure keeps its own source");
+  assert.equal(wd.quotedBeside, true);
+  assert.equal(wd.stale, false);
+  assert.ok(wd.change !== null && Math.abs(wd.change - (0.561 * 100) / THERMS_PER_MWH) < 1e-9, "the change is the figure's own");
+  // The panel still discloses simulation: a simulated quote and a real figure are both on the board.
+  assert.deepEqual(boardSimulation(cells), [true, false]);
+  const { load } = await loadApiStore();
+  const { PriceBoard } = await load<typeof import("../src/components/TraderScreen.tsx")>("/src/components/TraderScreen.tsx");
+  const html = renderToStaticMarkup(h(PriceBoard, { contracts, cells, t }));
+  const cell = html.slice(html.indexOf('data-cell="WD:NBP"'));
+  assert.match(cell, /^[^>]*>\s*<span class="ds-cell-flash">117\.23</, "the bid column shows the simulated bid (40 GBP/MWh in p/th), not the index's day");
+  assert.match(cell, /data-col="NBP-last"[^>]*>\s*<span class="ds-cell-flash">221\.45<span class="trader-published-day/, "the Last column shows the index with its day and kind");
+  assert.match(html, /trader-published-tag/);
+  assert.match(html, /data-state="simulated"/);
+  // The cell's title names both sources.
+  assert.match(html, /board\.published\.beside_title\(last=[^)]*\)/);
+  assert.match(html, /board\.simulated_source\(source=/);
+  // Without the Last column the index's change waits for the drawer.
+  const narrow = renderToStaticMarkup(h(PriceBoard, { contracts, cells, t, withLast: false }));
+  assert.doesNotMatch(narrow, /trader-published-tag/);
+});
+
+test("a real live quote beside a real index: real bid and offer; its own last wins, else the dated figure", () => {
+  const contracts = boardContracts(GAS_DAY);
+  const sap = published({ hub: "NBP", product: "within-day", source_system: "NATIONAL_GAS_PRICES", currency: "GBP", unit: "GBP/MWh", last_price: 75.561, close_price: 75.0 }, {});
+  const live = quote({ hub: "NBP", product: "within-day", source_system: "Trayport", currency: "GBP", unit: "GBP/MWh", observed_at_utc: "2026-11-27T09:59:00Z" });
+  const own = buildBoard([sap, live], contracts, BOARD_HUBS, NOW).WD.NBP;
+  assert.equal(own.published, null, "a live quote's own last is the Last");
+  assert.equal(own.quotedBeside, false);
+  assert.ok(Math.abs((own.last ?? 0) - (30.05 * 100) / THERMS_PER_MWH) < 1e-9);
+  assert.equal(own.simulated, false);
+  const noLast = buildBoard([sap, { ...live, last_price: null }], contracts, BOARD_HUBS, NOW).WD.NBP;
+  assert.equal(noLast.quotedBeside, true);
+  assert.equal(noLast.simulated, false);
+  assert.equal(noLast.source, "Trayport");
+  assert.ok(Math.abs((noLast.bid ?? 0) - (30 * 100) / THERMS_PER_MWH) < 1e-9);
+  assert.ok(Math.abs((noLast.last ?? 0) - (75.561 * 100) / THERMS_PER_MWH) < 1e-9);
+  assert.equal(noLast.publishedSource, "NATIONAL_GAS_PRICES");
+  assert.deepEqual(boardSimulation({ WD: { NBP: noLast } }), [false]);
+});
+
+test("among live quotes a real one still outranks a simulated one, beside the index too", () => {
+  const contracts = boardContracts(GAS_DAY);
+  const sap = published({ hub: "TTF", product: "within-day", source_system: "INDEX_PUBLISHER", last_price: 74.282 }, {});
+  const sim = quote({ hub: "TTF", product: "within-day", source_system: "ICE_Sim", simulated: true, bid_price: 99, ask_price: 99.1, observed_at_utc: "2026-11-27T09:59:59Z" });
+  const real = quote({ hub: "TTF", product: "within-day", source_system: "Trayport", bid_price: 31, ask_price: 31.1, last_price: null, observed_at_utc: "2026-11-27T09:50:00Z" });
+  const cell = buildBoard([sap, sim, real], contracts, BOARD_HUBS, NOW).WD.TTF;
+  assert.equal(cell.bid, 31);
+  assert.equal(cell.simulated, false);
+  assert.equal(cell.last, 74.282);
+  assert.equal(cell.quotedBeside, true);
+});
+
+test("a simulated quote with no index, and an index with no quote, are unchanged", () => {
+  const contracts = boardContracts(GAS_DAY);
+  const sim = quote({ hub: "ZTP", product: "within-day", source_system: "ICE_Sim", simulated: true, bid_price: 40, ask_price: 40.2, last_price: 40.1 });
+  const only = buildBoard([sim], contracts, BOARD_HUBS, NOW).WD.ZTP;
+  assert.equal(only.published, null);
+  assert.equal(only.quotedBeside, false);
+  assert.equal(only.last, 40.1);
+  assert.equal(only.simulated, true);
+  const idx = published({ hub: "THE", product: "within-day", source_system: "THE_INDEX", last_price: 74 }, {});
+  const lone = buildBoard([idx], contracts, BOARD_HUBS, NOW).WD.THE;
+  assert.equal(lone.bid, null);
+  assert.equal(lone.quotedBeside, false);
+  assert.equal(lone.published?.day, "2026-11-26");
+});
+
+test("delayed: a series whose delivery window is over is not on the board and never counts as delayed", () => {
+  const contracts = boardContracts(GAS_DAY);
+  // Yesterday's day-ahead (window over) and last month's balance-of-month, both old.
+  const yesterdayDa = quote({ hub: "TTF", product: "day-ahead", delivery_start_utc: "2026-11-26T05:00:00Z", delivery_end_utc: "2026-11-27T05:00:00Z", observed_at_utc: "2026-11-26T06:35:00Z" });
+  const oldBom = quote({ hub: "TTF", product: "balance-of-month", delivery_start_utc: "2026-10-20T05:00:00Z", delivery_end_utc: "2026-11-01T05:00:00Z", observed_at_utc: "2026-10-20T06:35:00Z" });
+  const cells = buildBoard([yesterdayDa, oldBom], contracts, BOARD_HUBS, NOW);
+  assert.equal(cells.DA.TTF.status, "no_source");
+  assert.equal(cells.BOM.TTF.status, "no_source");
+  assert.deepEqual(boardDelayedHubs(cells), []);
+  assert.equal(hubDelayedSince(cells, "TTF"), null);
+  // A tradable window that is genuinely old still counts, and a dated figure never does.
+  const stale = quote({ hub: "THE", product: "day-ahead", observed_at_utc: "2026-11-27T06:35:00Z" });
+  const dated = published({ hub: "NBP", product: "within-day", source_system: "NATIONAL_GAS_PRICES", currency: "GBP", unit: "GBP/MWh", last_price: 75 }, {});
+  const mixed = buildBoard([yesterdayDa, stale, dated], contracts, BOARD_HUBS, NOW);
+  assert.deepEqual(boardDelayedHubs(mixed), ["THE"]);
+  // A dated figure's window is over by definition: it is exempt and still shown.
+  const pastIndex = published({ hub: "NBP", product: "day-ahead", source_system: "NATIONAL_GAS_PRICES", currency: "GBP", unit: "GBP/MWh", last_price: 75, delivery_start_utc: "2026-11-25T05:00:00Z", delivery_end_utc: "2026-11-26T05:00:00Z" }, {});
+  assert.equal(buildBoard([pastIndex], contracts, BOARD_HUBS, NOW).DA.NBP.published?.day, "2026-11-26");
 });
 
 /* ------------------------------------------------------------------ spreads */
