@@ -44,6 +44,8 @@ import {
   seriesChart,
   withSet,
   formFromConfirmation,
+  formFromHypothetical,
+  hypotheticalFromSearch,
   desUnitLabel,
   stackRows,
   stackVersion,
@@ -156,6 +158,15 @@ export function CargoStudy() {
       if (matched?.kind_terms) {
         const master = heldMasters.find((item) => item.contract_id === matched.master_contract_id);
         initial = { ...initial, ...formFromConfirmation(initial, matched.kind_terms, master?.kind_terms ?? null) };
+      }
+      // A cargo question priced in the answer bar ("Open cargo study"): its term, month, size,
+      // terminals and offered price; consumed, so a reload opens the study as usual.
+      const handed = typeof window === "undefined" ? null : hypotheticalFromSearch(window.location.search);
+      if (handed) {
+        initial = formFromHypothetical(initial, handed);
+        const url = new URL(window.location.href);
+        url.searchParams.delete("hypothetical");
+        window.history.replaceState(window.history.state, "", url);
       }
       setForm(initial);
       void run(initial);

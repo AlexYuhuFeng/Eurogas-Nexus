@@ -355,6 +355,7 @@ TITLES_ZH = {
     "book_contracts": "合同",
     "pf_supply": "供应组合", "pf_trades": "交易与销售", "pf_pnl": "已实现与未实现",
     "pf_outlook": "远期展望", "pf_lng": "LNG 船货与再气化", "pf_strategies": "账簿运作方式",
+    "cargo_hypothetical": "假设船货",
     "Prices": "价格", "Supply": "供应", "Storage": "储气", "Demand": "需求",
     "Infrastructure and outages": "基础设施与停运", "Balance": "平衡",
     "Balance and outlook": "平衡与展望", "What happened": "要闻", "Our book": "我方账簿",

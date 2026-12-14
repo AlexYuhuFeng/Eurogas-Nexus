@@ -354,6 +354,68 @@ export interface WholeBookChoicesDTO {
   hubs: string[];
   books: string[];
   fixed: WholeBookFixed[];
+  /** What a cargo that is not in the book can be added with; absent on a server without it. */
+  cargo?: WholeBookCargoChoicesDTO;
+}
+
+/** The change kind that adds a cargo that is not in the book (feature-detect on `choices.cargo`). */
+export const WHOLE_BOOK_ADD_CARGO = "add_cargo" as const;
+
+/** A terminal a cargo can be added at: its hub, and the send-out rate on record (MWh a gas day), if any. */
+export interface WholeBookCargoTerminalDTO {
+  terminal: string;
+  label: string;
+  hub: string;
+  send_out_mwh_per_day: number | null;
+  rate_source: string | null;
+  gas_in_kind_pct: number | null;
+}
+
+export type WholeBookPriceUnit = "EUR/MWh" | "GBP/MWh" | "GBp/th" | "USD/MMBtu";
+export type WholeBookPriceProduct = "day_ahead" | "month_ahead" | "pricing_month";
+
+export interface WholeBookCargoChoicesDTO {
+  terminals: WholeBookCargoTerminalDTO[];
+  hubs: string[];
+  books: string[];
+  days: string[];
+  /** The gas day a cargo berths when none is given: tomorrow's. */
+  arrival_day: string;
+  price: { bases: Array<"fixed" | "index">; indexes: string[]; products: WholeBookPriceProduct[]; units: WholeBookPriceUnit[] };
+  /** The desk's assumed MWh per m3 of liquid LNG, used by the server when none is given (shown, never applied here). */
+  lng_mwh_per_m3: number;
+  max_cargoes: number;
+}
+
+/** A cargo's purchase price as a cargo contract holds it (`price-terms/v1`): fixed, or a hub index with a premium (a discount is negative). */
+export type WholeBookPriceTermsBody =
+  | { basis: "fixed"; unit: WholeBookPriceUnit; fixed_price: number }
+  | {
+      basis: "index";
+      unit: WholeBookPriceUnit;
+      index: { index: string; product: WholeBookPriceProduct; averaging: "delivery_day" | "month_before_delivery" | "pricing_month" };
+      premium: number;
+      pricing_month?: string;
+    };
+
+/**
+ * A cargo that is not in the book, added to the what-if: at a terminal (id or name) or a hub, its
+ * size as energy or as m3 of LNG (the server converts it and says how), the gas day it berths
+ * (tomorrow when not given), its send-out rate (the one on record when not given) and the last gas
+ * day of its send-out, days still at sea (boil-off), its price and its book.
+ */
+export interface WholeBookAddCargoBody {
+  kind: typeof WHOLE_BOOK_ADD_CARGO;
+  at: string;
+  energy_mwh?: number;
+  volume_m3?: number;
+  mwh_per_m3?: number;
+  arrival_day?: string;
+  send_out_mwh_per_day?: number;
+  send_out_last_day?: string;
+  sailing_days?: number;
+  price_terms?: WholeBookPriceTermsBody;
+  book?: string;
 }
 
 /** One change to assume: a line goes, arrives gas days later, or a line or a route is out. */
@@ -370,9 +432,17 @@ export interface WholeBookLimitsBody {
   fixed: WholeBookFixed[];
 }
 
+/** Anything a what-if can assume: a change to a line of the book, or a cargo added to it. */
+export type WholeBookAskedChange = WholeBookChangeBody | WholeBookAddCargoBody;
+
 export interface WholeBookWhatIfBody {
-  changes: WholeBookChangeBody[];
+  changes: WholeBookAskedChange[];
   limits: WholeBookLimitsBody;
+}
+
+/** The question that adds cargoes to the book as it stands, with nothing else assumed and no limit. */
+export function addCargoQuestion(cargoes: readonly WholeBookAddCargoBody[]): WholeBookWhatIfBody {
+  return { changes: [...cargoes], limits: { hubs: null, books: null, fixed: [] } };
 }
 
 /**
@@ -382,7 +452,7 @@ export interface WholeBookWhatIfBody {
  * ending it early say: a fee the answer does not count.
  */
 export interface WholeBookAppliedChangeDTO {
-  kind: "cancel" | "delay" | "outage";
+  kind: "cancel" | "delay" | "outage" | "add_cargo";
   target: string;
   label: string;
   priced?: boolean;
@@ -393,6 +463,31 @@ export interface WholeBookAppliedChangeDTO {
   after_plan_mwh?: number;
   available_pct?: number;
   ending?: { fee: number; notice_days: number; first_day: string };
+  /** add_cargo: the cargo as the book takes it (every figure the server's). */
+  terminal?: string | null;
+  hub?: string;
+  book?: string | null;
+  arrival_day?: string;
+  send_out_last_day?: string;
+  send_out_mwh_per_day?: number;
+  rate_source?: string;
+  size?: { given: "energy" | "volume"; energy_mwh: number; volume_m3?: number; mwh_per_m3?: number; factor_given?: boolean };
+  boil_off_mwh?: number;
+  gas_in_kind_mwh?: number;
+  delivered_mwh?: number;
+  scheduled?: Array<{ day: string; mwh: number }>;
+  price?: {
+    words: string;
+    input_class: string | null;
+    per_mwh: number | null;
+    currency: string;
+    cost_per_mwh?: number;
+    cost?: number;
+    regas?: number | null;
+    carbon?: number | null;
+  } | null;
+  /** Where the best plan sends it, by gas day: into the hub, and what its tank holds after. */
+  planned?: Array<{ day: string; send_out_mwh: number; tank_mwh: number }>;
 }
 
 export interface WholeBookLevelDTO {

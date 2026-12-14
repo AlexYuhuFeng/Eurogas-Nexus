@@ -186,6 +186,7 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/lng/freight-routes",
         "/api/lng/freight-routes/{route_id}",
         "/api/lng/cargo-economics",
+        "/api/lng/cargo-hypothetical",
         "/api/lng/cargoes/plans",
         "/api/lng/cargoes/{cargo_id}/plan",
         "/api/lng/cargoes/{cargo_id}/plan/what-if",

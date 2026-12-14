@@ -182,3 +182,94 @@ def test_an_empty_book_has_nothing_to_ask_about(tmp_path, monkeypatch):
     body = client.post(PATH, json={}, headers=who["trader"])
     assert body.status_code == 200, body.text
     assert body.json()["data"] == {"what_if": None, "choices": None, "empty": {"code": "no_book"}}
+
+
+CARGO = {
+    "kind": "add_cargo",
+    "at": "Rotterdam terminal",
+    "volume_m3": 9000,
+    "arrival_day": "2026-11-18",
+    "send_out_mwh_per_day": 20000,
+    "price_terms": {
+        "schema": "price-terms/v1",
+        "basis": "index",
+        "unit": "EUR/MWh",
+        "index": {"index": "TTF", "product": "pricing_month", "averaging": "pricing_month"},
+        "premium": -0.1,
+        "pricing_month": "2027-01",
+    },
+    "book": "demo-nl-ttf",
+}
+
+
+def test_a_cargo_not_in_the_book_is_added_over_the_wire(tmp_path, monkeypatch):
+    client, who, engine = _client(tmp_path, monkeypatch)
+
+    body = client.post(PATH, json={}, headers=who["trader"])
+    assert body.status_code == 200, body.text
+    offered = body.json()["data"]["choices"]["cargo"]
+    assert "Rotterdam terminal" in {row["label"] for row in offered["terminals"]}
+    assert offered["arrival_day"] == "2026-11-18" and offered["max_cargoes"] == 3
+
+    asked = {"changes": [CARGO, {"kind": "cancel", "target": HALDOR}]}
+    body = client.post(PATH, json=asked, headers=who["trader"])
+    assert body.status_code == 200, body.text
+    found = body.json()["data"]["what_if"]
+    with Session(engine) as session:
+        own = asking.what_if(session, now=NOW, changes=asked["changes"])["what_if"]
+        kept = session.query(OptimizationRunRecord).count()
+    assert {k: v for k, v in found.items() if k != "timing"} == {
+        k: v for k, v in own.items() if k != "timing"
+    }
+    assert kept == 0
+    added, cancelled = found["asked"]["changes"]
+    assert (added["kind"], cancelled["kind"]) == ("add_cargo", "cancel")
+    # The server converts the volume and says how: 9,000 m3 at the desk's 6.5 MWh a m3.
+    assert added["size"]["energy_mwh"] == 58500.0 and added["size"]["mwh_per_m3"] == 6.5
+    assert added["priced"] is True and added["price"]["input_class"] == "simulated"
+    assert added["planned"] and found["plan"]["simulated"] is True
+    # A viewer may ask; an administrator has no book access.
+    assert client.post(PATH, json=asked, headers=who["viewer"]).status_code == 200
+    assert client.post(PATH, json=asked, headers=who["admin"]).status_code == 403
+
+
+def test_an_added_cargo_that_does_not_fit_is_refused_with_the_reason(tmp_path, monkeypatch):
+    client, who, _engine = _client(tmp_path, monkeypatch)
+
+    def refused(change, code="what_if_not_possible"):
+        body = client.post(PATH, json={"changes": [change]}, headers=who["trader"])
+        assert body.status_code == 422, body.text
+        detail = body.json()["detail"]
+        if code:
+            assert detail["code"] == code, detail
+        return detail
+
+    said = refused(CARGO | {"at": "Atlantis terminal"})
+    assert "no terminal or hub called 'Atlantis terminal'" in said["message"]
+    said = refused(CARGO | {"arrival_day": "2027-01-15"})
+    assert "outside the plan's gas days" in said["message"]
+    said = refused(CARGO | {"send_out_last_day": "2026-11-19"})
+    assert "higher send-out rate" in said["message"]
+    # What the request's own shape rules out never reaches the book.
+    refused(CARGO | {"energy_mwh": 1000}, code=None)
+    refused({k: v for k, v in CARGO.items() if k != "volume_m3"}, code=None)
+    refused(CARGO | {"volume_m3": 10_000_000}, code=None)
+    refused(CARGO | {"colour": "blue"}, code=None)
+    refused(CARGO | {"mwh_per_m3": 12}, code=None)
+    refused(
+        CARGO | {"price_terms": {"basis": "fixed", "unit": "USD/bbl", "fixed_price": 70}}, code=None
+    )
+    body = client.post(PATH, json={"changes": [CARGO] * 4}, headers=who["trader"])
+    assert body.status_code == 422, body.text
+
+
+def test_a_caller_who_does_not_see_every_book_cannot_add_a_cargo(tmp_path, monkeypatch):
+    client, who, _engine = _client(tmp_path, monkeypatch, scopes=("BOOKS:BOOK:demo-nl-ttf",))
+
+    body = client.post(PATH, json={"changes": [CARGO]}, headers=who["one_book"])
+    assert body.status_code == 200, body.text
+    assert body.json()["data"] == {
+        "what_if": None,
+        "choices": None,
+        "empty": {"code": "not_in_scope"},
+    }

@@ -1,0 +1,130 @@
+/**
+ * The answer bar's cargo panel: the request a read question becomes, what was understood and
+ * what is left to the server's assumptions, the ranked rows the server returned, and the
+ * hand-offs to the cargo study and to a report. Every figure is the server's; this module
+ * arranges and formats, it computes nothing.
+ */
+
+import type { CargoHypotheticalDTO, CargoHypotheticalRequestDTO, CargoHypotheticalRowDTO } from "../../api/cargoHypothetical.ts";
+import type { AnswerText } from "../answer/answerModel.ts";
+import { missingFields, type CargoQuestion } from "../answer/cargoQuestion.ts";
+
+/** The request the server prices, or null while the minimum (term, size, arrival) is missing. */
+export function requestFromQuestion(question: CargoQuestion): CargoHypotheticalRequestDTO | null {
+  if (missingFields(question).length || !question.term || !question.volume || !question.arrival) return null;
+  const body: CargoHypotheticalRequestDTO = {
+    delivery_term: question.term,
+    volume: question.volume.value,
+    volume_multiplier: question.volume.multiplier,
+    volume_unit: question.volume.unit,
+    arrival: question.arrival.code,
+  };
+  if (question.region) body.region = question.region;
+  if (question.hub) body.hub = question.hub;
+  if (question.terminals.length) body.terminals = [...question.terminals];
+  if (question.price) body.price = { ...question.price };
+  if (question.slotHeld !== null) body.slot_held = question.slotHeld;
+  return body;
+}
+
+const UNIT_SHOWN: Record<string, string> = { m3: "m³", sm3: "Sm³", therm: "th" };
+
+/** "Understood as": each field the question stated, as typed. */
+export function understoodParts(question: CargoQuestion): { field: string; text: AnswerText }[] {
+  const parts: { field: string; text: AnswerText }[] = [];
+  if (question.term) parts.push({ field: "term", text: { key: "answer.cargo.part.term", values: { term: question.term } } });
+  if (question.volume) {
+    parts.push({ field: "volume", text: { key: "answer.cargo.part.volume", values: { volume: question.volume.typed.replace(/\s*(m3|cbm)$/i, " m³") } } });
+  }
+  if (question.arrival) parts.push({ field: "arrival", text: { key: "answer.cargo.part.arrival", values: { arrival: question.arrival.typed } } });
+  if (question.region) parts.push({ field: "region", text: { key: "answer.cargo.part.region", values: { region: question.region } } });
+  if (question.hub) parts.push({ field: "hub", text: { key: "answer.cargo.part.hub", values: { hub: question.hub } } });
+  if (question.terminals.length) parts.push({ field: "terminals", text: { key: "answer.cargo.part.terminals", values: { terminals: question.terminals.join(", ") } } });
+  if (question.priceTyped) parts.push({ field: "price", text: { key: "answer.cargo.part.price", values: { price: question.priceTyped } } });
+  if (question.slotHeld !== null) parts.push({ field: "slot", text: { key: question.slotHeld ? "answer.cargo.part.slot_held" : "answer.cargo.part.no_slot" } });
+  return parts;
+}
+
+/** What the question did not say, which the server assumes and states. */
+export function assumedParts(question: CargoQuestion): AnswerText[] {
+  const out: AnswerText[] = [];
+  if (!question.region && !question.hub && !question.terminals.length) out.push({ key: "answer.cargo.assumed.region" });
+  if (!question.price) out.push({ key: "answer.cargo.assumed.price" });
+  if (question.slotHeld === null) out.push({ key: "answer.cargo.assumed.slot" });
+  out.push({ key: "answer.cargo.assumed.send_out" });
+  return out;
+}
+
+/** The units a volume can be stated in, for the panel's unit choice. */
+export const CARGO_UNITS = ["m3", "sm3", "MWh", "GWh", "TWh", "MMBtu", "TBtu", "therm"] as const;
+
+export function unitLabel(unit: string): string {
+  return UNIT_SHOWN[unit] ?? unit;
+}
+
+/** A server figure as the desk writes it (grouping, fixed decimals); "–" when absent. */
+export function figure(value: number | null | undefined, decimals = 2): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "–";
+  return value.toLocaleString("en-GB", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+
+/** The ranked (priced) rows first, as the server ordered them, then those it could not price. */
+export function panelRows(result: CargoHypotheticalDTO): { priced: CargoHypotheticalRowDTO[]; unpriced: CargoHypotheticalRowDTO[] } {
+  return {
+    priced: result.rows.filter((row) => row.rank !== null),
+    unpriced: result.rows.filter((row) => row.rank === null),
+  };
+}
+
+/** The row whose cost lines show: the chosen one, else the best. */
+export function selectedRow(result: CargoHypotheticalDTO, chosen: string | null): CargoHypotheticalRowDTO | null {
+  const { priced } = panelRows(result);
+  return priced.find((row) => row.terminal_id === chosen) ?? priced[0] ?? null;
+}
+
+/** The products that priced the best row's send-out days, in order, once each ("DA, BOM, WE"). */
+export function productsLine(row: CargoHypotheticalRowDTO | null): string {
+  const seen: string[] = [];
+  for (const segment of row?.send_out.pricing?.segments ?? []) if (!seen.includes(segment.product)) seen.push(segment.product);
+  return seen.join(", ");
+}
+
+/** What the cargo study opens with (the `hypothetical` URL parameter), from the server's answer. */
+export interface CargoStudyPrefill {
+  term: "DES" | "FOB";
+  arrival_month: string;
+  /** The server's energy of the cargo, MMBtu (the study's cargo size). */
+  q_load_mmbtu: number;
+  terminal_ids: string[];
+  price: CargoHypotheticalDTO["request"]["price"];
+}
+
+export function studyPrefill(result: CargoHypotheticalDTO): CargoStudyPrefill {
+  return {
+    term: result.request.delivery_term,
+    arrival_month: result.request.arrival.month,
+    q_load_mmbtu: result.request.energy_mmbtu,
+    terminal_ids: panelRows(result).priced.map((row) => row.terminal_id),
+    price: result.request.price,
+  };
+}
+
+/** The report the bar's "Open as report" asks for: the same request, its own section. */
+export function cargoReportParams(question: string, request: CargoHypotheticalRequestDTO): Record<string, string> {
+  return { cargo: JSON.stringify(request), cargo_question: question.slice(0, 500) };
+}
+
+/** A cargo handed to Reports in the URL (`?cargo=`), on Reports only; null when none or unreadable. */
+export function reportCargoFromSearch(search: string): { question: string; cargo: Record<string, unknown> } | null {
+  const params = new URLSearchParams(search);
+  if (params.get("task") !== "reports") return null;
+  const raw = params.get("cargo");
+  if (!raw) return null;
+  try {
+    const cargo = JSON.parse(raw) as unknown;
+    if (!cargo || typeof cargo !== "object" || Array.isArray(cargo)) return null;
+    return { question: (params.get("cargo_question") ?? "").slice(0, 500), cargo: cargo as Record<string, unknown> };
+  } catch {
+    return null;
+  }
+}

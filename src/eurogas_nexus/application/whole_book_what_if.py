@@ -2,7 +2,9 @@
 
 The desk asks what a change it names would do to the whole book: a line of the book goes (a
 cargo, a supply contract, a delivery), arrives later, or a route, a terminal's send-out or a
-supply is out for some gas days. It may also say what the plan is allowed to use: only some
+supply is out for some gas days; or a cargo that is not in the book is added
+(``whole_book_add_cargo``: a cargo assigned late, to berth tomorrow, priced at a hub index).
+It may also say what the plan is allowed to use: only some
 hubs to trade at, only some books' lines, no new hub trade, no new capacity, every take left
 as nominated.
 
@@ -40,7 +42,7 @@ from eurogas_nexus.optimization.whole_book import (
 )
 
 #: What a change may be.
-CHANGE_KINDS = ("cancel", "delay", "outage")
+CHANGE_KINDS = ("cancel", "delay", "outage", "add_cargo")
 #: What the plan may be told to leave alone.
 FIXED = ("trades", "capacity", "takes")
 #: The changes one question may hold.
@@ -302,11 +304,16 @@ def changed(
     ``delay``: every gas day of the line moves ``days`` later; what moves past the plan's
     last gas day leaves the plan. ``outage``: the line or link carries at most
     ``available_pct`` of what it could, from ``first_day`` to ``last_day``. A route keeps
-    what has already flowed on it today: there the outage is for the hours left.
+    what has already flowed on it today: there the outage is for the hours left. An added
+    cargo (``whole_book_add_cargo.AddedCargo``, read by ``what_if`` with the book) brings its
+    gas in, and at a terminal its own tank and send-out.
 
     Raises:
         WhatIfError: A change names nothing in the book, or its figures do not fit.
     """
+
+    from eurogas_nexus.application.whole_book_add_cargo import KIND as ADD
+    from eurogas_nexus.application.whole_book_add_cargo import AddedCargo
 
     if len(changes) > MAX_CHANGES:
         raise WhatIfError(f"at most {MAX_CHANGES} changes in one question")
@@ -314,8 +321,16 @@ def changed(
     days = book.days
     sources = dict(composed.restriction_sources)
     applied: list[dict[str, Any]] = []
+    added: list[AddedCargo] = []
     for index, change in enumerate(changes):
+        if isinstance(change, AddedCargo):
+            book = _add(book, composed, change)
+            added.append(change)
+            applied.append(dict(change.told))
+            continue
         kind = str(change.get("kind") or "")
+        if kind == ADD:
+            raise WhatIfError("an added cargo is read with the book: ask it through what_if")
         side, key = _target(str(change.get("target") or ""))
         found = _found(book, side, key)
         label = found[0].label or key
@@ -452,7 +467,63 @@ def changed(
         else:
             raise WhatIfError(f"a change is one of {', '.join(CHANGE_KINDS)}")
         applied.append(told)
+    if added:
+        composed = replace(
+            composed,
+            terminals=[
+                *composed.terminals,
+                *(item.terminal for item in added if item.terminal is not None),
+            ],
+            cutoffs=_cutoffs(composed.cutoffs, added),
+            assumptions=[
+                *composed.assumptions,
+                *(text for item in added for text in item.assumptions),
+            ],
+            left_out=[*composed.left_out, *(text for item in added for text in item.left_out)],
+        )
     return _tidy(replace(composed, restriction_sources=sources), book), applied
+
+
+def _add(book: Book, composed: Composed, cargo: Any) -> Book:
+    """``book`` with an added cargo: its gas in, its tank and send-out at its terminal. A
+    market whose depth is not held trades to the book's own volume, the cargo's now too."""
+
+    unread = set(composed.depth_not_held or ())
+    markets = tuple(
+        replace(
+            market,
+            max_buy_mwh=round(market.max_buy_mwh + cargo.volume.get(market.day, 0.0), 3),
+            max_sell_mwh=round(market.max_sell_mwh + cargo.volume.get(market.day, 0.0), 3),
+        )
+        if market.node == cargo.hub
+        and f"{market.node}:{market.day.isoformat()}" in unread
+        and cargo.volume.get(market.day)
+        and (market.max_buy_mwh > 0 or market.max_sell_mwh > 0)
+        else market
+        for market in book.markets
+    )
+    return replace(
+        book,
+        inflows=(*book.inflows, *cargo.inflows),
+        links=(*book.links, *cargo.links),
+        stores=(*book.stores, *cargo.stores),
+        markets=markets,
+    )
+
+
+def _cutoffs(cutoffs: Mapping[str, Any], added: Sequence[Any]) -> dict[str, Any]:
+    """The hub's cut-offs stand for an added terminal's send-out, as for a real one."""
+
+    out = dict(cutoffs)
+    for cargo in added:
+        if cargo.terminal is None:
+            continue
+        node, hub = str(cargo.terminal["node"]), cargo.hub
+        for key, found in cutoffs.items():
+            at, _, day = key.rpartition(":")
+            if at == hub:
+                out[f"{node}:{day}"] = found
+    return out
 
 
 # ----------------------------------------------------------------------------------- the answer
@@ -510,6 +581,7 @@ def answer(
         ValueError, NotSolved: A book could not be planned.
     """
 
+    from eurogas_nexus.application.whole_book_add_cargo import AddedCargo, planned
     from eurogas_nexus.application.whole_book_hedges import hedge_rows
     from eurogas_nexus.application.whole_book_steps import marked, steps_now
     from eurogas_nexus.application.whole_book_view import plan_document
@@ -520,6 +592,12 @@ def answer(
     bounded = hubs is not None or books is not None or bool(fixed)
     if not changes and not bounded:
         raise WhatIfError("a what-if needs a change or a limit")
+    for cargo in changes:
+        if isinstance(cargo, AddedCargo) and books is not None and cargo.book_id:
+            if cargo.book_id not in set(books):
+                raise WhatIfError(
+                    f"{cargo.told['label']} sits in {cargo.book_id}, which the limits leave out"
+                )
     allowed = limited(composed, hubs=hubs, books=books, fixed=fixed) if bounded else composed
     after, applied = changed(allowed, changes)
     if not after.book.inflows and not after.book.outflows:
@@ -544,6 +622,10 @@ def answer(
     limits_cost = None
     if changes and open_result is not None:
         limits_cost = _against(before.best, open_result.best)
+    for told in applied:
+        if told.get("kind") == "add_cargo":
+            # Where the best plan sends the added cargo's gas, by gas day.
+            told["planned"] = planned(told, result.best)
     return {
         "asked": {
             "changes": applied,
@@ -575,10 +657,12 @@ def what_if(
     Returns:
         ``what_if`` (``answer``'s result with ``as_of_utc`` and ``timing``; ``None`` when
         nothing was asked or there is nothing to answer), ``choices`` (what the book offers
-        to ask about) and ``empty`` (``no_book``: no line in the plan's gas days;
-        ``not_in_scope``: the caller does not see every book in it).
+        to ask about; under ``cargo``, what a cargo can be added with) and ``empty``
+        (``no_book``: no line in the plan's gas days; ``not_in_scope``: the caller does not
+        see every book in it).
     """
 
+    from eurogas_nexus.application import whole_book_add_cargo as adding
     from eurogas_nexus.security.portfolio_scope import visible_book_ids
 
     moment = _aware(now or _clock())
@@ -590,7 +674,7 @@ def what_if(
     visible = visible_book_ids(session)
     if visible is not None and not set(composed.books) <= visible:
         return {"what_if": None, "choices": None, "empty": {"code": "not_in_scope"}}
-    offered = choices(composed)
+    offered = choices(composed) | {"cargo": adding.choices(session, composed)}
     limits = dict(limits or {})
     asked = (
         bool(changes)
@@ -600,6 +684,8 @@ def what_if(
     if not asked:
         return {"what_if": None, "choices": offered, "empty": None}
     manifest = composed.reader.manifest(_REFERENCE) if composed.reader is not None else None
+    # An added cargo is read as the book would take it: its terminal, its plan and its price.
+    changes = adding.resolved(session, composed, changes, now=moment)
     found = answer(
         composed,
         changes=changes,
