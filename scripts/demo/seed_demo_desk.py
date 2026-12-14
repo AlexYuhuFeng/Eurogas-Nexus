@@ -1015,6 +1015,9 @@ def seed(session, now: datetime, history_days: int = HISTORY_DAYS) -> dict[str, 
     if _load_demo_market().d1_planted(today):
         seed_lng_disruption_case(session, now)
     seed_demo_regas_case(session, now)
+    if history_days > 0:  # not in the throwaway store ``ensure_demo_fixtures`` reads from
+        session.flush()
+        roll_demo_book(session, now)
     return sizing
 
 
@@ -1065,6 +1068,72 @@ def seed_demo_regas_case(session, now: datetime) -> str:
     _apply(row, inputs)
     session.flush()
     return row.case_id
+
+
+def demo_agency_case_inputs(now: datetime, first: date, last: date) -> dict:
+    """A won agency slot's case inputs, checked by the product's own ``normalise``.
+
+    The owner (Rhinmark, the demo's counterparty) keeps the gas and its price; the desk books
+    the slot under the agency fixed-fee contract template and buys no cargo. The auction
+    closed three days before ``now``. Invented figures, labelled demo.
+    """
+
+    from eurogas_nexus.application.regas_auction import load_definition, normalise
+
+    terminal_id, terminal = DEMO_OPS_TERMINAL
+    values = {
+        "title": f"Agency slot for {DEMO_AGENCY_OWNER} (demo case)",
+        "terminal": {"terminal_id": terminal_id, "name": terminal, "hub": "TTF"},
+        "slot": {"first_day": first.isoformat(), "last_day": last.isoformat(),
+                 "quantity": f"{6_000 * ((last - first).days + 1)}", "unit": "MWh"},
+        "auction": {"format": "rising_rounds",
+                    "opens_at": (now - timedelta(days=5)).isoformat(),
+                    "closes_at": (now - timedelta(days=3)).isoformat(),
+                    "time_zone": "Europe/Amsterdam", "quotation": "per_mwh", "level": "0.35"},
+        "owner": {"counterparty_id": "RHM", "name": DEMO_AGENCY_OWNER},
+        "contract": {"template": "agency_fixed_fee"},
+        "offer": {"kind": "none"},
+        # The contract's own cost lines (the owner bears them), simulated figures.
+        "costs": {"regas_fee": {"value": "450000"}, "gas_in_kind": {"value": "1"},
+                  "port_dues": {"value": "120000"}, "entry": {"value": "0.50"}},
+    }
+    return normalise(values, definition=load_definition(), previous=None, actor="demo-seed",
+                     now=now - timedelta(days=5))
+
+
+def refresh_demo_regas_cases(session, now: datetime) -> dict[str, int]:
+    """Keep the demo's regas cases openable as the days pass; a tester's case is kept.
+
+    The open case (``rac-demo-gate``) whose auction has closed is moved to a window around
+    ``now`` again while it is still the seed's own (version 1, last written by the seed). An
+    agency case an older build stored as a placeholder (``inputs = {"demo": true}``, answered
+    409 "case_inputs_incomplete") gets real inputs for its own slot days.
+    """
+
+    from eurogas_nexus.db.models import RegasAuctionCaseRecord, RegasSlotRecord
+
+    counts = {"regas_cases_refreshed": 0, "regas_placeholders_fixed": 0}
+    row = session.get(RegasAuctionCaseRecord, DEMO_REGAS_CASE_ID)
+    if (row is not None and row.state == "open" and row.version == 1
+            and row.updated_by == "demo-seed" and row.auction_closes_at_utc is not None
+            and _aware(row.auction_closes_at_utc) < now):
+        seed_demo_regas_case(session, now)
+        counts["regas_cases_refreshed"] += 1
+    for case in session.query(RegasAuctionCaseRecord).filter(
+            RegasAuctionCaseRecord.case_id.like("demo-ops-agency-%")).all():
+        if case.inputs != {"demo": True}:
+            continue
+        slot = session.query(RegasSlotRecord).filter(
+            RegasSlotRecord.source_reference == case.case_id).first()
+        if slot is None:
+            continue
+        closed = _aware(case.closed_at_utc or case.created_at_utc)
+        first = _gas_day_of(slot.window_start_utc)
+        last = _gas_day_of(slot.window_end_utc) - timedelta(days=1)
+        case.inputs = demo_agency_case_inputs(closed + timedelta(days=3), first, last)
+        counts["regas_placeholders_fixed"] += 1
+    session.flush()
+    return counts
 
 
 #: LNG-3 planted case D1 (``demo_market.PLANTED_CASES``): the LNG book, its cargoes, slots
@@ -2185,7 +2254,9 @@ def seed_demo_operations(session, now: datetime) -> dict[str, int]:
             case_id=case_id, book_id="demo-nl-ttf", title=f"Agency slot for {DEMO_AGENCY_OWNER}",
             terminal_id=terminal_id, terminal_name=terminal, hub="TTF", counterparty_id="RHM",
             counterparty_name=DEMO_AGENCY_OWNER, state="won",
-            auction_closes_at_utc=now - timedelta(days=3), inputs={"demo": True},
+            auction_closes_at_utc=now - timedelta(days=3),
+            inputs=demo_agency_case_inputs(now, today + timedelta(days=1),
+                                           today + timedelta(days=3)),
             version=1, created_by="demo-seed", created_at_utc=now, updated_by="demo-seed",
             updated_at_utc=now, closed_by="demo-seed", closed_at_utc=now - timedelta(days=3),
             close_note="Won (simulated demo case).",
@@ -3045,6 +3116,9 @@ def roll_forward(session, now: datetime) -> dict[str, int]:
     counts["outage_rows"] = _roll_outages(session, now)
     counts["vessel_rows"] = _roll_vessels(session, now)
     session.flush()
+    # The book ages with the clock: completed, in progress and upcoming (demo_book.py).
+    counts.update(roll_demo_book(session, now))
+    session.flush()
     # What a real source covers stays real: the rows just appended for such a scope go again.
     for name, rows in retire_simulated_series(session).items():
         counts[f"replaced_by_real_{name}"] = rows
@@ -3855,6 +3929,36 @@ def _load_demo_market():
     spec.loader.exec_module(module)
     _DEMO_MARKET_MODULE = module
     return module
+
+
+_DEMO_BOOK_MODULE = None
+
+
+def _load_demo_book():
+    """The rolling LNG book (``demo_book.py``), loaded once beside this script."""
+
+    global _DEMO_BOOK_MODULE
+    if _DEMO_BOOK_MODULE is None:
+        import importlib.util
+
+        path = Path(__file__).with_name("demo_book.py")
+        spec = importlib.util.spec_from_file_location("demo_book", path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules.setdefault("demo_book", module)
+        spec.loader.exec_module(module)
+        _DEMO_BOOK_MODULE = module
+    return _DEMO_BOOK_MODULE
+
+
+def roll_demo_book(session, now: datetime) -> dict[str, int]:
+    """Age the demo LNG book to ``now`` and add what is now upcoming (``demo_book.roll_book``);
+    the regas cases are kept openable too. Idempotent; testers' rows are kept."""
+
+    import types
+
+    counts = _load_demo_book().roll_book(session, now, types.SimpleNamespace(**globals()))
+    counts.update(refresh_demo_regas_cases(session, now))
+    return counts
 
 
 def _native_price(hub: str, price_per_mwh: float) -> float:
