@@ -150,8 +150,43 @@ export function gasDayTicks(days: readonly string[], maxTicks: number): number[]
     .map((day, index) => ({ day, index }))
     .filter(({ day, index }) => index === 0 ? day.endsWith("-01") : day.slice(0, 7) !== days[index - 1].slice(0, 7))
     .map(({ index }) => index);
+  // Fewer than two month starts in view (a window that holds one month or part of two) would leave
+  // an axis with one label or none: spread the labels over the days instead.
+  if (monthStarts.length < 2) return evenTicks(count, budget);
   const every = Math.max(1, Math.ceil(monthStarts.length / budget));
   return monthStarts.filter((_, position) => position % every === 0);
+}
+
+/** `budget` indices spread over `count` points, the first and the last among them. */
+export function evenTicks(count: number, budget: number): number[] {
+  if (count <= 0) return [];
+  const labels = Math.max(2, Math.min(Math.floor(budget), count));
+  const ticks = new Set<number>();
+  for (let step = 0; step < labels; step += 1) ticks.add(Math.round((step * (count - 1)) / (labels - 1)));
+  return [...ticks];
+}
+
+/**
+ * A gas-day tick's label: the day ("16 Nov"); on an axis longer than four months a month's first
+ * day reads as the month ("Dec-26"), so a year-long axis names its years.
+ */
+export function gasDayTickLabel(key: string, axisDays: number): string {
+  if (axisDays > 120 && key.endsWith("-01")) return periodLabel(key.slice(0, 7));
+  return gasDayLabel(key);
+}
+
+/**
+ * The indices of points that stand alone between gaps (no value before or after): a line cannot
+ * draw them, so the chart marks them. A point at either end counts as alone when its one
+ * neighbour is missing.
+ */
+export function isolatedIndices(values: readonly (number | null | undefined)[]): number[] {
+  const has = (at: number) => values[at] != null && Number.isFinite(values[at] as number);
+  const out: number[] = [];
+  for (let at = 0; at < values.length; at += 1) {
+    if (has(at) && !has(at - 1) && !has(at + 1)) out.push(at);
+  }
+  return out;
 }
 
 /** Indices of the delivery periods that carry a tick, at most `maxTicks`, first one always. */

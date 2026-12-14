@@ -7,6 +7,7 @@
  * chart says it is stale (a canvas is not muted by the page's stale rule).
  */
 import { useMemo, useState } from "react";
+import i18n from "i18next";
 
 import { api, type FlowObsDTO, type MarketQuoteDTO, type NormalizedMarketObsDTO } from "@/api/client";
 import type { SpreadBoardDTO } from "@/api/spreads";
@@ -15,18 +16,22 @@ import { readKey, useCachedRead } from "@/app/data/readCache";
 import { sourceSystemLabel } from "@/app/model/enumLabels";
 import { seasonChart } from "@/app/model/storageByCountry";
 import { historyLabel } from "@/app/model/historyLabel";
+import { heldTicks, recordQuoteTicks, tickKey } from "@/app/data/quoteTicks";
+import { formatGasDay } from "@/app/time/timeFormat";
 import {
   curveShape,
   dailyCloses,
   forwardCurves,
   historyProduct,
+  intradayState,
   intradaySummary,
+  priceWindow,
   observationSeries,
   spreadHistory,
   type BoardSelection,
   type PriceRange,
 } from "@/app/model/traderDetailModel";
-import { gwhToMcm, hubPriceUnit, hubSpreadRows, type BoardContract } from "@/app/model/traderBoardModel";
+import { contractOfQuote, gwhToMcm, hubPriceUnit, hubSpreadRows, type BoardContract } from "@/app/model/traderBoardModel";
 import { formatMeasure } from "@/app/time/valueFormat";
 import { useInstantFormatter } from "@/app/time/useInstant";
 import { Chart } from "@/components/ui/charts";
@@ -56,6 +61,8 @@ interface DetailProps {
   frontWhenEmpty?: boolean;
   /** The GB calorific value held (MJ/m3): GB flows in mcm/d, as the board shows them. */
   gcv?: number | null;
+  /** The board's quote read has not answered yet (Today says it is reading, not "not quoted"). */
+  quotesLoading?: boolean;
 }
 
 /** "No source": the one line a chart with no history gives, and what would supply it. */
@@ -77,22 +84,33 @@ function PriceDetail(props: DetailProps & { selection: Extract<BoardSelection, {
   const [chosenRange, setRange] = useState<PriceRange | null>(null);
   const contract = contracts.find((item) => item.key === selection.contract) ?? null;
   const product = contract ? historyProduct(contract, selection.hub) : null;
-  // One year of closes, read once per day (the key changes with the day, not the clock).
+  // One year of closes, read once per day (the key changes with the day, not the clock). A page
+  // holds only the newest rows, so the read follows the pages up to a cap and says if it stopped.
   const since = new Date(nowMs - 366 * 86_400_000).toISOString().slice(0, 10);
   const history = useCachedRead(
-    product ? readKey("/market/observations", { product, from_utc: since, limit: 1000 }) : null,
-    () => api.marketObservations({ from_utc: `${since}T00:00:00Z`, product: product!, limit: 1000 }).then((response) => response.data),
+    product ? readKey("/market/observation-history", { product, from_utc: since }) : null,
+    (signal) => api.marketObservationHistory({ from_utc: `${since}T00:00:00Z`, product: product! }, { signal }),
   );
+  // The board's newest quote of this contract at this hub, a real one before a simulated one.
   const quote = useMemo(() => {
-    const mine = quotes.filter((item) => item.hub.toUpperCase() === selection.hub && contract && (item.product.toLowerCase() === (contract.key === "M1" ? "month-ahead" : { wd: "within-day", da: "day-ahead", we: "weekend" }[contract.kind as "wd" | "da" | "we"] ?? "")));
+    const mine = quotes.filter((item) => item.hub.toUpperCase() === selection.hub && contract !== null && contractOfQuote(item, contracts)?.key === contract.key);
     return mine.sort((a, b) => Number(a.simulated) - Number(b.simulated) || b.observed_at_utc.localeCompare(a.observed_at_utc))[0] ?? null;
-  }, [quotes, selection.hub, contract]);
-  const series = useMemo(() => observationSeries(history.data ?? [], selection.hub), [history.data, selection.hub]);
+  }, [quotes, contracts, selection.hub, contract]);
+  const series = useMemo(() => observationSeries(history.data?.rows ?? [], selection.hub), [history.data, selection.hub]);
   const unit = hubPriceUnit(selection.hub);
   const title = t("board.detail.price_title", { hub: selection.hub, contract: contract?.label ?? selection.contract });
   const start = gasDayStartIso(gasDay);
+  // The prices this window has been told about today join the stored ones (same instant, one point).
+  const received = heldTicks(tickKey(selection.hub, selection.contract, Boolean(quote?.simulated)), start);
+  const todayPoints = useMemo(() => {
+    const instants = new Set(series.points.filter((point) => point.at >= start).map((point) => point.at));
+    return [...series.points, ...received.filter((point) => !instants.has(point.at))];
+    // `received` is read each render; the quotes (its source) are the dependency.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [series.points, start, quotes]);
   // Today first; until today holds enough prices for a line, the panel opens on the month.
-  const today = useMemo(() => intradaySummary(series.points, start, quote, selection.hub), [series.points, start, quote, selection.hub]);
+  const today = useMemo(() => intradaySummary(todayPoints, start, quote, selection.hub), [todayPoints, start, quote, selection.hub]);
+  const todayState = intradayState(today, quote, start, Boolean(props.quotesLoading));
   const range: PriceRange = chosenRange ?? (today.enough ? "intraday" : "1m");
   const fellBack = chosenRange === null && range === "1m";
   const controls = (
@@ -108,6 +126,7 @@ function PriceDetail(props: DetailProps & { selection: Extract<BoardSelection, {
     />
   );
   let data: ChartData | null = null;
+  const notes: (string | null)[] = [];
   if (range === "intraday") {
     const close = today.priorClose;
     if (today.enough) {
@@ -119,29 +138,44 @@ function PriceDetail(props: DetailProps & { selection: Extract<BoardSelection, {
         series: [{ id: "price", label: title, values: today.points.map((point) => point.value), style: "step", simulated: series.simulated || Boolean(quote?.simulated), decimals: 3 }],
         rules: close !== null ? [{ id: "close", value: close, label: t("board.detail.prior_close", { value: formatMeasure("price", close) }), kind: "threshold" }] : [],
       };
+      if (received.length > 0 && !history.data?.rows.some((row) => (row.observed_at_utc ?? "") >= start)) notes.push(t("board.detail.intraday_held"));
     }
   } else {
     const days = range === "1m" ? 31 : 366;
-    const closes = dailyCloses(series.points, new Date(nowMs - days * 86_400_000).toISOString());
+    const fromDay = new Date(nowMs - days * 86_400_000).toISOString().slice(0, 10);
+    const closes = dailyCloses(series.points, `${fromDay}T00:00:00Z`);
+    const window = priceWindow(closes, fromDay, gasDay);
     if (closes.length > 0) {
       data = {
         axis: "gas-day",
-        x: closes.map((point) => point.at),
+        x: window.x,
         xTitle: t("chart.gas_day"),
         unit,
-        series: [{ id: "close", label: title, values: closes.map((point) => point.value), simulated: series.simulated, decimals: 3 }],
+        series: [{ id: "close", label: title, values: window.values, simulated: series.simulated, decimals: 3 }],
       };
+      // Where the held history starts (or where the read stopped), and where the line breaks.
+      if (window.startsOn) {
+        const date = formatGasDay(window.startsOn, i18n.language, true);
+        notes.push(history.data && !history.data.complete ? t("board.detail.history_capped", { date }) : t("board.detail.history_starts", { date }));
+      }
+      if (window.gaps.length > 0) notes.push(t("board.detail.history_gap"));
     }
   }
   if (!data) {
     if (history.loading) return <EmptyState compact reason={t("board.loading")} />;
     if (range === "intraday") {
+      const reason = todayState.state === "reading"
+        ? t("board.reading")
+        : todayState.state === "not_quoted"
+          ? t("board.detail.intraday_not_quoted", { hub: selection.hub, contract: contract?.label ?? selection.contract })
+          : t("board.detail.intraday_waiting", { count: todayState.count });
       return (
         <>
           <div className="trader-detail-controls">{controls}</div>
-          <div className="trader-detail-empty" data-detail-state="not-enough">
+          <div className="trader-detail-empty" data-detail-state="not-enough" data-intraday-state={todayState.state}>
             <h3>{title}</h3>
             <p>{t("board.detail.intraday_thin")}</p>
+            <p className="nx-quiet">{reason}</p>
             <p className="trader-detail-empty-figures">
               <span>{t("board.detail.intraday_last")} <Instant value={today.last?.at ?? null} seconds /></span>
               <span>{t("board.detail.prior_close_label")} {today.priorClose !== null ? formatMeasure("price", today.priorClose) : "–"}</span>
@@ -181,6 +215,7 @@ function PriceDetail(props: DetailProps & { selection: Extract<BoardSelection, {
       note={[
         t("board.detail.source", { source: series.source ? sourceSystemLabel(series.source) : quote ? sourceSystemLabel(quote.source_system) : "–" }),
         fellBack ? t("board.detail.fell_back") : null,
+        ...notes,
       ].filter(Boolean).join(" · ")}
     />
   );
@@ -396,6 +431,11 @@ export function TraderDetail(props: DetailProps & { patterns: Readonly<Record<st
       ? props.t("stale.value_since", { time: format(freshness.since)?.text ?? "" })
       : props.t("stale.value");
   const { selection } = props;
+  // Every quote this window is told about is kept for Today's trace, whichever series is shown.
+  const { quotes, contracts, gasDay } = props;
+  // Recorded while rendering, before the chart below reads them: it is idempotent (a price already
+  // held is ignored) and touches no React state, so the chart shows a tick in the render it arrives.
+  useMemo(() => recordQuoteTicks(quotes, contracts, gasDayStartIso(gasDay)), [quotes, contracts, gasDay]);
   return (
     <div className="trader-detail" data-detail={selection.kind} data-detail-stale={stale ? "true" : undefined}>
       {stale ? (
