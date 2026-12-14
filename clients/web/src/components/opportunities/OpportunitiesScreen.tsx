@@ -357,6 +357,7 @@ export function OpportunitiesScreen({ quotes, markets = [], quotesLoading = fals
       selection={sel}
       contracts={contracts}
       quotes={quotes}
+      quotesLoading={quotesLoading}
       markets={markets}
       spreads={spreads.data}
       flows={flows.data}
