@@ -800,8 +800,8 @@ def test_an_older_volume_gets_bands_storage_and_assumptions_but_not_removed_cont
 
 
 def test_the_board_quotes_the_gas_day_the_desk_trades_on(session, monkeypatch):
-    """On gas day D the desk reads D's prompt: WD is gas day D, DA the next quoted day; WD and
-    DA are a running snapshot per roll-forward, with a size and a last inside bid and offer.
+    """On gas day D the desk reads D's prompt: WD is gas day D, DA the next quoted day; WD, DA,
+    WE and BOM are a running snapshot per roll-forward, with a size and a last inside bid and offer.
     While the demo exchange feed quotes a hub, the roll-forward writes no WD or DA for it; with
     the feed on but quiet (outside its hours) or off, it writes them all."""
 
@@ -827,11 +827,12 @@ def test_the_board_quotes_the_gas_day_the_desk_trades_on(session, monkeypatch):
     counts = seed.roll_forward(session, later)
     session.commit()
     hubs = {hub for hub, _currency in seed.DEMO_PRICE_HUBS}
-    assert counts["market_quote_rows"] == 2 * len(hubs)
+    running = len(seed.RUNNING_PROMPT)  # WD, DA, WE and BOM (3 Dec: BOM is listed)
+    assert counts["market_quote_rows"] == running * len(hubs)
     # The default is on; a feed that has not ticked lately owns nothing.
     assert seed.demo_exchange_feed_running() is True
     assert seed.roll_forward(session, later + timedelta(minutes=30))["market_quote_rows"] == (
-        2 * len(hubs)
+        running * len(hubs)
     )
     feed_quote = MarketQuoteRecord(**{
         column.name: getattr(wd, column.name) for column in MarketQuoteRecord.__table__.columns
@@ -842,7 +843,7 @@ def test_the_board_quotes_the_gas_day_the_desk_trades_on(session, monkeypatch):
     session.add(feed_quote)
     session.commit()
     rolled = seed.roll_forward(session, later + timedelta(hours=1))
-    assert rolled["market_quote_rows"] == 2 * (len(hubs) - 1)  # TTF is the feed's
+    assert rolled["market_quote_rows"] == running * (len(hubs) - 1)  # TTF is the feed's
     monkeypatch.setenv(seed.EXCHANGE_FEED_SETTING, "off")
     assert seed.demo_exchange_feed_running(session, later + timedelta(hours=1)) == set()
 

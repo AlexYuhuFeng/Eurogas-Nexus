@@ -4357,8 +4357,10 @@ def demo_board_rows(
     return quotes
 
 
-#: Prompt products written at every roll-forward (a running snapshot), not once a day.
-RUNNING_PROMPT = frozenset({"WD", "DA"})
+#: Prompt products written at every roll-forward (a running snapshot), not once a day, and
+#: left to the demo exchange feed while it quotes a hub: every prompt product the feed quotes
+#: (``exchange_feed.PROMPT_PRODUCTS``), so none of them is a once-a-day quote that goes stale.
+RUNNING_PROMPT = frozenset({"WD", "DA", "WE", "BOM"})
 #: The demo start-up setting for the continuous demo exchange feed (``scripts/demo/
 #: exchange_feed.py``): on unless it says off, the one meaning the start-up, the feed and the
 #: roll-forward use.

@@ -469,7 +469,10 @@ SESSION_LABELS = {
 #: What the live screen quotes for every demo hub the tick intake accepts: the prompt and the
 #: front month, quarter and season, each on its own clock (:data:`CADENCE_SECONDS`); the rest
 #: of the curve moves with the front in whole-curve moves (:data:`CURVE_MOVE_SECONDS`).
-PROMPT_PRODUCTS = ("WD", "DA", "WE")
+#: Balance-of-month ticks with the other prompt products: it was quoted once at start-up (the
+#: board's quote) and went stale within minutes (live demo, 14 Dec 2026). It does not exist on
+#: a month's last gas day, and the screen of that day holds none.
+PROMPT_PRODUCTS = ("WD", "DA", "WE", "BOM")
 FRONT_CURVE = ("M+1", "Q+1", "S+1")
 BACK_CURVE = (*(f"M+{n}" for n in range(2, 13)), "Q+2", "Q+3", "Q+4", "S+2", "Cal+1", "Cal+2")
 CURVE_PRODUCTS = (*FRONT_CURVE, *BACK_CURVE)
@@ -478,6 +481,14 @@ FAST_PRODUCTS = (*PROMPT_PRODUCTS, *FRONT_CURVE)
 CADENCE_SECONDS = (1.0, 5.0)
 #: Seconds between two moves of a hub's curve level (the whole curve requotes then).
 CURVE_MOVE_SECONDS = (20.0, 60.0)
+#: Each product's re-quote cadence, seconds (least, most), for every hub: the prompt products
+#: and the front of the curve on their own clocks, the rest of the curve with each curve move.
+#: Every product of every hub is re-quoted within its most (tests/unit/test_demo_exchange_feed).
+PRODUCT_CADENCE_SECONDS = {
+    **dict.fromkeys(PROMPT_PRODUCTS, CADENCE_SECONDS),
+    **dict.fromkeys(FRONT_CURVE, CADENCE_SECONDS),
+    **dict.fromkeys(BACK_CURVE, CURVE_MOVE_SECONDS),
+}
 #: The live factors, in EUR/MWh (NBP converted at the demo fixing): a common prompt factor
 #: (TTF's), a curve factor that follows it in part, and a small bounded part of each hub's own,
 #: so locational spreads stay inside the demo market's arbitrage band (its margin is 0.25).
@@ -618,6 +629,27 @@ def screen_size(hub: str, product: str) -> float:
     return _DEPTH_CACHE[key]
 
 
+def _listed_products(at: datetime) -> frozenset[str]:
+    """The product codes that deliver from the gas day at ``at`` (BOM not on its last day).
+
+    A screen holds the products of one gas day; when the gas day rolls the screen is built
+    again, so each product's delivery window moves with it and a new series starts.
+    """
+
+    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_nexus.domain.market.products import ProductCodeError, resolve_product
+
+    day = date.fromisoformat(gas_day_label(at))
+    listed = set()
+    for code in (*PROMPT_PRODUCTS, *CURVE_PRODUCTS):
+        try:
+            resolve_product(code, day)
+        except ProductCodeError:
+            continue
+        listed.add(code)
+    return frozenset(listed)
+
+
 def _to_native(hub: str, eur_mwh: float) -> float:
     return _eur_to_pth(eur_mwh) if hub == "NBP" else eur_mwh
 
@@ -652,7 +684,10 @@ class LiveScreen:
         self.planted = planted
         self.dislocations = dislocations_per_hour
         self.books: dict[tuple[str, str], Book] = {}
+        listed = _listed_products(start)
         for (hub, code), anchor in sorted(anchors.items()):
+            if code not in listed:
+                continue  # not a product of this gas day (no BOM on a month's last day)
             digits = 3 if anchor.tick < 0.01 else 2
             self.books[(hub, code)] = Book(hub, code, anchor.mid, anchor.mid, anchor.tick,
                                            anchor.half, prior_settlement=round(anchor.mid, digits))
