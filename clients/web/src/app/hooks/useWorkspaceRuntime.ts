@@ -3,6 +3,7 @@ import { liveStatus, subscribeLive, subscribeQuoteDeltas, subscribeStreamGap, ty
 import { QUOTE_SOFT_RESYNC_MS, quoteJoin } from "@/app/data/quoteSequence";
 import { useLiveTopics } from "@/app/hooks/useLive";
 import { applyLiveQuoteDeltas, subscribeQuoteFlush } from "@/stores/quoteFeed";
+import { noteMarketSourcesChanged } from "@/stores/api";
 import { isIdentityGateOpen, type AuthState } from "@/stores/workspaceLoading";
 import type { WorkspacePageId } from "@/workspaceNavigation";
 
@@ -92,8 +93,13 @@ export function useWorkspaceRuntime({
     };
   }, [marketShown, applyLiveQuotePatch, readMarket]);
 
-  // Source registry changes always trigger an immediate throttled reread.
-  useLiveTopics(["sources"], readMarket, { enabled: marketShown, minIntervalMs: LIVE_REREAD_MS });
+  // Source registry changes always trigger an immediate throttled reread, of the sources too
+  // (a price notice's re-read leaves them out while the stream is up: stores/api.ts).
+  const readMarketAndSources = useCallback(() => {
+    noteMarketSourcesChanged();
+    readMarket();
+  }, [readMarket]);
+  useLiveTopics(["sources"], readMarketAndSources, { enabled: marketShown, minIntervalMs: LIVE_REREAD_MS });
 
   useEffect(() => {
     if (!authenticated) return;

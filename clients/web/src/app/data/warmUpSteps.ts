@@ -18,8 +18,8 @@ export function warmUpSteps(language: string): WarmUpStep[] {
   const market = ["market.read"];
   const book = ["portfolio.read"];
   return [
-    // Desk -> Today (the landing page reads it too; a repeat is answered from what was kept).
-    { id: "desk.today", permissions: market, read: (signal) => api.deskToday({ signal }) },
+    // Desk -> Today is not here: the landing reads (landingPrefetch.ts) read it first on every
+    // sign-in, so a step for it was the same 111 KB answer computed and sent a second time.
     { id: "today.forward", permissions: market, read: (signal) => api.fundamentalsForwardBalance({ summary: true }, { signal }) },
     // Desk -> Network: the map's live picture, as useMapSituation first asks for it.
     { id: "desk.network", permissions: book, read: (signal) => api.mapSituation(14, { signal }, 0) },

@@ -39,6 +39,25 @@ function viewerOnly(user: CurrentUserDTO | null): boolean {
 }
 
 /**
+ * While the live stream is up, the market lane re-reads the source list (`/sources`) when a
+ * `sources` notice (or a reconnect) said it changed, and at least this often; while it is down,
+ * with every market read. The quotes the lane re-reads on price notices do not change the source
+ * list: re-reading it with each of them sent a 170 KB answer, computed from every observation
+ * table, every two seconds per open board (2026-12-14).
+ */
+export const MARKET_SOURCES_SAFETY_MS = 60_000;
+
+/** Whether a market read also reads the source list (see `MARKET_SOURCES_SAFETY_MS`). */
+export function marketReadWantsSources(input: {
+  due: boolean;
+  live: boolean;
+  nowMs: number;
+  lastReadAtMs: number;
+}): boolean {
+  return input.due || !input.live || input.nowMs - input.lastReadAtMs >= MARKET_SOURCES_SAFETY_MS;
+}
+
+/**
  * The reads the visible page draws first: they start before the rest of the workspace batch
  * (which is bounded to a few reads at a time), so the page a reader is looking at fills first.
  */
