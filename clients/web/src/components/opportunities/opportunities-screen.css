@@ -844,6 +844,16 @@
     padding-left: var(--ds-space-1);
   }
 
+  /* Columns take what their figures need (the widths above are the least): a price is never cut,
+     and the simulated dot (in the cell's left padding) gets its own 4 px, clear of the figure. */
+  .opp-screen .opp-prices .trader-board-grid {
+    table-layout: auto;
+  }
+
+  .opp-screen .opp-prices .trader-board-grid td:is([data-col$="-offer"], [data-col$="-chg"]) {
+    padding-left: calc(var(--ds-space-1) + var(--ds-space-1));
+  }
+
   .opp-screen .opp-prices .trader-board-grid .ds-direction:not(.ds-stale-mark) {
     display: none;
   }
