@@ -612,6 +612,9 @@ def resolve(
         "book": book_id or None,
         "arrival_day": arrival.isoformat(),
         "send_out_last_day": last.isoformat(),
+        # The gas days its send-out spans inside the plan, as another change's are said.
+        "first_day": arrival.isoformat(),
+        "last_day": min(last, days[-1]).isoformat(),
         "send_out_mwh_per_day": round(rate, 3),
         "rate_source": rate_source,
         "size": size,
