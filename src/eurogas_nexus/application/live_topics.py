@@ -142,8 +142,24 @@ def _newest_sources() -> dict[str, NewestSource]:
         OpportunityRecord,
     )
     return {
+        # With the delta fields: a polled prices notice carries the new quotes themselves
+        # (``streaming._LiveStream._polled_quote_deltas``), so a board need not re-read.
         "quotes": NewestSource(
-            lambda s: s.query(q.observed_at_utc, q.source_system), "observed_at_utc"
+            lambda s: s.query(
+                q.observed_at_utc,
+                q.source_system,
+                q.quote_id,
+                q.hub,
+                q.product,
+                q.bid_price,
+                q.ask_price,
+                q.last_price,
+                q.currency,
+                q.instrument_id,
+                q.delivery_start_utc,
+                q.delivery_end_utc,
+            ),
+            "observed_at_utc",
         ),
         "observations": NewestSource(
             lambda s: s.query(o.observed_at_utc, o.source_system), "observed_at_utc"
