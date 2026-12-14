@@ -1514,7 +1514,7 @@ def test_a_reseed_removes_a_testers_contract_under_a_demo_master_and_reports_it(
     ))
     fk_session.add(ContractTermRecord(
         term_row_id="term-1", contract_id="test-independent", term_key="k", term_type="k",
-        revision=1, status="draft", params_json={}, origin="hand", recorded_by="t",
+        revision=1, status="proposed", params_json={}, origin="hand", recorded_by="t",
         recorded_at_utc=now,
     ))
     fk_session.commit()
