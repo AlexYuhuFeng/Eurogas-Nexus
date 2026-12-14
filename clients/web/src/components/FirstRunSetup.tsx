@@ -29,6 +29,7 @@ import {
   type SetupTone,
 } from "@/app/model/firstRunSetupModel";
 import { Button, Dialog, StatusBadge, type StatusTone } from "@/components/ui";
+import { recordSetupAsked, setupAskedFor } from "@/app/model/setupAsked";
 import "./first-run-setup.css";
 
 type T = (key: string) => string;
@@ -58,6 +59,7 @@ export function FirstRunSetupGate({
   onNavigate: (destination: SetupDestination) => void;
 }) {
   const isAdmin = Boolean(currentUser?.permissions.includes("identity.manage"));
+  const principalId = currentUser?.principal_id ?? "";
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -69,8 +71,17 @@ export function FirstRunSetupGate({
     } catch {
       shown = false;
     }
-    if (!shown) {
+    let store: Storage | null = null;
+    try {
+      store = sessionStorage;
+    } catch {
+      store = null;
+    }
+    // Asked once per session per person: a complete setup has nothing to show, and asking again
+    // on every page load is a request each time. A failed read records nothing (asked again).
+    if (!shown && !setupAskedFor(store, principalId)) {
       api.setup().then((response) => {
+        recordSetupAsked(store, principalId);
         if (!cancelled && response.data.show_on_sign_in) setOpen(true);
       }).catch(() => undefined);
     }
@@ -80,7 +91,7 @@ export function FirstRunSetupGate({
       cancelled = true;
       window.removeEventListener(OPEN_SETUP_EVENT, reopen);
     };
-  }, [isAdmin]);
+  }, [isAdmin, principalId]);
 
   if (!isAdmin || !open) return null;
   const close = () => {

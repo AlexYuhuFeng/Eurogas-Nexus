@@ -277,3 +277,4 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
 - A change to a product boundary, a stable API or data contract, or an entitlement rule is
   proposed first; the accepted outcome becomes a line here.
 - No placeholder packages or directories.
+- The Opportunities screen's panels can be moved, resized, hidden and added back per person (arrange mode, desktop widths only); the arrangement is a versioned, server-validated preference that follows the person across devices, and the built-in arrangement stays the default (owner request, 2026-12-13).

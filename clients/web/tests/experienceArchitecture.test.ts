@@ -480,6 +480,7 @@ test("the command palette is derived from the navigation, AI and utility registr
       "utility.unlink-window",
       "utility.reading-large",
       "utility.reading-standard",
+      "utility.arrange-panels",
       "utility.report-problem",
       "utility.sign-out",
     ],
