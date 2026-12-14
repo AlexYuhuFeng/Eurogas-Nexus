@@ -471,7 +471,7 @@ class LiveSnapshotReader(RecordingReader):
         row = self.session.get(MarketQuoteRecord, quote_id)
         if row is None:
             return None, False
-        stated = (row.metadata_json or {}).get(TRADABLE_DEPTH_KEYS[side])
+        stated = (getattr(row, "metadata_json", None) or {}).get(TRADABLE_DEPTH_KEYS[side])
         if (
             isinstance(stated, int | float)
             and not isinstance(stated, bool)
