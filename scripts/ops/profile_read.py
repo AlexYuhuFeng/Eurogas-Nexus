@@ -31,7 +31,8 @@ It never writes:
 - the DSN is never printed.
 
 Warm views (``application/warm_views.py``) are off by default, so each repetition computes the
-read; ``--warm-views on`` keeps them, to see what a repeat read costs when kept.
+read; ``--warm-views on`` keeps them as the deployment configures them, to see what a repeat
+read costs when kept. The switch is in this process only: no setting is read or changed.
 
 Usage (inside the API container, with the deployment's environment; each one line):
 
@@ -48,7 +49,6 @@ import asyncio
 import cProfile
 import io
 import json
-import os
 import pstats
 import re
 import statistics
@@ -524,8 +524,12 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
-    held_warm_views = os.environ.get("EUROGAS_NEXUS_WARM_VIEWS")
-    os.environ["EUROGAS_NEXUS_WARM_VIEWS"] = args.warm_views
+    from eurogas_nexus.application import warm_views
+
+    held_enabled = warm_views.enabled
+    if args.warm_views == "off":
+        # Every repetition computes the read (``serve_view`` asks ``enabled()`` per request).
+        warm_views.enabled = lambda environ=None: False
     try:
         paths = [_check_path(path) for path in args.path]
         from eurogas_nexus.db.session import resolve_database_url
@@ -546,10 +550,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"profile_read: {exc}", file=sys.stderr)
         return 2
     finally:
-        if held_warm_views is None:
-            os.environ.pop("EUROGAS_NEXUS_WARM_VIEWS", None)
-        else:
-            os.environ["EUROGAS_NEXUS_WARM_VIEWS"] = held_warm_views
+        warm_views.enabled = held_enabled
     if args.json:
         print(json.dumps({"principal": principal.name, "results": results}, indent=2))
     else:

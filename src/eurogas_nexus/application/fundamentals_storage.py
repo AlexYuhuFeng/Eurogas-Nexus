@@ -176,7 +176,7 @@ def _load_uncached(
     session, principal, wanted: list[str], since: datetime, *, naive: bool
 ) -> dict[str, _Entity]:
     from eurogas_nexus.application.identity_resolution import identity_clause
-    from eurogas_nexus.application.projections.market_reads import row_allowed
+    from eurogas_nexus.application.projections.market_reads import rows_allowed
     from eurogas_nexus.db.models.observation import StorageObservationRecord as Storage
 
     rows = (
@@ -198,12 +198,8 @@ def _load_uncached(
         .all()
     )
     by_code: dict[str, dict[bool, list]] = {}
-    allowed: dict[str | None, bool] = {}  # one decision per source system, not per row
-    for row in rows:
-        if row.source_system not in allowed:
-            allowed[row.source_system] = row_allowed(principal, row.source_system)
-        if not allowed[row.source_system]:
-            continue
+    # One decision per source system; the licensed-use note per row, as row_allowed makes it.
+    for row in rows_allowed(principal, rows, lambda row: row.source_system):
         # Country aggregates only: a facility row under a country would be counted twice.
         if str(row.facility_id or "").upper() != str(row.country or "").upper():
             continue
