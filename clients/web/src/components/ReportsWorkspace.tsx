@@ -22,6 +22,7 @@ import {
   type ReportSummaryDTO,
 } from "@/api/client";
 import { WorkProgress } from "@/components/ui/WorkProgress";
+import { reportCargoFromSearch } from "@/app/model/cargoHypothetical";
 import { useApiStore } from "@/stores/api";
 import { layOutForPrint } from "@/app/model/reportPrintLayout";
 import { ReportSchedules } from "@/components/ReportSchedules";
@@ -139,6 +140,40 @@ export function ReportsWorkspace({ t, language }: { t: Translate; language: stri
     // Only a new handed-over question proposes a plan.
   }, [handedQuestion]);
 
+  // A cargo question priced in the answer bar ("Open as report"): the same request generates
+  // its report at once (the hypothetical cargo section), kept and exported like any other.
+  const [handedCargo, setHandedCargo] = useState(() =>
+    typeof window === "undefined" ? null : reportCargoFromSearch(window.location.search),
+  );
+  useEffect(() => {
+    if (!handedCargo) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("cargo");
+    url.searchParams.delete("cargo_question");
+    window.history.replaceState(window.history.state, "", url);
+    setBusy("generate");
+    setError(null);
+    api.generateReport({
+      kind: "ask",
+      audience: "internal",
+      question: handedCargo.question || undefined,
+      sections: ["cargo_hypothetical"],
+      cargo: handedCargo.cargo,
+      language: zh ? "zh-CN" : "en",
+      use_model: false,
+    })
+      .then((response) => {
+        setSelected(response.data.report_id);
+        api.marketReports().then((r) => setReports(r.data)).catch(() => undefined);
+      })
+      .catch(() => setError(t("reports.cargo_failed")))
+      .finally(() => {
+        setBusy(null);
+        setHandedCargo(null);
+      });
+    // Only a newly handed cargo generates a report.
+  }, [handedCargo]);
+
   const loadReports = useCallback(() => {
     api.marketReports().then((r) => setReports(r.data)).catch(() => setReports([]));
   }, []);
@@ -153,6 +188,8 @@ export function ReportsWorkspace({ t, language }: { t: Translate; language: stri
     const sync = () => {
       const question = reportQuestionFromSearch(window.location.search);
       if (question) setHandedQuestion(question);
+      const cargo = reportCargoFromSearch(window.location.search);
+      if (cargo) setHandedCargo(cargo);
       const subject = reportSubjectFromSearch(window.location.search);
       if (subject) {
         setMode("standard");
@@ -170,7 +207,8 @@ export function ReportsWorkspace({ t, language }: { t: Translate; language: stri
   const toggleHub = (hub: string) =>
     update({ hubs: (chosenHubs.includes(hub) ? chosenHubs.filter((item) => item !== hub) : [...chosenHubs, hub]).join(", ") });
   const offered = sectionTypes.filter(
-    (section) => section.key !== "situation_event" && (form.audience === "internal" || !section.internal_only),
+    // The event and the hypothetical cargo open only from their subject (an alert, the bar).
+    (section) => section.key !== "situation_event" && section.key !== "cargo_hypothetical" && (form.audience === "internal" || !section.internal_only),
   );
   // What is sent: only sections offered for the audience (the book never reaches a report
   // for distribution, so the server never refuses for it).

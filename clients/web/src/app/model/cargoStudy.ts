@@ -461,3 +461,77 @@ export function formFromConfirmation(
   }
   return next;
 }
+
+/** The answer bar's priced cargo question handed to the study (`?hypothetical=`), or null. */
+export interface HypotheticalPrefill {
+  term: "DES" | "FOB";
+  arrival_month: string;
+  q_load_mmbtu: number;
+  terminal_ids: string[];
+  price: {
+    mode: "fixed" | "index";
+    value?: number;
+    currency?: "EUR" | "GBP" | "USD";
+    unit?: DesPriceUnit;
+    benchmark?: string;
+    benchmark_month?: string;
+    premium?: number;
+    slope?: number;
+  } | null;
+}
+
+export function hypotheticalFromSearch(search: string): HypotheticalPrefill | null {
+  const raw = new URLSearchParams(search).get("hypothetical");
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as HypotheticalPrefill;
+    if ((value.term !== "DES" && value.term !== "FOB") || !/^\d{4}-\d{2}$/.test(value.arrival_month ?? "")) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The study's form from the bar's cargo: term, arrival month, the server's energy of the cargo
+ * (MMBtu, the study's cargo size), the terminals it ranked and the price offered. Every other
+ * figure stays the assumption set's (or the desk standard's), as the study states.
+ */
+export function formFromHypothetical(form: CargoForm, prefill: HypotheticalPrefill): CargoForm {
+  const next: CargoForm = {
+    ...form,
+    term: prefill.term,
+    arrivalMonth: prefill.arrival_month,
+    cargoSize: String(prefill.q_load_mmbtu),
+    terminalIds: [...(prefill.terminal_ids ?? [])],
+  };
+  const price = prefill.price;
+  if (!price) return next;
+  if (prefill.term === "FOB") {
+    // The study prices an FOB cargo by its formula; a fixed FOB price stays with the bar's answer.
+    if (price.mode === "fixed") return next;
+    return {
+      ...next,
+      slope: price.slope !== undefined ? String(price.slope) : next.slope,
+      fee: price.premium !== undefined ? String(price.premium) : next.fee,
+      pricingMonth: price.benchmark_month && /^\d{4}-\d{2}$/.test(price.benchmark_month) ? price.benchmark_month : next.pricingMonth,
+    };
+  }
+  if (price.mode === "fixed") {
+    return {
+      ...next,
+      desPricingMode: "fixed",
+      desPrice: price.value !== undefined ? String(price.value) : "",
+      desPriceUnit: price.unit ?? "per_mwh",
+      desCurrency: price.unit === "p_th" ? "GBP" : price.currency ?? (price.unit === "per_mmbtu" ? "USD" : "EUR"),
+    };
+  }
+  return {
+    ...next,
+    desPricingMode: "index",
+    desBenchmark: price.benchmark ?? "TTF",
+    desPremium: price.premium !== undefined ? String(price.premium) : "0",
+    desSlope: price.slope !== undefined ? String(price.slope) : "",
+    pricingMonth: price.benchmark_month && /^\d{4}-\d{2}$/.test(price.benchmark_month) ? price.benchmark_month : next.pricingMonth,
+  };
+}

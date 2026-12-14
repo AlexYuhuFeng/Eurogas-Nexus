@@ -38,7 +38,9 @@ from eurogas_nexus.application.reports.sections import BUILDERS, Ctx, zone_hubs
 KEY_POINT_ORDER = ("situation_event", "prices", "balance", "storage", "pipeline_supply",
                    "outages", "lng", "power_burn", "alerts", "book_position", "book_pnl",
                    "book_limits", "book_contracts", "pf_outlook", "pf_pnl", "pf_supply",
-                   "pf_trades", "pf_lng", "pf_strategies")
+                   "pf_trades", "pf_lng", "pf_strategies", "cargo_hypothetical")
+#: Internal sections that read no book: a principal who may see no book still gets them.
+BOOKLESS = frozenset({"cargo_hypothetical"})
 KIND_LABELS = {"daily": "Daily", "weekly": "Weekly", "monthly": "Monthly",
                "situation": "Situation report", "ask": "Asked report"}
 
@@ -131,6 +133,8 @@ def _title(plan: ReportPlan, now: datetime) -> str:
             return f"事件报告，{d} {now:%H:%M} UTC"
         if is_portfolio_plan(plan):
             return f"组合与展望，{d}"
+        if plan.cargo is not None:
+            return f"假设船货，{d}"
         return f"专题报告，{d}"
     if plan.kind == "daily":
         word = "morning report" if plan.variant == "morning" else "end-of-day report"
@@ -144,6 +148,8 @@ def _title(plan: ReportPlan, now: datetime) -> str:
         return f"Situation report, {now:%d %b %Y %H:%M} UTC"
     if is_portfolio_plan(plan):
         return f"Portfolio and outlook, {now:%d %b %Y}"
+    if plan.cargo is not None:
+        return f"Hypothetical cargo, {now:%d %b %Y}"
     return f"Asked report, {now:%d %b %Y}"
 
 
@@ -196,7 +202,9 @@ def _generate_report(
             if stype.internal_only:
                 if plan.audience != "internal":  # validate_plan already removed them
                     continue
-                if books_visible is not None and not books_visible:
+                # The hypothetical cargo reads no book (the firm's terms, the market): a
+                # principal with no book still prices it.
+                if books_visible is not None and not books_visible and key not in BOOKLESS:
                     omitted.append({"key": key, "title": stype.title,
                                     "reason": "the generating principal may see no book",
                                     "action": "Ask for a BOOKS scope"})
@@ -254,7 +262,8 @@ def _generate_report(
     from eurogas_nexus.application.reports import findings as page_one
 
     question_info = None
-    if plan.kind == "ask" and plan.question:
+    if plan.kind == "ask" and plan.question and plan.cargo is None:
+        # (A hypothetical cargo's report answers with its own section, not the asked rules.)
         from eurogas_nexus.application.reports.plan import _not_held
 
         # The question's own facts (joins and engine-declared relations) and what the data

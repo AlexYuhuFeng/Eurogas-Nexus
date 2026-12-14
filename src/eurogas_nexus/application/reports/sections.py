@@ -1749,3 +1749,8 @@ BUILDERS: dict[str, Callable[[Ctx], SectionResult]] = {
 from eurogas_nexus.application.reports import portfolio as _portfolio  # noqa: E402
 
 BUILDERS.update(_portfolio.BUILDERS)
+
+# The answer bar's hypothetical cargo ("Open as report").
+from eurogas_nexus.application.reports import cargo_section as _cargo  # noqa: E402
+
+BUILDERS.update(_cargo.BUILDERS)

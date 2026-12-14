@@ -8,6 +8,7 @@ import type {
 } from "./comparablePrices";
 import type { EvaluationDTO, InterpretationDTO, SpreadBoardDTO, StrategySpecDTO } from "./spreads";
 import type { PromptMarketDTO } from "./promptMarket";
+import type { CargoHypotheticalDTO, CargoHypotheticalRequestDTO } from "./cargoHypothetical";
 import type { MarketAccessDTO } from "./marketAccess";
 import type { WholeBookAddCargoBody, WholeBookBilateralRoomDTO, WholeBookReadDTO, WholeBookWhatIfBody, WholeBookWhatIfReadDTO } from "./wholeBook";
 import type {
@@ -251,6 +252,7 @@ import type {
   WatchedPublicationDTO,
 } from "./types/index";
 export type * from "./types/index";
+export type * from "./cargoHypothetical";
 
 export const CASH_VALUATION_LEG_CATEGORIES = [
   "cargo_purchase",
@@ -2021,6 +2023,9 @@ export const api = {
     /** The assumption set to read; default the organisation's approved one. */
     assumption_set_id?: string;
   }, options?: ApiRequestOptions) => post<CargoEconomicsDTO>("/lng/cargo-economics", body, options),
+  /** A cargo the desk might have, priced at the terminals that could take it (a read). */
+  cargoHypothetical: (body: CargoHypotheticalRequestDTO, options?: ApiRequestOptions) =>
+    post<CargoHypotheticalDTO>("/lng/cargo-hypothetical", body, options),
   /** The firm's cargoes in transit, one line each (slot status, last change, next step). */
   cargoPlans: (options?: ApiRequestOptions) =>
     get<CargoPlanBoardLineDTO[]>("/lng/cargoes/plans", undefined, options),
