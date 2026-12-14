@@ -7997,6 +7997,7 @@
   "board.detail.history_starts": "history starts {{date}}",
   "board.detail.history_capped": "prices shown from {{date}}: older ones are not read here",
   "board.detail.history_gap": "no prices held for some days: the line stops there",
+  "board.detail.intraday_gap": "no quotes for some stretches: the line stops there",
   "board.detail.prior_close_label": "Prior close",
   "board.events.title": "Events",
   "board.events.tab_new": "Events ({{count}} new)",

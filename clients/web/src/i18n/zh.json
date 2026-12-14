@@ -7997,6 +7997,7 @@
   "board.detail.history_starts": "历史自 {{date}} 起",
   "board.detail.history_capped": "显示 {{date}} 起的价格：更早的此处不读取",
   "board.detail.history_gap": "部分日期没有价格：线在此中断",
+  "board.detail.intraday_gap": "部分时段没有报价：线在此中断",
   "board.detail.prior_close_label": "前收盘",
   "board.events.title": "事件",
   "board.events.tab_new": "事件（{{count}} 条新）",

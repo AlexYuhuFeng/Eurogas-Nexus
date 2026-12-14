@@ -25,6 +25,7 @@ import {
   historyProduct,
   intradayState,
   intradaySummary,
+  intradayTrace,
   priceWindow,
   quoteHistoryPoints,
   observationSeries,
@@ -155,15 +156,17 @@ function PriceDetail(props: DetailProps & { selection: Extract<BoardSelection, {
   if (range === "intraday") {
     const close = today.priorClose;
     if (today.enough) {
+      const trace = intradayTrace(today.points);
       data = {
         axis: "time",
-        x: today.points.map((point) => point.at),
+        x: trace.x,
         xTitle: t("board.detail.time"),
         unit,
-        series: [{ id: "price", label: title, values: today.points.map((point) => point.value), style: "step", simulated: series.simulated || Boolean(quote?.simulated), decimals: 3 }],
+        series: [{ id: "price", label: title, values: trace.values, style: "step", simulated: series.simulated || Boolean(quote?.simulated), decimals: 3 }],
         rules: close !== null ? [{ id: "close", value: close, label: t("board.detail.prior_close", { value: formatMeasure("price", close) }), kind: "threshold" }] : [],
       };
       if (received.length > 0 && storedQuotes.length === 0) notes.push(t("board.detail.intraday_held"));
+      if (trace.gaps.length > 0) notes.push(t("board.detail.intraday_gap"));
     }
   } else {
     const days = range === "1m" ? 31 : 366;
