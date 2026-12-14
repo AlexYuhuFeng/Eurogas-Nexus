@@ -48,8 +48,7 @@ import type {
 } from "@/api/client";
 import { MarketLadder } from "@/components/MarketLadder";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { Button, DataGrid, DirectionMark, InstrumentPicker, Segmented, Toolbar, type DataGridColumn } from "@/components/ui";
-import { directionOf } from "@/components/ui/dataGridModel";
+import { Button, DataGrid, InstrumentPicker, Segmented, SignedFigure, Toolbar, type DataGridColumn } from "@/components/ui";
 import { sumRecordCounts } from "@/app/workspaceDerivedData";
 import { isReceiptBoundEexNgpObservation, ReferenceIndexEvidence } from "@/components/ReferenceIndexEvidence";
 import { formatMeasure } from "@/app/time/valueFormat";
@@ -922,15 +921,12 @@ export function MarketTerminal({
       type: "number",
       sortable: true,
       value: (row) => row.change?.absolute ?? null,
-      // Signed in words (+/−) and coloured by direction; the close's kind, day and source on hover.
+      // Signed in words (+/−) and coloured by direction (a stale row takes none: its mark says so);
+      // the close's kind, day and source on hover.
       render: (row) => (
-        <span
-          className={`market-price-delta ${row.change === null ? "flat" : row.change.absolute > 0 ? "up" : row.change.absolute < 0 ? "down" : "flat"}`}
-          data-change-vs-close=""
-        >
-          {row.change === null ? "–" : formatChangeVsClose(row.change)}
-          {row.change ? <DirectionMark direction={directionOf(row.change.absolute)} /> : null}
-        </span>
+        <SignedFigure className="market-price-delta" value={row.change?.absolute ?? null} neutral={row.stale}>
+          <span data-change-vs-close="">{row.change === null ? "–" : formatChangeVsClose(row.change)}</span>
+        </SignedFigure>
       ),
       cellTitle: closeTitle,
     } satisfies DataGridColumn<BoardRow>] : []),
@@ -941,10 +937,9 @@ export function MarketTerminal({
       sortable: true,
       value: (row) => row.delta,
       render: (row) => (
-        <span className={`market-price-delta ${row.delta === null ? "flat" : row.delta > 0 ? "up" : row.delta < 0 ? "down" : "flat"}`}>
+        <SignedFigure className="market-price-delta" value={row.delta} neutral={row.stale}>
           {row.delta === null ? "–" : formatDelta(row.delta)}
-          <DirectionMark direction={directionOf(row.delta)} />
-        </span>
+        </SignedFigure>
       ),
     } satisfies DataGridColumn<BoardRow>] : []),
     ...(anySpread ? [{

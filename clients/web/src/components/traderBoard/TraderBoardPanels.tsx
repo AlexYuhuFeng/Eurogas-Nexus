@@ -28,10 +28,8 @@ import {
   type TimeSpreadCell,
   type TimeSpreadKey,
 } from "@/app/model/traderBoardModel";
-import { pnlClass } from "@/app/model/pnlColor";
 import { selectionKey, type BoardSelection } from "@/app/model/traderDetailModel";
-import { Button, DataGrid, DirectionMark, EmptyState, Instant, KeyFigure, Segmented, StatusBadge, type DataGridColumn } from "@/components/ui";
-import { directionOf } from "@/components/ui/dataGridModel";
+import { Button, DataGrid, EmptyState, Instant, KeyFigure, Segmented, SignedFigure, signedClass, StatusBadge, type DataGridColumn } from "@/components/ui";
 import { isAlertEvent, type BoardEvent } from "@/app/model/traderEventsModel";
 import { useSimulatedPills } from "@/components/ui/SimulatedScope";
 import type { FundamentalLine, FundamentalSection, Translate } from "./fundamentalSections";
@@ -288,8 +286,9 @@ export function PriceBoard({ contracts, cells, hubs = HUBS, t, formatTime = (iso
             if (!cell || cell.status !== "priced") return "";
             return (
               <>
-                {change(cell.change, hub)}
-                <DirectionMark direction={directionOf(cell.change)} />
+                {/* The change on the day in its direction colour and glyph; a delayed (stale) or
+                    published daily figure takes none (its own mark says what it is). */}
+                <SignedFigure value={cell.change} neutral={cell.stale || cell.published !== null}>{change(cell.change, hub)}</SignedFigure>
                 {cell.simulated ? <SimMark t={t} /> : null}
               </>
             );
@@ -549,7 +548,7 @@ export function Book({ contracts, position, pnl, hubs = HUBS, t, compact = false
                 value={formatMeasure("pnl", Number.isFinite(value) ? value : null)}
                 unit={total.currency}
                 size="lg"
-                valueClassName={pnlClass(value)}
+                valueClassName={signedClass(value)}
                 marker={pnl?.simulated_marks ? <SimMark t={t} /> : undefined}
                 title={pnl?.method}
                 live={{ watch: Number.isFinite(value) ? value : null, identity: `pnl|${total.currency}` }}

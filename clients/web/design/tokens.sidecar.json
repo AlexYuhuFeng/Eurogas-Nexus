@@ -132,6 +132,8 @@
     "ds-control-pad-sm": "Quiet button and select side padding.",
     "ds-control-sm": "Dense controls: tables, toolbars, panel heads (Button sm).",
     "ds-control-touch": "Any control under a coarse pointer.",
+    "ds-direction-down": "A figure that fell: the change on the day, a loss, the tick flash and glyph. An alias of ds-negative (ds-positive under the red-up convention); the glyph and the sign carry the direction too.",
+    "ds-direction-up": "A figure that rose: the change on the day, a profit, the tick flash and glyph. An alias of ds-positive (ds-negative under the red-up convention); the glyph and the sign carry the direction too.",
     "ds-drawer-lg": "The map drawer.",
     "ds-drawer-md": "A non-modal drawer docked to the end under the top bar.",
     "ds-duration-base": "Popover, tab, row expand and page change.",

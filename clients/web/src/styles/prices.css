@@ -56,11 +56,6 @@
     color: var(--ds-text-3);
   }
 
-  .market-hub-board-table tr.is-stale .market-price-delta.up,
-  .market-hub-board-table tr.is-stale .market-price-delta.down {
-    color: var(--ds-text-3);
-  }
-
   /* A one-sided quote: its side, named beside the price, in place of a mid. */
   .market-one-sided {
     color: var(--ds-text-3);

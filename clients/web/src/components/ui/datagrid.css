@@ -301,24 +301,24 @@
     }
 
     /* Desk → Board: the flash in the direction's colour (LiveValue `tone="direction"`), the
-       P&L up/down roles, so a red-up or colour-vision reader's convention holds here too. */
+       direction roles, so the reader's "Price colours" choice holds here too. */
     @keyframes ds-flash-up-a {
-      from { background: color-mix(in oklab, var(--pnl-up) 24%, transparent); }
+      from { background: color-mix(in oklab, var(--ds-direction-up) 24%, transparent); }
       to { background: transparent; }
     }
 
     @keyframes ds-flash-up-b {
-      from { background: color-mix(in oklab, var(--pnl-up) 24%, transparent); }
+      from { background: color-mix(in oklab, var(--ds-direction-up) 24%, transparent); }
       to { background: transparent; }
     }
 
     @keyframes ds-flash-down-a {
-      from { background: color-mix(in oklab, var(--pnl-down) 24%, transparent); }
+      from { background: color-mix(in oklab, var(--ds-direction-down) 24%, transparent); }
       to { background: transparent; }
     }
 
     @keyframes ds-flash-down-b {
-      from { background: color-mix(in oklab, var(--pnl-down) 24%, transparent); }
+      from { background: color-mix(in oklab, var(--ds-direction-down) 24%, transparent); }
       to { background: transparent; }
     }
 

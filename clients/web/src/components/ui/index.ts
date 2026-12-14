@@ -1,5 +1,7 @@
 export { Icon, ICONS, type IconName, type IconSize } from "./Icon";
 export { DirectionMark } from "./DirectionMark";
+export { SignedFigure } from "./SignedFigure";
+export { signedClass } from "./dataGridModel";
 export { EvidenceBlock } from "./EvidenceBlock";
 export type { EvidenceBlockItem } from "./EvidenceBlock";
 export { MetricStrip } from "./MetricStrip";
