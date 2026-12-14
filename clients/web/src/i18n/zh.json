@@ -9382,6 +9382,7 @@
   "wholebook.by": "{{time}} 前",
   "wholebook.capped": "受限于{{limit}}",
   "wholebook.capped.depth": "报价所示的全部数量",
+  "wholebook.capped.tradable_depth": "报价所述该燃气日可交易的深度",
   "wholebook.capped.book_volume": "该燃气日账簿自身的气量",
   "wholebook.capped.offered": "全部可订数量",
   "wholebook.capped.held": "已持有的全部容量",

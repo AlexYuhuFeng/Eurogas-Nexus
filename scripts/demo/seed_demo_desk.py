@@ -4426,6 +4426,10 @@ def _quote_row(market, hub, currency, code, label, kind, mid, start, end, now, d
         "native_bid": bid, "native_ask": ask, "native_mid": native_mid,
         "native_last": native_last, "tick": market_tick(hub), "trading_day": day.isoformat(),
     }
+    # The tradable depth over the gas day the simulated hub states (demo_market.DEPTH_GWH_D),
+    # apart from the clip shown at the touch (the quote's quantity).
+    depth = _load_demo_market().tradable_depth_of(hub, code)
+    metadata.update(dict.fromkeys(_tradable_depth_keys(), depth))
     if planted:
         metadata["demo_planted_case"] = planted
     return dict(
@@ -4445,8 +4449,8 @@ def _quote_row(market, hub, currency, code, label, kind, mid, start, end, now, d
         bid_price=round(per_mwh(bid), 4),
         ask_price=round(per_mwh(ask), 4),
         last_price=round(per_mwh(native_last), 4),
-        bid_quantity_mwh=_load_demo_market().depth_of(hub),
-        ask_quantity_mwh=_load_demo_market().depth_of(hub),
+        bid_quantity_mwh=_load_demo_market().clip_of(hub),
+        ask_quantity_mwh=_load_demo_market().clip_of(hub),
         currency=currency,
         unit="MWh",
         observed_at_utc=observed,
@@ -4457,6 +4461,12 @@ def _quote_row(market, hub, currency, code, label, kind, mid, start, end, now, d
         simulated=True,
         metadata_json=metadata,
     )
+
+
+def _tradable_depth_keys() -> tuple[str, ...]:
+    from eurogas_nexus.domain.market.feed import TRADABLE_DEPTH_KEYS
+
+    return tuple(TRADABLE_DEPTH_KEYS.values())
 
 
 def market_tick(hub: str) -> float:

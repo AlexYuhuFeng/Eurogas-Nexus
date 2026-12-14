@@ -161,6 +161,7 @@ def _by_day(composed: Any, plan: Plan, days: Iterable[date], flows: bool) -> lis
         for item in composed.replaced
     }
     unread = set(getattr(composed, "depth_not_held", ()) or ())
+    stated = set(getattr(composed, "depth_stated", ()) or ())
     uncharged = set(composed.flow_charge_not_held)
     # Per hub and gas day, the side of its trades the mandates leave no more room for.
     limits = tuple(getattr(book, "limits", ()) or ())
@@ -195,7 +196,11 @@ def _by_day(composed: Any, plan: Plan, days: Iterable[date], flows: bool) -> lis
                             mwh,
                             most,
                             None,
-                            "book_volume" if f"{node}:{text}" in unread else "depth",
+                            "book_volume"
+                            if f"{node}:{text}" in unread
+                            else "tradable_depth"
+                            if f"{node}:{text}:{'ask' if kind == 'buy' else 'bid'}" in stated
+                            else "depth",
                         )
                         or (
                             {"code": "mandate", "mwh": round(room[(node, kind)], 3)}

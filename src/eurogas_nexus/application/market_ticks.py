@@ -10,7 +10,9 @@ feed simulator) only where simulated sources are allowed (the demo profile), sto
 ``simulated``. Prices arrive in the hub's native quotation (NBP p/th, the others EUR/MWh) and
 are stored per MWh in the quote currency with the native values in the metadata; sizes arrive
 in the screen convention (MW, NBP therms/day) and are stored per gas day in MWh, as the CSV
-import does.
+import does. A tick may also state the tradable depth of each side over the gas day
+(``bid_depth_mwh`` / ``ask_depth_mwh``, MWh per gas day, ``feed.TRADABLE_DEPTH_KEYS``): kept
+in the metadata as stated, apart from the size at the touch.
 
 许可行情源（或演示模拟器）的逐笔报价与成交入库。
 """
@@ -25,6 +27,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from eurogas_nexus.domain.market.feed import (
+    TRADABLE_DEPTH_KEYS,
     FeedError,
     TradePrint,
     check_jump,
@@ -180,6 +183,20 @@ def _size(hub: str, value: Any, hours_per_day: float) -> float | None:
     return round(size * hours_per_day, 6)
 
 
+def _depth(value: Any, label: str) -> float | None:
+    """A stated tradable depth, MWh per gas day (``feed.TRADABLE_DEPTH_KEYS``), or none."""
+
+    if value is None or value == "":
+        return None
+    try:
+        depth = float(value)
+    except (TypeError, ValueError):
+        raise FeedError(f"{label}: not a number") from None
+    if isinstance(value, bool) or depth != depth or depth < 0 or depth > 1e10:
+        raise FeedError(f"{label}: out of range")
+    return round(depth, 6)
+
+
 def quote_row(source_system: str, simulated: bool, tick: dict[str, Any],
               received: datetime) -> dict[str, Any]:
     observed = _when(tick.get("exchange_time") or tick.get("timestamp"), "exchange_time")
@@ -203,6 +220,23 @@ def quote_row(source_system: str, simulated: bool, tick: dict[str, Any],
     sequence = str(tick.get("sequence") or "")
     identity = f"{source_system}|{hub}|{period.label}|{observed.isoformat()}|{sequence}"
     trade_count = tick.get("trade_count")
+    metadata = {
+        "source_family": source_system.removesuffix("_Sim"),
+        "product_label": period.label,
+        "product_kind": period.kind,
+        "native_unit": unit,
+        "native_bid": native_bid,
+        "native_ask": native_ask,
+        "price_level": "L1",
+        "simulated": simulated,
+        "official_entitlement_required": True,
+    }
+    # The tradable depth a source states for the gas day (optional, MWh per gas day, not the
+    # size at the touch): kept as stated, only where the tick carries it.
+    for key in TRADABLE_DEPTH_KEYS.values():
+        stated = _depth(tick.get(key), f"{label} {key}")
+        if stated is not None:
+            metadata[key] = stated
     return {
         "quote_id": f"tick-{source_system.lower()}-"
         f"{hashlib.sha256(identity.encode()).hexdigest()[:24]}",
@@ -237,17 +271,7 @@ def quote_row(source_system: str, simulated: bool, tick: dict[str, Any],
         "settlement_price": session["settlement"],
         "prior_settlement_price": session["prior_settlement"],
         "open_interest_mwh": _size(hub, tick.get("open_interest"), hours),
-        "metadata_json": {
-            "source_family": source_system.removesuffix("_Sim"),
-            "product_label": period.label,
-            "product_kind": period.kind,
-            "native_unit": unit,
-            "native_bid": native_bid,
-            "native_ask": native_ask,
-            "price_level": "L1",
-            "simulated": simulated,
-            "official_entitlement_required": True,
-        },
+        "metadata_json": metadata,
     }
 
 
