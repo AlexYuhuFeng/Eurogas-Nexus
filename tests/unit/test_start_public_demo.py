@@ -658,3 +658,87 @@ def test_each_hourly_round_logs_what_the_roll_wrote_or_why_it_failed(monkeypatch
         1, "", "Traceback (most recent call last):\n  ...\nTimeoutError: timed out\n"))
     assert start.demo_events_round() is False
     assert "exit 1" in logged[-1] and "TimeoutError: timed out" in logged[-1]
+
+
+# ------------------------------------------------------------------ suspend and resume
+# The hosted sandbox suspends an idle machine (processes frozen) and resumes it minutes to
+# hours later; the wall clock jumps, monotonic time may not.
+
+
+def test_a_wall_clock_sleep_wakes_within_a_slice_of_a_resume():
+    start = _load()
+    now = {"t": datetime(2026, 12, 14, 22, 0, tzinfo=UTC)}
+    naps: list[float] = []
+
+    def nap(seconds):
+        naps.append(seconds)
+        now["t"] += timedelta(seconds=seconds)
+        if len(naps) == 3:  # suspended for 7 hours in the middle of a 6-hour sleep
+            now["t"] += timedelta(hours=7)
+
+    start.sleep_wall(6 * 3600, clock=lambda: now["t"], nap=nap, slice_seconds=60)
+    assert naps == [60, 60, 60]  # woke at the first look after the resume, not 6 h later
+    naps.clear()
+    start.sleep_wall(150, clock=lambda: now["t"], nap=nap, slice_seconds=60)
+    assert naps == [60, 60, 30]  # an undisturbed sleep takes its time
+
+
+def test_maintenance_falls_due_on_the_wall_clock_after_a_suspend():
+    start = _load()
+    t0 = datetime(2026, 12, 14, 9, tzinfo=UTC)
+    start._LAST_MAINTENANCE["at"] = t0
+    assert not start._maintenance_due(6, now=t0 + timedelta(hours=5))
+    assert start._maintenance_due(6, now=t0 + timedelta(hours=30))  # a day-long pause
+    assert not start._maintenance_due(6, now=t0 + timedelta(hours=31))
+
+
+def test_the_market_event_loop_stamps_each_pass_now_and_never_replays_a_pause(monkeypatch):
+    start = _load()
+    stamps: list[datetime] = []
+    monkeypatch.setattr(start, "market_events_tick", lambda _factory, now: stamps.append(now) or {})
+    import eurogas_nexus.db.session as db_session
+
+    monkeypatch.setattr(db_session, "get_session_factory", lambda: object())
+    now = {"t": datetime(2026, 12, 14, 22, 27, tzinfo=UTC)}
+    naps: list[float] = []
+
+    def sleeper(seconds):
+        naps.append(seconds)
+        now["t"] += timedelta(seconds=seconds)
+        if len(naps) == 2:
+            now["t"] += timedelta(hours=18)  # suspended overnight
+
+    assert start.market_events_loop(iterations=4, sleeper=sleeper, clock=lambda: now["t"]) == 0
+    assert len(stamps) == 4  # one pass per iteration: no burst for the 18 missed hours
+    assert stamps[3] - stamps[2] < timedelta(seconds=20) and stamps[2] - stamps[1] > timedelta(
+        hours=17)
+
+
+def test_the_plan_is_rebuilt_after_a_pause_that_closed_gas_days(tmp_path, monkeypatch):
+    """A suspend over the night: the first pass after it re-plans the book, because the cut-offs
+    the clock passed are part of the book's digest (whole_book_run.book_event)."""
+
+    start = _load()
+    now = datetime(2026, 11, 17, 9, 42, tzinfo=UTC)
+    url = f"sqlite+pysqlite:///{(tmp_path / 'demo.sqlite').as_posix()}"
+    engine = create_engine(url, future=True)
+    Base.metadata.create_all(engine)
+    monkeypatch.setenv("RUNTIME_STORE_DATABASE_URL", url)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("EUROGAS_NEXUS_DEMO_MARKS", "1")
+    with Session(engine) as session:
+        _seed_module().seed(session, now, history_days=5)
+        session.commit()
+
+    def factory():
+        return Session(engine)
+
+    start.market_events_tick(factory, now)
+    quiet = start.market_events_tick(factory, now + timedelta(seconds=15))
+    assert quiet["processed"] == 0
+    with factory() as session:
+        before = session.query(OptimizationRunRecord).count()
+    resumed = start.market_events_tick(factory, now + timedelta(hours=14))
+    assert "failed" not in resumed and resumed["processed"] > 0, resumed
+    with factory() as session:
+        assert session.query(OptimizationRunRecord).count() > before

@@ -4,6 +4,7 @@ ingestion, its status line and its retention."""
 from __future__ import annotations
 
 import importlib.util
+import math
 import random
 import sys
 from datetime import UTC, date, datetime, timedelta
@@ -461,3 +462,141 @@ def test_the_prompt_window_rolls_with_the_gas_day_and_no_bom_on_the_last_day():
     quotes, _trades = _run(screen, last, 30)
     for tick in quotes:  # every tick of the day passes the tick intake (no refused batch)
         quote_row("DEMO_Sim", True, tick, last + timedelta(seconds=30))
+
+
+# ------------------------------------------------------------------ restart and suspend/resume
+# Live demo, 14 Dec 2026: TTF month-ahead 73.70 -> 71.58 at a redeploy (-2.9 % on every hub),
+# because the feed re-anchored on the board instead of continuing from its last quotes.
+
+
+def _mids(quotes):
+    return {(q["hub"], q["product"]): (q["bid"] + q["ask"]) / 2 for q in quotes}
+
+
+def _resume_from(feed, quotes, at):
+    return {key: feed.Resume(mid, 0.0, at) for key, mid in _mids(quotes).items()}
+
+
+def test_a_restart_continues_from_the_last_quotes_even_when_the_board_moved():
+    feed, _market, first = _screen(seed_text="restart")
+    before, _ = _run(first, NIGHT, 600, step=1.0)
+    last_at = NIGHT + timedelta(seconds=600)
+    last = _mids(before)
+    _seed, _m, rows = _board(NIGHT)
+    moved = {key: feed.Anchor(a.mid * 0.971, a.tick, a.half)  # the board re-derived 2.9 % lower
+             for key, a in feed.anchors_from_quotes(rows).items()}
+    restart = last_at + timedelta(seconds=40)
+    second = feed.LiveScreen(moved, random.Random("again"), restart, dislocations_per_hour=0.0,
+                             resume=_resume_from(feed, before, last_at))
+    after, _ = _run(second, restart, 70, step=1.0)
+    first_mids = {}
+    for q in after:
+        first_mids.setdefault((q["hub"], q["product"]), (q["bid"] + q["ask"]) / 2)
+    assert len(first_mids) > 150
+    for key, mid in first_mids.items():
+        # No step at the restart: the first quote is within the instrument's ordinary move.
+        assert abs(mid - last[key]) <= 0.06 * (3.0 if key[0] == "NBP" else 1.0) + 0.02, key
+    # Without the resume the same restart steps by the board's 2.9 %.
+    cold = feed.LiveScreen(moved, random.Random("again"), restart, dislocations_per_hour=0.0)
+    stepped, _ = _run(cold, restart, 70, step=1.0)
+    ttf = ("TTF", "M+1")
+    assert abs(_mids(stepped)[ttf] - last[ttf]) > 1.0
+
+
+def test_the_resumed_offset_rejoins_the_board_smoothly_and_a_pause_does_not_use_it_up():
+    feed, _market, probe = _screen(seed_text="rejoin")
+    board = probe.books[("TTF", "M+1")].anchor
+    resume = {("TTF", "M+1"): feed.Resume(board + 2.0, 0.0, NIGHT)}
+    _seed, _m, rows = _board(NIGHT)
+    screen = feed.LiveScreen(feed.anchors_from_quotes(rows), random.Random("rejoin"), NIGHT,
+                             dislocations_per_hour=0.0, resume=resume)
+    assert screen.mid(("TTF", "M+1")) == pytest.approx(board + 2.0, abs=1e-9)
+    # A three-hour suspend: the screen continues from now (a gap, no back-dated quotes) and
+    # the first quote after it is where the last one was.
+    resume_at = NIGHT + timedelta(hours=3)
+    quotes, _trades = screen.step(resume_at)
+    assert all(datetime.fromisoformat(q["exchange_time"]) >= resume_at for q in quotes)
+    assert len(quotes) < 400  # one pass of the screen, not a burst for the missed hours
+    assert screen.active == 0.0
+    assert screen.mid(("TTF", "M+1")) == pytest.approx(board + 2.0, abs=0.05)
+    # Then it decays towards the board by its own running time, monotonically, no step.
+    steps = []
+    previous = abs(screen.carry[("TTF", "M+1")])
+    for n in range(1, 5 * 3600 // 20 + 1):
+        screen.step(resume_at + timedelta(seconds=20 * n))
+        now_offset = abs(screen.carry[("TTF", "M+1")]) * math.exp(
+            -screen.active / feed.CARRY_TAU_SECONDS)
+        steps.append(previous - now_offset)
+        previous = now_offset
+    assert all(step >= 0 for step in steps) and max(steps) < 0.05
+    assert previous < 0.02  # five hours later it is back on the board
+
+
+def test_a_stored_quote_decides_the_restart_only_when_recent_enough(tmp_path, monkeypatch):
+    from eurogas_nexus.db.models import MarketQuoteRecord
+
+    engine = _store(tmp_path, monkeypatch)
+    feed = _feed()
+    now = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
+    from eurogas_nexus.domain.market.products import resolve_product
+
+    period = resolve_product("DA", date(2026, 12, 14))
+
+    def add(quote_id, at, bid, ask):
+        session.add(MarketQuoteRecord(
+            quote_id=quote_id, source_system="DEMO_Sim", venue="Demo", instrument_id="TTF-DA",
+            hub="TTF", product="day-ahead", delivery_start_utc=period.delivery_start_utc,
+            delivery_end_utc=period.delivery_end_utc, bid_price=bid, ask_price=ask,
+            currency="EUR", unit="MWh", observed_at_utc=at, received_at_utc=at,
+            source_reference=feed.FEED_REFERENCE, freshness="simulated", quality_score=0.0,
+            simulated=True, metadata_json={"native_bid": bid, "native_ask": ask}))
+
+    with Session(engine) as session:
+        add("recent", now - timedelta(minutes=30), 40.0, 40.1)
+        add("newest", now - timedelta(minutes=10), 41.0, 41.1)
+        session.commit()
+        got = feed.load_resume(session, now)
+        assert got[("TTF", "DA")].mid == pytest.approx(41.05)  # the newest wins
+        assert feed.load_resume(session, now + timedelta(days=3)) == {}  # too old: the board
+        assert ("TTF", "DA") in feed.load_resume(session, now + timedelta(hours=20))
+
+
+def test_run_continuous_after_a_long_suspend_leaves_a_gap_and_no_step(tmp_path, monkeypatch):
+    from eurogas_nexus.db.models import MarketQuoteRecord
+
+    engine = _store(tmp_path, monkeypatch)
+    feed = _feed()
+    monkeypatch.setattr(feed, "BOOK_EVERY_SECONDS", 10**9)
+    _seed, _m, rows = _board(NIGHT)
+    anchors = feed.anchors_from_quotes(rows)
+    monkeypatch.setattr(feed, "load_anchors", lambda _s, _n: anchors)
+    clock = {"now": NIGHT, "jumped": False}
+
+    def sleeper(seconds):
+        clock["now"] += timedelta(seconds=seconds)
+        if not clock["jumped"] and clock["now"] >= NIGHT + timedelta(seconds=120):
+            clock["jumped"] = True  # the machine was suspended for 5 hours
+            clock["now"] += timedelta(hours=5)
+
+    feed.run_continuous(0.0, clock=lambda: clock["now"], sleeper=sleeper,
+                        stop_after=5 * 3600 + 300, session_mode="24h")
+    suspended = NIGHT + timedelta(seconds=120)
+    with Session(engine) as session:
+        rows_ = session.query(MarketQuoteRecord).order_by(MarketQuoteRecord.observed_at_utc).all()
+    stamps = [r.observed_at_utc.replace(tzinfo=UTC) for r in rows_]
+    inside = [t for t in stamps if suspended + timedelta(seconds=30) < t < suspended + timedelta(
+        hours=5)]
+    assert not inside  # nothing stamped inside the pause
+    by = {}
+    for r in rows_:
+        if r.instrument_id.endswith("-WD") or r.hub != "TTF":
+            continue
+        by.setdefault(r.instrument_id, []).append(r)
+    series = max(by.values(), key=len)
+    before = [r for r in series if r.observed_at_utc.replace(tzinfo=UTC) <= suspended + timedelta(
+        seconds=30)]
+    after = [r for r in series if r.observed_at_utc.replace(tzinfo=UTC) >= suspended + timedelta(
+        hours=5)]
+    assert before and after
+    mid = lambda r: (r.bid_price + r.ask_price) / 2  # noqa: E731
+    assert abs(mid(after[0]) - mid(before[-1])) < 0.1

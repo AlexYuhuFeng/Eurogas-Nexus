@@ -793,10 +793,36 @@ def market_events_tick(session_factory, now: datetime) -> dict:
     return report
 
 
-def market_events_loop(*, iterations: int | None = None, sleeper=time.sleep) -> int:
+def sleep_wall(seconds: float, *, clock=lambda: datetime.now(UTC), nap=time.sleep,
+               slice_seconds: float = 60.0) -> None:
+    """Sleep ``seconds`` of wall-clock time, in slices, and return as soon as the wall clock
+    says the time is up.
+
+    The hosted sandbox suspends the machine when idle and resumes it later; a plain
+    ``time.sleep`` counts monotonic time, which a suspend may or may not have advanced, so a
+    six-hour loop could wake late by the length of the pause (or a day-long pause could leave
+    the next hourly roll hours away). Measured on the wall clock, a loop due during the pause
+    runs within one slice of the resume.
+    """
+
+    end = clock() + timedelta(seconds=seconds)
+    while True:
+        left = (end - clock()).total_seconds()
+        if left <= 0:
+            return
+        nap(min(left, slice_seconds))
+
+
+def market_events_loop(*, iterations: int | None = None, sleeper=time.sleep,
+                       clock=lambda: datetime.now(UTC)) -> int:
     """Background: deliver market events every ``EUROGAS_NEXUS_DEMO_MARKET_EVENTS_SECONDS``
     (15 s; the outbox claims deliveries with SKIP LOCKED, so the scheduler's own drain and this
-    one never take the same delivery)."""
+    one never take the same delivery).
+
+    Each pass reads the wall clock afresh: after a suspend the first pass is stamped now (one
+    pass, never a replay of the missed ones), and the book's digest, which holds the cut-offs
+    the clock has passed (``whole_book_run.book_event``), re-plans the book if a gas day closed
+    during the pause."""
 
     try:
         os.nice(5)
@@ -809,7 +835,7 @@ def market_events_loop(*, iterations: int | None = None, sleeper=time.sleep) -> 
     done = 0
     while iterations is None or done < iterations:
         started = time.monotonic()
-        report = market_events_tick(session_factory, datetime.now(UTC))
+        report = market_events_tick(session_factory, clock())
         if report.get("failed") or report.get("first_plan"):
             log(f"market events: {report}")
         done += 1
@@ -826,7 +852,7 @@ def demo_events_loop() -> int:
     except OSError:
         pass
     while True:
-        time.sleep(DEMO_EVENTS_INTERVAL_SECONDS)
+        sleep_wall(DEMO_EVENTS_INTERVAL_SECONDS)
         demo_events_round()
 
 
@@ -939,7 +965,7 @@ def housekeeping_loop() -> int:
         except Exception as exc:  # noqa: BLE001 - housekeeping never stops the demo
             outcome = f"failed ({exc.__class__.__name__})"
         log(f"housekeeping {outcome}; next run in {DEMO_HOUSEKEEPING_INTERVAL_SECONDS // 3600}h")
-        time.sleep(DEMO_HOUSEKEEPING_INTERVAL_SECONDS)
+        sleep_wall(DEMO_HOUSEKEEPING_INTERVAL_SECONDS)
 
 
 def serve() -> int:
@@ -1486,7 +1512,7 @@ def refresh_loop() -> int:
                 check=False,
             )
             log(f"next catch-up round in {hours}h (exit {result.returncode})")
-            time.sleep(hours * 3600)
+            sleep_wall(hours * 3600)
     # One catch-up round for the gap since the last round, then the product's scheduler reads
     # every source on its own schedule, under its lock and with its heartbeat (the demo had
     # neither: the Runtime page showed "no heartbeat, 0/42 scheduled", P1-C). Catch-up rounds
@@ -1503,7 +1529,7 @@ def refresh_loop() -> int:
             scheduler = subprocess.Popen(  # noqa: S603 - fixed command, this interpreter
                 scheduler_command(), cwd=ROOT
             )
-        time.sleep(min(hours * 3600, 300))
+        sleep_wall(min(hours * 3600, 300))
         if _maintenance_due(hours):
             subprocess.run(  # noqa: S603 - fixed command
                 [sys.executable, str(Path(__file__).resolve()), "maintain"],
@@ -1512,13 +1538,16 @@ def refresh_loop() -> int:
             )
 
 
-_LAST_MAINTENANCE = {"at": time.monotonic()}
+_LAST_MAINTENANCE = {"at": datetime.now(UTC)}
 
 
-def _maintenance_due(hours: int) -> bool:
-    if time.monotonic() - _LAST_MAINTENANCE["at"] < hours * 3600:
+def _maintenance_due(hours: int, now: datetime | None = None) -> bool:
+    """Wall-clock interval (a suspended sandbox's monotonic clock may not have run)."""
+
+    now = now or datetime.now(UTC)
+    if now - _LAST_MAINTENANCE["at"] < timedelta(hours=hours):
         return False
-    _LAST_MAINTENANCE["at"] = time.monotonic()
+    _LAST_MAINTENANCE["at"] = now
     return True
 
 
