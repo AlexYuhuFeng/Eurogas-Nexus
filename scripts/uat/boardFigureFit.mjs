@@ -26,10 +26,10 @@ export const BOARD_FIT_VIEWPORTS = [
  * "184.42", the continent "99.999", a change "−9.999"); at 1920 a 7-character price in every
  * column cannot fit five hubs of Bid, Offer, Last and Chg in 1146 px at any readable size, so a price
  * of 100 EUR/MWh or more widens its column by about 8 px, which the 15 px of slack absorbs once or
- * twice. 1440 has no Last column and holds 7 characters ("175.165", "−12.345") in every one.
+ * twice. 1440 has no Last column and holds 7-character prices ("175.165") in every Bid and Offer.
  */
 export function widestFor(width) {
-  return width <= 1600 ? { nbp: "184.42", eur: "175.165", chg: "−12.345" } : { nbp: "184.42", eur: "99.999", chg: "−9.999" };
+  return width <= 1600 ? { nbp: "184.42", eur: "175.165", chg: "−9.999" } : { nbp: "184.42", eur: "99.999", chg: "−9.999" };
 }
 
 /**

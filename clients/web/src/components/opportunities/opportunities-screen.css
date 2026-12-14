@@ -828,27 +828,38 @@
      secondary, in the secondary tone and the small size (12 px, the floor). The ▲/▼ tick
      glyphs give way to the cell's flash and Chg's sign; a delayed quote keeps its stale mark. */
   /* Column budget. The panel's grid wrapper is 1146 px wide at 1920 and 894 px at 1440, and the
-     table must fit it with no sideways scroll. Widths below are the least a column takes; the
-     table is laid out on content (a price is never cut), and the cell paddings are the budget
-     (8 px of air between neighbouring figures: right padding + left padding):
-       Bid   left 4 (+1 rule) right 2        Offer left 6 right 4 (the dot sits in the 6)
-       Last  left 4 right 2 (+ the chip)     Chg   left 6 (the dot) right 2
-     Per hub at 1920, 6-character figures: Bid 52, Offer 55, Last 48 (+16 with the dated chip),
-     Chg 46 (EUR) or 38 (NBP, 5 characters), plus the 54 px contract column: 1051 px without chips,
-     1131 px with a chip in every hub, against 1146. At 1440 (no Last): Bid 52, Offer 53, Chg 46
-     (NBP 38): 801 px against 894, so even 7-character figures in every column (about 21 px more
-     per hub) fit: 887. */
+     table must fit it with no sideways scroll, with room for a figure or two a character wider.
+     The table is laid out on content (a price is never cut); these are the least widths, and the
+     cell paddings and the figure size are the budget. Measured in this font a digit is 0.585 em
+     (13 px: 7.6 px, 12 px: 7.0 px) and a 6-character price is 6 digits wide.
+       Bid and Offer are set to the body size (13 px; the table size is 14 in Comfortable, 13 in
+       Compact, 16 at Large reading size, where the body is 16 too): the five
+       hubs of four columns do not fit 1146 px at 14 px with honest paddings (that was 1171 px).
+       Bid   left 4 + rule 1, right 2        Offer left 4 (the dot, 0 to 4), right 4 (2 at 1440)
+       Last  left 4, right 2 (+ the chip)    Chg   left 4 (the dot), right 2     Contract 4 and 2
+     At 1920, 6-character figures: Bid 53, Offer 54, Last 48 (+11 for the chip, +16 for "d"), Chg
+     48 (EUR) or 40 (NBP): 59 + 4 x 203 + 195 = 1066 px, 1115 with the chips the demo holds,
+     against 1146. At 1440 (no Last): Bid 53, Offer 52, Chg 48 (NBP 40): 59 + 4 x 153 + 145 =
+     816 px against 894, and 877 with 7-character Bid and Offer figures everywhere. */
   .opp-screen .opp-prices {
-    --board-col-contract: 54px;
-    --board-col-bid: 52px;
-    --board-col-offer: 55px;
-    --board-col-last: 48px;
-    --board-col-chg: 46px;
+    --board-col-contract: 56px;
+    --board-col-bid: 50px;
+    --board-col-offer: 50px;
+    --board-col-last: 44px;
+    --board-col-chg: 38px;
   }
 
   .opp-screen .opp-prices .trader-board-grid :is(th, td)[data-col="contract"] {
     padding-left: var(--ds-space-1);
     padding-right: var(--ds-space-05);
+  }
+
+  .opp-screen .opp-prices .trader-board-grid tbody th[data-col="contract"] {
+    font-size: var(--ds-text-base);
+  }
+
+  .opp-screen .opp-prices .trader-board-grid td:is([data-col$="-bid"], [data-col$="-offer"]) {
+    font-size: var(--ds-text-base);
   }
 
   /* Columns take what their figures need: a price is never cut. */
@@ -872,13 +883,13 @@
     border-left: 1px solid var(--ds-border);
   }
 
-  /* The simulated dot sits in the left padding: Offer and Chg keep 6 px for it. */
-  .opp-screen .opp-prices .trader-board-grid :is(th, td):is([data-col$="-offer"], [data-col$="-chg"]) {
-    padding-left: calc(var(--ds-space-1) + var(--ds-space-05));
-  }
-
   .opp-screen .opp-prices .trader-board-grid :is(th, td):is([data-col$="-last"], [data-col$="-chg"]) {
     padding-right: var(--ds-space-05);
+  }
+
+  /* The simulated dot sits in the left padding of the cell it marks (0 to 4 px), clear of the figure. */
+  .opp-screen .opp-prices .trader-board-grid td .ds-cell-mark {
+    left: 0;
   }
 
   .opp-screen .opp-prices .trader-board-grid td:is([data-col$="-last"], [data-col$="-chg"]) {

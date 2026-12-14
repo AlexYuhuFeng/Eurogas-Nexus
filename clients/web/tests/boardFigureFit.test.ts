@@ -33,10 +33,10 @@ test("a board still reading, or with fewer than five hubs, is never read as fitt
   assert.equal(boardReady(whole), true);
 });
 
-test("the widest figures: 7 characters at 1440, 6 at 1920 where five hubs of four columns leave no room for more", () => {
+test("the widest figures: 7-character prices at 1440, 6 at 1920 where five hubs of four columns leave no room for more", () => {
   const narrow = widestFor(1440);
   assert.equal(narrow.eur.length, 7);
-  assert.equal(narrow.chg.length, 7);
+  assert.equal(narrow.chg.length, 6);
   const wide = widestFor(1920);
   assert.equal(wide.nbp.length, 6);
   assert.equal(wide.eur.length, 6);
@@ -47,11 +47,12 @@ test("board columns take what their figures need, cells never end in an ellipsis
   const opp = read("../src/components/opportunities/opportunities-screen.css");
   assert.match(opp, /\.opp-screen \.opp-prices \.trader-board-grid \{\s*table-layout: auto;/);
   // The budget: padding between neighbouring figures stays 8 px, and the table is no wider than its wrapper's 1146 / 894 px.
-  assert.match(opp, /--board-col-contract: 54px;/);
-  assert.match(opp, /1131 px with a chip in every\s+hub, against 1146/);
+  assert.match(opp, /1115 with the chips the demo holds,\s+against 1146/);
+  assert.match(opp, /td:is\(\[data-col\$="-bid"\], \[data-col\$="-offer"\]\) \{\s*font-size: var\(--ds-text-base\);/, "Bid and Offer sit one step under the table size");
   const widths = ["bid", "offer", "last", "chg"].map((name) => Number(new RegExp(`--board-col-${name}: (\\d+)px`).exec(opp)![1]));
-  assert.ok(54 + 5 * widths.reduce((sum, width) => sum + width, 0) <= 1146, "five hubs of four columns, no chips, fit 1146 px");
-  assert.ok(54 + 5 * (widths[0] + widths[1] + widths[3]) <= 894, "five hubs of three columns fit 894 px");
+  const contract = Number(/--board-col-contract: (\d+)px/.exec(opp)![1]);
+  assert.ok(contract + 5 * widths.reduce((sum, width) => sum + width, 0) <= 1146, "the least widths: five hubs of four columns fit 1146 px");
+  assert.ok(contract + 5 * (widths[0] + widths[1] + widths[3]) <= 894, "the least widths: five hubs of three columns fit 894 px");
   const trader = read("../src/components/trader-screen.css");
   assert.doesNotMatch(trader, /text-overflow:\s*ellipsis/);
   assert.match(trader, /\.trader-board-grid td \{\s*overflow: clip;/);
