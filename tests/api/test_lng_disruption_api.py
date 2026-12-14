@@ -586,7 +586,7 @@ def test_remit_links_on_a_pipeline_supply_are_read_and_overridden(tmp_path, monk
     assert (link["matched_on"], link["status"], link["curtailed_mwh"]) == (
         "asset_name",
         "applied",
-        15_000.0,  # 30,000 MWh/d x 25 % on two gas days
+        49_000.0,  # 98,000 MWh/d x 25 % on two gas days (2026-12-14; was 30,000 a day)
     )
     assert data["outage_mode"] == "auto" and len(data["effective"]) == 2
     assert data["advisory"].startswith("Advisory")
