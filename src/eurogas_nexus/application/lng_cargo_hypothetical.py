@@ -61,7 +61,8 @@ REGION_SOURCES = {"NWE": "the NW Europe balance's countries (domain/fundamentals
 ASSUMED_SEND_OUT_DAYS = 20
 #: The volume and energy units a question may state the cargo in.
 VOLUME_UNITS = ("m3", "sm3", "MWh", "GWh", "TWh", "MMBtu", "TBtu", "therm")
-MULTIPLIERS = {"": Decimal(1), "thousand": Decimal(1000), "million": Decimal(1_000_000)}
+MULTIPLIERS = {"": Decimal(1), "thousand": Decimal(1000), "ten_thousand": Decimal(10_000),
+               "million": Decimal(1_000_000)}
 _CARGO_ID = "hypothetical"
 _Q4 = Decimal("0.0001")
 _Q2 = Decimal("0.01")
@@ -566,7 +567,7 @@ def _engine_cargo(
             if price.get("mode") == "fixed":
                 cargo["fob_price"] = price.get("value")
             else:
-                cargo["slope"] = price.get("slope") if price.get("slope") is not None else 1
+                cargo["slope"] = _slope(price)
                 cargo["fee"] = price.get("premium") or 0
                 month = _month_code(price.get("benchmark_month"), today)
                 if month:
@@ -577,7 +578,10 @@ def _engine_cargo(
                       "des_price_unit": "per_mwh"})
         return cargo, True
     unit = price.get("unit") or "per_mwh"
-    currency = "GBP" if unit == "p_th" else (price.get("currency") or "EUR")
+    # A price per MMBtu with no currency is in US dollars, as LNG is quoted (said in the
+    # assumptions); per MWh, in euros.
+    stated = price.get("currency") or ("USD" if unit == "per_mmbtu" else "EUR")
+    currency = "GBP" if unit == "p_th" else stated
     cargo.update({"des_price_unit": unit, "des_currency": currency})
     if price.get("mode") == "fixed":
         cargo.update({"des_pricing_mode": "fixed", "des_price": price.get("value")})
@@ -587,13 +591,23 @@ def _engine_cargo(
                 "des_pricing_mode": "index",
                 "des_benchmark": price.get("benchmark") or "TTF",
                 "des_premium": price.get("premium") or 0,
-                "des_slope": price.get("slope") if price.get("slope") is not None else 1,
+                "des_slope": _slope(price),
             }
         )
         month = _month_code(price.get("benchmark_month"), today)
         if month:
             cargo["pricing_month"] = month
     return cargo, False
+
+
+def _slope(price: dict[str, Any]) -> float:
+    """The slope as the engine takes it: stated, a percentage of the index, else 1."""
+
+    if price.get("slope") is not None:
+        return float(price["slope"])
+    if price.get("slope_percent") is not None:
+        return float(Decimal(str(price["slope_percent"])) / Decimal(100))
+    return 1.0
 
 
 def _conversions(reader, currency: str, period: DeliveryPeriod, per_mwh: Decimal) -> dict:
@@ -961,6 +975,10 @@ def _assumptions(request, energy, arrival, found, rows, probe, term, product, me
     elif term == "DES" and not (request.get("price") or {}).get("unit"):
         out.append({"key": "price_unit", "override": "price.unit",
                     "text": "Price unit not stated: EUR/MWh assumed."})
+    elif (term == "DES" and (request.get("price") or {}).get("unit") == "per_mmbtu"
+          and not (request.get("price") or {}).get("currency")):
+        out.append({"key": "price_currency", "override": "price.currency",
+                    "text": "Price per MMBtu with no currency: USD assumed."})
     if term == "FOB":
         out.append({"key": "voyage", "override": "distance_nm",
                     "text": "Voyage and freight not stated: the firm's assumption set, else the "

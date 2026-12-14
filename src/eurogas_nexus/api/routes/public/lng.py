@@ -576,6 +576,8 @@ class HypotheticalPriceBody(BaseModel):
     )
     premium: float | None = Field(default=None, ge=-500, le=500)
     slope: float | None = Field(default=None, ge=0, le=3)
+    #: A slope stated as a percentage of the index ("115% HH").
+    slope_percent: float | None = Field(default=None, ge=0, le=300)
 
 
 class CargoHypotheticalBody(BaseModel):
@@ -585,7 +587,7 @@ class CargoHypotheticalBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     delivery_term: str = Field(pattern="^(DES|FOB)$")
     volume: float = Field(gt=0, le=1_000_000_000)
-    volume_multiplier: str = Field(default="", pattern="^(|thousand|million)$")
+    volume_multiplier: str = Field(default="", pattern="^(|thousand|ten_thousand|million)$")
     volume_unit: str = Field(pattern="^(m3|sm3|MWh|GWh|TWh|MMBtu|TBtu|therm)$")
     mwh_per_m3_lng: float | None = Field(default=None, ge=5.5, le=7.5)
     gcv_kwh_per_m3: float | None = Field(default=None, ge=8, le=13)

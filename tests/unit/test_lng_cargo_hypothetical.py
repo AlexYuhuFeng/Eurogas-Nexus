@@ -264,3 +264,13 @@ def test_energy_units_through_the_units_authority():
     gas = hypo.cargo_energy({"volume": 1, "volume_multiplier": "million", "volume_unit": "sm3"})
     assert float(gas["mwh"]) == pytest.approx(11_000.0)
     assert gas["factor"]["assumed"] is True
+
+
+def test_words_the_bar_sends_are_read_by_the_server(session):
+    wan = hypo.cargo_energy({"volume": 14, "volume_multiplier": "ten_thousand",
+                             "volume_unit": "m3"})
+    assert float(wan["mwh"]) == pytest.approx(910_000.0)  # 14万方 = 140,000 m3
+    usd = _answer(session, {"price": {"mode": "fixed", "value": 9.5, "unit": "per_mmbtu"}})
+    assert "price_currency" in {item["key"] for item in usd["assumptions"]}
+    assert usd["rows"][0]["margin"] is not None
+    assert hypo._slope({"slope_percent": 115}) == pytest.approx(1.15)
