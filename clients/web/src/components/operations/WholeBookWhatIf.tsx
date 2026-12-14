@@ -135,6 +135,11 @@ function CargoForm({ cargo, draft, setDraft, books, t, language }: { cargo: Whol
           onChange={(event) => setDraft({ ...draft, rate: event.target.value })}
         />
       </Field>
+      {!draft.rate.trim() && place?.heldRate ? (
+        <small className="wb-meta muted" data-whole-book="rate-hint">
+          {t("wholebook.whatif.cargo.rate_hint", { days: cargo.max_window_days ?? 60 })}
+        </small>
+      ) : null}
       <Field label={t("wholebook.whatif.cargo.last_day")} inline>
         <Select value={draft.lastDay} onChange={(lastDay) => setDraft({ ...draft, lastDay })} options={[{ value: "", label: t("wholebook.whatif.cargo.last_day_plan") }, ...dayOptions.filter((day) => day.value >= draft.arrivalDay)]} />
       </Field>
@@ -174,7 +179,7 @@ function CargoForm({ cargo, draft, setDraft, books, t, language }: { cargo: Whol
 }
 
 /** The answer: what the change costs with the best plan, then the steps that answer it. */
-function Answer({ found, t, language, nowMs }: { found: WholeBookWhatIfDTO; t: Translate; language: string; nowMs: number }) {
+export function WhatIfAnswer({ found, t, language, nowMs }: { found: WholeBookWhatIfDTO; t: Translate; language: string; nowMs: number }) {
   const formatInstant = useInstantFormatter();
   const { plan, impact, asked } = found;
   const { best } = splitPlans(plan);
@@ -420,7 +425,7 @@ export function WholeBookWhatIf({ t, language, nowMs }: { t: Translate; language
           <Button size="sm" loading={busy} disabled={!question(changes, limits, choices, cargoes)} onClick={() => void ask()}>
             {t("wholebook.whatif.ask")}
           </Button>
-          {found && <Answer found={found} t={t} language={language} nowMs={nowMs} />}
+          {found && <WhatIfAnswer found={found} t={t} language={language} nowMs={nowMs} />}
           <p className="wb-note muted">{t("wholebook.whatif.note")}</p>
         </>
       )}

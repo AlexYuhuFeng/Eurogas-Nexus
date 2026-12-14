@@ -113,6 +113,23 @@ def test_a_des_cargo_tomorrow_at_nwe_is_priced_and_states_its_hand_entries(clien
     assert priced["rows"][0]["margin"]["per_mwh"] == pytest.approx(netback - 25.0, abs=0.05)
 
 
+def test_each_row_carries_the_what_if_change_the_client_forwards_as_it_is(client):
+    http, headers = client
+    body = {**BODY, "price": {"mode": "fixed", "value": 25.0}}
+    data = http.post(PATH, json=body, headers=headers["viewer"]).json()["data"]
+    best = data["rows"][0]
+    assert best["what_if_change"] == {
+        "kind": "add_cargo",
+        "at": "gate",
+        "energy_mwh": data["request"]["energy_mwh"],
+        "arrival_day": data["request"]["arrival"]["gas_day"],
+        "send_out_mwh_per_day": best["send_out"]["rate_mwh_per_day"],
+        "price_terms": {"schema": "price-terms/v1", "basis": "fixed", "unit": "EUR/MWh",
+                        "fixed_price": 25.0},
+    }
+    assert best["what_if_notes"] == []
+
+
 def test_refusals_and_permissions(client):
     http, headers = client
     past = http.post(PATH, json={**BODY, "arrival": "2020-01-01"}, headers=headers["viewer"])
