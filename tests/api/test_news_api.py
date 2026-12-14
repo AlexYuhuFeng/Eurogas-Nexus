@@ -166,7 +166,9 @@ def test_the_ai_note_is_shown_labelled_only_when_grounded_and_is_audited(
 
     client, headers, ids, engine = seeded
     text = ("Gassco AS states 25 mcm/d unavailable of 145 mcm/d technical." if grounded
-            else "Gassco AS states 40 mcm/d unavailable.")
+            # Not a figure any clock time can put in the evidence (its REMIT times follow the
+            # wall clock: "40" was in them at minute 40, CI 2026-12-14).
+            else "Gassco AS states 75 mcm/d unavailable.")
     reply = json.dumps({"sentences": [
         {"text": "The department reports an unplanned outage at Nyhamna.", "cites": ["N1"]},
         {"text": text, "cites": ["F1"]},
