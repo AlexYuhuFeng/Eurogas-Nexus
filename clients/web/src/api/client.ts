@@ -881,9 +881,35 @@ async function del<T>(path: string): Promise<ApiResponse<T>> {
   return parseResponse<ApiResponse<T>>(response);
 }
 
-async function put<T>(path: string, body: unknown): Promise<ApiResponse<T>> {
-  // A write may change what any read answers: kept answers are refreshed on next view.
-  notifyApiWrite();
+/**
+ * Personal choices that change how the interface looks or lays out and nothing a read answers:
+ * saving one is not a reason to call every kept answer stale (the read cache, app/data/readCache.ts).
+ * Without this, choosing a theme marked every kept read stale and each page read again on its
+ * next view, over a server that may take seconds to answer. Language is not here: some answers are
+ * worded by the server. Everything not named here (a start page, the market view, the strip's
+ * thresholds, an organisation default) can change what a read answers and stays a write.
+ */
+export const PRESENTATION_PREFERENCE_KEYS: ReadonlySet<string> = new Set([
+  "theme",
+  "density",
+  "pnl_colors",
+  "time_zone",
+  "market_board_layout",
+  "hints_seen",
+  "strip_hidden",
+  "screen_layouts",
+]);
+
+/** Whether a preferences patch holds only {@link PRESENTATION_PREFERENCE_KEYS}. */
+export function isPresentationPatch(patch: object): boolean {
+  const keys = Object.keys(patch);
+  return keys.length > 0 && keys.every((key) => PRESENTATION_PREFERENCE_KEYS.has(key));
+}
+
+async function put<T>(path: string, body: unknown, { quiet = false }: { quiet?: boolean } = {}): Promise<ApiResponse<T>> {
+  // A write may change what any read answers: kept answers are refreshed on next view. A write the
+  // caller says changes no answer (a presentation choice) does not say so.
+  if (!quiet) notifyApiWrite();
   const response = await trackedFetch(apiUrl(path), requestInit({
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -2245,7 +2271,7 @@ export const api = {
   myPreferences: (options?: ApiRequestOptions) => get<PreferencesDTO>("/me/preferences", undefined, options),
   /** Merge personal choices; `null` clears one back to the organisation default. */
   saveMyPreferences: (patch: Partial<Record<PreferenceKey, string | null>> | WorkspacePreferencePatch | ScreenLayoutsPatch) =>
-    put<PreferencesDTO>("/me/preferences", patch),
+    put<PreferencesDTO>("/me/preferences", patch, { quiet: isPresentationPatch(patch) }),
   organisationSettings: () => get<OrganisationSettingsDTO>("/settings/organisation"),
   saveOrganisationSettings: (settings: OrganisationSettingsDTO) =>
     put<OrganisationSettingsDTO>("/settings/organisation", settings),
