@@ -10,6 +10,7 @@ import { ApiError, api, type CargoHypotheticalDTO } from "@/api/client";
 import type { WholeBookWhatIfDTO } from "@/api/wholeBook";
 import { missingFields, type CargoField, type CargoQuestion } from "@/app/answer/cargoQuestion";
 import { requestFromQuestion, whatIfAction } from "@/app/model/cargoHypothetical";
+import { askWholeBook } from "@/app/model/cargoWhatIfRun";
 
 export type CargoState =
   | { status: "idle" }
@@ -24,6 +25,7 @@ export type CargoWhatIfState =
   | { status: "running"; terminalId: string }
   | { status: "done"; terminalId: string; found: WholeBookWhatIfDTO; nowMs: number }
   | { status: "empty"; terminalId: string; code: "no_book" | "not_in_scope" }
+  | { status: "timeout"; terminalId: string }
   | { status: "error"; terminalId: string; reason: "forbidden" | "refused" | "failed"; message?: string };
 
 export interface CargoController {
@@ -113,26 +115,13 @@ export function useCargoAnswer({ open, permissions }: { open: boolean; permissio
     const controller = new AbortController();
     whatIfAbort.current = controller;
     setWhatIf({ status: "running", terminalId });
-    api
-      .wholeBookWhatIf(action.body, { signal: controller.signal })
-      .then((response) => {
-        if (controller.signal.aborted) return;
-        const { what_if: found, empty } = response.data;
-        if (found) setWhatIf({ status: "done", terminalId, found, nowMs: Date.now() });
-        else setWhatIf({ status: "empty", terminalId, code: empty?.code ?? "no_book" });
-      })
-      .catch((caught: unknown) => {
-        if (controller.signal.aborted) return;
-        const status = caught instanceof ApiError ? caught.status : null;
-        const detail = caught instanceof ApiError && caught.detail && typeof caught.detail === "object"
-          ? (caught.detail as { message?: string }) : null;
-        setWhatIf({
-          status: "error",
-          terminalId,
-          reason: status === 401 || status === 403 ? "forbidden" : status === 422 ? "refused" : "failed",
-          message: detail?.message,
-        });
-      });
+    void askWholeBook(api.wholeBookWhatIf, action.body, { signal: controller.signal }).then((outcome) => {
+      if (controller.signal.aborted || outcome.status === "aborted") return;
+      if (outcome.status === "done") setWhatIf({ status: "done", terminalId, found: outcome.found, nowMs: Date.now() });
+      else if (outcome.status === "empty") setWhatIf({ status: "empty", terminalId, code: outcome.code });
+      else if (outcome.status === "timeout") setWhatIf({ status: "timeout", terminalId });
+      else setWhatIf({ status: "error", terminalId, reason: outcome.reason, message: outcome.message });
+    });
   };
 
   const current = state.status === "idle" ? null : state;
