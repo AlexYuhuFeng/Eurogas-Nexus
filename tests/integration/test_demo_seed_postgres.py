@@ -220,3 +220,48 @@ def test_a_reseed_passes_with_a_stock_level_on_the_storage_and_keeps_a_testers()
         session.commit()
         assert levels(session) == [("tester-stock", "TESTER")]
         assert session.get(StorageFacilityMasterRecord, seed.DEMO_STORAGE_ID) is not None
+
+
+def test_a_reseed_removes_a_testers_contract_under_a_demo_master_on_postgresql():
+    """The 2026-12-14 incident: PostgreSQL restricts the delete of a master that a tester's
+    contract (with revisions) names; SQLite does not enforce it. The re-seed must replace
+    the tester's dependants, report them and keep an independent tester contract."""
+
+    from eurogas_nexus.db.models import (
+        UpstreamContractRevisionRecord,
+        UpstreamResourceContractRecord,
+    )
+
+    seed = _seed_module()
+    seeded_at = datetime(2026, 11, 2, 9, tzinfo=UTC)
+
+    def clone(session, contract_id, **overrides):
+        source = session.get(UpstreamResourceContractRecord, "demo-haldor-24")
+        values = {c.name: getattr(source, c.name)
+                  for c in UpstreamResourceContractRecord.__table__.columns}
+        values.update(contract_id=contract_id, contract_name=contract_id, book_id=None,
+                      **overrides)
+        session.add(UpstreamResourceContractRecord(**values))
+        session.flush()
+        session.add(UpstreamContractRevisionRecord(
+            contract_revision_id=f"rev-{contract_id}", contract_id=contract_id,
+            revision_number=1, schema_version="t", capture_origin="legacy_capture",
+            snapshot_json="{}", display_metadata_json="{}", content_hash="h",
+            recorded_at_utc=seeded_at, recorded_by="tester"))
+
+    with _session() as session:
+        seed.seed(session, seeded_at, history_days=5)
+        session.commit()
+        clone(session, "test-late-ttf-cn", master_contract_id="demo-mspa-atlantic",
+              contract_kind="LNG_CARGO")
+        clone(session, "test-independent")
+        session.commit()
+
+        seed.seed(session, seeded_at + timedelta(minutes=1), history_days=5)
+        session.commit()
+
+        ids = {row[0] for row in session.query(UpstreamResourceContractRecord.contract_id)}
+        assert "test-late-ttf-cn" not in ids and "test-independent" in ids
+        assert [row[0] for row in session.query(
+            UpstreamContractRevisionRecord.contract_id)] == ["test-independent"]
+        assert session.info["demo_reseed_removed"]["contracts"] == ["test-late-ttf-cn"]

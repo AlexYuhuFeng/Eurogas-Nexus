@@ -633,6 +633,8 @@ interface ShellCommandPaletteProps {
  * does not subscribe, and neither the shell nor the top bar re-renders on a tick.
  */
 function ShellCommandPalette({ palette, glossary, permissions, language, streaming, t }: ShellCommandPaletteProps) {
+  // Counts the cargo hand-offs to the study, so each carries an id of its own.
+  const handoffs = useRef(0);
   const liveStamp = useApiStore((state) => (palette.open ? state.marketLastUpdatedAtUtc : null));
   const liveQuotes = useApiStore((state) => (palette.open ? state.marketQuotes : NO_QUOTES));
   // The answer bar inside the palette (instant answers, look-ups, Ask).
@@ -666,7 +668,7 @@ function ShellCommandPalette({ palette, glossary, permissions, language, streami
   // A priced cargo question: the cargo study opens pre-filled from the server's answer, or
   // Reports generates the same answer as a report (the request travels in the URL).
   const openCargoStudy = (result: CargoHypotheticalDTO) =>
-    openAnswerTarget({ kind: "task", mode: "opportunities", task: "netback", params: { hypothetical: JSON.stringify(studyPrefill(result)) } });
+    openAnswerTarget({ kind: "task", mode: "opportunities", task: "netback", params: { hypothetical: JSON.stringify(studyPrefill(result, `${Date.now()}-${++handoffs.current}`)) } });
   const openCargoReport = (text: string, question: CargoQuestion) => {
     const request = requestFromQuestion(question);
     if (request) openAnswerTarget({ kind: "task", mode: "analysis", task: "reports", params: cargoReportParams(text, request) });

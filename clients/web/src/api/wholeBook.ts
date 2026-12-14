@@ -363,6 +363,8 @@ export const WHOLE_BOOK_ADD_CARGO = "add_cargo" as const;
 
 /** A terminal a cargo can be added at: its hub, and the send-out rate on record (MWh a gas day), if any. */
 export interface WholeBookCargoTerminalDTO {
+  /** The stable id `at` takes (the same value as `terminal`, which older servers send alone). */
+  id?: string;
   terminal: string;
   label: string;
   hub: string;
@@ -385,6 +387,14 @@ export interface WholeBookCargoChoicesDTO {
   /** The desk's assumed MWh per m3 of liquid LNG, used by the server when none is given (shown, never applied here). */
   lng_mwh_per_m3: number;
   max_cargoes: number;
+  /** The most gas days a send-out window may span; a rate on record that would need more is refused (state the rate). */
+  max_window_days?: number;
+  /** The price terms an added cargo takes (`price-terms/v1`), as the server lists them. */
+  price_terms?: {
+    schema: "price-terms/v1";
+    accepted: Array<{ basis: "fixed" | "index"; units: WholeBookPriceUnit[]; indexes?: string[]; products?: string[]; averagings?: string[] }>;
+    refused: string[];
+  };
 }
 
 /** A cargo's purchase price as a cargo contract holds it (`price-terms/v1`): fixed, or a hub index with a premium (a discount is negative). */

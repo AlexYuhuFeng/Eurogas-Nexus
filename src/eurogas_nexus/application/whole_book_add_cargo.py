@@ -25,7 +25,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, get_args
 
 from eurogas_nexus.optimization.whole_book import Inflow, Link, Store
 
@@ -126,6 +126,30 @@ def _held_rate(session, name: str, terminal_id: str) -> tuple[float, str] | None
     return None
 
 
+def accepted_price_terms() -> dict[str, Any]:
+    """The price terms an added cargo takes (``price-terms/v1``), as a list of accepted forms:
+    what ``_price_terms`` accepts, said once for a form to offer."""
+
+    from eurogas_nexus.domain.contracts.price_terms import Averaging
+
+    return {
+        "schema": "price-terms/v1",
+        "accepted": [
+            {"basis": "fixed", "units": list(PRICE_UNITS)},
+            {
+                "basis": "index",
+                "units": list(PRICE_UNITS),
+                "indexes": list(_indexes()),
+                "products": list(PRICE_PRODUCTS),
+                "averagings": list(get_args(Averaging)),
+                "premium": True,
+                "pricing_month": True,
+            },
+        ],
+        "refused": ["formula"],
+    }
+
+
 def choices(session, composed) -> dict[str, Any]:
     """What a cargo can be added with: the terminals whose hub the plan holds (with the
     send-out rate on record), the hubs, the books, the gas days and the price terms taken."""
@@ -141,6 +165,9 @@ def choices(session, composed) -> dict[str, Any]:
         held = _held_rate(session, item.name, item.terminal_id)
         terminals.append(
             {
+                # ``id`` is the stable id ``at`` takes (``terminal`` is the same value, kept for
+                # readers of the first release of this payload).
+                "id": item.terminal_id,
                 "terminal": item.terminal_id,
                 "label": item.name,
                 "hub": item.hub,
@@ -168,8 +195,10 @@ def choices(session, composed) -> dict[str, Any]:
             "products": list(PRICE_PRODUCTS),
             "units": list(PRICE_UNITS),
         },
+        "price_terms": accepted_price_terms(),
         "lng_mwh_per_m3": float(DESK_ASSUMED_LNG_MWH_PER_M3),
         "max_cargoes": MAX_CARGOES,
+        "max_window_days": MAX_WINDOW_DAYS,
     }
 
 
@@ -333,11 +362,13 @@ def resolve(
         raise _error(f"arrival_day {arrival.isoformat()} is outside the plan's gas days")
     rate = _number(change, "send_out_mwh_per_day", 0.0, 1_000_000.0)
     rate_source = "given"
+    defaulted = False
     if rate is None:
         held = None if terminal is None else _held_rate(session, name, terminal.terminal_id)
         if held is None:
             raise _error(f"no send-out rate is held for {name}: give send_out_mwh_per_day")
         rate, rate_source = held
+        defaulted = True
         assumptions.append(f"{label}: sent out at up to {rate:,.0f} MWh a gas day, {held[1]}.")
     sailing = _number(change, "sailing_days", 0.0, float(MAX_SAILING_DAYS), zero=True) or 0.0
     book_id = str(change.get("book") or "")
@@ -389,6 +420,23 @@ def resolve(
 
     # ---- the send-out window
     last = scheduled[-1][0] if scheduled else arrival
+    if defaulted and change.get("send_out_last_day") is None:
+        # The rate on record is a default, not the desk's word: when it would make the window
+        # longer than a cargo is sent out over, or run past the plan, the desk states the rate.
+        why = None
+        if len(scheduled) > MAX_WINDOW_DAYS:
+            why = (
+                f"{len(scheduled)} gas days, more than the {MAX_WINDOW_DAYS} a send-out "
+                "window may be"
+            )
+        elif last > days[-1]:
+            why = f"until {last.isoformat()}, past the plan's last gas day {days[-1].isoformat()}"
+        if why:
+            raise _error(
+                f"{name}'s rate on record ({rate:,.0f} MWh a gas day, {rate_source}) would take "
+                f"{delivered:,.0f} MWh {why}: state the send-out rate "
+                "(send_out_mwh_per_day) or the last gas day"
+            )
     if change.get("send_out_last_day") is not None:
         last = _date(change.get("send_out_last_day"), "send_out_last_day")
     if last < arrival:
