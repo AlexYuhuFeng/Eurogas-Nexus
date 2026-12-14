@@ -3513,11 +3513,12 @@ def _roll_curve(session, now: datetime) -> int:
         return 0
     today = now.date()
     last_closes = {}
-    factor = _real_level_factor(session, now)
+    # The stored closes carry the level (``_level_fold``): the curve is anchored to them as
+    # they are, so a roll or a restart never moves it.
     for hub, _currency in DEMO_PRICE_HUBS:
         last = _last_history(session, hub)
         if last is not None:
-            price = float(last.price) * factor
+            price = float(last.price)
             last_closes[hub] = (price, _aware(last.observed_at_utc).date())
     currencies = dict(DEMO_PRICE_HUBS)
     rows = [
@@ -3617,6 +3618,17 @@ _REAL_PRICE_TENORS = ("month-ahead", "day-ahead", "within-day")
 #: One scale factor moves the whole simulated complex to the real market level; a hub whose
 #: real price implies a factor outside this range (a garbage or non-price row) is ignored.
 LEVEL_FACTOR_RANGE = (0.25, 4.0)
+#: Live demo, 2026-12-14: every restart stepped the simulated prices (TTF month-ahead 73.70 to
+#: 71.58) because each roll multiplied the board by ``real / newest stored close`` again. The
+#: level is now applied once: a fresh seed writes its history at the real level, and from then
+#: on the stored closes carry it and are read as they are (board, curve and closes alike). A
+#: real price within this share of the stored level changes nothing (the simulated complex
+#: moves on its own walk); a larger gap (a real index that first appears, or the walk drifted
+#: away) is folded into the new daily closes by at most :data:`LEVEL_FOLD_STEP` a gas day
+#: (a doubling in about :data:`LEVEL_FOLD_DAYS`), never in one step.
+LEVEL_DEADBAND = 0.05
+LEVEL_FOLD_STEP = 0.15
+LEVEL_FOLD_DAYS = 5
 
 
 def _real_price_rows(session, since: date | None = None, until: datetime | None = None):
@@ -3682,10 +3694,11 @@ def _real_level_factor(session, now: datetime,
     ``BOARD_ANCHOR_LOOKBACK_DAYS`` days (never an imbalance price, a non-positive one, or one
     not per MWh in the hub's currency) gives ``real / its newest stored simulated month-ahead
     close``; a ratio outside :data:`LEVEL_FACTOR_RANGE` is ignored; the factor is the median of
-    the rest. Every demo hub's board, curve and newly written close is multiplied by this one
-    factor, so simulated spreads between hubs keep their designed proportions. The stored close
-    is compared, so once rows are written at the real level the factor is near 1 again and a
-    restart never shifts the level twice. Everything stays simulated.
+    the rest. A fresh seed writes its whole history at this factor; afterwards only the gap
+    beyond :data:`LEVEL_DEADBAND` is folded into new daily closes (``_level_fold``), one factor
+    for every hub, so simulated spreads between hubs keep their designed proportions. The board
+    and the curve read the stored closes as they are, so a roll or a restart never moves the
+    level. Everything stays simulated.
 
     ``reference`` (hub -> price) stands in for the stored closes on a fresh seed, which has
     none yet. When one hub holds several real products at the same time, the front month wins,
@@ -3722,6 +3735,23 @@ def _real_level_factor(session, now: datetime,
             if low <= ratio <= high:
                 ratios.append(ratio)
     return float(median(ratios)) if ratios else 1.0
+
+
+def _level_fold(session, now: datetime) -> float:
+    """The gap between the real level and the stored closes still to fold in: exactly 1.0
+    within :data:`LEVEL_DEADBAND`, else the whole of it (``_real_level_factor``)."""
+
+    factor = _real_level_factor(session, now)
+    return 1.0 if abs(factor - 1.0) <= LEVEL_DEADBAND else factor
+
+
+def _fold_steps(gap: float, days: int) -> list[float]:
+    """The multiplier of each of ``days`` new daily closes, oldest first: at most
+    :data:`LEVEL_FOLD_STEP` more of the gap a gas day, until the whole of it is in."""
+
+    if gap >= 1.0:
+        return [min(gap, (1.0 + LEVEL_FOLD_STEP) ** k) for k in range(1, days + 1)]
+    return [max(gap, (1.0 + LEVEL_FOLD_STEP) ** -k) for k in range(1, days + 1)]
 
 
 def _banded_month_ahead(market, day: date, walked: dict[str, float]) -> dict[str, float]:
@@ -3769,7 +3799,7 @@ def _roll_month_ahead(session, now: datetime, rng: random.Random) -> int:
             "TTF", _month_start(_aware(last_ttf.observed_at_utc).date(), 1)
         )
     walked: dict[int, dict[str, float]] = {}
-    factor = _real_level_factor(session, now)
+    gap = _level_fold(session, now)
     for hub, _currency in DEMO_PRICE_HUBS:
         # Every demo hub keeps its simulated series, a real price or not: a published daily
         # index states one product on one day, never a whole hub (2026-12-13: TTF, NBP, THE
@@ -3795,7 +3825,12 @@ def _roll_month_ahead(session, now: datetime, rng: random.Random) -> int:
             else:
                 basis = 0.9 * basis + walk.gauss(0, 0.05)
                 drift = ttf_drift.get(back, _ttf_drift_on(session, day)) + basis
-            walked.setdefault(back, {})[hub] = (_curve_price(hub, front) + drift) * factor
+            walked.setdefault(back, {})[hub] = _curve_price(hub, front) + drift
+    # The walk continues from the stored close (which carries the level); a gap beyond the
+    # dead band is folded in over the new gas days, never in one step.
+    for back, multiplier in zip(sorted(walked, reverse=True),
+                                _fold_steps(gap, len(walked)), strict=True):
+        walked[back] = {hub: price * multiplier for hub, price in walked[back].items()}
     market = _demo_market(_load_demo_market())
     for back in sorted(walked, reverse=True):
         day = today - timedelta(days=back)
@@ -4525,9 +4560,9 @@ def demo_market_rows(session, now: datetime, days: int) -> tuple[list, list]:
     if not histories:
         return [], []
     newest = max(max(history) for history in histories.values())
-    # Closes rebuilt from a stored history that is still at the invented level are put at the
-    # same real level as the board and the curve (a history already written at it: ~1).
-    factor = _real_level_factor(session, now)
+    # Closes rebuilt from the stored history are at its level, as the board and the curve are:
+    # the level is the stored closes' own (``_level_fold``).
+    factor = 1.0
     for day in sorted({day for history in histories.values() for day in history}):
         anchors = {hub: history[day][0] * factor for (hub, _c), history in histories.items()
                    if day in history}
@@ -4592,7 +4627,8 @@ BOARD_ANCHOR_LOOKBACK_DAYS = 10
 
 
 def _board_anchor(history: dict, factor: float) -> tuple[float, datetime]:
-    """The newest stored month-ahead ``(price, observed)`` times the complex's level factor."""
+    """The newest stored month-ahead ``(price, observed)`` times ``factor`` (1.0: the stored
+    closes carry the level, ``_level_fold``)."""
 
     price, observed = history[max(history)]
     return price * factor, observed
@@ -4612,11 +4648,10 @@ def demo_board_now(session, now: datetime) -> list:
     market = _demo_market(market_module)
     since = now.date() - timedelta(days=BOARD_ANCHOR_LOOKBACK_DAYS)
     anchors = {}
-    factor = _real_level_factor(session, now)
     for hub, currency in DEMO_PRICE_HUBS:
         history = _month_ahead_history(session, hub, since)
         if history:
-            anchors[(hub, currency)] = _board_anchor(history, factor)
+            anchors[(hub, currency)] = _board_anchor(history, 1.0)
     if not anchors:
         return []
     return demo_board_rows(market_module, market, anchors, now, _outage_days(session), fed=set())
