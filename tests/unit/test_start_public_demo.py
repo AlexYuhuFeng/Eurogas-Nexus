@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 import eurogas_nexus.db.models  # noqa: F401  (registers every table)
 from eurogas_nexus.db.base import Base
-from eurogas_nexus.db.models import IdentityPrincipalRecord
+from eurogas_nexus.db.models import IdentityPrincipalRecord, OptimizationRunRecord
 from eurogas_nexus.db.models.observation import AuditEventRecord
 
 #: A Fernet key generated for tests only; it protects nothing.
@@ -585,3 +585,47 @@ def test_certify_public_sources_logs_json_failure_when_stderr_is_empty(
     assert "()" not in lines[0]
     audit = session.query(AuditEventRecord).filter_by(action=start.CERTIFY_ACTION).one()
     assert "live_validation_failed: sample check failed" in (audit.detail or "")
+
+
+def test_the_demo_runs_its_own_market_event_loop_whatever_ingestion_is_doing(monkeypatch):
+    """The scheduler delivers events only after its ingestion; the plan must not wait for it."""
+
+    start = _load()
+    started = []
+    monkeypatch.setattr(
+        start.subprocess, "Popen", lambda command, **kwargs: started.append(command)
+    )
+    start.start_market_events()
+    assert started and started[0][-1] == "market-events-loop"
+    assert "start_market_events()" in SCRIPT.read_text(encoding="utf-8").split("def serve()")[1]
+    assert start.main(["start_public_demo.py", "market-events-loop-nope"]) == 2
+
+
+def test_a_market_event_tick_builds_the_plan_and_a_second_changes_nothing(tmp_path, monkeypatch):
+    start = _load()
+    now = datetime(2026, 11, 17, 9, 42, tzinfo=UTC)
+    url = f"sqlite+pysqlite:///{(tmp_path / 'demo.sqlite').as_posix()}"
+    engine = create_engine(url, future=True)
+    Base.metadata.create_all(engine)
+    monkeypatch.setenv("RUNTIME_STORE_DATABASE_URL", url)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("EUROGAS_NEXUS_DEMO_MARKS", "1")
+    with Session(engine) as session:
+        _seed_module().seed(session, now, history_days=5)
+        session.commit()
+
+    def factory():
+        return Session(engine)
+
+    from eurogas_nexus.application import whole_book_run
+
+    first = start.market_events_tick(factory, now)
+    assert "failed" not in first and first["processed"] > 0, first
+    with factory() as session:
+        stored = whole_book_run.latest(session)
+        assert stored is not None, first
+        assert stored.output_snapshot["simulated"] is True
+    again = start.market_events_tick(factory, now + timedelta(seconds=15))
+    assert "failed" not in again and again["processed"] == 0 and "first_plan" not in again
+    with factory() as session:
+        assert session.query(OptimizationRunRecord).count() == 1

@@ -871,11 +871,3 @@
   padding: 6px 10px;
 }
 
-.pnl-profit {
-  color: var(--pnl-profit);
-}
-
-.pnl-loss {
-  color: var(--pnl-loss);
-}
-

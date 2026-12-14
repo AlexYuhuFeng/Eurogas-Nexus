@@ -859,6 +859,9 @@ def _iteration(
     failed = 0
     try:
         now_utc = require_aware_anchor(clock())
+        # Events first: ingestion and back-fills below can take hours, and the plan the desk
+        # reads must not wait for them. Never raises; the delivery after ingestion still runs.
+        early_events = deliver_market_events(session_factory, [], now_utc=now_utc)
         with session_factory() as session:
             scan = scan_scheduler(session, limit=scan_limit, now_utc=now_utc)
             # A keyed source switches on once its key is stored (unless an operator
@@ -896,6 +899,7 @@ def _iteration(
         execution["market_events"] = deliver_market_events(
             session_factory, execution.get("outcomes", []), now_utc=now_utc
         )
+        execution["market_events_early"] = early_events
         # Retention by data class, once a day after its hour (application/retention.py). Runs
         # here, so only the process holding the scheduler lock prunes, in the system book
         # scope run_loop's caller set (it deletes across every book by data class, never by a

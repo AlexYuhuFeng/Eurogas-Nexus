@@ -679,6 +679,73 @@ def start_exchange_feed() -> None:
     log(f"demo exchange feed: simulated live screen of every demo hub, {hours}, 48 h kept")
 
 
+def start_market_events() -> None:
+    """Spawn the demo's own market-event loop: capture, deliver, re-plan, every few seconds.
+
+    The scheduler delivers market events only at the end of an iteration, behind source
+    ingestion and back-fills that can take hours; without this loop the plan the desk reads
+    (``/api/desk/whole-book``) would stay as old as the last finished iteration.
+    """
+
+    subprocess.Popen(  # noqa: S603 - fixed command, this interpreter and this script
+        [sys.executable, str(Path(__file__).resolve()), "market-events-loop"],
+        cwd=ROOT,
+        start_new_session=True,
+    )
+    log("market events: captured, delivered and the book re-planned every few seconds")
+
+
+def market_events_tick(session_factory, now: datetime) -> dict:
+    """One pass: capture price, FX, outage and desk changes, deliver them, and build the
+    whole-book plan if none is stored. Never raises (the loop keeps running)."""
+
+    from eurogas_nexus.application import market_event_capture, market_events
+
+    report: dict = {}
+    try:
+        with session_factory() as session:
+            report["captured"] = market_event_capture.capture(session, now_utc=now)["published"]
+            session.commit()
+        batches = market_events.drain(session_factory, now_utc=now)
+        report["processed"] = sum(batch.get("processed", 0) for batch in batches)
+        with session_factory() as session:
+            from eurogas_nexus.application import whole_book_run
+
+            if whole_book_run.latest(session) is None:
+                report["first_plan"] = whole_book_run.rerun(
+                    session, trigger="demo start", now=now
+                )
+                session.commit()
+    except Exception as exc:  # noqa: BLE001 - the loop keeps running; the next tick retries
+        report["failed"] = exc.__class__.__name__
+    return report
+
+
+def market_events_loop(*, iterations: int | None = None, sleeper=time.sleep) -> int:
+    """Background: deliver market events every ``EUROGAS_NEXUS_DEMO_MARKET_EVENTS_SECONDS``
+    (15 s; the outbox claims deliveries with SKIP LOCKED, so the scheduler's own drain and this
+    one never take the same delivery)."""
+
+    try:
+        os.nice(5)
+    except OSError:
+        pass
+    from eurogas_nexus.db.session import get_session_factory
+
+    interval = _int_setting("EUROGAS_NEXUS_DEMO_MARKET_EVENTS_SECONDS", 15, low=5, high=300)
+    session_factory = get_session_factory()
+    done = 0
+    while iterations is None or done < iterations:
+        started = time.monotonic()
+        report = market_events_tick(session_factory, datetime.now(UTC))
+        if report.get("failed") or report.get("first_plan"):
+            log(f"market events: {report}")
+        done += 1
+        if iterations is None or done < iterations:
+            sleeper(max(1.0, interval - (time.monotonic() - started)))
+    return 0
+
+
 def demo_events_loop() -> int:
     """Background: keep the demo's events current so a demo opened any day shows live items."""
 
@@ -797,6 +864,7 @@ def serve() -> int:
     scan_alerts()
     start_demo_events()
     start_exchange_feed()
+    start_market_events()
     port = (os.environ.get("PORT") or "8080").strip()
     if live_sources_enabled():
         start_background_refresh()
@@ -1438,6 +1506,8 @@ def main(argv: list[str]) -> int:
             return maintain()
         if mode == "demo-events":
             return demo_events_loop()
+        if mode == "market-events-loop":
+            return market_events_loop()
         if mode == "housekeeping-loop":
             return housekeeping_loop()
     except StartupError as exc:
@@ -1445,7 +1515,8 @@ def main(argv: list[str]) -> int:
         return 1
     log(
         f"unknown mode {mode!r}; "
-        "expected serve, catch-up, maintain, demo-events, housekeeping-loop or run -- <command>"
+        "expected serve, catch-up, maintain, demo-events, market-events-loop, housekeeping-loop "
+        "or run -- <command>"
     )
     return 2
 

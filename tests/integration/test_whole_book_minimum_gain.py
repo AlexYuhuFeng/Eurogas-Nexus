@@ -210,14 +210,14 @@ def test_held_storage_is_used_only_where_it_earns_more_than_the_minimum_gain(eng
     # With no figure the store is filled at its daily rate on every gas day of the plan.
     assert all(mwh > 0 for mwh in _injected(free_plan))
 
-    composed = _composed(engine, 2, "0.3")
+    composed = _composed(engine, 2, "0.6")
     # The firm's own facility carries the figure; tanks and storage on offer do not.
     gains = {store.store_id: store.minimum_gain_per_mwh for store in composed.book.stores}
-    assert gains.pop(STORE) == 0.3
+    assert gains.pop(STORE) == 0.6
     assert set(gains.values()) <= {0.0}
     assert composed.minimum_gain == {
-        "per_mwh": 0.3,
-        "value": 0.3,
+        "per_mwh": 0.6,
+        "value": 0.6,
         "currency": "EUR",
         "source": "House v2",
     }
@@ -226,17 +226,19 @@ def test_held_storage_is_used_only_where_it_earns_more_than_the_minimum_gain(eng
     (said,) = _said(composed.assumptions)
     assert said.startswith(
         "The plan uses held storage only where a MWh earns more than the approved minimum "
-        "gain of 0.3 EUR a MWh (House v2); a MWh put into storage and taken out again "
+        "gain of 0.6 EUR a MWh (House v2); a MWh put into storage and taken out again "
         "counts it once. The plan's value, and what a step is worth, are what is left after it."
     )
 
-    # Only the two nearest gas days still earn more than 0.30 a MWh: the rest stay out.
+    # Only the weekend (21-22 Nov, its strip quoted below the balance of month) still earns
+    # more than 0.60 a MWh: today, tomorrow and the balance-of-month days stay out.
     plan = optimise(composed.book).best
     injected = _injected(plan)
-    assert injected[:2] == _injected(free_plan)[:2] and not any(injected[2:])
+    assert injected[4:6] == _injected(free_plan)[4:6]
+    assert not any(injected[:4]) and not any(injected[6:])
     store = next(item for item in composed.book.stores if item.store_id == STORE)
     left = dict(plan.days[-1].stock)[STORE] - store.opening_mwh
-    assert plan.money.minimum_gain == pytest.approx(0.15 * (sum(injected) + left), abs=0.01)
+    assert plan.money.minimum_gain == pytest.approx(0.3 * (sum(injected) + left), abs=0.01)
     assert 0 < plan.money.minimum_gain < free_plan.value - plan.value
 
     # A figure no gas day reaches leaves the store as it is, and nothing is counted.
@@ -256,6 +258,8 @@ def test_a_step_shows_what_it_earns_above_the_minimum_gain_and_the_notice_says_s
         return row, whole_book.message(composed, result, simulated=True, now=now)[1]
 
     free, plain = injecting(_composed(engine, 1, None))
+    # Every gas day earns more than 0.30 a MWh in the store (the days after tomorrow at the
+    # balance of month and the weekend that deliver them): all of it is counted.
     held, body = injecting(_composed(engine, 2, "0.3"))
 
     assert held["mwh"] == free["mwh"]
@@ -264,7 +268,7 @@ def test_a_step_shows_what_it_earns_above_the_minimum_gain_and_the_notice_says_s
     assert "minimum gain" not in plain
     assert (
         "These figures are after the minimum gain of 0.3 EUR a MWh on the storage and take "
-        "room the plan uses: EUR 511." in body
+        "room the plan uses: EUR 4,102." in body
     )
 
 

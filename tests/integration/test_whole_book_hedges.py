@@ -35,6 +35,7 @@ from eurogas_nexus.db.models import (
 from eurogas_nexus.domain.contracts import examples, kinds
 from eurogas_nexus.optimization.whole_book import optimise
 from eurogas_nexus.security.portfolio_scope import firm_wide_scope
+from tests.integration.whole_book_pricing import month_priced  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 11, 17, 9, 42, tzinfo=UTC)
@@ -385,6 +386,7 @@ def test_the_plan_kept_shows_the_hedges_and_tells_only_a_hedge_that_lost_its_gas
     assert runs[-1].input_snapshot["paper"][0]["label"] == "Hedge on Northwind"
 
 
+@pytest.mark.usefixtures("month_priced")
 def test_a_what_if_shows_the_hedge_a_cancelled_cargo_leaves_behind(engine) -> None:
     with Session(engine) as session:
         _seed_module().seed_lng_disruption_case(session, NOW)

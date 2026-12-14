@@ -4,8 +4,9 @@ Reads what the firm holds over the two weeks of gas days ahead (``HORIZON_DAYS``
 run of ``optimization/whole_book.py`` and keeps the result. Today and tomorrow are the gas
 days the desk nominates and can trade as single days (``SCHEDULED_DAYS``); a later gas day
 has no schedule yet, so it is planned from the contracts, cargoes and deliveries recorded for
-it, at the month's price where it has none of its own, and what holds on several gas days is
-said once for the span:
+it, at the price of the shortest product quoted that delivers it (the weekend, else the
+balance of month, else the month) where it has none of its own, and what holds on several gas
+days is said once for the span:
 
 * every line of the gas days (``application/gas_day``: contracts, trades, cargo send-out,
   scheduled offtake and storage moves, every book) as gas in or gas out at its hub, at the
@@ -16,7 +17,8 @@ said once for the span:
   ``pipeline_supplies``, with their curtailed days), unless a contract line already carries
   them;
 * a market at each hub of the book on each gas day: the bid and the ask of the valuation
-  snapshot (the gas day's price, else the month's, said so), tradable to the depth the quote
+  snapshot (the gas day's price, else the weekend's or balance of month's that delivers it,
+  else the month's, said so), tradable to the depth the quote
   holds, else to the book's own volume that day (an assumption, named). A purchase and a
   sale also count the fee to trade held in the approved assumption set (``trading.fee``:
   exchange, clearing and broker fees per MWh); a hub with none held is traded at its quote
@@ -157,7 +159,8 @@ CURRENCY = "EUR"
 HORIZON_DAYS = 14
 #: Today's gas day and tomorrow's have a schedule and a price of their own (within-day,
 #: day-ahead). Later gas days have neither yet: they are planned from what is recorded for
-#: them, at the month's price where no price of their own is held, and the run says so.
+#: them, at the weekend's, the balance of month's or the month's price where no price of their
+#: own is held, and the run says so.
 SCHEDULED_DAYS = 2
 #: A plan that changed only because prices moved is not told again within this.
 COOLDOWN = timedelta(minutes=30)
@@ -385,6 +388,36 @@ def _leg_prices(inputs) -> dict[str, list]:
     return legs
 
 
+#: What priced a hub's gas day in a plan (``price_basis`` of a step), narrowest first: its
+#: own quote, the weekend strip, the balance of month, the calendar month (``_Money``).
+PRICE_BASES = ("gas day", "weekend", "balance of month", "month")
+
+
+def _wider(*bases: str) -> str:
+    """The widest product among the bases of one figure (its bid and its ask)."""
+
+    return max(bases, key=lambda basis: PRICE_BASES.index(basis) if basis in PRICE_BASES else 0)
+
+
+def _no_own_price(bases: set[str], month_in_delivery: bool) -> str:
+    """The assumption a plan states for gas days priced from a wider product than their own."""
+
+    if bases == {"month"}:
+        said = "A gas day with no price of its own is planned at the month's price."
+    else:
+        names = {"weekend": "the weekend", "balance of month": "the balance of the month",
+                 "month": "the month"}
+        said = (
+            "A gas day with no price of its own is planned at the price of the shortest "
+            "product quoted that delivers it ("
+            + ", else ".join(names[item] for item in PRICE_BASES if item in bases)
+            + "), one price for each of its gas days."
+        )
+    if month_in_delivery:
+        said += " A month already in delivery no longer trades: its price is its last close."
+    return said
+
+
 class _Money:
     """Prices and FX of one run, read from the valuation snapshot."""
 
@@ -407,14 +440,32 @@ class _Money:
             self._rates[key] = None if item.value is None else float(item.value)
         return self._rates[key]
 
-    def quote(self, hub: str, day: date, side: str) -> tuple[float | None, float | None, str]:
-        """``(EUR per MWh, depth in MWh, basis)`` of one side at a hub for a gas day."""
+    def _priced(self, hub: str, day: date, side: str):
+        """``(input, basis)``: the price of the most specific product held that delivers the
+        gas day, as a desk trades it (owner, 2026-12-13).
+
+        The gas day's own quote (within-day, day-ahead, a gas-day quote); else the narrowest
+        strip that delivers it, the weekend before the balance of month, at the strip's one
+        price; else the calendar month's price (for a month already in delivery, its last
+        close). ``basis`` is one of :data:`PRICE_BASES`.
+        """
 
         item = self._reader.price(hub, self._period.gas_day(day), side)
-        basis = "gas day"
-        if item.value is None:
-            item = self._reader.price(hub, self._period.month(day.year, day.month), side)
-            basis = "month"
+        if item.value is not None:
+            return item, "gas day"
+        item = self._reader.strip_price(hub, day, side)
+        if item.value is not None:
+            return item, str((item.detail or {}).get("strip") or "month")
+        return self._reader.price(hub, self._period.month(day.year, day.month), side), "month"
+
+    def quote(self, hub: str, day: date, side: str) -> tuple[float | None, float | None, str]:
+        """``(EUR per MWh, depth in MWh, basis)`` of one side at a hub for a gas day.
+
+        The depth is the quote's stated quantity a gas day, a strip's or a month's as a gas
+        day's (every intake stores a quote's quantity per gas day).
+        """
+
+        item, basis = self._priced(hub, day, side)
         if item.value is None or not item.currency:
             return None, None, basis
         rate = self.rate(item.currency, day)
@@ -446,19 +497,31 @@ class _Money:
     def day_mid(self, hub: str, day: date) -> tuple[float, str, str] | None:
         """The middle of a hub's bid and ask for a gas day: ``(per MWh, currency, basis)``.
 
-        The gas day's own bid and ask where both are held, else the month's (as the plan
-        trades that day); ``None`` when neither is held.
+        The gas day's own bid and ask where both are held, else the narrowest strip's that
+        delivers it (weekend, balance of month), else the month's (as the plan trades that
+        day); ``None`` when none is held.
         """
 
-        for period, basis in (
-            (self._period.gas_day(day), "gas day"),
-            (self._period.month(day.year, day.month), "month"),
-        ):
-            sides = [self._reader.price(hub, period, side) for side in ("bid", "ask")]
+        readers = (
+            lambda side: self._reader.price(hub, self._period.gas_day(day), side),
+            lambda side: self._reader.strip_price(hub, day, side),
+            lambda side: self._reader.price(hub, self._period.month(day.year, day.month), side),
+        )
+        for read, basis in zip(readers, ("gas day", None, "month"), strict=True):
+            sides = [read(side) for side in ("bid", "ask")]
             if any(item.value is None or not item.currency for item in sides):
                 continue
             if sides[0].currency != sides[1].currency:
                 continue
+            if basis is None:
+                kinds = {(item.detail or {}).get("strip") for item in sides}
+                windows = {
+                    ((item.detail or {}).get("window_start"), (item.detail or {}).get("window_end"))
+                    for item in sides
+                }
+                if len(windows) != 1:
+                    continue  # bid and ask of two strips: no one middle
+                basis = str(kinds.pop())
             mid = (float(sides[0].value) + float(sides[1].value)) / 2
             return mid, str(sides[0].currency), basis
         return None
@@ -1270,7 +1333,7 @@ def _held_stores(
             )
         else:
             closing_value, closing_minimum = round((bid + ask) / 2, 6), low
-            basis = "month" if "month" in (bid_basis, ask_basis) else "gas day"
+            basis = _wider(bid_basis, ask_basis)
             assumptions.add(
                 f"{name}: stock left at the end of the plan is valued at the {hub} {basis} "
                 f"price for {after:%d %b}, the middle of bid and ask."
@@ -1457,7 +1520,7 @@ def _terminals(
         elif still > 0:
             assumptions.add(
                 f"{name}: gas left in the tank at the end of the plan is valued at the {hub} "
-                f"{'month' if basis == 'month' else 'gas day'} bid for {after:%d %b}"
+                f"{basis} bid for {after:%d %b}"
                 f"{', less the fee to trade' if fee else ''}."
             )
         most_moved = max(energy, opening)
@@ -2856,6 +2919,8 @@ def compose(
         markets: list[Market] = []
         basis: dict[str, str] = {}
         no_depth: list[str] = []
+        wider: set[str] = set()
+        month_in_delivery = False
         first_ask: dict[str, float] = {}
         # A hub where a book under no mandate has lines is not held to the others' mandates.
         unheld = {hub: found for hub in hubs if (found := mandates.unheld(books_at.get(hub, ())))}
@@ -2894,13 +2959,11 @@ def compose(
                         "own volume that gas day"
                         + (" and what its storage can move." if stores else ".")
                     )
-                if "month" in (bid_basis, ask_basis):
-                    assumptions.add(
-                        "A gas day with no price of its own is planned at the month's price."
-                    )
-                basis[f"{hub}:{day.isoformat()}"] = (
-                    "month" if "month" in (bid_basis, ask_basis) else "gas day"
-                )
+                widest = basis[f"{hub}:{day.isoformat()}"] = _wider(bid_basis, ask_basis)
+                if widest != "gas day":
+                    wider.add(widest)
+                    if widest == "month" and (day.year, day.month) == (today.year, today.month):
+                        month_in_delivery = True
                 first_ask.setdefault(hub, ask)
                 markets.append(
                     Market(
@@ -2914,6 +2977,8 @@ def compose(
                         fee_per_mwh=round(fees.traded(hub, day), 6),
                     )
                 )
+        if wider:
+            assumptions.add(_no_own_price(wider, month_in_delivery))
         fees.say(assumptions, left_out)
         limits = [
             limit
@@ -3945,6 +4010,12 @@ _CAPPED = {
 }
 
 
+def _basis_said(basis: Any) -> str:
+    """`` (month price)`` after a step's price planned from a wider product than its day."""
+
+    return f" ({basis} price)" if basis in PRICE_BASES[1:] else ""
+
+
 def _step_line(row: Mapping[str, Any]) -> str:
     """One step of a plan as a line of the notification."""
 
@@ -3963,7 +4034,7 @@ def _step_line(row: Mapping[str, Any]) -> str:
             f"- {verb} {_quantity(mwh, first, last)} "
             f"{'on' if kind == 'book_capacity' else 'at'} {label}, {span}, at "
             f"{row['price_per_mwh']:,.3f}"
-            f"{' (month price)' if row.get('price_basis') == 'month' else ''}: "
+            f"{_basis_said(row.get('price_basis'))}: "
             f"{_eur(row['amount'])}"
         )
     if kind == "take":
@@ -4235,6 +4306,43 @@ def _runs(session, limit: int = 20) -> list:
     )
 
 
+def _take_over(session, row, given, out, source_refs, warnings, moment) -> None:
+    """Replace a refresh row's content with this run's, keeping its run id.
+
+    Its own valuation snapshot (nothing else refers to it: the run was never told) goes with
+    it, so a refresh does not leave a snapshot behind either.
+    """
+
+    from eurogas_nexus.db.models import ValuationSnapshotInputRecord, ValuationSnapshotRecord
+
+    old = (row.input_snapshot or {}).get("snapshot_id")
+    row.input_snapshot = given
+    row.output_snapshot = out
+    row.source_refs = source_refs
+    row.warnings = warnings
+    row.created_at_utc = moment
+    session.flush()
+    if old and old != given.get("snapshot_id"):
+        session.query(ValuationSnapshotInputRecord).filter(
+            ValuationSnapshotInputRecord.snapshot_id == old
+        ).delete(synchronize_session=False)
+        session.query(ValuationSnapshotRecord).filter(
+            ValuationSnapshotRecord.snapshot_id == old
+        ).delete(synchronize_session=False)
+
+
+def _unmarked(now: Mapping[str, Any]) -> dict[str, Any]:
+    """The steps of a run apart from how they compare with the run before."""
+
+    return {
+        "days": now.get("days"),
+        "steps": [
+            {key: value for key, value in row.items() if key != "status"}
+            for row in now.get("steps") or []
+        ],
+    }
+
+
 def latest(session) -> Any | None:
     """The newest stored whole-book run, or ``None``."""
 
@@ -4300,16 +4408,36 @@ def rerun(
         and not any(row["pays"] for row in ended)
         and not any(row["state"] == "over" for row in hedges)
     )
+    # Everything the desk reads of the run, apart from how it differs from the run before:
+    # a plan that asks the same of a person can still hold other quantities, lines or value.
+    content = _digest(
+        {
+            "given": given_document(composed),
+            "result": result_dict(result),
+            "takes_worth": worth,
+            "endings": ended,
+            "hedges": hedges,
+            "steps": _unmarked(steps),
+            "idle": idle,
+            "restrictions": composed.restriction_sources,
+        }
+    )
+    current = last is not None and last_out.get("content_digest") == content
+    kept = False
     if idle and (last is None or (last_out.get("idle") and last_out.get("hedge_digest") == hedged)):
-        return {"status": "as_planned", "timing": timing}
+        if current:
+            return {"status": "as_planned", "timing": timing}
+        kept = True
     same = last is not None and last_out.get("digest") == digest
     # A plan kept during the cooldown and never told is told once the cooldown is over.
     waiting = same and last_out.get("decision") == "cooldown"
     hedges_moved = same and (
         last_out.get("hedge_digest") != hedged or last_out.get("cutoff_digest") != timed
     )
-    if same and not waiting and not hedges_moved:
-        return {"status": "unchanged", "digest": digest, "timing": timing}
+    if same and not waiting and not hedges_moved and not kept:
+        if current:
+            return {"status": "unchanged", "digest": digest, "timing": timing}
+        kept = True
     before = set(last_out.get("restriction_ids") or [])
     now_ids = {item.restriction_id for item in result.restrictions}
     change = "constraint" if last is None or before != now_ids else "plan"
@@ -4344,8 +4472,25 @@ def rerun(
         # The plan last told, with no step of today's asking for more than it did then, and
         # nothing but the hours gone behind it. Kept for the desk to read, not told again.
         decision = "duplicate"
-    if waiting and decision != "notified" and not hedges_moved:
-        return {"status": "unchanged", "digest": digest, "timing": timing}
+    if waiting and decision != "notified" and not hedges_moved and not kept:
+        if current:
+            return {"status": "unchanged", "digest": digest, "timing": timing}
+        kept = True
+    if kept:
+        # The ask is the one the desk already has (or there is nothing to ask): the stored plan
+        # is refreshed to this book and no one is told. A plan held for its cooldown stays so.
+        change = (last_out.get("change") or "plan") if last is not None else "plan"
+        decision = "cooldown" if waiting else "duplicate"
+    # Between two told plans there is at most one refresh row: a refresh that follows another
+    # (never told, written by this path) takes that row over, so the run id stays and the
+    # table does not grow with every price tick.
+    over = (
+        last
+        if kept and last is not None and last_out.get("refresh") and not last_out.get("notified")
+        else None
+    )
+    base = (runs[1] if len(runs) > 1 else None) if over is not None else last
+    base_now = ((base.output_snapshot or {}).get("now")) if base is not None else None
     manifest = freeze_snapshot(
         session, composed.reader, purpose=OPTIMIZATION_TYPE, created_by=CONSUMER_NAME
     )
@@ -4380,23 +4525,18 @@ def rerun(
             dedupe_key=f"whole_book:{digest}:{told_digest or 'first'}",
             now=moment,
         )
-    run_id = f"wb-{uuid4().hex[:24]}"
+    run_id = over.run_id if over is not None else f"wb-{uuid4().hex[:24]}"
     warnings = list(result.warnings)
-    persist_optimization_run(
-        session,
-        run_id=run_id,
-        optimization_type=OPTIMIZATION_TYPE,
-        decision_context="RUNTIME_DECISION",
-        status="COMPLETED",
-        input_snapshot={
-            "trigger": trigger[:160],
-            "as_of_utc": moment.isoformat(),
-            "snapshot_id": manifest.snapshot_id,
-        }
-        | given_document(composed),
-        output_snapshot=result_dict(result)
+    input_snapshot = {
+        "trigger": trigger[:160],
+        "as_of_utc": moment.isoformat(),
+        "snapshot_id": manifest.snapshot_id,
+    } | given_document(composed)
+    output_snapshot = (
+        result_dict(result)
         | {
             "digest": digest,
+            "content_digest": content,
             "change": change,
             "decision": decision,
             "notified": notified,
@@ -4410,25 +4550,42 @@ def rerun(
             "core_digest": plan_digest(result, composed.book.inflows),
             "today": {"day": composed.today.isoformat(), "moves": moves},
             # The steps of the gas days that have a schedule, each against the plan before.
-            "now": marked(steps, last_out.get("now") if last is not None else None),
+            "now": (
+                base_now
+                if kept and base_now and _unmarked(base_now) == _unmarked(steps)
+                else marked(steps, base_now)
+            ),
             "restriction_ids": sorted(now_ids),
             "restriction_sources": composed.restriction_sources,
             "simulated": simulated,
             "timing": timing,
-        },
-        source_refs=[manifest.snapshot_id]
-        + sorted(
-            {
-                str(item.get("reference"))
-                for item in composed.restriction_sources.values()
-                if item.get("reference")
-            }
-        ),
-        warnings=warnings,
-        created_at_utc=moment,
+        }
+        | ({"refresh": True} if kept else {})
     )
+    source_refs = [manifest.snapshot_id] + sorted(
+        {
+            str(item.get("reference"))
+            for item in composed.restriction_sources.values()
+            if item.get("reference")
+        }
+    )
+    if over is not None:
+        _take_over(session, over, input_snapshot, output_snapshot, source_refs, warnings, moment)
+    else:
+        persist_optimization_run(
+            session,
+            run_id=run_id,
+            optimization_type=OPTIMIZATION_TYPE,
+            decision_context="RUNTIME_DECISION",
+            status="COMPLETED",
+            input_snapshot=input_snapshot,
+            output_snapshot=output_snapshot,
+            source_refs=source_refs,
+            warnings=warnings,
+            created_at_utc=moment,
+        )
     return {
-        "status": "recorded",
+        "status": "refreshed" if kept else "recorded",
         "run_id": run_id,
         "change": change,
         "decision": decision,

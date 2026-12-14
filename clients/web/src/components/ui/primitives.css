@@ -273,13 +273,26 @@
     height: var(--ds-line-base);
   }
 
-  /* ▲/▼ beside a figure (DirectionMark, UX R2): neutral, the sign and the glyph carry it. */
+  /* ▲/▼ beside a figure (DirectionMark, UX R2): the sign and the glyph carry the direction. */
   .ds-direction {
     display: inline-block;
     margin-inline-start: var(--ds-space-1);
     color: var(--ds-text-3);
     font-size: var(--ds-text-xs);
     line-height: 1;
+  }
+
+  /* The direction colour (the reader's "Price colours", --ds-direction-up/down): the glyph and a
+     signed figure (SignedFigure, signedClass) that keep it after the flash is gone. Colour is
+     never alone: the sign and the glyph say the same. */
+  .ds-direction[data-direction="up"],
+  .ds-signed-up {
+    color: var(--ds-direction-up);
+  }
+
+  .ds-direction[data-direction="down"],
+  .ds-signed-down {
+    color: var(--ds-direction-down);
   }
 
   /* A live value's glyph place before its first tick: kept, unseen, so figures do not move

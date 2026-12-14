@@ -160,6 +160,11 @@
   --pnl-down: #b42318;
   --pnl-profit: var(--pnl-up);
   --pnl-loss: var(--pnl-down);
+  /* Direction of a signed market figure (a change on the day, a P&L, the ▲/▼ glyph, the tick
+     flash): aliases of the positive and negative roles, so they follow the theme and the
+     colour-vision scheme; the red-up convention swaps them below. */
+  --ds-direction-up: var(--ds-positive);
+  --ds-direction-down: var(--ds-negative);
   /* Chart series, in order of use. Each meets 3:1 against the surface, and neighbours (and any
      two of the first four) stay apart under simulated red-green and blue-yellow colour-vision
      deficiency: series 4 is a dark wine, not a second violet-blue, so a four-line chart reads
@@ -308,6 +313,8 @@
 :root[data-pnl="red_up"] {
   --pnl-profit: var(--pnl-down);
   --pnl-loss: var(--pnl-up);
+  --ds-direction-up: var(--ds-negative);
+  --ds-direction-down: var(--ds-positive);
 }
 
 /* Colour-vision friendly (UX R1, after Bloomberg's CVD schemes): profit, up and long are blue,
