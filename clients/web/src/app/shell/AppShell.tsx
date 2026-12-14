@@ -208,8 +208,6 @@ function AuthenticatedShell({ controller }: AuthenticatedShellProps) {
   } = controller;
   // One entrance per page change, on the page container (UX R10).
   const mainRef = useRef<HTMLElement>(null);
-  // Counts the cargo hand-offs to the study, so each carries an id of its own.
-  const handoffs = useRef(0);
   usePageEnter(mainRef, navigation.activeWorkspace);
 
   // The one bounded failure model. Loader keys and backend messages stay in the store: only
@@ -635,6 +633,8 @@ interface ShellCommandPaletteProps {
  * does not subscribe, and neither the shell nor the top bar re-renders on a tick.
  */
 function ShellCommandPalette({ palette, glossary, permissions, language, streaming, t }: ShellCommandPaletteProps) {
+  // Counts the cargo hand-offs to the study, so each carries an id of its own.
+  const handoffs = useRef(0);
   const liveStamp = useApiStore((state) => (palette.open ? state.marketLastUpdatedAtUtc : null));
   const liveQuotes = useApiStore((state) => (palette.open ? state.marketQuotes : NO_QUOTES));
   // The answer bar inside the palette (instant answers, look-ups, Ask).
