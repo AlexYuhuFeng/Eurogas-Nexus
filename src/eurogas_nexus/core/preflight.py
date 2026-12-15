@@ -415,7 +415,7 @@ def _check_ai_providers(environ: Mapping[str, str]) -> list[Finding]:
     never shown. Said only where a model is set up at all.
     """
 
-    from eurogas_nexus.llm.provider import (
+    from eurogas_nexus.core.llm_endpoint import (
         ENDPOINT_SPECS,
         LlmEndpointError,
         configured_endpoint,
