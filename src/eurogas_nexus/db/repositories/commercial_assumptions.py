@@ -411,6 +411,21 @@ def approved_versions(
     the named set's; else the book's own set's; else the organisation sets'. A read over many
     days loads them once and picks per day with ``in_force_version``."""
 
+    from eurogas_nexus.db.read_once import once
+
+    return list(
+        once(
+            session,
+            "approved_versions",
+            (set_id, book_id),
+            lambda: _approved_versions(session, set_id=set_id, book_id=book_id),
+        )
+    )
+
+
+def _approved_versions(
+    session: Session, *, set_id: str | None, book_id: str | None
+) -> list[tuple[str, AssumptionSetVersion]]:
     query = (
         session.query(AssumptionSetVersionRecord, AssumptionSetRecord)
         .join(AssumptionSetRecord, AssumptionSetRecord.set_id == AssumptionSetVersionRecord.set_id)
