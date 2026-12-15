@@ -7647,7 +7647,7 @@
   "ai.dictation.no_provider": "Dictation is not set up: the speech endpoint needs a key, and none is set.",
   "ai.dictation.role": "Dictation is on, but not for your role.",
   "ai.usage.seconds": "{{seconds}} s of audio",
-  "ai.use.explain": "\"Why?\" beside an alert, outage, credit line, mandate or P&L figure",
+  "ai.use.explain": "\"Why\" note beside an alert, outage, credit line, mandate or P&L figure",
   "ai.use.brief": "Lead of the morning brief and end-of-day draft",
   "ai.use.answer": "Answer bar",
   "ai.use.alert_analysis": "Question about one monitoring alert",

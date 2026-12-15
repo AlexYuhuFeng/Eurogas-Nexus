@@ -7647,7 +7647,7 @@
   "ai.dictation.no_provider": "语音输入未配置：语音端点需要密钥，但尚未设置。",
   "ai.dictation.role": "语音输入已开启，但您的角色不可使用。",
   "ai.usage.seconds": "音频 {{seconds}} 秒",
-  "ai.use.explain": "告警、停运、信用额度、授权或损益旁的“为什么？”",
+  "ai.use.explain": "告警、停运、信用额度、授权或损益旁的“为什么”说明",
   "ai.use.brief": "晨报开头与日终草稿",
   "ai.use.answer": "答案栏",
   "ai.use.alert_analysis": "针对单条监控告警的提问",
