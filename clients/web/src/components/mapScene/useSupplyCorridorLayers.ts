@@ -1,7 +1,8 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { CORRIDOR_LINE_LABEL, type CorridorLine } from "@/app/mapCorridors";
-import { chevronAt } from "@/app/mapScene";
+import { arrowRotation } from "@/app/mapCorridors";
+import { corridorArrowId, drawCorridorArrow } from "@/app/mapIcons";
 import { SITUATION_COLOURS } from "@/app/mapSituation";
 import { attachOpportunityHover, type OpportunityHoverHtml } from "./opportunityHover";
 import { upsertSource } from "./mapGeoJsonSource";
@@ -44,18 +45,20 @@ export function useSupplyCorridorLayers({
     if (!map || !mapReady) return;
     const features = corridorDrawn.flatMap((line) => {
       const props = { id: line.id, in_service: line.inService, schematic: line.schematic, width: line.width, label: line.label };
-      const chevron = line.inService ? chevronAt(line.coordinates, 30) : null;
+      const projected = line.coordinates.map(([lon, lat]) => toMapCoordinates(lon, lat));
+      const turn = line.inService ? arrowRotation(projected) : null;
       return [
         {
           type: "Feature" as const,
           properties: { ...props, part: "line" },
-          geometry: { type: "LineString" as const, coordinates: line.coordinates.map(([lon, lat]) => toMapCoordinates(lon, lat)) },
+          geometry: { type: "LineString" as const, coordinates: projected },
         },
-        ...(chevron
+        // The filled arrowhead where the gas arrives (the line's end).
+        ...(turn !== null
           ? [{
               type: "Feature" as const,
-              properties: { ...props, part: "arrow" },
-              geometry: { type: "LineString" as const, coordinates: chevron.map(([lon, lat]) => toMapCoordinates(lon, lat)) },
+              properties: { ...props, part: "landing", turn },
+              geometry: { type: "Point" as const, coordinates: projected[projected.length - 1] },
             }]
           : []),
       ];
@@ -64,6 +67,12 @@ export function useSupplyCorridorLayers({
     const { context: grey, strong } = labelColours(effectiveTheme);
     const halo = SITUATION_COLOURS[effectiveTheme].halo;
     const colour = ["case", ["get", "in_service"], flowColour, grey];
+    for (const theme of ["light", "dark"] as const) {
+      const id = corridorArrowId(theme);
+      if (map.hasImage(id)) continue;
+      const image = drawCorridorArrow(SITUATION_COLOURS[theme].flow, SITUATION_COLOURS[theme].halo);
+      if (image) map.addImage(id, image, { pixelRatio: 2 });
+    }
     const before = map.getLayer("node-clusters") ? "node-clusters" : undefined;
     if (upsertSource(map, "supply-corridors", { type: "FeatureCollection", features })) {
       for (const [id, schematic] of [["supply-corridors", false], ["supply-corridors-schematic", true]] as const) {
@@ -84,14 +93,40 @@ export function useSupplyCorridorLayers({
           before,
         );
       }
+      // Direction: a filled arrowhead at the landing, and chevrons repeated along long lines.
+      const arrow = corridorArrowId(effectiveTheme);
       map.addLayer(
         {
           id: "supply-corridor-arrows",
-          type: "line",
+          type: "symbol",
           source: "supply-corridors",
-          filter: ["==", ["get", "part"], "arrow"],
-          layout: { "line-cap": "round", "line-join": "round" },
-          paint: { "line-color": colour as never, "line-width": 2, "line-opacity": 0.9 },
+          filter: ["==", ["get", "part"], "landing"],
+          layout: {
+            "icon-image": arrow,
+            "icon-rotate": ["get", "turn"],
+            "icon-rotation-alignment": "map",
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+            "icon-size": 0.9,
+          },
+        },
+        before,
+      );
+      map.addLayer(
+        {
+          id: "supply-corridor-chevrons",
+          type: "symbol",
+          source: "supply-corridors",
+          filter: ["all", ["==", ["get", "part"], "line"], ["==", ["get", "in_service"], true]],
+          layout: {
+            "symbol-placement": "line",
+            "symbol-spacing": 240,
+            "icon-image": arrow,
+            "icon-rotation-alignment": "map",
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+            "icon-size": 0.7,
+          },
         },
         before,
       );
@@ -133,10 +168,12 @@ export function useSupplyCorridorLayers({
       attachOpportunityHover(map, "supply-corridor-hit", corridorHoverRef, "id");
     }
     const visible = activeLayers.includes("corridors") ? "visible" : "none";
-    for (const id of ["supply-corridors", "supply-corridors-schematic", "supply-corridor-arrows", "supply-corridor-labels", "supply-corridor-hit"]) {
+    for (const id of ["supply-corridors", "supply-corridors-schematic", "supply-corridor-arrows", "supply-corridor-chevrons", "supply-corridor-labels", "supply-corridor-hit"]) {
       if (!map.getLayer(id)) continue;
       map.setLayoutProperty(id, "visibility", visible);
-      if (id === "supply-corridor-labels") {
+      if (id === "supply-corridor-arrows" || id === "supply-corridor-chevrons") {
+        map.setLayoutProperty(id, "icon-image", corridorArrowId(effectiveTheme));
+      } else if (id === "supply-corridor-labels") {
         map.setPaintProperty(id, "text-color", strong);
         map.setPaintProperty(id, "text-halo-color", halo);
       } else if (id !== "supply-corridor-hit") map.setPaintProperty(id, "line-color", colour as never);

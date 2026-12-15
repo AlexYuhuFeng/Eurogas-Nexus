@@ -9,6 +9,7 @@ import {
   corridorFlowDay,
   corridorFlowText,
   corridorLabel,
+  arrowRotation,
   corridorLines,
   CORRIDOR_LINE_LABEL,
   corridorWidth,
@@ -69,4 +70,12 @@ test("line labels use the landing label's string and a placement that repeats up
   assert.equal(line.label, "Zeepipe · 482 GWh/d");
   assert.equal(corridorLines([corridor({})])[0].label, "");
   assert.ok(CORRIDOR_LINE_LABEL.minZoom >= 4 && CORRIDOR_LINE_LABEL.spacing >= 250);
+});
+
+test("the arrowhead turns along the line's last segment (clockwise degrees, east = 0)", () => {
+  assert.equal(arrowRotation([[0, 0], [5, 0]]), -0);
+  assert.ok(Math.abs((arrowRotation([[0, 50], [0, 55]]) ?? 0) + 90) < 1e-9, "heading north turns the arrow up");
+  assert.ok(Math.abs((arrowRotation([[3, 55], [3, 50]]) ?? 0) - 90) < 1e-9, "heading south turns it down");
+  assert.equal(arrowRotation([[1, 1], [1, 1]]), null);
+  assert.equal(arrowRotation([[1, 1]]), null);
 });

@@ -93,3 +93,18 @@ export function corridorFlowDay(corridor: SupplyCorridorDTO): string | null {
     .sort();
   return days[days.length - 1] ?? null;
 }
+
+/**
+ * The turn, in degrees clockwise (MapLibre's icon-rotate), that lays a right-pointing arrowhead
+ * along the line's last segment. East-west is scaled by the latitude's cosine so the angle is
+ * the one seen on the map. Geometry only; null for a line with no length.
+ */
+export function arrowRotation(coordinates: ReadonlyArray<[number, number]>): number | null {
+  if (coordinates.length < 2) return null;
+  const [lon, lat] = coordinates[coordinates.length - 1];
+  const [prevLon, prevLat] = coordinates[coordinates.length - 2];
+  const dx = (lon - prevLon) * Math.cos((lat * Math.PI) / 180);
+  const dy = lat - prevLat;
+  if (!(Math.hypot(dx, dy) > 0)) return null;
+  return -(Math.atan2(dy, dx) * 180) / Math.PI;
+}
