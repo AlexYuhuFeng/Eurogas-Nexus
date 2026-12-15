@@ -26,6 +26,8 @@ import {
   windowClosed,
   windowLeft,
 } from "@/app/mapBookRelevance";
+import { bookLineKeyRows } from "@/app/mapLineKey";
+import { opportunityHoverFor } from "@/app/mapOpportunityHover";
 import { MapBookRelevance, OpportunityCard, type NeedsYouRow } from "@/components/MapBookRelevance";
 import { GasNetworkMap, type MapCallout } from "@/components/GasNetworkMap";
 import { NETWORK_LAYERS, SITUATION_LAYERS, situationSummary } from "@/app/mapSituation";
@@ -1002,6 +1004,17 @@ export function NetworkWorkspace({
 
   // The one map key: symbology only, for what is drawn (owner review 2026-11-26). Counts, the
   // list of sites and the explanation of how flows are drawn are not the key's job.
+  const livePipelineFlowCount = visibleMapLines.filter(
+    (line) => Number(line.edge?.metadata_json?.live_physical_flow_mwh_d ?? 0) > 0,
+  ).length;
+  const bookLineRows = bookLineKeyRows({
+    view: mapView,
+    positionsOn: mapLayers.includes("positions"),
+    bookFlows,
+    reachableCount: reachableLines.length,
+    opportunities: opportunityLines,
+    proposalCount: proposals.length,
+  });
   const showsOwnCargo = mapLayers.includes("cargoes") && (situation?.cargoes ?? []).some((item) => item.own);
   const keyExtra = (
     <div className="map-key-extra">
@@ -1027,8 +1040,12 @@ export function NetworkWorkspace({
           <span><i className="line-swatch context" />{t("map.key.context_pipelines")}</span>
         )}
         {indicativeRouteCount > 0 && <span><i className="line-swatch indicative" />{t("map.indicative_route_lines")}</span>}
-        {bookFlows.length > 0 && mapLayers.includes("positions") && <span><i className="line-swatch flow" />{t("map.key.book_flow")}</span>}
-        {mapView === "book" && <span className="map-book-legend-line">{t("map.book.legend")}</span>}
+        {livePipelineFlowCount > 0 && mapLayers.includes("flows") && (
+          <span><i className="line-swatch pipeline-flow" />{t("map.key.pipeline_flow")}</span>
+        )}
+        {bookLineRows.map((row) => (
+          <span key={row.id} data-line-key={row.id}><i className={`line-swatch ${row.swatch}`} />{t(row.labelKey)}</span>
+        ))}
         {mapLayers.includes("vessels") && situation?.vessel_feed?.entitled === false && (
           // A licensed feed the caller does not hold: said where the vessels would be drawn.
           <span className="is-alert">{t("map.situation.vessels_unentitled")}</span>
@@ -1068,6 +1085,7 @@ export function NetworkWorkspace({
           bookEmphasis={emphasis}
           bookReachable={reachableLines}
           bookOpportunities={opportunityLines}
+          opportunityHover={(id) => opportunityHoverFor(relevance?.opportunities, id, tr, Date.now())}
           onSelectOpportunity={(id) => {
             setOpenOpportunityId(id);
             setOpenMark(null);

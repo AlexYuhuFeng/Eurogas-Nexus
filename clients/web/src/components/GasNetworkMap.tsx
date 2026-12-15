@@ -32,6 +32,8 @@ import { lineMatters, NO_ROUTES_MATTER, type RoutesThatMatter } from "@/app/rout
 import { warmMapAssets } from "@/app/mapAssetWarmup";
 import { type DisruptionMark, type ProposalLine } from "@/app/mapBookRelevance";
 import { cameraMotion, prefersReducedMotion } from "@/app/mapMotion";
+import { opportunityHoverHtml, type OpportunityHoverCard } from "@/app/mapOpportunityHover";
+import type { OpportunityHoverHtml } from "@/components/mapScene/opportunityHover";
 import {
   type BookFlowLine,
   compactMwhPerDay,
@@ -176,6 +178,11 @@ interface GasNetworkMapProps {
   }>;
   /** Selecting an opportunity path or its label opens the opportunity. */
   onSelectOpportunity?: (opportunityId: string) => void;
+  /**
+   * What hovering an opportunity's line says (title, state, figure, window; app/mapOpportunityHover.ts),
+   * for the opportunity id the line carries; null when there is nothing to say.
+   */
+  opportunityHover?: (opportunityId: string) => OpportunityHoverCard | null;
   /**
    * Disruptions touching the book (book view): a quiet mark each; one active and touching our
    * contracts pulses slowly (a ring, no pulse, under reduced motion). Selecting opens it.
@@ -422,6 +429,7 @@ export function GasNetworkMap({
   bookReachable = [],
   bookOpportunities = [],
   onSelectOpportunity,
+  opportunityHover,
   bookDisruptions = [],
   onSelectDisruption,
   bookProposals = [],
@@ -906,6 +914,11 @@ export function GasNetworkMap({
 
   const selectOpportunityRef = useRef(onSelectOpportunity);
   selectOpportunityRef.current = onSelectOpportunity;
+  const opportunityHoverRef = useRef<OpportunityHoverHtml | undefined>(undefined);
+  opportunityHoverRef.current = (id) => {
+    const card = opportunityHover?.(id);
+    return card ? opportunityHoverHtml(card, escapeHtml) : null;
+  };
 
   useBookFlowLayers({
     mapRef,
@@ -921,6 +934,7 @@ export function GasNetworkMap({
     bookFlowOpacity: VIEW_EMPHASIS[view]["book-flow-lines"] as number,
     toMapCoordinates,
     selectOpportunityRef,
+    opportunityHoverRef,
     onSelectContractLine,
   });
 
@@ -936,6 +950,7 @@ export function GasNetworkMap({
     toMapCoordinates,
     onSelectDisruption,
     selectOpportunityRef,
+    opportunityHoverRef,
     t,
   });
 

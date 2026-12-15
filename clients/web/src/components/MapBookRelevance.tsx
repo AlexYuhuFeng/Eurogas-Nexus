@@ -278,7 +278,7 @@ export function MapBookRelevance({
   const places = relevance.ours.filter((item) => item.kind !== "cargo");
   return (
     <div className="map-book-relevance">
-      <p className="muted map-book-hint">{t("map.book.legend")}</p>
+      <p className="muted map-book-hint">{t("map.book.panel_hint")}</p>
       {needsYou.length > 0 && (
         <section aria-labelledby="map-book-needs-title" className="map-book-needs">
           <h3 id="map-book-needs-title">{t("map.book.needs_you_title")}</h3>
