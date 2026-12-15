@@ -42,10 +42,56 @@ from eurogas_nexus.domain.route_cost.tariff_selection import (
 
 
 def upsert_market_quotes(session: Session, rows: list[dict]) -> int:
-    """Persist normalized quote rows without committing the caller's transaction."""
+    """Persist normalized quote rows via single-statement bulk upsert (PostgreSQL & SQLite)."""
 
-    for row in rows:
-        session.merge(MarketQuoteRecord(**row))
+    if not rows:
+        return 0
+
+    from eurogas_nexus.domain.market.feed_integrity import TickOrderingKey
+
+    # Deduplicate within-batch quote_id collisions keeping the highest ordering key (or last row).
+    dedup: dict[str, dict] = {}
+    dedup_key: dict[str, TickOrderingKey] = {}
+    columns = tuple(c.name for c in MarketQuoteRecord.__table__.columns)
+    for raw in rows:
+        qid = str(raw["quote_id"])
+        key = TickOrderingKey.from_tick(
+            observed_at_utc=raw["observed_at_utc"],
+            venue_ts_ns=raw.get("venue_ts_ns"),
+            venue_sequence_num=raw.get("venue_sequence_num"),
+            record_id=qid,
+        )
+        prev_key = dedup_key.get(qid)
+        if prev_key is None or key >= prev_key:
+            # Normalize keys so every dict in a bulk statement shares the same column set.
+            dedup[qid] = {col: raw.get(col) for col in columns}
+            dedup_key[qid] = key
+
+    payload = list(dedup.values())
+    dialect = session.get_bind().dialect.name
+    if dialect == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+        stmt = pg_insert(MarketQuoteRecord).values(payload)
+        update_cols = {
+            col: getattr(stmt.excluded, col) for col in columns if col != "quote_id"
+        }
+        session.execute(
+            stmt.on_conflict_do_update(index_elements=["quote_id"], set_=update_cols)
+        )
+    elif dialect == "sqlite":
+        from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+        stmt = sqlite_insert(MarketQuoteRecord).values(payload)
+        update_cols = {
+            col: getattr(stmt.excluded, col) for col in columns if col != "quote_id"
+        }
+        session.execute(
+            stmt.on_conflict_do_update(index_elements=["quote_id"], set_=update_cols)
+        )
+    else:
+        for row in payload:
+            session.merge(MarketQuoteRecord(**row))
     session.flush()
     return len(rows)
 
@@ -771,11 +817,21 @@ def scan_and_persist_intraday_opportunities(
 
 
 def _latest_quotes(rows: list[MarketQuoteRecord]) -> list[MarketQuoteRecord]:
-    latest: dict[tuple[str, str, str], MarketQuoteRecord] = {}
+    from eurogas_nexus.domain.market.feed_integrity import TickOrderingKey
+
+    latest: dict[tuple[str, str, str], tuple[TickOrderingKey, MarketQuoteRecord]] = {}
     for row in rows:
         key = (row.source_system, row.venue, row.instrument_id)
-        latest.setdefault(key, row)
-    return list(latest.values())
+        order_key = TickOrderingKey.from_tick(
+            observed_at_utc=row.observed_at_utc,
+            venue_ts_ns=getattr(row, "venue_ts_ns", None),
+            venue_sequence_num=getattr(row, "venue_sequence_num", None),
+            record_id=row.quote_id,
+        )
+        prev = latest.get(key)
+        if prev is None or order_key > prev[0]:
+            latest[key] = (order_key, row)
+    return [pair[1] for pair in latest.values()]
 
 
 def _route_economics(
