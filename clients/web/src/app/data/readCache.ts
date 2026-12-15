@@ -117,13 +117,34 @@ function isBenignAbort(error: unknown): boolean {
   return false;
 }
 
-function sameAnswer(shown: unknown, next: unknown): boolean {
-  if (shown === next) return true;
-  try {
-    return JSON.stringify(shown) === JSON.stringify(next);
-  } catch {
-    return false;
+/**
+ * Whether two parsed answers hold the same values. Walked, not serialised: comparing two
+ * revalidations of a large answer by `JSON.stringify` built two strings of its whole size on
+ * every refresh of every panel on screen (the allocation churn of an idle page).
+ */
+export function sameAnswer(shown: unknown, next: unknown, depth = 0): boolean {
+  if (Object.is(shown, next)) return true;
+  if (depth > 64 || typeof shown !== "object" || typeof next !== "object" || shown === null || next === null) return false;
+  if (Array.isArray(shown)) {
+    if (!Array.isArray(next) || shown.length !== next.length) return false;
+    for (let i = 0; i < shown.length; i += 1) if (!sameAnswer(shown[i], next[i], depth + 1)) return false;
+    return true;
   }
+  if (Array.isArray(next)) return false;
+  const a = shown as Record<string, unknown>;
+  const b = next as Record<string, unknown>;
+  let count = 0;
+  for (const key in a) {
+    if (!Object.prototype.hasOwnProperty.call(a, key)) continue;
+    // An absent key and an undefined one serialise alike.
+    if (a[key] === undefined) continue;
+    count += 1;
+    if (!sameAnswer(a[key], b[key], depth + 1)) return false;
+  }
+  for (const key in b) {
+    if (Object.prototype.hasOwnProperty.call(b, key) && b[key] !== undefined) count -= 1;
+  }
+  return count === 0;
 }
 
 /** A stable key from an endpoint and its parameters. */
@@ -218,6 +239,9 @@ export function useCachedRead<T>(
       listeners.set(fullKey, set);
       return () => {
         set.delete(listener);
+        // A key nobody listens to any more holds no empty set (keys carry dates and selections,
+        // so the sets of keys left behind grew with every page and day visited).
+        if (set.size === 0 && listeners.get(fullKey) === set) listeners.delete(fullKey);
       };
     },
     [fullKey],

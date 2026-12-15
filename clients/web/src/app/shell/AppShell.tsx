@@ -45,7 +45,6 @@ import { inspectorDetailFor } from "@/app/model/inspectorDetail";
 import { useInspectorStore } from "@/stores/inspector";
 import { useApiStore } from "@/stores/api";
 import { useShallow } from "zustand/react/shallow";
-import type { MarketQuoteDTO } from "@/api/types/market";
 import { WorkspaceRenderer } from "@/app/workspaces/WorkspaceRenderer";
 import { usePageEnter } from "@/app/shell/usePageEnter";
 import { PanelErrorBoundary } from "@/components/PanelErrorBoundary";
@@ -616,8 +615,6 @@ function AuthenticatedShell({ controller }: AuthenticatedShellProps) {
   );
 }
 
-const NO_QUOTES: readonly MarketQuoteDTO[] = [];
-
 interface ShellCommandPaletteProps {
   palette: CommandPaletteController;
   glossary: Parameters<typeof useAnswerBar>[0]["glossary"];
@@ -629,14 +626,17 @@ interface ShellCommandPaletteProps {
 
 /**
  * The palette and its answer bar. The answer bar's live answer (a spread) follows the session's
- * quotes, so the quotes are read here, and only while the palette is open: a closed palette
- * does not subscribe, and neither the shell nor the top bar re-renders on a tick.
+ * market updates, so the update stamp is subscribed here, and only while a live answer is shown
+ * (`followsLive`): a closed palette, or one showing an Ask answer, a cargo panel or a fixed
+ * figure, re-renders for no tick, and neither does the shell or the top bar. The quotes
+ * themselves are read when a look-up runs. (It subscribed to every tick while open: with an Ask
+ * answer open the whole palette re-rendered on every price, 15 Dec 2026.)
  */
 function ShellCommandPalette({ palette, glossary, permissions, language, streaming, t }: ShellCommandPaletteProps) {
   // Counts the cargo hand-offs to the study, so each carries an id of its own.
   const handoffs = useRef(0);
-  const liveStamp = useApiStore((state) => (palette.open ? state.marketLastUpdatedAtUtc : null));
-  const liveQuotes = useApiStore((state) => (palette.open ? state.marketQuotes : NO_QUOTES));
+  const [followLive, setFollowLive] = useState(false);
+  const liveStamp = useApiStore((state) => (palette.open && followLive ? state.marketLastUpdatedAtUtc : null));
   // The answer bar inside the palette (instant answers, look-ups, Ask).
   const answerBar = useAnswerBar({
     open: palette.open,
@@ -647,8 +647,10 @@ function ShellCommandPalette({ palette, glossary, permissions, language, streami
     // A live answer (a spread) moves with the session's market updates while a stream is open.
     liveStamp,
     streaming,
-    liveQuotes,
+    // The session's quotes when a look-up runs (no subscription: `followLive` decides that).
+    readLiveQuotes: () => useApiStore.getState().marketQuotes,
   });
+  useEffect(() => setFollowLive(answerBar.followsLive), [answerBar.followsLive]);
   const openAnswerTarget = (target: AnswerTarget) => {
     const command = target.kind === "glossary"
       ? glossaryCommands([{ term: target.term }])[0]

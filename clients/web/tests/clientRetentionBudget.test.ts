@@ -200,3 +200,35 @@ test("two hours of live prices: nothing grows with ticks, the Today trace is thi
     mock.timers.reset();
   }
 });
+
+test("the Today trace: the last hour raw, the last of each ten minutes before it, a new gas day drops the old", async () => {
+  const harness = await loadApiStore();
+  const ticks = await harness.load<typeof import("../src/app/data/quoteTicks.ts")>("/src/app/data/quoteTicks.ts");
+  ticks.clearTicks();
+  const key = ticks.tickKey("TTF", "DA", false);
+  const base = Date.parse("2026-12-15T06:00:00Z");
+  const at = (ms: number) => new Date(ms).toISOString();
+  // Three hours of a tick every 15 s.
+  for (let ms = base; ms <= base + 3 * 3_600_000; ms += 15_000) ticks.recordTick(key, { at: at(ms), value: ms / 1e9 }, GAS_DAY_START);
+  const held = ticks.heldTicks(key, GAS_DAY_START);
+  const newest = base + 3 * 3_600_000;
+  assert.equal(held.at(-1)?.at, at(newest), "the newest tick is always held");
+  const rawFrom = newest - ticks.RAW_KEEP_MS;
+  const raw = held.filter((point) => Date.parse(point.at) >= Math.floor(rawFrom / ticks.THIN_BUCKET_MS) * ticks.THIN_BUCKET_MS);
+  assert.ok(raw.length >= ticks.RAW_KEEP_MS / 15_000, "every tick of the last hour is held");
+  const older = held.filter((point) => !raw.includes(point));
+  // Two hours before the raw one: twelve ten-minute buckets, the last tick of each.
+  assert.equal(older.length, 12);
+  for (const point of older) assert.equal((Date.parse(point.at) + 15_000) % ticks.THIN_BUCKET_MS, 0, `${point.at} is the last tick of its bucket`);
+  // Consecutive points are never further apart than the chart joins (15 minutes).
+  for (let i = 1; i < held.length; i += 1) assert.ok(Date.parse(held[i].at) - Date.parse(held[i - 1].at) <= ticks.THIN_BUCKET_MS);
+  // A repeat is ignored; a late tick in a thinned bucket does not undo the thinning.
+  assert.equal(ticks.recordTick(key, { at: at(newest), value: 1 }, GAS_DAY_START), false);
+  ticks.recordTick(key, { at: at(base + 30_000 + 1), value: 1 }, GAS_DAY_START);
+  assert.equal(ticks.quoteTickSizes().points, held.length);
+  // The next gas day: the old day's points go, for this series and for one that never ticks again.
+  ticks.recordTick(ticks.tickKey("NBP", "DA", false), { at: at(newest), value: 80 }, GAS_DAY_START);
+  ticks.recordTick(key, { at: "2026-12-16T05:00:15.000Z", value: 31 }, "2026-12-16T05:00:00Z");
+  assert.deepEqual(ticks.quoteTickSizes(), { series: 1, points: 1, longest: 1 });
+  ticks.clearTicks();
+});
