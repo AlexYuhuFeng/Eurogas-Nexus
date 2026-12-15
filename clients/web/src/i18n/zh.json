@@ -9750,7 +9750,7 @@
   "map.key.corridor_out": "停运的进口管道（灰色）",
   "map.key.show": "图例",
   "map.key.hide": "收起图例",
-  "map.corridor.hover.route": "{{from}} → {{to}}",
+  "map.corridor.hover.route": "{{from}} 至 {{to}}",
   "map.corridor.hover.flow": "最新流量 {{flow}}（{{day}}）",
   "map.corridor.hover.capacity": "固定容量 {{capacity}} GWh/d（{{day}}）",
   "map.corridor.hover.in_service": "运行中",
