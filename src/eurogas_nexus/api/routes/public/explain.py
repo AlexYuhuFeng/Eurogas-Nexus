@@ -212,10 +212,11 @@ async def post_transcribe(
     听写：将一段简短语音转为文字，放回搜索框，由用户核对后自行发送。
 
     The body is the clip itself (``Content-Type`` one of ``audio/webm``, ``audio/ogg``,
-    ``audio/mp4``, ``audio/mpeg``, ``audio/wav``), at most 2 MiB (a 16 kHz mono 16-bit WAV, which is what the browser sends,
-    is 32 kB a second: 60 s is 1.92 MB); the endpoints' dialects may take fewer types, sizes
+    ``audio/mp4``, ``audio/mpeg``, ``audio/wav``), at most 2 MiB (the browser's 16 kHz mono 16-bit
+    WAV is 32 kB a second: 60 s is 1.92 MB); the endpoints' dialects may take fewer types, sizes
     and seconds, and a clip an endpoint cannot read is not sent to it. ``seconds`` is its
-    length as the browser measured it (a WAV clip's header decides instead), at most ``EUROGAS_NEXUS_AI_SPEECH_MAX_SECONDS`` (30 s);
+    length as the browser measured it (a WAV clip's header decides instead), at most
+    ``EUROGAS_NEXUS_AI_SPEECH_MAX_SECONDS`` (30 s);
     ``language`` (ISO-639-1) only when the person chose one, else the model detects it. The
     same permission and per-minute limit as the ask (``/api/analysis/``), the caller's AI
     authority, and the use's switch apply. The clip is never written to disk or the database
