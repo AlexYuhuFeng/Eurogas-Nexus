@@ -4704,6 +4704,19 @@ class WholeBookConsumer:
         return record.event_type in ACCEPTED
 
     def handle(self, session, records, *, now_utc: datetime) -> dict[str, Any]:
+        """Re-plan in the caller's transaction (``market_events.process``: tests, the ops
+        script's one-off ``drain``). The live drain plans out of the claim instead
+        (``whole_book_live.drain``). Either way one re-plan runs at a time: with the flight
+        held elsewhere this raises, and the outbox retries the batch after its backoff."""
+
+        from eurogas_nexus.application.whole_book_live import ReplanBusy, single_flight
+
+        with single_flight(session.get_bind()) as held:
+            if not held:
+                raise ReplanBusy("another whole-book re-plan is running")
+            return self._handle(session, records, now_utc=now_utc)
+
+    def _handle(self, session, records, *, now_utc: datetime) -> dict[str, Any]:
         from eurogas_nexus.application.pipeline_outages import link_outages
 
         # Link each REMIT message to the pipeline supplies it touches before the book is read
