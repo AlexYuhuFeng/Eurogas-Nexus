@@ -85,8 +85,10 @@ export interface NetworkLineKeyInput {
   layers: readonly string[];
   /** Supply corridors as drawn: in service (of which dashed, schematic paths) and not in service. */
   corridors: { inService: number; inServiceSchematic: number; notInService: number };
-  /** An own cargo is on the map (its sailed track and sea route are lines). */
-  ownCargo: boolean;
+  /** An own cargo has a sailed track on the map. */
+  ownCargoSailed: boolean;
+  /** An own laden cargo has its indicative sea route to the terminal on the map. */
+  ownCargoAhead: boolean;
   /** Pipelines carrying a live physical flow today. */
   livePipelineFlows: number;
   surveyedPipelines: number;
@@ -107,6 +109,32 @@ const NETWORK_ROWS: Record<NetworkLineKeyId, Omit<BookLineKeyRow, "id">> = {
   indicative: { swatch: "indicative", labelKey: "map.indicative_route_lines" },
 };
 
+/**
+ * Which of an own cargo's two lines are drawn, by the rules app/mapSituation.ts draws them by:
+ * the sailed track needs a position history, the sea route a laden cargo with a place and a
+ * destination.
+ */
+export function ownCargoLines(
+  cargoes: ReadonlyArray<{
+    own: boolean;
+    status: string;
+    track: ReadonlyArray<unknown>;
+    position?: unknown;
+    origin?: unknown;
+    destination?: unknown;
+  }>,
+): { sailed: boolean; ahead: boolean } {
+  const own = cargoes.filter((cargo) => cargo.own);
+  return {
+    sailed: own.some((cargo) => cargo.track.length > 1),
+    ahead: own.some((cargo) => {
+      const at = cargo.position ?? (cargo.status === "loading" ? cargo.origin : null)
+        ?? (cargo.status === "discharging" || cargo.status === "delivered" ? cargo.destination : null);
+      return Boolean(at && cargo.destination && cargo.status === "laden");
+    }),
+  };
+}
+
 /** The rows for the non-book lines on the map now, in the order the key lists them. */
 export function networkLineKeyRows(input: NetworkLineKeyInput): BookLineKeyRow[] {
   const ids: NetworkLineKeyId[] = [];
@@ -116,7 +144,8 @@ export function networkLineKeyRows(input: NetworkLineKeyInput): BookLineKeyRow[]
     if (input.corridors.notInService > 0) ids.push("corridor_out");
   }
   if (input.layers.includes("flows") && input.livePipelineFlows > 0) ids.push("pipeline_flow");
-  if (input.layers.includes("cargoes") && input.ownCargo) ids.push("cargo_sailed", "cargo_ahead");
+  if (input.layers.includes("cargoes") && input.ownCargoSailed) ids.push("cargo_sailed");
+  if (input.layers.includes("cargoes") && input.ownCargoAhead) ids.push("cargo_ahead");
   if (input.surveyedPipelines > 0) ids.push("pipeline_surveyed");
   if (input.connections > 0) ids.push("connection");
   if (input.layers.includes("routes") && input.view === "network") ids.push("context");

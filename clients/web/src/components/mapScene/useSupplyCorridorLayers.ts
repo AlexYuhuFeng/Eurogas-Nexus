@@ -1,7 +1,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { CORRIDOR_LINE_LABEL, type CorridorLine } from "@/app/mapCorridors";
-import { arrowRotation } from "@/app/mapCorridors";
+import { arrowRotation, labelStops } from "@/app/mapCorridors";
 import { corridorArrowId, drawCorridorArrow } from "@/app/mapIcons";
 import { SITUATION_COLOURS } from "@/app/mapSituation";
 import { attachOpportunityHover, type OpportunityHoverHtml } from "./opportunityHover";
@@ -53,6 +53,14 @@ export function useSupplyCorridorLayers({
           properties: { ...props, part: "line" },
           geometry: { type: "LineString" as const, coordinates: projected },
         },
+        // The name and flow written along the line, at a few places on it.
+        ...(line.label
+          ? labelStops(projected).map((stop) => ({
+              type: "Feature" as const,
+              properties: { ...props, part: "label", turn: stop.turn, rank: stop.rank },
+              geometry: { type: "Point" as const, coordinates: stop.at },
+            }))
+          : []),
         // The filled arrowhead where the gas arrives (the line's end).
         ...(turn !== null
           ? [{
@@ -130,24 +138,25 @@ export function useSupplyCorridorLayers({
         },
         before,
       );
-      // The name and flow along the line, repeated, upright, hidden at Europe-wide zoom.
+      // The name and flow written along the line at a few points on it (point symbols turned to
+      // the line's angle: the same mechanism as the map's own labels, so it draws wherever they do).
       map.addLayer(
         {
           id: "supply-corridor-labels",
           type: "symbol",
           source: "supply-corridors",
           minzoom: CORRIDOR_LINE_LABEL.minZoom,
-          filter: ["all", ["==", ["get", "part"], "line"], ["!=", ["get", "label"], ""]],
+          filter: ["==", ["get", "part"], "label"],
           layout: {
-            "symbol-placement": "line",
-            "symbol-spacing": CORRIDOR_LINE_LABEL.spacing,
             "text-field": ["get", "label"],
             "text-font": labelFont,
             "text-size": CORRIDOR_LINE_LABEL.size,
-            "text-keep-upright": true,
-            "text-pitch-alignment": "viewport",
-            "text-padding": 4,
+            "text-rotate": ["get", "turn"],
+            "text-rotation-alignment": "map",
+            "text-pitch-alignment": "map",
+            "text-padding": 6,
             "text-allow-overlap": false,
+            "symbol-sort-key": ["get", "rank"],
           },
           paint: { "text-color": strong, "text-halo-color": halo, "text-halo-width": CORRIDOR_LINE_LABEL.haloWidth },
         },

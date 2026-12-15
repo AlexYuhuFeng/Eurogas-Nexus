@@ -10,6 +10,7 @@ import {
   corridorFlowText,
   corridorLabel,
   arrowRotation,
+  labelStops,
   corridorLines,
   CORRIDOR_LINE_LABEL,
   corridorWidth,
@@ -69,7 +70,7 @@ test("line labels use the landing label's string and a placement that repeats up
   const [line] = corridorLines([corridor({ name: "Zeepipe", latest_flow_gwh_d: 482.2 })], t);
   assert.equal(line.label, "Zeepipe · 482 GWh/d");
   assert.equal(corridorLines([corridor({})])[0].label, "");
-  assert.ok(CORRIDOR_LINE_LABEL.minZoom >= 4 && CORRIDOR_LINE_LABEL.spacing >= 250);
+  assert.ok(CORRIDOR_LINE_LABEL.minZoom >= 4);
 });
 
 test("the arrowhead turns along the line's last segment (clockwise degrees, east = 0)", () => {
@@ -78,4 +79,17 @@ test("the arrowhead turns along the line's last segment (clockwise degrees, east
   assert.ok(Math.abs((arrowRotation([[3, 55], [3, 50]]) ?? 0) - 90) < 1e-9, "heading south turns it down");
   assert.equal(arrowRotation([[1, 1], [1, 1]]), null);
   assert.equal(arrowRotation([[1, 1]]), null);
+});
+
+test("name stops sit along the line at fractions of its length, text kept upright", () => {
+  const stops = labelStops([[0, 50], [0, 60]]);
+  assert.equal(stops.length, 3);
+  assert.deepEqual(stops[0].at, [0, 55]);
+  assert.equal(stops[0].rank, 0);
+  assert.ok(Math.abs(stops[0].turn + 90) < 1e-9, "a line going north is read bottom to top");
+  for (const stop of labelStops([[0, 50], [10, 40], [20, 55]])) assert.ok(stop.turn >= -90 && stop.turn <= 90);
+  for (const stop of labelStops([[0, 60], [0, 50]])) assert.ok(Math.abs(stop.turn) <= 90);
+  assert.deepEqual(labelStops([[0, 0], [1, 0], [11, 0]], [0.5])[0].at, [5.5, 0]);
+  assert.deepEqual(labelStops([[1, 1]]), []);
+  assert.deepEqual(labelStops([[1, 1], [1, 1]]), []);
 });

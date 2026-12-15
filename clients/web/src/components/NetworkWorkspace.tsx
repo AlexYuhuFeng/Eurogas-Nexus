@@ -26,7 +26,7 @@ import {
   windowClosed,
   windowLeft,
 } from "@/app/mapBookRelevance";
-import { lineKeyRows } from "@/app/mapLineKey";
+import { lineKeyRows, ownCargoLines } from "@/app/mapLineKey";
 import { opportunityHoverFor } from "@/app/mapOpportunityHover";
 import { MapBookRelevance, OpportunityCard, type NeedsYouRow } from "@/components/MapBookRelevance";
 import { GasNetworkMap, type MapCallout } from "@/components/GasNetworkMap";
@@ -1008,6 +1008,7 @@ export function NetworkWorkspace({
     (line) => Number(line.edge?.metadata_json?.live_physical_flow_mwh_d ?? 0) > 0,
   ).length;
   const showsOwnCargo = mapLayers.includes("cargoes") && (situation?.cargoes ?? []).some((item) => item.own);
+  const cargoLinesDrawn = ownCargoLines(situation?.cargoes ?? []);
   const corridorDrawnLines = corridorLines(corridors);
   // One module owns every line row (app/mapLineKey.ts), so the key matches what is drawn.
   const lineRows = lineKeyRows(
@@ -1019,7 +1020,8 @@ export function NetworkWorkspace({
         inServiceSchematic: corridorDrawnLines.filter((line) => line.inService && line.schematic).length,
         notInService: corridorDrawnLines.filter((line) => !line.inService).length,
       },
-      ownCargo: showsOwnCargo,
+      ownCargoSailed: showsOwnCargo && cargoLinesDrawn.sailed,
+      ownCargoAhead: showsOwnCargo && cargoLinesDrawn.ahead,
       livePipelineFlows: livePipelineFlowCount,
       surveyedPipelines: surveyedPipelineCount,
       connections: connectionLinkCount,

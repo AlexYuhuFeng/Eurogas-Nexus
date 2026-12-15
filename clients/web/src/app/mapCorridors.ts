@@ -33,7 +33,13 @@ export interface CorridorLine {
  * hidden below `minZoom` where Europe is too small to read it, and dropped where it would collide.
  * The glyphs are the map's own (app/mapTileProviders.ts `labelFont`): no extra network call.
  */
-export const CORRIDOR_LINE_LABEL = { minZoom: 4, spacing: 360, size: 11, haloWidth: 1.6 } as const;
+export const CORRIDOR_LINE_LABEL = {
+  minZoom: 4,
+  /** Where along the line the name sits (fractions of its length); the middle one wins a collision. */
+  fractions: [0.5, 0.25, 0.75],
+  size: 11,
+  haloWidth: 1.6,
+} as const;
 
 export function corridorWidth(flowGwhD: number | null, largest: number, inService: boolean): number {
   if (!inService || flowGwhD === null || !(largest > 0) || !(flowGwhD > 0)) return inService ? 1.5 : 1.2;
@@ -107,4 +113,51 @@ export function arrowRotation(coordinates: ReadonlyArray<[number, number]>): num
   const dy = lat - prevLat;
   if (!(Math.hypot(dx, dy) > 0)) return null;
   return -(Math.atan2(dy, dx) * 180) / Math.PI;
+}
+
+export interface LabelStop {
+  at: [number, number];
+  /** Degrees clockwise (MapLibre's text-rotate), kept upright: never past a quarter turn. */
+  turn: number;
+  /** 0 for the line's middle (placed first), 1 for the others. */
+  rank: number;
+}
+
+/**
+ * Points along a line, at fractions of its length, each with the angle of the line there, for a
+ * name written along it. Geometry only: lengths are planar after scaling east-west by the
+ * latitude's cosine, the angle is the one seen on the map.
+ */
+export function labelStops(
+  coordinates: ReadonlyArray<[number, number]>,
+  fractions: readonly number[] = CORRIDOR_LINE_LABEL.fractions,
+): LabelStop[] {
+  if (coordinates.length < 2) return [];
+  const legs = coordinates.slice(1).map((end, index) => {
+    const start = coordinates[index];
+    const scale = Math.cos((((start[1] + end[1]) / 2) * Math.PI) / 180);
+    const dx = (end[0] - start[0]) * scale;
+    const dy = end[1] - start[1];
+    return { start, end, dx, dy, length: Math.hypot(dx, dy) };
+  });
+  const total = legs.reduce((sum, leg) => sum + leg.length, 0);
+  if (!(total > 0)) return [];
+  return fractions.flatMap((fraction, index) => {
+    let remaining = fraction * total;
+    for (const leg of legs) {
+      if (leg.length > 0 && remaining <= leg.length) {
+        const share = remaining / leg.length;
+        let turn = -(Math.atan2(leg.dy, leg.dx) * 180) / Math.PI;
+        if (turn > 90) turn -= 180;
+        else if (turn < -90) turn += 180;
+        return [{
+          at: [leg.start[0] + (leg.end[0] - leg.start[0]) * share, leg.start[1] + (leg.end[1] - leg.start[1]) * share] as [number, number],
+          turn,
+          rank: index === 0 ? 0 : 1,
+        }];
+      }
+      remaining -= leg.length;
+    }
+    return [];
+  });
 }

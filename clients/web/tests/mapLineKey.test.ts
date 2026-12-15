@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import type { BookOpportunityPathDTO } from "../src/api/types/portfolio.ts";
-import { bookLineKeyRows, lineKeyRows, networkLineKeyRows, type BookLineKeyInput } from "../src/app/mapLineKey.ts";
+import { bookLineKeyRows, lineKeyRows, networkLineKeyRows, ownCargoLines, type BookLineKeyInput } from "../src/app/mapLineKey.ts";
 import { opportunityHoverCard, opportunityHoverFor, opportunityHoverHtml } from "../src/app/mapOpportunityHover.ts";
 import { opportunityLabel } from "../src/app/mapBookRelevance.ts";
 
@@ -118,7 +118,7 @@ test("every key swatch has a fixed width and the dashed kinds are drawn dashed",
   assert.match(base, /flex:\s*0 0 \d+px/, "and never shrinks in the row");
   const rule = (swatch: string) => css.match(new RegExp(`\\.line-swatch\\.${swatch} \\{([^}]*)\\}`))?.[1] ?? "";
   const rows = lineKeyRows(
-    { view: "book", layers: ["corridors", "flows", "cargoes", "routes"], corridors: { inService: 2, inServiceSchematic: 1, notInService: 1 }, ownCargo: true, livePipelineFlows: 1, surveyedPipelines: 1, connections: 1, indicativeRoutes: 1 },
+    { view: "book", layers: ["corridors", "flows", "cargoes", "routes"], corridors: { inService: 2, inServiceSchematic: 1, notInService: 1 }, ownCargoSailed: true, ownCargoAhead: true, livePipelineFlows: 1, surveyedPipelines: 1, connections: 1, indicativeRoutes: 1 },
     { view: "book", positionsOn: true, bookFlows: [{ period: period(5) }], reachableCount: 1, opportunities: [{ emphasis: "pop" }, { emphasis: "outline" }], proposalCount: 1 },
   );
   for (const row of rows) {
@@ -136,9 +136,26 @@ test("every key swatch has a fixed width and the dashed kinds are drawn dashed",
 test("a row with a tooltip names a longer explanation in both languages", () => {
   const en = JSON.parse(readFileSync(new URL("../src/i18n/en.json", import.meta.url), "utf8"));
   const zh = JSON.parse(readFileSync(new URL("../src/i18n/zh.json", import.meta.url), "utf8"));
-  const [row] = networkLineKeyRows({ view: "network", layers: ["corridors"], corridors: { inService: 1, inServiceSchematic: 0, notInService: 0 }, ownCargo: false, livePipelineFlows: 0, surveyedPipelines: 0, connections: 0, indicativeRoutes: 0 });
+  const [row] = networkLineKeyRows({ view: "network", layers: ["corridors"], corridors: { inService: 1, inServiceSchematic: 0, notInService: 0 }, ownCargoSailed: false, ownCargoAhead: false, livePipelineFlows: 0, surveyedPipelines: 0, connections: 0, indicativeRoutes: 0 });
   assert.equal(row.id, "corridor");
   assert.ok(en[row.titleKey!] && zh[row.titleKey!]);
   assert.ok(en[row.labelKey].length < en[row.titleKey!].length, "the label is the short one");
   assert.ok(en[row.labelKey].length <= 60);
+});
+
+test("own cargo rows follow the lines actually drawn: a track needs history, the sea route a laden cargo", () => {
+  const cargo = (over: object) => ({ own: true, status: "laden", track: [], position: { lon: 1, lat: 2 }, origin: null, destination: { lon: 3, lat: 4 }, ...over });
+  assert.deepEqual(ownCargoLines([cargo({})]), { sailed: false, ahead: true });
+  assert.deepEqual(ownCargoLines([cargo({ track: [[1, 2], [2, 3]], status: "discharging" })]), { sailed: true, ahead: false });
+  assert.deepEqual(ownCargoLines([cargo({ own: false, track: [[1, 2], [2, 3]] })]), { sailed: false, ahead: false });
+  assert.deepEqual(ownCargoLines([cargo({ position: null })]), { sailed: false, ahead: false });
+});
+
+test("corridor rows follow the corridor data: dashed only when a line is schematic, grey only when one is out", () => {
+  const base = { view: "network" as const, layers: ["corridors"], ownCargoSailed: false, ownCargoAhead: false, livePipelineFlows: 0, surveyedPipelines: 0, connections: 0, indicativeRoutes: 0 };
+  const rows = (corridors: { inService: number; inServiceSchematic: number; notInService: number }) => networkLineKeyRows({ ...base, corridors }).map((row) => row.id);
+  assert.deepEqual(rows({ inService: 3, inServiceSchematic: 0, notInService: 0 }), ["corridor"]);
+  assert.deepEqual(rows({ inService: 3, inServiceSchematic: 1, notInService: 2 }), ["corridor", "corridor_schematic", "corridor_out"]);
+  assert.deepEqual(rows({ inService: 1, inServiceSchematic: 1, notInService: 0 }), ["corridor_schematic"]);
+  assert.deepEqual(networkLineKeyRows({ ...base, layers: [], corridors: { inService: 3, inServiceSchematic: 1, notInService: 2 } }), []);
 });
