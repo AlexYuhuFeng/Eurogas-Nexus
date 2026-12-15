@@ -2302,8 +2302,9 @@ def _cash_out_planned(
     The settled price, held below the cheapest gas the book may leave that gas day when long
     (a take above its minimum, a hub's ask) and above the dearest use it need not serve when
     short (a delivery above its firm part, a hub's bid): an imbalance is then never worth
-    making, only worth leaving where every other way is worse. The plan's money counts the
-    settled price.
+    making, only worth leaving where every other way is worse. A gas day's prices move
+    together, so between two hubs the plan leaves an imbalance where it settles better. The
+    plan's money counts the settled price.
     """
 
     cheapest: dict[date, float] = {}
@@ -2323,13 +2324,25 @@ def _cash_out_planned(
         if item.max_sell_mwh > 0:
             dearest[item.day] = max(dearest.get(item.day, item.sell_value), item.sell_value)
     planned: dict[tuple[date, str], tuple[float, float]] = {}
+    # Every hub's price of a gas day moves by one amount, so they keep their order: where two
+    # hubs could take an imbalance, the one that settles better for the book is planned
+    # better (2026-12-14: lifted each to the same figure, two hubs' shorts were planned alike
+    # and the plan could go short at the dearer one).
+    highest_long: dict[date, float] = {}
+    lowest_short: dict[date, float] = {}
+    for (day, _node), (long_price, short_price) in settled.items():
+        if long_price is not None:
+            highest_long[day] = max(highest_long.get(day, long_price), long_price)
+        if short_price is not None:
+            lowest_short[day] = min(lowest_short.get(day, short_price), short_price)
     for (day, node), (long_price, short_price) in settled.items():
         long_planned = long_price or 0.0
-        if day in cheapest:
-            long_planned = max(min(long_planned, cheapest[day] - _CASH_OUT_STEP), 0.0)
+        if day in cheapest and day in highest_long:
+            drop = max(highest_long[day] - (cheapest[day] - _CASH_OUT_STEP), 0.0)
+            long_planned = max(long_planned - drop, 0.0)
         short_planned = short_price or 0.0
-        if day in dearest:
-            short_planned = max(short_planned, dearest[day] + _CASH_OUT_STEP)
+        if day in dearest and day in lowest_short:
+            short_planned += max(dearest[day] + _CASH_OUT_STEP - lowest_short[day], 0.0)
         planned[(day, node)] = (long_planned, short_planned)
     return planned
 

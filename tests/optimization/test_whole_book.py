@@ -2486,3 +2486,27 @@ def test_a_heavier_level_never_ranks_below_a_lighter_level_it_contains() -> None
     assert [(plan.key, plan.value) for plan in result.plans] == [("held", -4000.0)]
     (short,) = result.best.imbalances
     assert (short.side, short.mwh_per_day, short.price_per_mwh) == ("short", 100.0, 40.0)
+
+
+def test_between_two_hubs_firm_gas_is_left_short_where_it_settles_cheaper() -> None:
+    # Firm 100 MWh at TTF and at NBP with no penalty; 100 MWh of supply at TTF and a free
+    # route to NBP; TTF short 41.96, NBP 42.92; a bid of 50 elsewhere lifts both short prices
+    # as planned above it. They are lifted together, so the supply goes to NBP and the plan
+    # is short at TTF, where it settles cheaper (the demo's 1 Dec, 2026-12-14: lifted to one
+    # figure, the plan could go short at NBP and pay 258.49 more).
+    result = optimise(
+        _book(
+            inflows=(Inflow("supply", "contract", "TTF", D1, 100.0, 100.0, priced=False),),
+            outflows=tuple(
+                Outflow(f"firm-{hub}", "obligation", hub, D1, 100.0, firm_mwh=100.0)
+                for hub in ("TTF", "NBP")
+            ),
+            links=(Link("route", "TTF", "NBP", D1, 1000.0),),
+            markets=(Market("X", D1, bid=50.0, ask=51.0, max_buy_mwh=0.0, max_sell_mwh=10.0),),
+            cash_out=(CashOut("TTF", D1, None, 41.96), CashOut("NBP", D1, None, 42.92)),
+        )
+    )
+
+    plan = result.best
+    assert [(i.node, i.side, i.mwh_per_day) for i in plan.imbalances] == [("TTF", "short", 100.0)]
+    assert plan.days[0].flows == (("route", 100.0),) and plan.value == -4196.0
