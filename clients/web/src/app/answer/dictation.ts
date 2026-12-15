@@ -19,7 +19,7 @@ export const SILENCE_STOP_MS = 2_000;
 export const SILENCE_LEVEL = 0.04;
 /** How often the elapsed time and the level are read while recording. */
 export const TICK_MS = 100;
-/** Low bitrate: speech only, so a 30-second clip stays near 120 kB. */
+/** Low bitrate for the recording; what is uploaded is the 16 kHz WAV made from it (`wav.ts`). */
 export const AUDIO_BITS_PER_SECOND = 32_000;
 /** The id of the one-time privacy line in the person's seen notices (`hints_seen`). */
 export const PRIVACY_NOTICE_ID = "palette.dictation.privacy";
@@ -125,6 +125,7 @@ export type DictationError =
   | "unsupported"
   | "too_long"
   | "too_large"
+  | "format"
   | "off"
   | "failed"
   | "empty";
@@ -173,6 +174,11 @@ export interface RecorderDeps {
   /** The microphone's level, 0–1 (an AnalyserNode in the browser); optional. */
   createMeter?: (stream: StreamLike) => MeterLike | null;
   makeBlob: (parts: unknown[], type: string) => Blob | { size: number; type: string };
+  /**
+   * The recorded clip as 16 kHz mono PCM16 WAV (`wav.ts`), `null` when it cannot be decoded
+   * here; then the original clip is sent. Optional: without it the clip is sent as recorded.
+   */
+  toWav?: (clip: Blob | { size: number; type: string }, signal: AbortSignal) => Promise<Blob | null>;
   transcribe: (clip: Blob | { size: number; type: string }, seconds: number, signal: AbortSignal) => Promise<TranscriptionReply>;
   now: () => number;
   setInterval: (fn: () => void, ms: number) => unknown;
@@ -210,6 +216,10 @@ export function replyError(reply: TranscriptionReply): { error: DictationError; 
   if (reply.outcome === "skipped") return { error: "off", reason: reply.reason };
   if (reply.outcome === "refused" && reply.reason === "audio_too_long") return { error: "too_long" };
   if (reply.outcome === "refused" && reply.reason === "audio_too_large") return { error: "too_large" };
+  if (reply.outcome === "refused" && (reply.reason === "audio_format_unsupported" || reply.reason === "audio_invalid")) return { error: "format" };
+  // DeepSeek's recogniser refused the clip (bad format, or too large): nothing to retry.
+  if (reply.outcome === "failed" && reply.reason === "asr_bad_audio") return { error: "format" };
+  if (reply.outcome === "failed" && reply.reason === "asr_too_large") return { error: "too_large" };
   return { error: "failed", reason: reply.reason };
 }
 
@@ -336,9 +346,20 @@ export function createDictationRecorder(deps: RecorderDeps): DictationRecorder {
       return;
     }
     set({ status: "transcribing" });
-    upload = new AbortController();
+    const controller = new AbortController();
+    upload = controller;
     try {
-      const reply = await deps.transcribe(clip, seconds, upload.signal);
+      let body = clip;
+      if (deps.toWav) {
+        try {
+          // WAV is what recognisers read; if it cannot be made, the original goes as it is.
+          body = (await deps.toWav(clip, controller.signal)) ?? clip;
+        } catch {
+          body = clip;
+        }
+        if (mine !== run) return;
+      }
+      const reply = await deps.transcribe(body, seconds, controller.signal);
       if (mine !== run) return;
       const problem = replyError(reply);
       set(problem ? { status: "error", ...problem } : { status: "done", text: String(reply.text).trim() });
@@ -347,7 +368,7 @@ export function createDictationRecorder(deps: RecorderDeps): DictationRecorder {
       const status = error instanceof TranscriptionHttpError ? error.status : 0;
       set({ status: "error", error: status === 413 ? "too_large" : status === 422 ? "too_long" : status === 415 ? "unsupported" : "failed" });
     } finally {
-      upload = null;
+      if (upload === controller) upload = null;
     }
   }
 

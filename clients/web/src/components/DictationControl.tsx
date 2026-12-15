@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefO
 import { useTranslation } from "react-i18next";
 
 import { transcribeSpeech } from "@/api/client";
+import { WAV_MIME, browserResample, clipToWav, type WavContext } from "@/app/answer/wav";
 import {
   DICTATION_SHORTCUT,
   PRIVACY_NOTICE_ID,
@@ -114,6 +115,13 @@ export function DictationControl({ inputRef, query, onQueryChange }: DictationCo
       isTypeSupported: (type) => MediaRecorder.isTypeSupported(type),
       createMeter: (stream) => analyserMeter(stream as MediaStream),
       makeBlob: (parts, type) => new Blob(parts as BlobPart[], { type }),
+      toWav: async (clip, signal) => {
+        const bytes = await clipToWav(clip as Blob, {
+          createContext: () => new AudioContext() as unknown as WavContext,
+          resample: browserResample,
+        }, signal);
+        return bytes ? new Blob([bytes as BlobPart], { type: WAV_MIME }) : null;
+      },
       transcribe: async (clip, seconds, signal) => {
         try {
           return await transcribeSpeech(clip as Blob, seconds, signal);

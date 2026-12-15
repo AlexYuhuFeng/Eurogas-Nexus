@@ -4113,6 +4113,7 @@
   "answer.dictation.error.unsupported": "This browser cannot record audio here. Use a current Chrome, Edge, Firefox or Safari.",
   "answer.dictation.error.too_long": "The recording was too long. Keep it under {{max}} seconds and try again.",
   "answer.dictation.error.too_large": "The recording was too large to send. Ask a shorter question and try again.",
+  "answer.dictation.error.format": "The speech service cannot read this recording format. Ask your administrator to set up a speech service that takes WAV, or try another browser.",
   "answer.dictation.error.off": "Dictation is not available now: your administrator has not switched it on, or no speech model is set up.",
   "answer.dictation.error.failed": "The speech service did not answer in time. Try again.",
   "answer.dictation.error.empty": "Nothing was heard. Speak closer to the microphone and try again.",
