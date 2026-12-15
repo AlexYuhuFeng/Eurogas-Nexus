@@ -2510,3 +2510,12 @@ def test_between_two_hubs_firm_gas_is_left_short_where_it_settles_cheaper() -> N
     plan = result.best
     assert [(i.node, i.side, i.mwh_per_day) for i in plan.imbalances] == [("TTF", "short", 100.0)]
     assert plan.days[0].flows == (("route", 100.0),) and plan.value == -4196.0
+    # Which of two equal planned prices a solve returns is not fixed, so the order itself is
+    # pinned: both above the bid of 50, 0.96 apart as they settle.
+    book = _book(
+        cash_out=(CashOut("TTF", D1, None, 41.96), CashOut("NBP", D1, None, 42.92)),
+        markets=(Market("X", D1, bid=50.0, ask=51.0, max_buy_mwh=0.0, max_sell_mwh=10.0),),
+    )
+    planned = wb._cash_out_planned(book, wb._cash_out_prices(book))
+    assert planned[(D1, "TTF")][1] == pytest.approx(50.01)
+    assert planned[(D1, "NBP")][1] == pytest.approx(50.01 + 0.96)
