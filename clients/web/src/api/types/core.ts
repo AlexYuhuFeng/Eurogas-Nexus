@@ -617,7 +617,12 @@ export interface CurrentUserDTO {
   /** The person's start page and workspace pages, as they take effect (composition only). */
   workspace?: WorkspaceDTO;
   /** Whether AI can be used for this person now and why not (app/model/aiAvailability.ts). */
-  ai?: { available: boolean; reason: string } | null;
+  ai?: {
+    available: boolean;
+    reason: string;
+    /** Dictation into the search bar: whether the server can transcribe now, and who hears it. */
+    dictation?: { available: boolean; reason: string; provider?: string | null; max_seconds?: number | null } | null;
+  } | null;
 }
 
 export interface AuthStatusDTO {

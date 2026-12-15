@@ -204,6 +204,8 @@ export interface AiUsageRowDTO {
   unpriced_calls: number;
   latency_ms_avg: number | null;
   latency_ms_max: number;
+  /** Seconds of audio sent (dictation), summed on the server; "0.0" for text-only rows. */
+  audio_seconds?: string;
 }
 
 /** `GET /api/settings/ai/usage` (administrators). */
@@ -219,9 +221,11 @@ export interface AiSettingsDTO {
   available: boolean;
   reason: string;
   provider: { name: string; model: string; self_hosted: boolean } | null;
-  timeouts_seconds: { interactive: number; draft: number };
+  timeouts_seconds: { interactive: number; draft: number; speech?: number };
   sharing: Record<string, boolean>;
-  uses: { use: string; title: string; timing: string; on: boolean }[];
+  uses: { use: string; title: string; timing: string; on: boolean; default_on?: boolean }[];
+  /** Dictation: whether a speech model is configured and why it would not run now. */
+  dictation?: { available: boolean; reason: string; provider: string | null } | null;
   sharing_categories: { category: string; description: string; allowed: boolean }[];
 }
 

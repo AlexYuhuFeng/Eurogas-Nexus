@@ -975,6 +975,35 @@ export async function intakeContractPdf(file: File): Promise<ContractIntakeDTO> 
   return parsed.data;
 }
 
+/** What the server made of a dictated clip (`POST /api/analysis/transcribe`). */
+export interface TranscriptionDTO {
+  outcome: "answered" | "skipped" | "refused" | "failed";
+  reason: string;
+  text: string | null;
+  language: string | null;
+  provider: string | null;
+  model: string | null;
+  seconds: number | null;
+}
+
+/**
+ * Send a dictated clip to be turned into text by the installation's own AI provider. The body is
+ * the clip itself (no form-data parser on the server); nothing is kept. The text comes back for
+ * the person to check: nothing is asked with it here.
+ */
+export async function transcribeSpeech(clip: Blob, seconds: number, signal?: AbortSignal): Promise<TranscriptionDTO> {
+  const url = new URL(apiUrl("/analysis/transcribe"));
+  url.searchParams.set("seconds", String(Math.round(seconds * 10) / 10));
+  const response = await trackedFetch(url.toString(), requestInit({
+    method: "POST",
+    headers: { "Content-Type": clip.type || "audio/webm" },
+    body: clip,
+    signal,
+  }));
+  const parsed = await parseResponse<ApiResponse<TranscriptionDTO>>(response);
+  return parsed.data;
+}
+
 /** The reconciliation's filters as query parameters, leaving out what is not set. */
 export function reconciliationParams(filters: GasDayReconciliationFilters): Record<string, string> {
   const params: Record<string, string> = {};
@@ -2466,8 +2495,8 @@ export const api = {
   /** Administrators: the AI settings in force (small-desk 3.6). */
   aiSettings: () => get<AiSettingsDTO>("/settings/ai"),
   aiUsage: (days = 30) => get<AiUsageDTO>(`/settings/ai/usage?days=${days}`),
-  /** Administrators: the AI master switch and what the model may be sent. */
-  saveAiSettings: (patch: { ai_enabled?: boolean; ai_data_sharing?: Record<string, boolean> }) =>
+  /** Administrators: the AI master switch, the per-use switches and what the model may be sent. */
+  saveAiSettings: (patch: { ai_enabled?: boolean; ai_data_sharing?: Record<string, boolean>; ai_features?: Record<string, boolean> }) =>
     put<Record<string, unknown>>("/settings/organisation", patch),
   spreadSeries: (options?: ApiRequestOptions) => get<SpreadSeriesDTO[]>("/research/spread-series", undefined, options),
   spreadAnalysis: (

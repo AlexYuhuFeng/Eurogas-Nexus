@@ -39,6 +39,7 @@ import { CARGO_ROW_ID, CargoPanel, CargoRow } from "@/components/CargoAnswer";
 import type { CargoHypotheticalDTO } from "@/api/client";
 import type { CargoQuestion } from "@/app/answer/cargoQuestion";
 import { CopilotHost } from "@/components/CopilotPanel";
+import { DictationControl } from "@/components/DictationControl";
 import "./CommandPalette.css";
 
 interface CommandPaletteProps {
@@ -137,6 +138,8 @@ export function CommandPalette({
   const announcement = copied ?? (answer ? spoken.current?.text ?? "" : "");
   useEffect(() => { setCopied(null); }, [query]);
   const dialogRef = useRef<HTMLDivElement>(null);
+  /** The search box, where dictated text goes (DictationControl). */
+  const inputRef = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
     function rememberFocus(event: FocusEvent) {
@@ -298,6 +301,7 @@ export function CommandPalette({
         onClick={(event) => event.stopPropagation()}
       >
         <input
+          ref={inputRef}
           className="command-palette-input"
           type="text"
           autoFocus
@@ -353,6 +357,8 @@ export function CommandPalette({
             }
           }}
         />
+        {/* Dictation: shown only when the server can transcribe and the browser can record. */}
+        <DictationControl inputRef={inputRef} query={query} onQueryChange={onQueryChange} />
         {/* A look-up on its way: a thin moving line under the field, no words. */}
         <div
           className="answer-busy"
