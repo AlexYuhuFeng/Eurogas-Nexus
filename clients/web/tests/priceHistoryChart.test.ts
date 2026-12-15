@@ -18,7 +18,9 @@ import {
   daysBetween,
   intradayState,
   intradaySummary,
+  intradayTrace,
   MAX_BRIDGE_DAYS,
+  MAX_QUOTE_GAP_MINUTES,
   priceWindow,
   type PricePoint,
 } from "../src/app/model/traderDetailModel.ts";
@@ -27,6 +29,7 @@ import {
   gasDayTickLabel,
   gasDayTicks,
   isolatedIndices,
+  timeTicks,
   valueRange,
   type ChartData,
 } from "../src/components/ui/charts/chartModel.ts";
@@ -341,4 +344,44 @@ test("today's stored quotes of the series are the trace: one class, this contrac
   const points = quoteHistoryPoints(rows, contracts, "M1", "TTF", true, "2026-12-14T05:00:00.000Z");
   assert.deepEqual(points.map((point) => point.at), [at(1), at(3)]);
   assert.deepEqual(points.map((point) => Number(point.value.toFixed(1))), [73.1, 73.3]);
+});
+
+const at = (hhmm: string): string => `2026-12-14T${hhmm}:00Z`;
+
+test("a stretch with no quotes breaks Today's line instead of drawing a flat price across it", () => {
+  assert.equal(MAX_QUOTE_GAP_MINUTES, 15);
+  // 22:07 to 22:11 (a restart) is one line; 22:20 to 22:49 (a suspended machine) is a gap.
+  const points = [close(at("22:05"), 73.7), close(at("22:07"), 73.69), close(at("22:11"), 73.6), close(at("22:20"), 73.5), close(at("22:49"), 73.55)];
+  const trace = intradayTrace(points);
+  assert.deepEqual(trace.gaps, [at("22:20")]);
+  assert.equal(trace.x.length, points.length + 1);
+  assert.deepEqual(trace.values, [73.7, 73.69, 73.6, 73.5, null, 73.55]);
+  // The empty instant sits just after the last quote before the gap, before the next quote.
+  const empty = trace.x[trace.values.indexOf(null)]!;
+  assert.ok(empty > at("22:20") && empty < at("22:49"));
+  assert.deepEqual(trace.x, [...trace.x].sort(), "instants stay in order");
+  assert.deepEqual(intradayTrace(points.slice(0, 3)).gaps, [], "quotes minutes apart are one line");
+});
+
+test("a closed session is a gap, not a flat price", () => {
+  const trace = intradayTrace([close("2026-12-14T09:00:00Z", 70), close("2026-12-14T09:01:00Z", 70.1), close("2026-12-14T14:00:00Z", 71)]);
+  assert.deepEqual(trace.gaps, ["2026-12-14T09:01:00Z"]);
+  assert.equal(trace.values.filter((value) => value === null).length, 1);
+});
+
+test("a time axis ticks on the clock by the plot's width, never on top of each other", () => {
+  const from = Date.parse(at("21:40")) / 1000;
+  const to = Date.parse(at("22:50")) / 1000;
+  for (const width of [426, 320, 900]) {
+    const budget = tickBudget(width, 72);
+    const ticks = timeTicks(from, to, budget);
+    assert.ok(ticks.length >= 2 && ticks.length <= budget, `${width}px holds ${budget} labels`);
+    const gaps = ticks.slice(1).map((tick, i) => tick - ticks[i]!);
+    assert.ok(Math.min(...gaps) * (width / (to - from)) >= 72 - 1e-6, `${width}px: labels at least 72 px apart`);
+    assert.ok(new Set(gaps).size === 1, "an even step");
+    assert.ok(ticks.every((tick) => tick % 60 === 0 && tick >= from && tick <= to));
+  }
+  // The irregular points that overlapped (21:48 21:52 22:20) no longer decide the ticks.
+  assert.deepEqual(timeTicks(from, to, 5).map((tick) => new Date(tick * 1000).toISOString().slice(11, 16)), ["21:45", "22:00", "22:15", "22:30", "22:45"]);
+  assert.deepEqual(timeTicks(from, from + 30, 5), [from, from + 30], "a span under a minute gets its two ends");
 });

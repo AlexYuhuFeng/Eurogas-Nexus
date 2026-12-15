@@ -592,3 +592,43 @@ def test_market_events_are_delivered_before_ingestion_starts_and_again_after_it(
         sleeper=lambda _seconds: None,
     )
     assert order == ["events", "ingestion", "events"]
+
+
+def test_a_lock_connection_dropped_by_a_suspend_is_taken_again_without_a_second_holder() -> None:
+    """The scheduler's lock is a connection-bound advisory lock, not a timed lease: a frozen
+    holder keeps it, and nothing expires while the machine is suspended. If the resume found
+    the connection gone, the heartbeat thread marks it lost; the loop is a standby until the
+    database has released the old session, then takes the lock once ("reacquired")."""
+
+    import threading
+
+    from scripts.ops.run_dataops_scheduler import _hold_lease
+
+    class Lease:
+        held = False
+
+        def __init__(self) -> None:
+            self.lost = threading.Event()
+            self.free_after = 2  # the old backend lingers for two attempts
+            self.attempts = 0
+
+        def acquire(self) -> bool:
+            self.attempts += 1
+            if self.attempts <= self.free_after:
+                return False
+            self.held = True
+            self.lost.clear()
+            return True
+
+    lease = Lease()
+    lease.held = True
+    lease.lost.set()  # the heartbeat thread saw the dropped connection after the resume
+    lease.held = False
+    said: list[str] = []
+    assert _hold_lease(lease, None, said.append) is False
+    assert _hold_lease(lease, None, said.append) is False
+    assert "standby" in said[0]
+    assert _hold_lease(lease, None, said.append) is True
+    assert lease.held and not lease.lost.is_set()
+    assert _hold_lease(lease, None, said.append) is True  # holding it: nothing is retaken
+    assert lease.attempts == 3
