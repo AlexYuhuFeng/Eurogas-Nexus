@@ -13,11 +13,13 @@ export function attachOpportunityHover(
   map: MapLibreMap,
   layerId: string,
   htmlFor: RefObject<OpportunityHoverHtml | undefined>,
+  /** The feature property holding the id (an opportunity's by default; a corridor's `id`). */
+  idProperty = "opportunity_id",
 ): Popup {
   const popup = new Popup({ closeButton: false, closeOnClick: false, offset: 10, maxWidth: "300px" });
   let shownId = "";
   map.on("mousemove", layerId, (event) => {
-    const id = String(event.features?.[0]?.properties?.opportunity_id ?? "");
+    const id = String(event.features?.[0]?.properties?.[idProperty] ?? "");
     if (!id) return;
     map.getCanvas().style.cursor = "pointer";
     if (id !== shownId) {

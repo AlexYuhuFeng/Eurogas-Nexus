@@ -3,6 +3,7 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 import { CORRIDOR_LINE_LABEL, type CorridorLine } from "@/app/mapCorridors";
 import { chevronAt } from "@/app/mapScene";
 import { SITUATION_COLOURS } from "@/app/mapSituation";
+import { attachOpportunityHover, type OpportunityHoverHtml } from "./opportunityHover";
 import { upsertSource } from "./mapGeoJsonSource";
 import { labelColours } from "@/app/mapPalette";
 
@@ -16,6 +17,8 @@ interface SupplyCorridorLayersOptions {
   onSelectCorridor?: (id: string) => void;
   /** The map's own label font (its glyph server's name). */
   labelFont: string[];
+  /** The hover card's markup for a corridor id; null when there is none. */
+  corridorHoverRef: RefObject<OpportunityHoverHtml | undefined>;
 }
 
 /**
@@ -31,6 +34,7 @@ export function useSupplyCorridorLayers({
   toMapCoordinates,
   onSelectCorridor,
   labelFont,
+  corridorHoverRef,
 }: SupplyCorridorLayersOptions) {
   const corridorSelectRef = useRef(onSelectCorridor);
   corridorSelectRef.current = onSelectCorridor;
@@ -125,12 +129,8 @@ export function useSupplyCorridorLayers({
         const id = event.features?.[0]?.properties?.id;
         if (id) corridorSelectRef.current?.(String(id));
       });
-      map.on("mouseenter", "supply-corridor-hit", () => {
-        map.getCanvas().style.cursor = "pointer";
-      });
-      map.on("mouseleave", "supply-corridor-hit", () => {
-        map.getCanvas().style.cursor = "";
-      });
+      // Hover: the corridor's card and a hand cursor; click selects it (the side panel's card).
+      attachOpportunityHover(map, "supply-corridor-hit", corridorHoverRef, "id");
     }
     const visible = activeLayers.includes("corridors") ? "visible" : "none";
     for (const id of ["supply-corridors", "supply-corridors-schematic", "supply-corridor-arrows", "supply-corridor-labels", "supply-corridor-hit"]) {

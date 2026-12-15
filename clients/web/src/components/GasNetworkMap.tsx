@@ -32,6 +32,7 @@ import { lineMatters, NO_ROUTES_MATTER, type RoutesThatMatter } from "@/app/rout
 import { warmMapAssets } from "@/app/mapAssetWarmup";
 import { type DisruptionMark, type ProposalLine } from "@/app/mapBookRelevance";
 import { cameraMotion, prefersReducedMotion } from "@/app/mapMotion";
+import { corridorHoverCard, corridorHoverHtml } from "@/app/mapCorridorHover";
 import { opportunityHoverHtml, type OpportunityHoverCard } from "@/app/mapOpportunityHover";
 import type { OpportunityHoverHtml } from "@/components/mapScene/opportunityHover";
 import {
@@ -1077,6 +1078,11 @@ export function GasNetworkMap({
   // Motion rules (design system): nothing on the map loops continuously. Flows, voyages, and
   // disruption rings are drawn still so the desk map never burns idle GPU/CPU.
 
+  const corridorHoverRef = useRef<OpportunityHoverHtml | undefined>(undefined);
+  corridorHoverRef.current = (id) => {
+    const corridor = corridors.find((item) => item.id === id);
+    return corridor ? corridorHoverHtml(corridorHoverCard(corridor, t), escapeHtml) : null;
+  };
   const corridorDrawn = useMemo(() => corridorLines(corridors, t), [corridors, t]);
   useSupplyCorridorLayers({
     mapRef,
@@ -1087,6 +1093,7 @@ export function GasNetworkMap({
     toMapCoordinates,
     onSelectCorridor,
     labelFont: labelFont(mapTileProvider.id),
+    corridorHoverRef,
   });
   const extraLabels = useMemo<MapLabel[]>(() => {
     const base = { price: "", sim: "", action: "" };
