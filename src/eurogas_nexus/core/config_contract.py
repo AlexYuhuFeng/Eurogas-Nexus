@@ -1823,6 +1823,19 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
         ),
     ),
     ConfigVar(
+        name="EUROGAS_NEXUS_WHOLE_BOOK_STALE_ALERT_MINUTES",
+        scope="OPERATOR",
+        purpose=(
+            "How long the whole-book plan may go without a good re-plan (each attempt since "
+            "it failed) before the desk is alerted once."
+        ),
+        default="15",
+        notes=(
+            "Accepted from 1 to 1440 minutes. The plan in force stays the last good one and "
+            "the plan panel says when re-planning failed and why from the first failure.",
+        ),
+    ),
+    ConfigVar(
         name="EUROGAS_NEXUS_STREAM_POLL_SECONDS",
         scope="OPERATOR",
         purpose=(

@@ -9699,6 +9699,8 @@
   "wholebook.empty.no_plan": "尚无计划。",
   "wholebook.empty.no_plan_next": "价格、停运或账簿下一次变化后出现。",
   "wholebook.empty.not_in_scope": "该计划包含您无权查看的账簿。",
+  "wholebook.stale": "计划截至 {{planned}} —— {{failed}} 重新规划失败：{{reason}}",
+  "wholebook.empty.failed": "{{failed}} 规划账簿失败：{{reason}}",
   "answer.tag.cargo": "船货",
   "answer.hint.cargo": "回车定价",
   "answer.cargo.understood": "理解为：{{parts}}",

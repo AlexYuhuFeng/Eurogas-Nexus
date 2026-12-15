@@ -32,7 +32,7 @@ import {
   takeStepKey,
   triggerKey,
 } from "@/app/model/wholeBookModel";
-import { blockers, planVerdict, type PlanVerdict } from "@/app/model/wholeBookPresentation";
+import { blockers, planVerdict, replanFailure, type PlanVerdict } from "@/app/model/wholeBookPresentation";
 import { formatGasDay } from "@/app/time/timeFormat";
 import { useInstantFormatter } from "@/app/time/useInstant";
 import { warningLabel } from "@/app/warningLabel";
@@ -253,6 +253,15 @@ export function WholeBookPanel({ t, language, nowMs }: WholeBookPanelProps) {
   const planned = plan && at ? `${t("wholebook.meta", { time: at.text, trigger: t(triggerKey(plan.trigger.event_type)) })}${plan.simulated ? ` · ${t("wholebook.simulated")}` : ""}` : null;
   const days = plan ? daySpan(plan.days[0] ?? "", plan.days[plan.days.length - 1] ?? "", language) : "";
   const verdict = plan && best ? planVerdict(plan, best, nowMs) : null;
+  // Re-planning failed since the plan shown: said first, so the plan reads as the last good one.
+  const stale = replanFailure(plan ?? data?.empty ?? {});
+  const staleLine = stale
+    ? t(plan ? "wholebook.stale" : "wholebook.empty.failed", {
+        planned: stale.plannedAt ? formatInstant(stale.plannedAt, { nowMs })?.text ?? stale.plannedAt : "",
+        failed: formatInstant(stale.failedAt, { nowMs })?.text ?? stale.failedAt,
+        reason: stale.reason,
+      })
+    : null;
   return (
     <section className="nx-pnl ops-plan" aria-labelledby="ops-plan-title" data-ops-panel="plan">
       <header className="nx-ph">
@@ -264,9 +273,10 @@ export function WholeBookPanel({ t, language, nowMs }: WholeBookPanelProps) {
         {!data && !failed ? (
           <Skeleton label={t("wholebook.loading")} rows={3} />
         ) : !plan || !best || !verdict ? (
-          data ? <EmptyState compact reason={t(`wholebook.empty.${data.empty?.code ?? "no_plan"}`)} next={data.empty?.code === "not_in_scope" ? undefined : t("wholebook.empty.no_plan_next")} /> : null
+          data ? <EmptyState compact reason={t(`wholebook.empty.${data.empty?.code ?? "no_plan"}`)} next={data.empty?.code === "not_in_scope" ? undefined : staleLine ?? t("wholebook.empty.no_plan_next")} /> : null
         ) : (
           <ResultBox hook="plan">
+            {staleLine && <p className="wb-error" role="status" data-whole-book="stale">{staleLine}</p>}
             <VerdictBlock
               tone={verdict.tone}
               badge={t(planNameKey(best.key))}

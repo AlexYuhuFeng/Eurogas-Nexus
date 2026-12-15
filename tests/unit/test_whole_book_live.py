@@ -279,3 +279,201 @@ def test_the_outbox_drains_the_re_plan_after_every_other_consumer(factory, monke
     finally:
         outbox.unregister_consumer(Other.name)
     assert order[-1] == "whole_book" and Other.name in order
+
+
+# --------------------------------------------------------------------------- no silent failure
+
+
+def _failed_rows(factory):
+    from eurogas_nexus.db.models import OptimizationRunRecord
+
+    with factory() as session:
+        rows = (
+            session.query(OptimizationRunRecord)
+            .filter(OptimizationRunRecord.status == live.FAILED_STATUS)
+            .order_by(OptimizationRunRecord.created_at_utc)
+            .all()
+        )
+        session.expunge_all()
+    return rows
+
+
+def _told(factory, prefix: str) -> list:
+    from eurogas_nexus.db.models import NotificationOutboxRecord
+
+    with factory() as session:
+        rows = (
+            session.query(NotificationOutboxRecord)
+            .filter(NotificationOutboxRecord.dedupe_key.like(f"{prefix}%"))
+            .all()
+        )
+        session.expunge_all()
+    return rows
+
+
+def _not_solved(book: Book, monkeypatch, message: str = "whole-book run not solved: TimeLimit"):
+    from eurogas_nexus.optimization.whole_book import NotSolved
+
+    def refuse(composed, **kw):
+        book.solves += 1
+        raise NotSolved(message)
+
+    monkeypatch.setattr(whole_book, "solve", refuse)
+    monkeypatch.setattr(whole_book, "inputs_digest", lambda composed: "inputs-1")
+
+
+def test_a_re_plan_the_solver_refuses_is_kept_as_a_failed_row_and_the_batch_is_done(
+    factory, monkeypatch
+) -> None:
+    book = Book(monkeypatch)
+    _not_solved(book, monkeypatch)
+    _publish(factory, 2)
+    summaries = live.drain(factory, now_utc=NOW, clock=lambda: NOW)
+    assert summaries[0]["processed"] == 2
+    assert summaries[0]["result"]["status"] == "failed"
+    rows = _failed_rows(factory)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.optimization_type == whole_book.OPTIMIZATION_TYPE
+    assert row.output_snapshot["reason"] == "NotSolved: whole-book run not solved: TimeLimit"
+    assert row.output_snapshot["stage"] == "solve" and row.output_snapshot["count"] == 1
+    assert row.input_snapshot["inputs_digest"] == "inputs-1"
+    assert row.input_snapshot["events_through_seq"] is not None
+    assert row.input_snapshot["trigger"].startswith("price.updated hub:TTF:")
+    # A failed row is never the plan in force.
+    with factory() as session:
+        assert whole_book.latest(session) is None
+
+
+def test_the_same_failure_on_the_same_inputs_is_counted_in_place_not_a_row_per_tick(
+    factory, monkeypatch
+) -> None:
+    book = Book(monkeypatch)
+    _not_solved(book, monkeypatch)
+    for minute in range(4):
+        at = NOW + timedelta(minutes=minute)
+        _publish(factory, 1, start=minute, at=at)
+        live.drain(factory, now_utc=at, clock=lambda at=at: at)
+    rows = _failed_rows(factory)
+    assert len(rows) == 1
+    assert rows[0].output_snapshot["count"] == 4
+    assert rows[0].output_snapshot["last_at_utc"] == (NOW + timedelta(minutes=3)).isoformat()
+    # Other inputs are another row; another reason too.
+    monkeypatch.setattr(whole_book, "inputs_digest", lambda composed: "inputs-2")
+    _publish(factory, 1, start=10, at=NOW + timedelta(minutes=5))
+    live.drain(factory, now_utc=NOW + timedelta(minutes=5))
+    assert len(_failed_rows(factory)) == 2
+
+
+def test_failed_rows_stay_bounded_while_the_inputs_move_every_tick(factory, monkeypatch) -> None:
+    book = Book(monkeypatch)
+    _not_solved(book, monkeypatch)
+    ticks = live.MAX_OPEN_FAILURES + 5
+    for minute in range(ticks):
+        at = NOW + timedelta(minutes=minute)
+        monkeypatch.setattr(whole_book, "inputs_digest", lambda composed, m=minute: f"in-{m}")
+        _publish(factory, 1, start=minute, at=at)
+        live.drain(factory, now_utc=at, clock=lambda at=at: at)
+    rows = _failed_rows(factory)
+    assert len(rows) == live.MAX_OPEN_FAILURES
+    assert sum(row.output_snapshot["count"] for row in rows) == ticks
+
+
+def test_an_exception_reading_the_book_is_kept_with_its_class_only_and_retried(
+    factory, monkeypatch
+) -> None:
+    Book(monkeypatch)
+
+    def broken(session, **kw):
+        raise RuntimeError("password=secret in a connection string")
+
+    monkeypatch.setattr(whole_book, "compose", broken)
+    _publish(factory, 2)
+    summaries = live.drain(factory, now_utc=NOW, clock=lambda: NOW)
+    assert summaries[0]["failed"] == 2
+    row = _failed_rows(factory)[0]
+    assert row.output_snapshot["reason"] == "RuntimeError"
+    assert row.output_snapshot["stage"] == "read"
+    assert row.input_snapshot["inputs_digest"] is None
+    assert "secret" not in str(row.output_snapshot) + str(summaries)
+
+
+def test_a_good_re_plan_closes_the_failures_and_the_read_says_when_it_was_stale(
+    factory, monkeypatch
+) -> None:
+    from eurogas_nexus.application.whole_book_view import plan_view
+    from eurogas_nexus.db.repositories.optimization import persist_optimization_run
+
+    with factory() as session:
+        persist_optimization_run(
+            session, run_id="wb-good", optimization_type=whole_book.OPTIMIZATION_TYPE,
+            decision_context="RUNTIME_DECISION", status="COMPLETED",
+            input_snapshot={"books": []}, output_snapshot={"plans": []}, source_refs=[],
+            warnings=[], created_at_utc=NOW - timedelta(minutes=15),
+        )
+        session.commit()
+    book = Book(monkeypatch)
+    _not_solved(book, monkeypatch, "whole-book run not solved: Infeasible")
+    _publish(factory, 1)
+    live.drain(factory, now_utc=NOW, clock=lambda: NOW)
+    _publish(factory, 1, start=5, at=NOW + timedelta(minutes=2))
+    live.drain(factory, now_utc=NOW + timedelta(minutes=2))
+    with factory() as session:
+        view = plan_view(session, now=NOW + timedelta(minutes=3))["plan"]
+    assert view["run_id"] == "wb-good"
+    assert view["planned_at_utc"] == (NOW - timedelta(minutes=15)).isoformat()
+    assert view["stale_since_utc"] == NOW.isoformat()
+    assert view["last_attempt_at_utc"] == (NOW + timedelta(minutes=2)).isoformat()
+    assert view["last_attempt_status"] == "failed"
+    assert view["last_attempt_reason"] == "NotSolved: whole-book run not solved: Infeasible"
+    assert view["failed_attempts"] == 2
+
+    monkeypatch.setattr(whole_book, "solve", book.solve)
+    _publish(factory, 1, start=9, at=NOW + timedelta(minutes=4))
+    live.drain(factory, now_utc=NOW + timedelta(minutes=4))
+    with factory() as session:
+        view = plan_view(session, now=NOW + timedelta(minutes=5))["plan"]
+    assert view["stale_since_utc"] is None and view["last_attempt_status"] == "completed"
+    assert view["last_attempt_at_utc"] == (NOW + timedelta(minutes=4)).isoformat()
+    assert view["last_attempt_reason"] is None
+    assert _failed_rows(factory)[0].output_snapshot["resolved_at_utc"] is not None
+
+
+def test_a_book_that_never_planned_says_why_in_the_empty_read(factory, monkeypatch) -> None:
+    from eurogas_nexus.application.whole_book_view import plan_view
+
+    book = Book(monkeypatch)
+    _not_solved(book, monkeypatch)
+    _publish(factory, 1)
+    live.drain(factory, now_utc=NOW)
+    with factory() as session:
+        empty = plan_view(session)["empty"]
+    assert empty["code"] == "no_plan" and empty["last_attempt_status"] == "failed"
+    assert empty["stale_since_utc"] == NOW.isoformat()
+
+
+def test_a_plan_stale_past_the_threshold_is_told_once_per_episode(factory, monkeypatch) -> None:
+    monkeypatch.setenv(live.STALE_ALERT_ENV, "10")
+    book = Book(monkeypatch)
+    _not_solved(book, monkeypatch)
+    for minute in (0, 5, 11, 12, 30):
+        at = NOW + timedelta(minutes=minute)
+        _publish(factory, 1, start=minute, at=at)
+        live.drain(factory, now_utc=at, clock=lambda at=at: at)
+        assert len(_told(factory, "whole_book_stale:")) == (0 if minute < 10 else 1)
+    told = _told(factory, "whole_book_stale:")[0]
+    assert told.severity == "warning"
+    assert "since 09:42 UTC" in told.title
+    assert "NotSolved" in told.body and "no plan is kept yet" in told.body.casefold()
+    # Nothing new to plan: the check still runs on the idle drain, and still tells once.
+    live.drain(factory, now_utc=NOW + timedelta(minutes=40))
+    assert len(_told(factory, "whole_book_stale:")) == 1
+
+
+def test_the_stale_alert_threshold_is_a_bounded_setting(monkeypatch) -> None:
+    monkeypatch.delenv(live.STALE_ALERT_ENV, raising=False)
+    assert live.stale_alert_after() == timedelta(minutes=15)
+    monkeypatch.setenv(live.STALE_ALERT_ENV, "0")
+    assert live.stale_alert_after() == timedelta(minutes=1)
+    monkeypatch.setenv(live.STALE_ALERT_ENV, "not a number")
+    assert live.stale_alert_after() == timedelta(minutes=15)

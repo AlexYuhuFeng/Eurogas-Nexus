@@ -287,18 +287,24 @@ def _plan(
 def plan_view(session, *, now: datetime | None = None) -> dict[str, Any]:
     """The plan in force for the caller's books, or why there is none to show."""
 
+    from eurogas_nexus.application.whole_book_live import FAILED_STATUS, attempt_state
     from eurogas_nexus.db.models import OptimizationRunRecord
 
     moment = now or datetime.now(UTC)
     runs = (
         session.query(OptimizationRunRecord)
         .filter(OptimizationRunRecord.optimization_type == OPTIMIZATION_TYPE)
+        # A failed re-plan is kept as a row of its own; the plan in force is the last good one.
+        .filter(OptimizationRunRecord.status != FAILED_STATUS)
         .order_by(OptimizationRunRecord.created_at_utc.desc())
         .limit(_LOOKBACK)
         .all()
     )
     if not runs:
-        return {"plan": None, "empty": {"code": "no_plan"}}
+        # A book that has never planned may still have failed to: the desk is told why.
+        attempt = attempt_state(session, planned_at=None)
+        failing = {} if attempt["last_attempt_status"] != "failed" else attempt
+        return {"plan": None, "empty": {"code": "no_plan"} | failing}
     run = next((row for row in runs if run_visible(session, row)), None)
     if run is None:
         return {"plan": None, "empty": {"code": "not_in_scope"}}
@@ -314,6 +320,9 @@ def plan_view(session, *, now: datetime | None = None) -> dict[str, Any]:
                 max(0, int((moment - created).total_seconds())) if created is not None else None
             ),
         }
+        # Whether the plan is current: ``stale_since_utc`` (re-plans have failed since then,
+        # the plan shown is the last good one), the last attempt's time, status and reason.
+        | attempt_state(session, planned_at=created)
         | plan,
         "empty": None,
     }

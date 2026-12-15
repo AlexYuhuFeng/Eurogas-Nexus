@@ -14,7 +14,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import type { WholeBookAppliedChangeDTO, WholeBookImbalanceDTO, WholeBookNowStepDTO, WholeBookReadDTO, WholeBookWhatIfDTO } from "../src/api/wholeBook.ts";
 import { splitPlans } from "../src/app/model/wholeBookModel.ts";
-import { blockers, cargoDays, cashOutRanges, cutOffPassed, mergeDays, nextGasDay, planVerdict, positionRows, splitActions, splitChanged, whatIfVerdict } from "../src/app/model/wholeBookPresentation.ts";
+import { blockers, cargoDays, cashOutRanges, cutOffPassed, mergeDays, nextGasDay, planVerdict, positionRows, replanFailure, splitActions, splitChanged, whatIfVerdict } from "../src/app/model/wholeBookPresentation.ts";
 import { closeApiStoreHarness, loadApiStore } from "./support/apiStoreHarness.ts";
 
 after(closeApiStoreHarness);
@@ -214,3 +214,24 @@ test("the answer renders in reading order, its cargo schedule as a table and nev
   assert.match(html, /class="wb-num wb-p2"/);
   assert.match(html, /class="wb-num wb-p3"/);
 });
+
+test("a failed re-plan is said with the server's times and reason; a current plan says nothing", () => {
+  assert.equal(replanFailure(PLAN), null);
+  assert.equal(replanFailure({ ...PLAN, last_attempt_status: "completed", stale_since_utc: null }), null);
+  const failed = replanFailure({
+    ...PLAN,
+    planned_at_utc: "2026-12-15T10:42:00+00:00",
+    stale_since_utc: "2026-12-15T10:51:00+00:00",
+    last_attempt_at_utc: "2026-12-15T10:57:00+00:00",
+    last_attempt_status: "failed",
+    last_attempt_reason: "NotSolved: whole-book run not solved: TimeLimit",
+  });
+  assert.deepEqual(failed, {
+    plannedAt: "2026-12-15T10:42:00+00:00",
+    failedAt: "2026-12-15T10:57:00+00:00",
+    reason: "NotSolved: whole-book run not solved: TimeLimit",
+  });
+  // A book that never planned: no plan time, the failure still said.
+  assert.equal(replanFailure({ stale_since_utc: "2026-12-15T10:51:00+00:00", last_attempt_status: "failed", last_attempt_reason: "RuntimeError" })?.plannedAt, null);
+});
+

@@ -38,10 +38,23 @@ is when and how the live re-plan runs:
   outbox's backoff. The lease is longer than a re-plan may take, so the holder is never
   overtaken while it plans; the flight holds the others off anyway. A delivery superseded by
   a newer revision of its event while leased stays superseded (the newer one is planned).
+* **No silent failure.** A re-plan that fails (the book cannot be read, the solver gives no
+  plan, the time budget runs out) keeps a row of its own in ``optimization_runs`` (type
+  ``whole_book``, status ``FAILED``): the stage, the reason (bounded; an exception that is not
+  the engine's own is named by its class alone), what it read (``inputs_digest``, the last
+  event it answered) and when. The same failure on the same inputs is counted in place, and
+  one failure episode keeps at most :data:`MAX_OPEN_FAILURES` rows however often prices
+  move. The plan in force stays the last good one; its read carries since when re-planning
+  has failed and the last attempt (:func:`attempt_state`), and the desk is alerted once per
+  episode when that has lasted longer than :func:`stale_alert_after`. The next good re-plan
+  closes the episode. A failure the solver gives answers its batch (planning the same book
+  again gives the same answer; the next change re-plans); any other is retried with the
+  outbox's backoff as well.
 """
 
 from __future__ import annotations
 
+import os
 import threading
 import time as _time
 from collections.abc import Callable, Iterator
@@ -102,6 +115,303 @@ def single_flight(bind: Any) -> Iterator[bool]:
         if lease is not None:
             lease.release()
         _LOCAL.release()
+
+
+# ------------------------------------------------------------------------- failed attempts
+
+#: The status of a re-plan that failed (a stored plan is ``COMPLETED``).
+FAILED_STATUS = "FAILED"
+#: Open failed rows one episode keeps at most: past this a failure with inputs not seen yet
+#: updates the newest row with the same reason (the inputs move with every price tick).
+MAX_OPEN_FAILURES = 20
+_REASON_CHARS = 300
+STALE_ALERT_ENV = "EUROGAS_NEXUS_WHOLE_BOOK_STALE_ALERT_MINUTES"
+STALE_ALERT_DEFAULT_MINUTES = 15
+
+
+def _setting(raw: str | None, default: float, *, low: float, high: float) -> float:
+    """A numeric setting of the config contract as read, held within its bounds."""
+
+    raw = (raw or "").strip()
+    try:
+        value = float(raw) if raw else float(default)
+    except ValueError:
+        value = float(default)
+    return min(max(value, low), high)
+
+
+def stale_alert_after() -> timedelta:
+    """How long the plan may go without a good re-plan before the desk is alerted
+    (``EUROGAS_NEXUS_WHOLE_BOOK_STALE_ALERT_MINUTES``, 1 to 1440, default 15)."""
+
+    raw = os.environ.get(STALE_ALERT_ENV)
+    return timedelta(minutes=_setting(raw, STALE_ALERT_DEFAULT_MINUTES, low=1, high=1440))
+
+
+def failure_reason(exc: BaseException) -> str:
+    """What a failure says, bounded and free of anything but the engine's own words.
+
+    The solver's and the book's own refusals (``ValueError``, ``NotSolved``) are the
+    product's messages and are kept; any other exception (a database error carries its SQL
+    and parameters) is named by its class alone.
+    """
+
+    from eurogas_nexus.optimization.whole_book import NotSolved
+
+    if isinstance(exc, (ValueError, NotSolved)):
+        return f"{type(exc).__name__}: {exc}"[:_REASON_CHARS]
+    return f"{type(exc).__name__}"[:_REASON_CHARS]
+
+
+def _failed_rows(session, limit: int = MAX_OPEN_FAILURES * 2) -> list:
+    from eurogas_nexus.application.whole_book_run import OPTIMIZATION_TYPE
+    from eurogas_nexus.db.models import OptimizationRunRecord
+
+    return (
+        session.query(OptimizationRunRecord)
+        .filter(OptimizationRunRecord.optimization_type == OPTIMIZATION_TYPE)
+        .filter(OptimizationRunRecord.status == FAILED_STATUS)
+        .order_by(OptimizationRunRecord.created_at_utc.desc())
+        .limit(limit)
+        .all()
+    )
+
+
+def _open(row) -> bool:
+    return not (row.output_snapshot or {}).get("resolved_at_utc")
+
+
+def record_failure(
+    session,
+    *,
+    stage: str,
+    reason: str,
+    inputs_digest: str | None,
+    trigger: str,
+    now: datetime,
+    through_seq: int | None = None,
+) -> dict[str, Any]:
+    """Keep a failed re-plan (commit is the caller's): one row per distinct inputs and reason
+    while the failures last, counted and timed in place when it repeats.
+
+    The plan in force stays the last good one: a failed row is never read as a plan
+    (``whole_book_run.latest``, ``whole_book_view.plan_view``).
+    """
+
+    from uuid import uuid4
+
+    from eurogas_nexus.application.whole_book_run import OPTIMIZATION_TYPE
+    from eurogas_nexus.db.repositories.optimization import persist_optimization_run
+
+    moment = _aware(now)
+    reason = reason[:_REASON_CHARS]
+    open_rows = [row for row in _failed_rows(session) if _open(row)]
+    same = next(
+        (
+            row
+            for row in open_rows
+            if (row.output_snapshot or {}).get("reason") == reason
+            and (row.input_snapshot or {}).get("inputs_digest") == inputs_digest
+        ),
+        None,
+    )
+    if same is None and len(open_rows) >= MAX_OPEN_FAILURES:
+        same = next(
+            (row for row in open_rows if (row.output_snapshot or {}).get("reason") == reason),
+            None,
+        )
+    if same is not None:
+        out = dict(same.output_snapshot or {})
+        given = dict(same.input_snapshot or {})
+        if given.get("inputs_digest") != inputs_digest:
+            out["inputs_seen"] = int(out.get("inputs_seen") or 1) + 1
+            given["inputs_digest"] = inputs_digest
+        given["trigger"] = trigger[:160]
+        if through_seq is not None:
+            given["events_through_seq"] = through_seq
+        out["count"] = int(out.get("count") or 1) + 1
+        out["last_at_utc"] = moment.isoformat()
+        same.input_snapshot = given
+        same.output_snapshot = out
+        session.flush()
+        return {"run_id": same.run_id, "count": out["count"], "new": False}
+    run_id = f"wbf-{uuid4().hex[:24]}"
+    persist_optimization_run(
+        session,
+        run_id=run_id,
+        optimization_type=OPTIMIZATION_TYPE,
+        decision_context="RUNTIME_DECISION",
+        status=FAILED_STATUS,
+        input_snapshot={
+            "trigger": trigger[:160],
+            "as_of_utc": moment.isoformat(),
+            "inputs_digest": inputs_digest,
+            "events_through_seq": through_seq,
+        },
+        output_snapshot={
+            "failed": True,
+            "stage": stage,
+            "reason": reason,
+            "count": 1,
+            "inputs_seen": 1,
+            "first_at_utc": moment.isoformat(),
+            "last_at_utc": moment.isoformat(),
+            "resolved_at_utc": None,
+        },
+        source_refs=[],
+        warnings=[],
+        created_at_utc=moment,
+    )
+    return {"run_id": run_id, "count": 1, "new": True}
+
+
+def resolve_failures(session, *, now: datetime) -> int:
+    """Close the open failed rows: a re-plan has succeeded (commit is the caller's)."""
+
+    resolved = 0
+    for row in _failed_rows(session):
+        if _open(row):
+            row.output_snapshot = dict(row.output_snapshot or {}) | {
+                "resolved_at_utc": _aware(now).isoformat()
+            }
+            resolved += 1
+    if resolved:
+        session.flush()
+    return resolved
+
+
+def _instant(text: Any) -> datetime | None:
+    if not text:
+        return None
+    try:
+        return _aware(datetime.fromisoformat(str(text)))
+    except ValueError:
+        return None
+
+
+def attempt_state(session, *, planned_at: datetime | None) -> dict[str, Any]:
+    """The re-plan's last attempt beside the plan in force, for the plan's read.
+
+    ``stale_since_utc``: when the first re-plan failed since the plan in force (``None``
+    while re-plans succeed); ``last_attempt_at_utc``, ``last_attempt_status``
+    (``completed`` or ``failed``) and ``last_attempt_reason`` (a failure's, bounded);
+    ``failed_attempts``: how many re-plans failed since the plan in force.
+    """
+
+    rows = _failed_rows(session)
+    open_rows = [row for row in rows if _open(row)]
+    if open_rows:
+        newest = max(
+            open_rows,
+            key=lambda row: _instant((row.output_snapshot or {}).get("last_at_utc"))
+            or _aware(row.created_at_utc),
+        )
+        first = min(
+            _instant((row.output_snapshot or {}).get("first_at_utc"))
+            or _aware(row.created_at_utc)
+            for row in open_rows
+        )
+        out = newest.output_snapshot or {}
+        return {
+            "stale_since_utc": first.isoformat(),
+            "last_attempt_at_utc": out.get("last_at_utc"),
+            "last_attempt_status": "failed",
+            "last_attempt_reason": out.get("reason"),
+            "failed_attempts": sum(int((row.output_snapshot or {}).get("count") or 1)
+                                   for row in open_rows),
+        }
+    times = [planned_at] if planned_at is not None else []
+    times += [
+        found
+        for row in rows
+        if (found := _instant((row.output_snapshot or {}).get("resolved_at_utc"))) is not None
+    ]
+    last = max((_aware(item) for item in times), default=None)
+    return {
+        "stale_since_utc": None,
+        "last_attempt_at_utc": None if last is None else last.isoformat(),
+        "last_attempt_status": None if last is None else "completed",
+        "last_attempt_reason": None,
+        "failed_attempts": 0,
+    }
+
+
+def failed(
+    session,
+    exc: BaseException,
+    *,
+    composed: Any,
+    trigger: str,
+    now: datetime,
+    through_seq: int | None = None,
+) -> dict[str, Any]:
+    """Keep a failed re-plan and alert when the plan has been stale too long (commit is the
+    caller's); the outcome a consumer reports."""
+
+    from eurogas_nexus.application.whole_book_run import inputs_digest
+
+    stage = "read" if composed is None else "solve"
+    reason = failure_reason(exc)
+    kept = record_failure(
+        session,
+        stage=stage,
+        reason=reason,
+        inputs_digest=None if composed is None else inputs_digest(composed),
+        trigger=trigger,
+        now=now,
+        through_seq=through_seq,
+    )
+    alerted = alert_if_stale(session, now=now)
+    return {
+        "status": "failed",
+        "stage": stage,
+        "reason": reason,
+        "run_id": kept["run_id"],
+        "failures": kept["count"],
+        "stale_alerted": alerted,
+    }
+
+
+def alert_if_stale(session, *, now: datetime) -> bool:
+    """Tell the desk once when re-plans have failed for longer than :func:`stale_alert_after`
+    (the notification outbox, deduplicated per failure episode); True when told."""
+
+    from eurogas_nexus.application.alert_routing import addressed_line, route_for
+    from eurogas_nexus.application.notifications import queue_notification
+    from eurogas_nexus.application.whole_book_run import latest
+
+    open_rows = [row for row in _failed_rows(session) if _open(row)]
+    if not open_rows:
+        return False
+    moment = _aware(now)
+    oldest = min(open_rows, key=lambda row: _aware(row.created_at_utc))
+    state = attempt_state(session, planned_at=None)
+    since = _instant(state["stale_since_utc"]) or _aware(oldest.created_at_utc)
+    if moment - since < stale_alert_after():
+        return False
+    plan = latest(session)
+    planned = (
+        "no plan is kept yet"
+        if plan is None
+        else f"the plan shown is the last good one, of "
+        f"{_aware(plan.created_at_utc):%d %b %H:%M} UTC"
+    )
+    route = route_for("physical")
+    return queue_notification(
+        session,
+        category=route.notification_category,
+        severity="warning",
+        title=f"Whole-book plan not re-planned since {since:%H:%M} UTC",
+        body=(
+            f"Re-planning the whole book has failed since {since:%d %b %H:%M} UTC "
+            f"({state['failed_attempts']} attempts, the last at "
+            f"{(_instant(state['last_attempt_at_utc']) or moment):%H:%M} UTC): "
+            f"{state['last_attempt_reason']}. {planned[0].upper()}{planned[1:]}.\n\n"
+            + addressed_line(route)
+        ),
+        dedupe_key=f"whole_book_stale:{oldest.run_id}",
+        now=moment,
+    )
 
 
 # ------------------------------------------------------------------------------- the drain
@@ -241,28 +551,48 @@ def replan(
     if not taken.seqs:
         return summary
     started = _time.perf_counter()
-    solved = None
+    solved = composed = None
     outcome: dict[str, Any] | None = None
     error: str | None = None
+    failure: BaseException | None = None
     try:
         with session_factory() as session:
             composed = whole_book.compose(session, now=now)
             session.rollback()
         read_ms = (_time.perf_counter() - started) * 1000.0
-        if composed.empty:
-            outcome = {"status": "empty"}
-        else:
+        if not composed.empty:
             solved = whole_book.solve(composed, read_ms=read_ms, started=started)
     except (ValueError, NotSolved) as exc:
-        outcome = {"status": "skipped", "reason": f"{type(exc).__name__}: {exc}"[:300]}
-    except Exception as exc:  # noqa: BLE001 - retried with the outbox's backoff
-        error = f"{type(exc).__name__}: re-plan failed before it was stored"[:300]
+        # The book cannot be planned as it stands: planning it again gives the same answer,
+        # so the batch is done; the failure is kept and the next change re-plans.
+        failure = exc
+    except Exception as exc:  # noqa: BLE001 - kept, and retried with the outbox's backoff
+        failure = exc
+        error = f"{failure_reason(exc)}: re-plan failed before it was stored"[:_REASON_CHARS]
     try:
         with session_factory() as session:
-            if solved is not None:
-                outcome = whole_book.store(
-                    session, solved, trigger=taken.trigger, now=now, price_only=taken.price_only
+            if failure is not None:
+                outcome = failed(
+                    session,
+                    failure,
+                    composed=composed,
+                    trigger=taken.trigger,
+                    now=now,
+                    through_seq=taken.through_seq,
                 )
+            else:
+                outcome = (
+                    {"status": "empty"}
+                    if solved is None
+                    else whole_book.store(
+                        session,
+                        solved,
+                        trigger=taken.trigger,
+                        now=now,
+                        price_only=taken.price_only,
+                    )
+                )
+                resolve_failures(session, now=now)
             result = None
             if outcome is not None:
                 result = outcome | {
@@ -278,10 +608,23 @@ def replan(
             )
             session.commit()
     except Exception as exc:  # noqa: BLE001 - put the batch back; the lease covers the rest
-        error = f"{type(exc).__name__}: re-plan could not be stored"[:300]
+        error = f"{failure_reason(exc)}: re-plan could not be stored"[:_REASON_CHARS]
         result = None
         with session_factory() as session:
             counts = _settle(session, taken.seqs, finished=max(_aware(clock()), now), error=error)
+            try:
+                with session.begin_nested():
+                    record_failure(
+                        session,
+                        stage="store",
+                        reason=failure_reason(exc),
+                        inputs_digest=None,
+                        trigger=taken.trigger,
+                        now=now,
+                        through_seq=taken.through_seq,
+                    )
+            except Exception:  # noqa: BLE001 - the batch going back comes first
+                pass
             session.commit()
     summary.update(counts)
     summary["dead"] += taken.dead
@@ -325,6 +668,11 @@ def drain(
                 now = max(now, _aware(now_utc))
             taken = claim(session_factory, now=now)
             if taken is None:
+                if index == 0:
+                    # Nothing to plan: still say so when the plan has gone stale too long.
+                    with session_factory() as session:
+                        if alert_if_stale(session, now=now):
+                            session.commit()
                 break
             summaries.append(replan(session_factory, taken, now=now, clock=clock))
     return summaries
@@ -332,14 +680,23 @@ def drain(
 
 __all__ = [
     "CLAIM_LIMIT",
+    "FAILED_STATUS",
     "FLIGHT_LOCK_NAME",
     "LEASE_SECONDS",
+    "MAX_OPEN_FAILURES",
     "ROUNDS",
     "Claim",
     "ReplanBusy",
+    "alert_if_stale",
+    "attempt_state",
     "claim",
     "drain",
+    "failed",
+    "failure_reason",
     "lease_seconds",
+    "record_failure",
     "replan",
+    "resolve_failures",
     "single_flight",
+    "stale_alert_after",
 ]

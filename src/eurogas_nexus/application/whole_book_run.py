@@ -4391,11 +4391,14 @@ def message(
 
 
 def _runs(session, limit: int = 20) -> list:
+    """The newest stored plans (a failed re-plan's row is not a plan)."""
+
     from eurogas_nexus.db.models import OptimizationRunRecord
 
     return (
         session.query(OptimizationRunRecord)
         .filter(OptimizationRunRecord.optimization_type == OPTIMIZATION_TYPE)
+        .filter(OptimizationRunRecord.status != "FAILED")
         .order_by(OptimizationRunRecord.created_at_utc.desc())
         .limit(limit)
         .all()
@@ -4460,17 +4463,30 @@ def rerun(
     three parts in three transactions of their own).
     """
 
+    from eurogas_nexus.application import whole_book_live as live
+
     moment = _aware(now)
     started = _time.perf_counter()
+    composed = None
     try:
         composed = compose(session, now=moment, demo_desk=demo_desk)
         read_ms = (_time.perf_counter() - started) * 1000.0
         if composed.empty:
+            live.resolve_failures(session, now=moment)
             return {"status": "empty"}
         solved = solve(composed, read_ms=read_ms, started=started)
     except (ValueError, NotSolved) as exc:
-        return {"status": "skipped", "reason": f"{type(exc).__name__}: {exc}"[:300]}
-    return store(session, solved, trigger=trigger, now=moment, price_only=price_only)
+        # Kept as a failed attempt; the plan in force stays the last good one.
+        return live.failed(session, exc, composed=composed, trigger=trigger, now=moment)
+    outcome = store(session, solved, trigger=trigger, now=moment, price_only=price_only)
+    live.resolve_failures(session, now=moment)
+    return outcome
+
+
+def inputs_digest(composed: Composed) -> str:
+    """The identity of what a run read (its stored input, apart from when and why it ran)."""
+
+    return _digest(given_document(composed))
 
 
 @dataclass
