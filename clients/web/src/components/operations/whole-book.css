@@ -20,9 +20,19 @@
   .wb-result {
     container: wb / inline-size;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--ds-space-3);
     min-width: 0;
     max-width: 100%;
+  }
+
+  /* One column that never grows past its box: a long table or name cannot widen it. */
+  .wb-result details,
+  .wb-body details,
+  .wb-section,
+  .wb-verdict,
+  .wb-blockers {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .wb-result details,
@@ -108,14 +118,14 @@
     font-size: var(--ds-text-sm);
   }
 
-  /* What caps the plan: one chip each, its figure and where it is fixed. */
+  /* What caps the plan: one tag each, its figure and where it is fixed. */
   .wb-blockers {
     display: grid;
     gap: var(--ds-space-1);
     min-width: 0;
   }
 
-  .wb-chips {
+  .wb-caps {
     display: flex;
     flex-wrap: wrap;
     gap: var(--ds-space-1) var(--ds-space-2);
@@ -124,11 +134,10 @@
     list-style: none;
   }
 
-  .wb-chip {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 var(--ds-space-2);
+  /* Inline text, so a long outage name wraps inside the chip instead of pushing it wider. Named
+     `wb-cap`, not `*-chip`: the shell styles every `*-chip` class as a one-line pill. */
+  .wb-cap {
+    display: inline-block;
     max-width: 100%;
     padding: var(--ds-space-05) var(--ds-space-2);
     border: 1px solid var(--ds-status-watch);
@@ -140,12 +149,16 @@
     overflow-wrap: anywhere;
   }
 
-  .wb-chip[data-blocker="not_priced"] {
+  .wb-cap[data-blocker="not_priced"] {
     border-color: var(--ds-status-info);
     background: var(--ds-status-info-soft);
   }
 
-  .wb-chip-figure {
+  .wb-cap > * + * {
+    margin-left: var(--ds-space-2);
+  }
+
+  .wb-cap-figure {
     font-weight: var(--ds-weight-semibold);
     font-variant-numeric: var(--ds-numeric);
   }

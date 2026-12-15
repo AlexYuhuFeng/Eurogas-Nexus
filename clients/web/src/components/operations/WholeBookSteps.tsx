@@ -118,13 +118,13 @@ export function Blockers({ items, currency, t }: { items: readonly Blocker[]; cu
   return (
     <div className="wb-blockers" data-whole-book="blockers">
       <Head>{t("wholebook.blockers.title")}</Head>
-      <ul className="wb-chips">
+      <ul className="wb-caps">
         {items.map((item) => {
           const figure = blockerFigure(item, currency, t);
           return (
-            <li key={item.key} className="wb-chip" data-blocker={item.code} title={item.source ?? undefined}>
+            <li key={item.key} className="wb-cap" data-blocker={item.code} title={item.source ?? undefined}>
               <span>{blockerName(item, currency, t)}</span>
-              {figure && <span className="wb-chip-figure">{figure}</span>}
+              {figure && <span className="wb-cap-figure">{figure}</span>}
               {item.fix && <FixLink fix={item.fix} t={t} />}
             </li>
           );
