@@ -76,6 +76,26 @@ class LlmEndpoint:
     model: str
 
 
+@dataclass(frozen=True)
+class EndpointSpec:
+    """Where one endpoint's settings live: a third endpoint is one more row here."""
+
+    slot: str
+    #: ``<prefix>BASE_URL``, ``MODEL``, ``PROVIDER_NAME`` and ``API_KEY`` are its settings.
+    env_prefix: str
+    #: The model when the installation names none; ``None``: it must name one.
+    default_model: str | None
+
+
+PRIMARY = "primary"
+FALLBACK = "fallback"
+#: The endpoints an installation may configure, in the names the order setting uses.
+ENDPOINT_SPECS: dict[str, EndpointSpec] = {
+    PRIMARY: EndpointSpec(PRIMARY, "EUROGAS_NEXUS_LLM_", DEFAULT_MODEL),
+    FALLBACK: EndpointSpec(FALLBACK, "EUROGAS_NEXUS_LLM_FALLBACK_", None),
+}
+
+
 def _private_host(host: str) -> bool:
     if host in {"localhost"} or host.endswith(".local") or host.endswith(".internal"):
         return True
@@ -106,7 +126,7 @@ def private_endpoint(base_url: str) -> bool:
     return _private_host(host)
 
 
-def key_required(environ: Mapping[str, str] | None = None) -> bool:
+def key_required(environ: Mapping[str, str] | None = None, slot: str = PRIMARY) -> bool:
     """Whether a call needs an API key: yes, unless the model is on the firm's own network.
 
     A self-hosted endpoint (``private_endpoint``) is called without an ``Authorization``
@@ -115,29 +135,48 @@ def key_required(environ: Mapping[str, str] | None = None) -> bool:
     """
 
     try:
-        endpoint = configured_endpoint(environ)
+        endpoint = configured_endpoint(environ, slot)
     except LlmEndpointError:
         return True
     return not private_endpoint(endpoint.base_url)
 
 
-def configured_endpoint(environ: Mapping[str, str] | None = None) -> LlmEndpoint:
-    """The installation's endpoint from ``EUROGAS_NEXUS_LLM_*``.
+def endpoint_api_key(slot: str, environ: Mapping[str, str] | None = None) -> str | None:
+    """The key an endpoint other than the primary keeps in its environment (never logged).
+
+    ``None`` when none is set. The primary's key is the stored provider credential
+    (``application/ai_controls.provider_key``).
+    """
+
+    env = os.environ if environ is None else environ
+    value = str(env.get(f"{ENDPOINT_SPECS[slot].env_prefix}API_KEY") or "").strip()
+    return value or None
+
+
+def configured_endpoint(
+    environ: Mapping[str, str] | None = None, slot: str = PRIMARY
+) -> LlmEndpoint:
+    """The installation's endpoint of ``slot`` from ``EUROGAS_NEXUS_LLM_*`` (primary) or
+    ``EUROGAS_NEXUS_LLM_FALLBACK_*``; every endpoint is checked by the same rules.
 
     Raises:
         LlmEndpointError: no endpoint is configured (there is no default provider), or the
             configured one is unsafe.
     """
 
+    spec = ENDPOINT_SPECS[slot]
     env = os.environ if environ is None else environ
-    base_url = str(env.get("EUROGAS_NEXUS_LLM_BASE_URL") or "").strip()
+    base_url = str(env.get(f"{spec.env_prefix}BASE_URL") or "").strip()
     if not base_url:
         raise LlmEndpointError(
-            "no model provider is configured: set EUROGAS_NEXUS_LLM_BASE_URL to the endpoint "
-            "this installation has chosen"
+            "no model provider is configured: set "
+            f"{spec.env_prefix}BASE_URL to the endpoint this installation has chosen"
         )
-    model = str(env.get("EUROGAS_NEXUS_LLM_MODEL") or "").strip() or DEFAULT_MODEL
-    name = str(env.get("EUROGAS_NEXUS_LLM_PROVIDER_NAME") or "").strip() or DEFAULT_PROVIDER_NAME
+    model = str(env.get(f"{spec.env_prefix}MODEL") or "").strip() or spec.default_model
+    if not model:
+        raise LlmEndpointError(f"set {spec.env_prefix}MODEL: this endpoint has no default model")
+    name = (str(env.get(f"{spec.env_prefix}PROVIDER_NAME") or "").strip()
+            or DEFAULT_PROVIDER_NAME)
     return LlmEndpoint(
         provider_name=name.upper()[:32],
         base_url=validate_base_url(base_url),

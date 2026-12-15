@@ -1,17 +1,19 @@
-"""The providers an installation may call, in its order, and what each may receive.
+"""The model endpoints an installation may call, in its order, and what each may receive.
 
 Provider configuration only; the decision to call is ``application/ai_call.ask_model``'s.
 
-* ``openai_compatible``: the endpoint of ``llm/provider.py`` (DeepSeek, OpenAI, Mistral, Qwen,
-  a self-hosted model), called through ``llm/deepseek.invoke_deepseek``.
-* ``anthropic``: the Claude Messages API (``llm/anthropic.py``), available only when
-  ``EUROGAS_NEXUS_ANTHROPIC_API_KEY`` is set (absent: not available, never a start-up error).
+Every provider is an OpenAI-compatible chat-completions endpoint, served by the one adapter
+``llm/deepseek.invoke_deepseek``. They differ only in configuration, kept in
+``llm/provider.ENDPOINT_SPECS``: ``primary`` (``EUROGAS_NEXUS_LLM_*``) and ``fallback``
+(``EUROGAS_NEXUS_LLM_FALLBACK_*``, available only when its base URL is set: absent is one
+provider, never a start-up error). Which model runs is configuration (the endpoint's model,
+``EUROGAS_NEXUS_AI_FEATURE_SETTINGS`` per use and provider): no model id is fixed here.
 
-``EUROGAS_NEXUS_AI_PROVIDER_ORDER`` lists the providers to try, first is primary (default
-``openai_compatible``: what every installation did before). ``EUROGAS_NEXUS_AI_PROVIDER_DATA``
-says which data classes (``domain/ai/register.DATA_CLASSES``) each may receive, as
-``name=class,class;name=*``. ``openai_compatible`` receives every class unless the setting
-names it (as before); any other provider receives nothing until the setting names it.
+``EUROGAS_NEXUS_AI_PROVIDER_ORDER`` lists the providers to try, first is the first choice
+(default ``primary``). ``EUROGAS_NEXUS_AI_PROVIDER_DATA`` says which data classes
+(``domain/ai/register.DATA_CLASSES``) each may receive, as ``name=class,class;name=*``.
+``primary`` receives every class unless the setting names it (as before); any other provider
+receives nothing until the setting names it.
 """
 
 from __future__ import annotations
@@ -20,13 +22,13 @@ import os
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from eurogas_nexus.llm.provider import ENDPOINT_SPECS, PRIMARY
+
 PROVIDER_ORDER_ENV = "EUROGAS_NEXUS_AI_PROVIDER_ORDER"
 PROVIDER_DATA_ENV = "EUROGAS_NEXUS_AI_PROVIDER_DATA"
-OPENAI_COMPATIBLE = "openai_compatible"
-ANTHROPIC = "anthropic"
-#: Every provider this build can call.
-PROVIDERS: tuple[str, ...] = (OPENAI_COMPATIBLE, ANTHROPIC)
-DEFAULT_ORDER: tuple[str, ...] = (OPENAI_COMPATIBLE,)
+#: Every provider this build can call: the configurable endpoints.
+PROVIDERS: tuple[str, ...] = tuple(ENDPOINT_SPECS)
+DEFAULT_ORDER: tuple[str, ...] = (PRIMARY,)
 ALL_CLASSES = "*"
 
 
@@ -52,7 +54,7 @@ def provider_data_classes(
         key, _, value = entry.partition("=")
         if key.strip().lower() == name:
             return frozenset(part.strip() for part in value.split(",") if part.strip())
-    return frozenset({ALL_CLASSES}) if name == OPENAI_COMPATIBLE else frozenset()
+    return frozenset({ALL_CLASSES}) if name == PRIMARY else frozenset()
 
 
 def may_receive(name: str, classes: frozenset[str] | set[str],
@@ -64,14 +66,12 @@ def may_receive(name: str, classes: frozenset[str] | set[str],
 
 
 def provider_label(name: str) -> str:
-    """The name recorded on a call (the configured endpoint's label for the first)."""
+    """The name recorded on a call: the endpoint's configured provider name."""
 
     from eurogas_nexus.llm.provider import LlmEndpointError, configured_endpoint
 
-    if name == ANTHROPIC:
-        return "ANTHROPIC"
     try:
-        return configured_endpoint().provider_name
+        return configured_endpoint(slot=name).provider_name
     except LlmEndpointError:
         return "CONFIGURED"
 
@@ -81,12 +81,8 @@ def provider_configured(name: str) -> bool:
 
     from eurogas_nexus.llm.provider import LlmEndpointError, configured_endpoint
 
-    if name == ANTHROPIC:
-        from eurogas_nexus.llm.anthropic import anthropic_api_key
-
-        return anthropic_api_key() is not None
     try:
-        configured_endpoint()
+        configured_endpoint(slot=name)
     except LlmEndpointError:
         return False
     return True
@@ -97,25 +93,19 @@ def provider_on_premises(name: str) -> bool:
 
     from eurogas_nexus.llm.provider import LlmEndpointError, configured_endpoint, private_endpoint
 
-    if name != OPENAI_COMPATIBLE:
-        return False
     try:
-        return private_endpoint(configured_endpoint().base_url)
+        return private_endpoint(configured_endpoint(slot=name).base_url)
     except LlmEndpointError:
         return False
 
 
-def default_model(name: str, tier: str) -> str:
-    """The model a use of this tier gets unless the installation chose one per feature."""
+def default_model(name: str) -> str:
+    """The model the provider's endpoint runs unless the installation chose one per feature."""
 
     from eurogas_nexus.llm.provider import LlmEndpointError, configured_endpoint
 
-    if name == ANTHROPIC:
-        from eurogas_nexus.llm.anthropic import DEFAULT_MODELS
-
-        return DEFAULT_MODELS.get(tier, DEFAULT_MODELS["standard"])
     try:
-        return configured_endpoint().model
+        return configured_endpoint(slot=name).model
     except LlmEndpointError:
         return "unconfigured"
 
@@ -127,35 +117,28 @@ def provider_call(name: str) -> Callable[..., Any]:
     timeout_seconds=)``; returns ``llm.deepseek.ModelCallResult``.
     """
 
-    def openai_compatible(*, model: str | None = None, **kwargs: Any) -> Any:
+    def call(*, model: str | None = None, **kwargs: Any) -> Any:
         import eurogas_nexus.llm as llm
 
+        if name != PRIMARY:
+            kwargs["endpoint"] = name
         return llm.invoke_deepseek(installation_model=model, **kwargs)
 
-    def anthropic(*, model: str | None = None, **kwargs: Any) -> Any:
-        from eurogas_nexus.llm import anthropic as adapter
-
-        return adapter.invoke_anthropic(
-            model=model or default_model(ANTHROPIC, "standard"), **kwargs)
-
-    return anthropic if name == ANTHROPIC else openai_compatible
+    return call
 
 
 def provider_key(name: str) -> str | None:
-    """The key of a provider that keeps its own (``anthropic``); ``None`` when not set."""
+    """The key a provider keeps in its environment (not the primary: its stored credential)."""
 
-    if name == ANTHROPIC:
-        from eurogas_nexus.llm.anthropic import anthropic_api_key
+    from eurogas_nexus.llm.provider import endpoint_api_key
 
-        return anthropic_api_key()
-    return None
+    return endpoint_api_key(name)
 
 
 __all__ = [
     "ALL_CLASSES",
-    "ANTHROPIC",
     "DEFAULT_ORDER",
-    "OPENAI_COMPATIBLE",
+    "PRIMARY",
     "PROVIDERS",
     "PROVIDER_DATA_ENV",
     "PROVIDER_ORDER_ENV",

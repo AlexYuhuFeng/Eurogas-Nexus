@@ -1,7 +1,7 @@
-"""Governed chat-completions adapter (OpenAI-compatible; DeepSeek by default).
+"""Governed chat-completions adapter: any OpenAI-compatible endpoint, the primary and the fallback.
 
-The function names keep their historical ``deepseek`` prefix for the callers; the endpoint
-comes from :func:`eurogas_nexus.llm.provider.configured_endpoint`.
+The names keep their historical ``deepseek`` prefix (a rename would touch some twenty files and
+tests); the endpoint comes from :func:`eurogas_nexus.llm.provider.configured_endpoint`.
 
 This is the one place a request leaves for a model, so three rules hold here whatever the
 caller checked before:
@@ -31,6 +31,7 @@ from eurogas_nexus.core.config import get_settings
 from eurogas_nexus.llm.provider import (
     DEEPSEEK_BASE_URL,
     DEFAULT_MODEL,
+    PRIMARY,
     LlmEndpointError,
     call_timeout_seconds,
     configured_endpoint,
@@ -57,15 +58,15 @@ class DeepSeekCallResult:
     output_tokens: int | None = None
 
 
-#: The one result type every adapter returns (``llm/anthropic.py`` too).
+#: The neutral name of the result type (the class keeps its historical name).
 ModelCallResult = DeepSeekCallResult
 
 
-def _blocked(api_key: str | None, *, key_needed: bool | None = None) -> DeepSeekCallResult | None:
+def _blocked(api_key: str | None, *, key_needed: bool | None = None,
+             slot: str = PRIMARY) -> DeepSeekCallResult | None:
     """Why no request may leave now, or ``None`` (checked before every connection).
 
-    Every adapter calls this before it opens a connection (``llm/anthropic.py`` passes
-    ``key_needed=True``: a hosted provider always needs its key).
+    The adapter calls this before it opens a connection; ``slot`` is the endpoint called.
     """
 
     if not get_settings().llm_external_provider_enabled:
@@ -76,7 +77,7 @@ def _blocked(api_key: str | None, *, key_needed: bool | None = None) -> DeepSeek
 
     if not ai_enabled():
         return DeepSeekCallResult(status="ai_off", error_code="AI_SWITCHED_OFF")
-    needed = key_required() if key_needed is None else key_needed
+    needed = key_required(slot=slot) if key_needed is None else key_needed
     if not (api_key or "").strip() and needed:
         return DeepSeekCallResult(status="credential_missing", error_code="credential_missing")
     return None
@@ -98,6 +99,7 @@ def invoke_deepseek(
     max_tokens: int = 1600,
     timeout_seconds: float | None = None,
     installation_model: str | None = None,
+    endpoint: str = PRIMARY,
 ) -> DeepSeekCallResult:
     """Call the configured chat-completions endpoint with bounded output and a hard deadline.
 
@@ -105,24 +107,25 @@ def invoke_deepseek(
     the configured one is replaced by it, so the installation decides which model runs.
     ``installation_model`` is the installation's own per-feature choice
     (``EUROGAS_NEXUS_AI_FEATURE_SETTINGS``, read by ``application/ai_call.py``), never a
-    request's.
+    request's. ``endpoint`` names which configured endpoint is called (``primary`` or
+    ``fallback``; ``provider.ENDPOINT_SPECS``): the same adapter serves every endpoint.
     ``timeout_seconds`` is the whole call's limit; by default the interactive one
     (``provider.call_timeout_seconds``). A ``None`` or empty key is allowed only for a model on
     the firm's own network.
     """
 
-    blocked = _blocked(api_key)
+    blocked = _blocked(api_key, slot=endpoint)
     if blocked is not None:
         return blocked
     try:
-        endpoint = configured_endpoint()
+        target = configured_endpoint(slot=endpoint)
     except LlmEndpointError:
         return DeepSeekCallResult(
             status="provider_misconfigured", error_code="llm_endpoint_invalid"
         )
     deadline = timeout_seconds if timeout_seconds is not None else call_timeout_seconds()
     body = {
-        "model": (installation_model or "").strip()[:128] or endpoint.model,
+        "model": (installation_model or "").strip()[:128] or target.model,
         "messages": messages,
         "temperature": temperature,
         "max_tokens": max_tokens,
@@ -131,7 +134,7 @@ def invoke_deepseek(
 
     def post() -> httpx.Response:
         return httpx.post(
-            f"{endpoint.base_url}/chat/completions",
+            f"{target.base_url}/chat/completions",
             headers=_headers(api_key),
             json=body,
             timeout=deadline,
