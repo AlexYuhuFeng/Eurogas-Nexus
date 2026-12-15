@@ -504,6 +504,7 @@ export function promoteReadLane(lane: Promise<unknown>): void {
   backgroundQueue.splice(index, 1);
   waiter.priority = "user";
   userQueue.push(waiter);
+  pumpLanes();
 }
 
 function requestInit(init: RequestInit = {}): RequestInit {
