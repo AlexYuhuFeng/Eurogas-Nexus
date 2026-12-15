@@ -4,10 +4,11 @@
  * mark means) for the layers on the map; counts, site lists and source notes are not its job.
  * The flows' gas day is chosen in the page's toolbar while flows are drawn, not over the map.
  */
-import { useId, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { Icon } from "@/components/ui/Icon";
 import type { Translate } from "@/app/mapSceneCards";
+import { mapKeyStartsOpen, readMapKeyChoice, writeMapKeyChoice } from "@/app/mapKeyPreference";
 
 export interface MapSceneControlsProps {
   t: Translate;
@@ -26,6 +27,17 @@ export function MapSceneControls({
   keyExtra,
 }: MapSceneControlsProps) {
   const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLSpanElement>(null);
+  // Open by default (it explains the lines); closed on a narrow panel; the user's choice wins.
+  useLayoutEffect(() => {
+    const width = anchor.current?.closest(".gas-map")?.clientWidth ?? 1000;
+    setOpen(mapKeyStartsOpen(readMapKeyChoice(window.localStorage), width));
+  }, []);
+  const toggle = () =>
+    setOpen((value) => {
+      writeMapKeyChoice(window.localStorage, value ? "closed" : "open");
+      return !value;
+    });
   const keyId = useId();
   const sites = activeLayers.includes("lng") || activeLayers.includes("network");
   // The scene's own marks, for what is on the map now.
@@ -38,8 +50,8 @@ export function MapSceneControls({
   return (
     <>
       {/* One quiet stack in the map's corner, beside the zoom: the map's own controls. */}
+      {onFitPositions && (
       <div className="map-control-stack" role="group" aria-label={t("map.scene.controls")}>
-        {onFitPositions && (
           <button
             type="button"
             className="map-control-button"
@@ -49,21 +61,37 @@ export function MapSceneControls({
           >
             <Icon name="locate-positions" />
           </button>
-        )}
+      </div>
+      )}
+      <span ref={anchor} hidden />
+      {!open && (
         <button
           type="button"
-          className="map-control-button"
-          aria-expanded={open}
+          className="map-key-toggle"
+          data-map-key-toggle
+          aria-expanded={false}
           aria-controls={keyId}
           title={t("map.control.key")}
-          aria-label={t("map.control.key")}
-          onClick={() => setOpen((value) => !value)}
+          onClick={toggle}
         >
           <Icon name="info" />
+          {t("map.key.show")}
         </button>
-      </div>
+      )}
       {open && (
-        <div id={keyId} className="map-scene-key" role="region" aria-label={t("map.scene.key")}>
+        <div id={keyId} className="map-scene-key" role="region" aria-label={t("map.scene.key")} data-map-key>
+          <button
+            type="button"
+            className="map-key-toggle is-open"
+            data-map-key-toggle
+            aria-expanded
+            aria-controls={keyId}
+            title={t("map.key.hide")}
+            onClick={toggle}
+          >
+            <Icon name="info" />
+            {t("map.key.show")}
+          </button>
           {keyExtra}
           {legend.length > 0 && <ul className="map-scene-legend">{legend}</ul>}
         </div>
