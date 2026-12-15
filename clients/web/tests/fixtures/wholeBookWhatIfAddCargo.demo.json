@@ -1,0 +1,1793 @@
+{
+ "_about": "Captured from the seeded demo desk (invented names) on 2026-12-14 09:42 UTC: POST /api/desk/whole-book/what-if adding a 910,000 MWh cargo at the Rotterdam terminal, 45,500 MWh a gas day from 15 Dec, fixed 60 EUR/MWh.",
+ "what_if": {
+  "asked": {
+   "changes": [
+    {
+     "kind": "add_cargo",
+     "target": "in:added:1",
+     "label": "Rotterdam terminal added cargo",
+     "priced": true,
+     "at": "demo-gate",
+     "terminal": "demo-gate",
+     "hub": "TTF",
+     "book": null,
+     "arrival_day": "2026-12-15",
+     "send_out_last_day": "2027-01-03",
+     "first_day": "2026-12-15",
+     "last_day": "2026-12-27",
+     "send_out_mwh_per_day": 45500.0,
+     "rate_source": "given",
+     "size": {
+      "given": "energy",
+      "energy_mwh": 910000.0
+     },
+     "sailing_days": 0.0,
+     "boil_off_mwh": 0.0,
+     "boil_off_pct_per_day": 0.0,
+     "gas_in_kind_mwh": 8190.0,
+     "gas_in_kind_pct": 0.9,
+     "delivered_mwh": 901810.0,
+     "scheduled": [
+      {
+       "day": "2026-12-15",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2026-12-16",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2026-12-17",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2026-12-18",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2026-12-19",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2026-12-20",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2026-12-21",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2026-12-22",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2026-12-23",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2026-12-24",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2026-12-25",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2026-12-26",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2026-12-27",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2026-12-28",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2026-12-29",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2026-12-30",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2026-12-31",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2027-01-01",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2027-01-02",
+       "mwh": 45500.0
+      },
+      {
+       "day": "2027-01-03",
+       "mwh": 37310.0
+      }
+     ],
+     "mwh": 901810.0,
+     "price": {
+      "words": "fixed 60 EUR/MWh",
+      "terms": {
+       "schema": "price-terms/v1",
+       "basis": "fixed",
+       "unit": "EUR/MWh",
+       "fixed_price": 60.0,
+       "index": null,
+       "premium": 0.0,
+       "components": [],
+       "constant": 0.0,
+       "cap": null,
+       "floor": null,
+       "pricing_month": null,
+       "rounding_dp": null
+      },
+      "input_class": "contract",
+      "inputs": [],
+      "per_mwh": 60.0,
+      "currency": "EUR",
+      "cost_per_mwh": 61.8567,
+      "cost": 55783000.0,
+      "regas": 1183000.0,
+      "carbon": null
+     },
+     "ids": {
+      "inflow": "added:1",
+      "send_out": "sendout:added:1",
+      "tank": "tank:added:1"
+     },
+     "planned": [
+      {
+       "day": "2026-12-15",
+       "send_out_mwh": 45500.0,
+       "tank_mwh": 856310.0
+      },
+      {
+       "day": "2026-12-16",
+       "send_out_mwh": 45500.0,
+       "tank_mwh": 810810.0
+      },
+      {
+       "day": "2026-12-17",
+       "send_out_mwh": 45500.0,
+       "tank_mwh": 765310.0
+      },
+      {
+       "day": "2026-12-18",
+       "send_out_mwh": 45500.0,
+       "tank_mwh": 719810.0
+      },
+      {
+       "day": "2026-12-19",
+       "send_out_mwh": 37310.0,
+       "tank_mwh": 682500.0
+      },
+      {
+       "day": "2026-12-20",
+       "send_out_mwh": 45500.0,
+       "tank_mwh": 637000.0
+      },
+      {
+       "day": "2026-12-21",
+       "send_out_mwh": 45500.0,
+       "tank_mwh": 591500.0
+      },
+      {
+       "day": "2026-12-22",
+       "send_out_mwh": 45500.0,
+       "tank_mwh": 546000.0
+      },
+      {
+       "day": "2026-12-23",
+       "send_out_mwh": 45500.0,
+       "tank_mwh": 500500.0
+      },
+      {
+       "day": "2026-12-24",
+       "send_out_mwh": 45500.0,
+       "tank_mwh": 455000.0
+      },
+      {
+       "day": "2026-12-25",
+       "send_out_mwh": 45500.0,
+       "tank_mwh": 409500.0
+      },
+      {
+       "day": "2026-12-26",
+       "send_out_mwh": 45500.0,
+       "tank_mwh": 364000.0
+      },
+      {
+       "day": "2026-12-27",
+       "send_out_mwh": 45500.0,
+       "tank_mwh": 318500.0
+      }
+     ]
+    }
+   ],
+   "limits": {
+    "hubs": null,
+    "books": null,
+    "fixed": []
+   }
+  },
+  "before": {
+   "key": "trade",
+   "value": 3356506.62,
+   "short_mwh": 0.0,
+   "unpenalised_short_mwh": 0.0,
+   "unplaced_mwh": 0.0,
+   "imbalance_mwh": 0.0
+  },
+  "after": {
+   "key": "trade_and_book",
+   "value": -17535309.89,
+   "short_mwh": 0.0,
+   "unpenalised_short_mwh": 0.0,
+   "unplaced_mwh": 0.0,
+   "imbalance_mwh": 281069.369
+  },
+  "impact": {
+   "amount": -20891816.51,
+   "short_mwh": 0.0,
+   "unpenalised_short_mwh": 0.0,
+   "unplaced_mwh": 0.0,
+   "imbalance_mwh": 281069.369
+  },
+  "limits_cost": null,
+  "plan": {
+   "now": {
+    "days": [
+     "2026-12-14",
+     "2026-12-15"
+    ],
+    "steps": [
+     {
+      "kind": "buy",
+      "where": "TTF",
+      "label": "TTF",
+      "day": "2026-12-14",
+      "last_day": "2026-12-14",
+      "mwh": 7097.452,
+      "scheduled_mwh": null,
+      "minimum_mwh": null,
+      "maximum_mwh": null,
+      "price_per_mwh": 40.78,
+      "price_basis": "gas day",
+      "amount": -289434.09,
+      "capped_by": null,
+      "by": {
+       "at_utc": "2026-12-15T02:00:00+00:00",
+       "key": "last_renomination",
+       "name": null,
+       "basis": "assumption",
+       "source": "Network-code default (EU balancing code, Regulation 312/2014): nominations by 13:00 UTC (winter) or 12:00 UTC (summer) the day before, renominations until 3 hours before the gas day ends"
+      },
+      "ahead": false,
+      "costed": true,
+      "worth": 2023.43,
+      "short_mwh": 0.0,
+      "needed": false,
+      "status": "changed"
+     },
+     {
+      "kind": "buy",
+      "where": "TTF",
+      "label": "TTF",
+      "day": "2026-12-15",
+      "last_day": "2026-12-15",
+      "mwh": 150000.0,
+      "scheduled_mwh": null,
+      "minimum_mwh": null,
+      "maximum_mwh": null,
+      "price_per_mwh": 39.235,
+      "price_basis": "gas day",
+      "amount": -5885250.0,
+      "capped_by": {
+       "code": "tradable_depth",
+       "mwh": 150000.0
+      },
+      "by": {
+       "at_utc": "2026-12-16T02:00:00+00:00",
+       "key": "last_renomination",
+       "name": null,
+       "basis": "assumption",
+       "source": "Network-code default (EU balancing code, Regulation 312/2014): nominations by 13:00 UTC (winter) or 12:00 UTC (summer) the day before, renominations until 3 hours before the gas day ends"
+      },
+      "ahead": false,
+      "costed": true,
+      "worth": 2876979.47,
+      "short_mwh": 0.0,
+      "needed": false,
+      "status": "changed"
+     },
+     {
+      "kind": "sell",
+      "where": "NBP",
+      "label": "NBP",
+      "day": "2026-12-14",
+      "last_day": "2026-12-14",
+      "mwh": 198.852,
+      "scheduled_mwh": null,
+      "minimum_mwh": null,
+      "maximum_mwh": null,
+      "price_per_mwh": 40.425674,
+      "price_basis": "gas day",
+      "amount": 8038.73,
+      "capped_by": null,
+      "by": {
+       "at_utc": "2026-12-15T02:00:00+00:00",
+       "key": "last_renomination",
+       "name": null,
+       "basis": "assumption",
+       "source": "Network-code default (EU balancing code, Regulation 312/2014): nominations by 13:00 UTC (winter) or 12:00 UTC (summer) the day before, renominations until 3 hours before the gas day ends"
+      },
+      "ahead": false,
+      "costed": true,
+      "worth": 242.62,
+      "short_mwh": 0.0,
+      "needed": false,
+      "status": "new"
+     },
+     {
+      "kind": "sell",
+      "where": "NBP",
+      "label": "NBP",
+      "day": "2026-12-15",
+      "last_day": "2026-12-15",
+      "mwh": 274.685,
+      "scheduled_mwh": null,
+      "minimum_mwh": null,
+      "maximum_mwh": null,
+      "price_per_mwh": 40.453693,
+      "price_basis": "gas day",
+      "amount": 11112.02,
+      "capped_by": null,
+      "by": {
+       "at_utc": "2026-12-16T02:00:00+00:00",
+       "key": "last_renomination",
+       "name": null,
+       "basis": "assumption",
+       "source": "Network-code default (EU balancing code, Regulation 312/2014): nominations by 13:00 UTC (winter) or 12:00 UTC (summer) the day before, renominations until 3 hours before the gas day ends"
+      },
+      "ahead": false,
+      "costed": true,
+      "worth": 375.99,
+      "short_mwh": 0.0,
+      "needed": false,
+      "status": "same"
+     },
+     {
+      "kind": "flow",
+      "where": "route:demo-route-ttf-nbp-bbl",
+      "label": "TTF -> BBL -> NBP",
+      "day": "2026-12-14",
+      "last_day": "2026-12-14",
+      "mwh": 584.167,
+      "scheduled_mwh": 400.0,
+      "minimum_mwh": null,
+      "maximum_mwh": null,
+      "price_per_mwh": null,
+      "price_basis": null,
+      "amount": null,
+      "capped_by": {
+       "code": "hours_left",
+       "mwh": 584.167
+      },
+      "by": {
+       "at_utc": "2026-12-14T10:00:00+00:00",
+       "key": "cycle",
+       "name": null,
+       "basis": "assumption",
+       "source": "Network-code default (EU balancing code, Regulation 312/2014): nominations by 13:00 UTC (winter) or 12:00 UTC (summer) the day before, renominations until 3 hours before the gas day ends"
+      },
+      "ahead": false,
+      "costed": true,
+      "worth": 224.69,
+      "short_mwh": 0.0,
+      "needed": false,
+      "status": "changed"
+     },
+     {
+      "kind": "flow",
+      "where": "route:demo-route-ttf-nbp-bbl",
+      "label": "TTF -> BBL -> NBP",
+      "day": "2026-12-15",
+      "last_day": "2026-12-15",
+      "mwh": 660.0,
+      "scheduled_mwh": 400.0,
+      "minimum_mwh": null,
+      "maximum_mwh": null,
+      "price_per_mwh": null,
+      "price_basis": null,
+      "amount": null,
+      "capped_by": {
+       "code": "held",
+       "mwh": 660.0
+      },
+      "by": {
+       "at_utc": "2026-12-14T13:00:00+00:00",
+       "key": "nomination",
+       "name": null,
+       "basis": "assumption",
+       "source": "Network-code default (EU balancing code, Regulation 312/2014): nominations by 13:00 UTC (winter) or 12:00 UTC (summer) the day before, renominations until 3 hours before the gas day ends"
+      },
+      "ahead": false,
+      "costed": true,
+      "worth": 688.01,
+      "short_mwh": 0.0,
+      "needed": false,
+      "status": "same"
+     },
+     {
+      "kind": "book_capacity",
+      "where": "capacity:TTF>NBP",
+      "label": "TTF to NBP daily capacity",
+      "day": "2026-12-17",
+      "last_day": "2026-12-17",
+      "mwh": 9768.415,
+      "scheduled_mwh": null,
+      "minimum_mwh": null,
+      "maximum_mwh": null,
+      "price_per_mwh": 2.82,
+      "price_basis": null,
+      "amount": -27546.93,
+      "capped_by": {
+       "code": "book_volume",
+       "mwh": 9768.415
+      },
+      "by": null,
+      "ahead": true,
+      "costed": true,
+      "worth": 0.0,
+      "short_mwh": 0.0,
+      "needed": false,
+      "status": "new"
+     },
+     {
+      "kind": "book_capacity",
+      "where": "capacity:TTF>NBP",
+      "label": "TTF to NBP daily capacity",
+      "day": "2026-12-18",
+      "last_day": "2026-12-18",
+      "mwh": 4145.015,
+      "scheduled_mwh": null,
+      "minimum_mwh": null,
+      "maximum_mwh": null,
+      "price_per_mwh": 2.82,
+      "price_basis": null,
+      "amount": -11688.94,
+      "capped_by": null,
+      "by": null,
+      "ahead": true,
+      "costed": true,
+      "worth": 0.0,
+      "short_mwh": 0.0,
+      "needed": false,
+      "status": "new"
+     },
+     {
+      "kind": "book_capacity",
+      "where": "capacity:TTF>NBP",
+      "label": "TTF to NBP daily capacity",
+      "day": "2026-12-19",
+      "last_day": "2026-12-20",
+      "mwh": 7586.142,
+      "scheduled_mwh": null,
+      "minimum_mwh": null,
+      "maximum_mwh": null,
+      "price_per_mwh": 2.82,
+      "price_basis": null,
+      "amount": -42785.84,
+      "capped_by": {
+       "code": "book_volume",
+       "mwh": 7586.142
+      },
+      "by": null,
+      "ahead": true,
+      "costed": true,
+      "worth": 60.83,
+      "short_mwh": 0.0,
+      "needed": false,
+      "status": "new"
+     }
+    ],
+    "later": 12
+   },
+   "hedges": [],
+   "simulated": true,
+   "currency": "EUR",
+   "days": [
+    "2026-12-14",
+    "2026-12-15",
+    "2026-12-16",
+    "2026-12-17",
+    "2026-12-18",
+    "2026-12-19",
+    "2026-12-20",
+    "2026-12-21",
+    "2026-12-22",
+    "2026-12-23",
+    "2026-12-24",
+    "2026-12-25",
+    "2026-12-26",
+    "2026-12-27"
+   ],
+   "plans": [
+    {
+     "key": "trade_and_book",
+     "rank": 1,
+     "value": -17535309.89,
+     "value_vs_best": 0.0,
+     "short_mwh": 0.0,
+     "unpenalised_short_mwh": 0.0,
+     "unplaced_mwh": 0.0,
+     "actions": [
+      {
+       "kind": "buy",
+       "where": "TTF",
+       "label": "TTF",
+       "first_day": "2026-12-14",
+       "last_day": "2026-12-14",
+       "mwh_per_day": 7097.452,
+       "price_per_mwh": 40.78,
+       "amount": -289434.09,
+       "price_basis": "gas day"
+      },
+      {
+       "kind": "sell",
+       "where": "NBP",
+       "label": "NBP",
+       "first_day": "2026-12-14",
+       "last_day": "2026-12-14",
+       "mwh_per_day": 198.852,
+       "price_per_mwh": 40.425674,
+       "amount": 8038.73,
+       "price_basis": "gas day"
+      },
+      {
+       "kind": "buy",
+       "where": "TTF",
+       "label": "TTF",
+       "first_day": "2026-12-15",
+       "last_day": "2026-12-15",
+       "mwh_per_day": 150000.0,
+       "price_per_mwh": 39.235,
+       "amount": -5885250.0,
+       "price_basis": "gas day"
+      },
+      {
+       "kind": "sell",
+       "where": "NBP",
+       "label": "NBP",
+       "first_day": "2026-12-15",
+       "last_day": "2026-12-15",
+       "mwh_per_day": 274.685,
+       "price_per_mwh": 40.453693,
+       "amount": 11112.02,
+       "price_basis": "gas day"
+      },
+      {
+       "kind": "sell",
+       "where": "NBP",
+       "label": "NBP",
+       "first_day": "2026-12-16",
+       "last_day": "2026-12-16",
+       "mwh_per_day": 2263.285,
+       "price_per_mwh": 40.465651,
+       "amount": 91585.3,
+       "price_basis": "balance of month"
+      },
+      {
+       "kind": "sell",
+       "where": "TTF",
+       "label": "TTF",
+       "first_day": "2026-12-16",
+       "last_day": "2026-12-16",
+       "mwh_per_day": 40236.715,
+       "price_per_mwh": 39.22,
+       "amount": 1578083.96,
+       "price_basis": "balance of month"
+      },
+      {
+       "kind": "sell",
+       "where": "NBP",
+       "label": "NBP",
+       "first_day": "2026-12-17",
+       "last_day": "2026-12-17",
+       "mwh_per_day": 13688.271,
+       "price_per_mwh": 40.465651,
+       "amount": 553904.8,
+       "price_basis": "balance of month"
+      },
+      {
+       "kind": "sell",
+       "where": "TTF",
+       "label": "TTF",
+       "first_day": "2026-12-17",
+       "last_day": "2026-12-17",
+       "mwh_per_day": 28811.729,
+       "price_per_mwh": 39.22,
+       "amount": 1129996.01,
+       "price_basis": "balance of month"
+      },
+      {
+       "kind": "book_capacity",
+       "where": "capacity:TTF>NBP",
+       "label": "TTF to NBP daily capacity",
+       "first_day": "2026-12-17",
+       "last_day": "2026-12-17",
+       "mwh_per_day": 9768.415,
+       "price_per_mwh": 2.82,
+       "amount": -27546.93,
+       "price_basis": null
+      },
+      {
+       "kind": "sell",
+       "where": "NBP",
+       "label": "NBP",
+       "first_day": "2026-12-18",
+       "last_day": "2026-12-18",
+       "mwh_per_day": 8191.157,
+       "price_per_mwh": 40.465651,
+       "amount": 331460.5,
+       "price_basis": "balance of month"
+      },
+      {
+       "kind": "sell",
+       "where": "TTF",
+       "label": "TTF",
+       "first_day": "2026-12-18",
+       "last_day": "2026-12-18",
+       "mwh_per_day": 36708.843,
+       "price_per_mwh": 39.22,
+       "amount": 1439720.82,
+       "price_basis": "balance of month"
+      },
+      {
+       "kind": "book_capacity",
+       "where": "capacity:TTF>NBP",
+       "label": "TTF to NBP daily capacity",
+       "first_day": "2026-12-18",
+       "last_day": "2026-12-18",
+       "mwh_per_day": 4145.015,
+       "price_per_mwh": 2.82,
+       "amount": -11688.94,
+       "price_basis": null
+      },
+      {
+       "kind": "sell",
+       "where": "NBP",
+       "label": "NBP",
+       "first_day": "2026-12-19",
+       "last_day": "2026-12-20",
+       "mwh_per_day": 11632.284,
+       "price_per_mwh": 40.02966,
+       "amount": 931272.75,
+       "price_basis": "weekend"
+      },
+      {
+       "kind": "sell",
+       "where": "TTF",
+       "label": "TTF",
+       "first_day": "2026-12-19",
+       "last_day": "2026-12-19",
+       "mwh_per_day": 25077.716,
+       "price_per_mwh": 38.78,
+       "amount": 972513.83,
+       "price_basis": "weekend"
+      },
+      {
+       "kind": "book_capacity",
+       "where": "capacity:TTF>NBP",
+       "label": "TTF to NBP daily capacity",
+       "first_day": "2026-12-19",
+       "last_day": "2026-12-20",
+       "mwh_per_day": 7586.142,
+       "price_per_mwh": 2.82,
+       "amount": -42785.84,
+       "price_basis": null
+      },
+      {
+       "kind": "sell",
+       "where": "TTF",
+       "label": "TTF",
+       "first_day": "2026-12-20",
+       "last_day": "2026-12-20",
+       "mwh_per_day": 33267.716,
+       "price_per_mwh": 38.78,
+       "amount": 1290122.03,
+       "price_basis": "weekend"
+      },
+      {
+       "kind": "sell",
+       "where": "NBP",
+       "label": "NBP",
+       "first_day": "2026-12-21",
+       "last_day": "2026-12-27",
+       "mwh_per_day": 4046.142,
+       "price_per_mwh": 40.465651,
+       "amount": 1146108.39,
+       "price_basis": "balance of month"
+      },
+      {
+       "kind": "sell",
+       "where": "TTF",
+       "label": "TTF",
+       "first_day": "2026-12-21",
+       "last_day": "2026-12-27",
+       "mwh_per_day": 40853.858,
+       "price_per_mwh": 39.22,
+       "amount": 11216018.18,
+       "price_basis": "balance of month"
+      }
+     ],
+     "shortfalls": [],
+     "unplaced": [],
+     "imbalances": [
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-14",
+       "last_day": "2026-12-14",
+       "mwh_per_day": 6463.285,
+       "price_per_mwh": 39.34,
+       "amount": 254265.63
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-15",
+       "last_day": "2026-12-15",
+       "mwh_per_day": 195299.25,
+       "price_per_mwh": 37.8075,
+       "amount": 7383776.39
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-16",
+       "last_day": "2026-12-16",
+       "mwh_per_day": 7003.285,
+       "price_per_mwh": 37.8575,
+       "amount": 265126.86
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-17",
+       "last_day": "2026-12-17",
+       "mwh_per_day": 8442.129,
+       "price_per_mwh": 37.8575,
+       "amount": 319597.9
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-18",
+       "last_day": "2026-12-18",
+       "mwh_per_day": 6386.142,
+       "price_per_mwh": 37.8575,
+       "amount": 241763.37
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-19",
+       "last_day": "2026-12-20",
+       "mwh_per_day": 6386.142,
+       "price_per_mwh": 37.415,
+       "amount": 477875.01
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-21",
+       "last_day": "2026-12-27",
+       "mwh_per_day": 6386.142,
+       "price_per_mwh": 37.8575,
+       "amount": 1692343.6
+      }
+     ],
+     "imbalance_mwh": 281069.369,
+     "cash_out": {
+      "long_mwh": 281069.369,
+      "short_mwh": 0.0,
+      "received": 10634748.76,
+      "paid": 0.0
+     },
+     "flows": [
+      {
+       "route": "route:demo-route-ttf-nbp-bbl",
+       "label": "TTF -> BBL -> NBP",
+       "level": "held",
+       "day": "2026-12-14",
+       "mwh": 584.167,
+       "flow_charge_held": false,
+       "last_day": "2026-12-14"
+      },
+      {
+       "route": "route:demo-route-ttf-nbp-bbl",
+       "label": "TTF -> BBL -> NBP",
+       "level": "held",
+       "day": "2026-12-15",
+       "mwh": 660.0,
+       "flow_charge_held": false,
+       "last_day": "2026-12-27"
+      },
+      {
+       "route": "capacity:TTF>NBP",
+       "label": "TTF to NBP daily capacity",
+       "level": "capacity",
+       "day": "2026-12-17",
+       "mwh": 9768.415,
+       "flow_charge_held": true,
+       "last_day": "2026-12-17"
+      },
+      {
+       "route": "capacity:TTF>NBP",
+       "label": "TTF to NBP daily capacity",
+       "level": "capacity",
+       "day": "2026-12-18",
+       "mwh": 4145.015,
+       "flow_charge_held": true,
+       "last_day": "2026-12-18"
+      },
+      {
+       "route": "capacity:TTF>NBP",
+       "label": "TTF to NBP daily capacity",
+       "level": "capacity",
+       "day": "2026-12-19",
+       "mwh": 7586.142,
+       "flow_charge_held": true,
+       "last_day": "2026-12-20"
+      }
+     ],
+     "storage": [],
+     "send_out": [
+      {
+       "terminal": "Rotterdam terminal, added cargo 1",
+       "label": "Rotterdam terminal added cargo",
+       "day": "2026-12-15",
+       "mwh": 45500.0,
+       "scheduled_mwh": 45500.0,
+       "stock_mwh": 719810.0,
+       "last_day": "2026-12-18"
+      },
+      {
+       "terminal": "Rotterdam terminal, added cargo 1",
+       "label": "Rotterdam terminal added cargo",
+       "day": "2026-12-19",
+       "mwh": 37310.0,
+       "scheduled_mwh": 45500.0,
+       "stock_mwh": 682500.0,
+       "last_day": "2026-12-19"
+      },
+      {
+       "terminal": "Rotterdam terminal, added cargo 1",
+       "label": "Rotterdam terminal added cargo",
+       "day": "2026-12-20",
+       "mwh": 45500.0,
+       "scheduled_mwh": 45500.0,
+       "stock_mwh": 318500.0,
+       "last_day": "2026-12-27"
+      }
+     ],
+     "takes": []
+    },
+    {
+     "key": "trade",
+     "rank": 2,
+     "value": -18617523.64,
+     "value_vs_best": -1082213.75,
+     "short_mwh": 0.0,
+     "unpenalised_short_mwh": 0.0,
+     "unplaced_mwh": 29085.714,
+     "actions": [
+      {
+       "kind": "buy",
+       "where": "TTF",
+       "label": "TTF",
+       "first_day": "2026-12-14",
+       "last_day": "2026-12-14",
+       "mwh_per_day": 7097.452,
+       "price_per_mwh": 40.78,
+       "amount": -289434.09,
+       "price_basis": "gas day"
+      },
+      {
+       "kind": "sell",
+       "where": "NBP",
+       "label": "NBP",
+       "first_day": "2026-12-14",
+       "last_day": "2026-12-14",
+       "mwh_per_day": 198.852,
+       "price_per_mwh": 40.425674,
+       "amount": 8038.73,
+       "price_basis": "gas day"
+      },
+      {
+       "kind": "buy",
+       "where": "TTF",
+       "label": "TTF",
+       "first_day": "2026-12-15",
+       "last_day": "2026-12-15",
+       "mwh_per_day": 150000.0,
+       "price_per_mwh": 39.235,
+       "amount": -5885250.0,
+       "price_basis": "gas day"
+      },
+      {
+       "kind": "sell",
+       "where": "NBP",
+       "label": "NBP",
+       "first_day": "2026-12-15",
+       "last_day": "2026-12-15",
+       "mwh_per_day": 274.685,
+       "price_per_mwh": 40.453693,
+       "amount": 11112.02,
+       "price_basis": "gas day"
+      },
+      {
+       "kind": "sell",
+       "where": "NBP",
+       "label": "NBP",
+       "first_day": "2026-12-16",
+       "last_day": "2026-12-16",
+       "mwh_per_day": 2263.285,
+       "price_per_mwh": 40.465651,
+       "amount": 91585.3,
+       "price_basis": "balance of month"
+      },
+      {
+       "kind": "sell",
+       "where": "TTF",
+       "label": "TTF",
+       "first_day": "2026-12-16",
+       "last_day": "2026-12-16",
+       "mwh_per_day": 40236.715,
+       "price_per_mwh": 39.22,
+       "amount": 1578083.96,
+       "price_basis": "balance of month"
+      },
+      {
+       "kind": "sell",
+       "where": "NBP",
+       "label": "NBP",
+       "first_day": "2026-12-17",
+       "last_day": "2026-12-17",
+       "mwh_per_day": 3919.856,
+       "price_per_mwh": 40.465651,
+       "amount": 158619.52,
+       "price_basis": "balance of month"
+      },
+      {
+       "kind": "sell",
+       "where": "TTF",
+       "label": "TTF",
+       "first_day": "2026-12-17",
+       "last_day": "2026-12-17",
+       "mwh_per_day": 38580.144,
+       "price_per_mwh": 39.22,
+       "amount": 1513113.25,
+       "price_basis": "balance of month"
+      },
+      {
+       "kind": "sell",
+       "where": "NBP",
+       "label": "NBP",
+       "first_day": "2026-12-18",
+       "last_day": "2026-12-18",
+       "mwh_per_day": 4046.142,
+       "price_per_mwh": 40.465651,
+       "amount": 163729.77,
+       "price_basis": "balance of month"
+      },
+      {
+       "kind": "sell",
+       "where": "TTF",
+       "label": "TTF",
+       "first_day": "2026-12-18",
+       "last_day": "2026-12-18",
+       "mwh_per_day": 40853.858,
+       "price_per_mwh": 39.22,
+       "amount": 1602288.31,
+       "price_basis": "balance of month"
+      },
+      {
+       "kind": "sell",
+       "where": "NBP",
+       "label": "NBP",
+       "first_day": "2026-12-19",
+       "last_day": "2026-12-20",
+       "mwh_per_day": 4046.142,
+       "price_per_mwh": 40.02966,
+       "amount": 323931.38,
+       "price_basis": "weekend"
+      },
+      {
+       "kind": "sell",
+       "where": "TTF",
+       "label": "TTF",
+       "first_day": "2026-12-19",
+       "last_day": "2026-12-19",
+       "mwh_per_day": 40853.858,
+       "price_per_mwh": 38.78,
+       "amount": 1584312.61,
+       "price_basis": "weekend"
+      },
+      {
+       "kind": "sell",
+       "where": "TTF",
+       "label": "TTF",
+       "first_day": "2026-12-20",
+       "last_day": "2026-12-20",
+       "mwh_per_day": 3578.144,
+       "price_per_mwh": 38.78,
+       "amount": 138760.42,
+       "price_basis": "weekend"
+      },
+      {
+       "kind": "sell",
+       "where": "NBP",
+       "label": "NBP",
+       "first_day": "2026-12-21",
+       "last_day": "2026-12-27",
+       "mwh_per_day": 4046.142,
+       "price_per_mwh": 40.465651,
+       "amount": 1146108.39,
+       "price_basis": "balance of month"
+      },
+      {
+       "kind": "sell",
+       "where": "TTF",
+       "label": "TTF",
+       "first_day": "2026-12-21",
+       "last_day": "2026-12-27",
+       "mwh_per_day": 40853.858,
+       "price_per_mwh": 39.22,
+       "amount": 11216018.18,
+       "price_basis": "balance of month"
+      }
+     ],
+     "shortfalls": [],
+     "unplaced": [
+      {
+       "node": "Rotterdam terminal, added cargo 1",
+       "first_day": "2026-12-15",
+       "last_day": "2026-12-15",
+       "mwh_per_day": 29085.714,
+       "terminal": "Rotterdam terminal added cargo"
+      }
+     ],
+     "imbalances": [
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-14",
+       "last_day": "2026-12-14",
+       "mwh_per_day": 6463.285,
+       "price_per_mwh": 39.34,
+       "amount": 254265.63
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-15",
+       "last_day": "2026-12-15",
+       "mwh_per_day": 195299.25,
+       "price_per_mwh": 37.8075,
+       "amount": 7383776.39
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-16",
+       "last_day": "2026-12-16",
+       "mwh_per_day": 7003.285,
+       "price_per_mwh": 37.8575,
+       "amount": 265126.86
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-17",
+       "last_day": "2026-12-17",
+       "mwh_per_day": 8442.129,
+       "price_per_mwh": 37.8575,
+       "amount": 319597.9
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-18",
+       "last_day": "2026-12-18",
+       "mwh_per_day": 6386.142,
+       "price_per_mwh": 37.8575,
+       "amount": 241763.37
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-19",
+       "last_day": "2026-12-20",
+       "mwh_per_day": 6386.142,
+       "price_per_mwh": 37.415,
+       "amount": 477875.01
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-21",
+       "last_day": "2026-12-27",
+       "mwh_per_day": 6386.142,
+       "price_per_mwh": 37.8575,
+       "amount": 1692343.6
+      }
+     ],
+     "imbalance_mwh": 281069.369,
+     "cash_out": {
+      "long_mwh": 281069.369,
+      "short_mwh": 0.0,
+      "received": 10634748.76,
+      "paid": 0.0
+     },
+     "flows": [
+      {
+       "route": "route:demo-route-ttf-nbp-bbl",
+       "label": "TTF -> BBL -> NBP",
+       "level": "held",
+       "day": "2026-12-14",
+       "mwh": 584.167,
+       "flow_charge_held": false,
+       "last_day": "2026-12-14"
+      },
+      {
+       "route": "route:demo-route-ttf-nbp-bbl",
+       "label": "TTF -> BBL -> NBP",
+       "level": "held",
+       "day": "2026-12-15",
+       "mwh": 660.0,
+       "flow_charge_held": false,
+       "last_day": "2026-12-27"
+      }
+     ],
+     "storage": [],
+     "send_out": [
+      {
+       "terminal": "Rotterdam terminal, added cargo 1",
+       "label": "Rotterdam terminal added cargo",
+       "day": "2026-12-15",
+       "mwh": 45500.0,
+       "scheduled_mwh": 45500.0,
+       "stock_mwh": 645224.286,
+       "last_day": "2026-12-19"
+      },
+      {
+       "terminal": "Rotterdam terminal, added cargo 1",
+       "label": "Rotterdam terminal added cargo",
+       "day": "2026-12-20",
+       "mwh": 8224.286,
+       "scheduled_mwh": 45500.0,
+       "stock_mwh": 637000.0,
+       "last_day": "2026-12-20"
+      },
+      {
+       "terminal": "Rotterdam terminal, added cargo 1",
+       "label": "Rotterdam terminal added cargo",
+       "day": "2026-12-21",
+       "mwh": 45500.0,
+       "scheduled_mwh": 45500.0,
+       "stock_mwh": 318500.0,
+       "last_day": "2026-12-27"
+      }
+     ],
+     "takes": []
+    },
+    {
+     "key": "book",
+     "rank": 3,
+     "value": -34907628.56,
+     "value_vs_best": -17372318.67,
+     "short_mwh": 0.0,
+     "unpenalised_short_mwh": 0.0,
+     "unplaced_mwh": 446503.166,
+     "actions": [
+      {
+       "kind": "book_capacity",
+       "where": "capacity:TTF>NBP",
+       "label": "TTF to NBP daily capacity",
+       "first_day": "2026-12-16",
+       "last_day": "2026-12-16",
+       "mwh_per_day": 4740.0,
+       "price_per_mwh": 2.82,
+       "amount": -13366.8,
+       "price_basis": null
+      },
+      {
+       "kind": "book_capacity",
+       "where": "capacity:TTF>NBP",
+       "label": "TTF to NBP daily capacity",
+       "first_day": "2026-12-17",
+       "last_day": "2026-12-17",
+       "mwh_per_day": 4522.273,
+       "price_per_mwh": 2.82,
+       "amount": -12752.81,
+       "price_basis": null
+      },
+      {
+       "kind": "book_capacity",
+       "where": "capacity:TTF>NBP",
+       "label": "TTF to NBP daily capacity",
+       "first_day": "2026-12-18",
+       "last_day": "2026-12-27",
+       "mwh_per_day": 2340.0,
+       "price_per_mwh": 2.82,
+       "amount": -65988.0,
+       "price_basis": null
+      }
+     ],
+     "shortfalls": [],
+     "unplaced": [
+      {
+       "node": "Rotterdam terminal, added cargo 1",
+       "first_day": "2026-12-15",
+       "last_day": "2026-12-15",
+       "mwh_per_day": 446503.166,
+       "terminal": "Rotterdam terminal added cargo"
+      }
+     ],
+     "imbalances": [
+      {
+       "node": "NBP",
+       "side": "short",
+       "first_day": "2026-12-14",
+       "last_day": "2026-12-14",
+       "mwh_per_day": 268.648,
+       "price_per_mwh": 42.238159,
+       "amount": -11347.2
+      },
+      {
+       "node": "TTF",
+       "side": "short",
+       "first_day": "2026-12-14",
+       "last_day": "2026-12-14",
+       "mwh_per_day": 166.667,
+       "price_per_mwh": 42.54,
+       "amount": -7090.01
+      },
+      {
+       "node": "NBP",
+       "side": "long",
+       "first_day": "2026-12-15",
+       "last_day": "2026-12-15",
+       "mwh_per_day": 274.685,
+       "price_per_mwh": 39.084877,
+       "amount": 10736.03
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-15",
+       "last_day": "2026-12-15",
+       "mwh_per_day": 45299.25,
+       "price_per_mwh": 37.8075,
+       "amount": 1712651.39
+      },
+      {
+       "node": "NBP",
+       "side": "long",
+       "first_day": "2026-12-16",
+       "last_day": "2026-12-16",
+       "mwh_per_day": 7003.285,
+       "price_per_mwh": 39.110844,
+       "amount": 273904.39
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-16",
+       "last_day": "2026-12-16",
+       "mwh_per_day": 7003.285,
+       "price_per_mwh": 37.8575,
+       "amount": 265126.86
+      },
+      {
+       "node": "NBP",
+       "side": "long",
+       "first_day": "2026-12-17",
+       "last_day": "2026-12-17",
+       "mwh_per_day": 8442.129,
+       "price_per_mwh": 39.110844,
+       "amount": 330178.79
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-17",
+       "last_day": "2026-12-17",
+       "mwh_per_day": 8442.129,
+       "price_per_mwh": 37.8575,
+       "amount": 319597.9
+      },
+      {
+       "node": "NBP",
+       "side": "long",
+       "first_day": "2026-12-18",
+       "last_day": "2026-12-18",
+       "mwh_per_day": 6386.142,
+       "price_per_mwh": 39.110844,
+       "amount": 249767.4
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-18",
+       "last_day": "2026-12-18",
+       "mwh_per_day": 6386.142,
+       "price_per_mwh": 37.8575,
+       "amount": 241763.37
+      },
+      {
+       "node": "NBP",
+       "side": "long",
+       "first_day": "2026-12-19",
+       "last_day": "2026-12-20",
+       "mwh_per_day": 6386.142,
+       "price_per_mwh": 38.668875,
+       "amount": 493889.85
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-19",
+       "last_day": "2026-12-20",
+       "mwh_per_day": 6386.142,
+       "price_per_mwh": 37.415,
+       "amount": 477875.01
+      },
+      {
+       "node": "NBP",
+       "side": "long",
+       "first_day": "2026-12-21",
+       "last_day": "2026-12-27",
+       "mwh_per_day": 6386.142,
+       "price_per_mwh": 39.110844,
+       "amount": 1748371.82
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-21",
+       "last_day": "2026-12-27",
+       "mwh_per_day": 6386.142,
+       "price_per_mwh": 37.8575,
+       "amount": 1692343.6
+      }
+     ],
+     "imbalance_mwh": 204622.918,
+     "cash_out": {
+      "long_mwh": 204187.603,
+      "short_mwh": 435.315,
+      "received": 7816206.42,
+      "paid": 18437.21
+     },
+     "flows": [
+      {
+       "route": "route:demo-route-ttf-nbp-bbl",
+       "label": "TTF -> BBL -> NBP",
+       "level": "held",
+       "day": "2026-12-14",
+       "mwh": 116.667,
+       "flow_charge_held": false,
+       "last_day": "2026-12-14"
+      },
+      {
+       "route": "route:demo-route-ttf-nbp-bbl",
+       "label": "TTF -> BBL -> NBP",
+       "level": "held",
+       "day": "2026-12-15",
+       "mwh": 660.0,
+       "flow_charge_held": false,
+       "last_day": "2026-12-27"
+      },
+      {
+       "route": "capacity:TTF>NBP",
+       "label": "TTF to NBP daily capacity",
+       "level": "capacity",
+       "day": "2026-12-16",
+       "mwh": 4740.0,
+       "flow_charge_held": true,
+       "last_day": "2026-12-16"
+      },
+      {
+       "route": "capacity:TTF>NBP",
+       "label": "TTF to NBP daily capacity",
+       "level": "capacity",
+       "day": "2026-12-17",
+       "mwh": 4522.273,
+       "flow_charge_held": true,
+       "last_day": "2026-12-17"
+      },
+      {
+       "route": "capacity:TTF>NBP",
+       "label": "TTF to NBP daily capacity",
+       "level": "capacity",
+       "day": "2026-12-18",
+       "mwh": 2340.0,
+       "flow_charge_held": true,
+       "last_day": "2026-12-27"
+      }
+     ],
+     "storage": [],
+     "send_out": [
+      {
+       "terminal": "Rotterdam terminal, added cargo 1",
+       "label": "Rotterdam terminal added cargo",
+       "day": "2026-12-15",
+       "mwh": 45500.0,
+       "scheduled_mwh": 45500.0,
+       "stock_mwh": 409806.834,
+       "last_day": "2026-12-15"
+      },
+      {
+       "terminal": "Rotterdam terminal, added cargo 1",
+       "label": "Rotterdam terminal added cargo",
+       "day": "2026-12-16",
+       "mwh": 10003.285,
+       "scheduled_mwh": 45500.0,
+       "stock_mwh": 399803.549,
+       "last_day": "2026-12-16"
+      },
+      {
+       "terminal": "Rotterdam terminal, added cargo 1",
+       "label": "Rotterdam terminal added cargo",
+       "day": "2026-12-17",
+       "mwh": 11442.129,
+       "scheduled_mwh": 45500.0,
+       "stock_mwh": 388361.42,
+       "last_day": "2026-12-17"
+      },
+      {
+       "terminal": "Rotterdam terminal, added cargo 1",
+       "label": "Rotterdam terminal added cargo",
+       "day": "2026-12-18",
+       "mwh": 6986.142,
+       "scheduled_mwh": 45500.0,
+       "stock_mwh": 318500.0,
+       "last_day": "2026-12-27"
+      }
+     ],
+     "takes": []
+    },
+    {
+     "key": "held",
+     "rank": 4,
+     "value": -36090901.6,
+     "value_vs_best": -18555591.71,
+     "short_mwh": 0.0,
+     "unpenalised_short_mwh": 0.0,
+     "unplaced_mwh": 479165.439,
+     "actions": [],
+     "shortfalls": [],
+     "unplaced": [
+      {
+       "node": "Rotterdam terminal, added cargo 1",
+       "first_day": "2026-12-15",
+       "last_day": "2026-12-15",
+       "mwh_per_day": 479165.439,
+       "terminal": "Rotterdam terminal added cargo"
+      }
+     ],
+     "imbalances": [
+      {
+       "node": "NBP",
+       "side": "short",
+       "first_day": "2026-12-14",
+       "last_day": "2026-12-14",
+       "mwh_per_day": 268.648,
+       "price_per_mwh": 42.238159,
+       "amount": -11347.2
+      },
+      {
+       "node": "TTF",
+       "side": "short",
+       "first_day": "2026-12-14",
+       "last_day": "2026-12-14",
+       "mwh_per_day": 166.667,
+       "price_per_mwh": 42.54,
+       "amount": -7090.01
+      },
+      {
+       "node": "NBP",
+       "side": "long",
+       "first_day": "2026-12-15",
+       "last_day": "2026-12-15",
+       "mwh_per_day": 274.685,
+       "price_per_mwh": 39.084877,
+       "amount": 10736.03
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-15",
+       "last_day": "2026-12-15",
+       "mwh_per_day": 45299.25,
+       "price_per_mwh": 37.8075,
+       "amount": 1712651.39
+      },
+      {
+       "node": "NBP",
+       "side": "long",
+       "first_day": "2026-12-16",
+       "last_day": "2026-12-16",
+       "mwh_per_day": 2263.285,
+       "price_per_mwh": 39.110844,
+       "amount": 88518.99
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-16",
+       "last_day": "2026-12-16",
+       "mwh_per_day": 7003.285,
+       "price_per_mwh": 37.8575,
+       "amount": 265126.86
+      },
+      {
+       "node": "NBP",
+       "side": "long",
+       "first_day": "2026-12-17",
+       "last_day": "2026-12-17",
+       "mwh_per_day": 3919.856,
+       "price_per_mwh": 39.110844,
+       "amount": 153308.88
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-17",
+       "last_day": "2026-12-17",
+       "mwh_per_day": 8442.129,
+       "price_per_mwh": 37.8575,
+       "amount": 319597.9
+      },
+      {
+       "node": "NBP",
+       "side": "long",
+       "first_day": "2026-12-18",
+       "last_day": "2026-12-18",
+       "mwh_per_day": 4046.142,
+       "price_per_mwh": 39.110844,
+       "amount": 158248.03
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-18",
+       "last_day": "2026-12-18",
+       "mwh_per_day": 6386.142,
+       "price_per_mwh": 37.8575,
+       "amount": 241763.37
+      },
+      {
+       "node": "NBP",
+       "side": "long",
+       "first_day": "2026-12-19",
+       "last_day": "2026-12-20",
+       "mwh_per_day": 4046.142,
+       "price_per_mwh": 38.668875,
+       "amount": 312919.52
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-19",
+       "last_day": "2026-12-20",
+       "mwh_per_day": 6386.142,
+       "price_per_mwh": 37.415,
+       "amount": 477875.01
+      },
+      {
+       "node": "NBP",
+       "side": "long",
+       "first_day": "2026-12-21",
+       "last_day": "2026-12-27",
+       "mwh_per_day": 4046.142,
+       "price_per_mwh": 39.110844,
+       "amount": 1107736.2
+      },
+      {
+       "node": "TTF",
+       "side": "long",
+       "first_day": "2026-12-21",
+       "last_day": "2026-12-27",
+       "mwh_per_day": 6386.142,
+       "price_per_mwh": 37.8575,
+       "amount": 1692343.6
+      }
+     ],
+     "imbalance_mwh": 171960.645,
+     "cash_out": {
+      "long_mwh": 171525.33,
+      "short_mwh": 435.315,
+      "received": 6540825.77,
+      "paid": 18437.21
+     },
+     "flows": [
+      {
+       "route": "route:demo-route-ttf-nbp-bbl",
+       "label": "TTF -> BBL -> NBP",
+       "level": "held",
+       "day": "2026-12-14",
+       "mwh": 116.667,
+       "flow_charge_held": false,
+       "last_day": "2026-12-14"
+      },
+      {
+       "route": "route:demo-route-ttf-nbp-bbl",
+       "label": "TTF -> BBL -> NBP",
+       "level": "held",
+       "day": "2026-12-15",
+       "mwh": 660.0,
+       "flow_charge_held": false,
+       "last_day": "2026-12-27"
+      }
+     ],
+     "storage": [],
+     "send_out": [
+      {
+       "terminal": "Rotterdam terminal, added cargo 1",
+       "label": "Rotterdam terminal added cargo",
+       "day": "2026-12-15",
+       "mwh": 45500.0,
+       "scheduled_mwh": 45500.0,
+       "stock_mwh": 377144.561,
+       "last_day": "2026-12-15"
+      },
+      {
+       "terminal": "Rotterdam terminal, added cargo 1",
+       "label": "Rotterdam terminal added cargo",
+       "day": "2026-12-16",
+       "mwh": 5263.285,
+       "scheduled_mwh": 45500.0,
+       "stock_mwh": 371881.276,
+       "last_day": "2026-12-16"
+      },
+      {
+       "terminal": "Rotterdam terminal, added cargo 1",
+       "label": "Rotterdam terminal added cargo",
+       "day": "2026-12-17",
+       "mwh": 6919.856,
+       "scheduled_mwh": 45500.0,
+       "stock_mwh": 364961.42,
+       "last_day": "2026-12-17"
+      },
+      {
+       "terminal": "Rotterdam terminal, added cargo 1",
+       "label": "Rotterdam terminal added cargo",
+       "day": "2026-12-18",
+       "mwh": 4646.142,
+       "scheduled_mwh": 45500.0,
+       "stock_mwh": 318500.0,
+       "last_day": "2026-12-27"
+      }
+     ],
+     "takes": []
+    }
+   ],
+   "restrictions": [
+    {
+     "restriction_id": "outage:demo-umm-1",
+     "label": "Haldor field, Norwegian shelf",
+     "kind": "outage",
+     "costed": true,
+     "cost": 32753.55,
+     "short_mwh": 0.0,
+     "source": "REMIT",
+     "message_id": "demo-umm-1",
+     "version": 1
+    },
+    {
+     "restriction_id": "outage:demo-umm-2",
+     "label": "Kestrel export line",
+     "kind": "outage",
+     "costed": true,
+     "cost": 2595.43,
+     "short_mwh": 0.0,
+     "source": "REMIT",
+     "message_id": "demo-umm-2",
+     "version": 1
+    }
+   ],
+   "not_priced": 6,
+   "assumptions": [
+    "CEGH storage: stock left at the end of the plan is valued at the CEGH balance of month price for 28 Dec, the middle of bid and ask.",
+    "Each step carries its hub's nomination cut-off as Gas days shows it; storage and terminal operators' own times and capacity auction closing times are not read.",
+    "A gas day with no price of its own is planned at the price of the shortest product quoted that delivers it (the weekend, else the balance of the month), one price for each of its gas days.",
+    "Where a quote states what can be traded over the gas day at about its price, a hub trade is planned up to that depth at the quoted price, not only the size shown at the best price; the simulated quotes' depth is the demo market's stated depth by hub and product, not a venue's.",
+    "Gas the plan cannot place or cover at a hub is left to cash-out, at the gas day's price less the discount when long and plus the premium when short: the system operator's newest published prices where held, else the approved assumption set.",
+    "TTF -> BBL -> NBP: no flow charge is held for every point; flowing on the held capacity is planned at what is held.",
+    "New daily capacity is priced at the public tariff of the first gas day and offered up to the book's own volume that gas day; what the operator still has on offer is not read.",
+    "Gas days from 16 Dec have no schedule yet: they are planned from the contracts, cargoes and deliveries recorded for them, and the hub trades planned there are the ones the desk has still to make.",
+    "No access list is held for hubs, TSOs and LNG terminals: the plan is not limited there to where the organisation is registered.",
+    "Today's route flows, send-out and storage moves keep the part of their schedule that has already flowed, a schedule taken as flat over the gas day, and move only for the hours a re-nomination handed in now still changes; capacity and send-out on offer for today are planned for those hours only.",
+    "Rotterdam terminal added cargo: 910,000 MWh taken as aboard when the ship berths.",
+    "Rotterdam terminal added cargo: the terminal keeps 0.9 % in kind (8,190 MWh); 901,810 MWh is sent out.",
+    "Rotterdam terminal added cargo: its cost is in the plan's money at EUR 61.86 a MWh sent out: fixed 60 EUR/MWh on the 910,000 MWh unloaded, the terminal's regas charge of EUR 1,183,000. A DES cargo: the voyage's own costs are not counted.",
+    "Rotterdam terminal added cargo: gas left in its tank at the end of the plan is valued at the TTF balance of month bid for 28 Dec.",
+    "Rotterdam terminal added cargo: it lands in a tank of its own at Rotterdam terminal on 15 Dec and is sent out into TTF as the plan chooses, at up to 45,500 MWh a gas day, by 03 Jan; it shares no slot, tank or offer with the terminal's other cargoes."
+   ],
+   "left_out": [
+    "No slot terms (gas days of send-out and the storage right) are recorded for Rotterdam terminal; its send-out is taken as the cargo plan has it.",
+    "Esker beach: not priced (priced at the NBP index); taken as scheduled",
+    "Groningen city-gate offtake: not priced (no price recorded); taken as scheduled",
+    "NL storage: a scheduled storage move at TTF, where no planned storage facility stands alone; kept as scheduled",
+    "NL storage: not priced (no price recorded); taken as scheduled",
+    "Esker beach gas sold at NBP: not priced (no price recorded); taken as scheduled",
+    "Teesside industrial offtake: not priced (no price recorded); taken as scheduled",
+    "Rotterdam terminal: not priced (no price recorded); taken as scheduled",
+    "No terms for ending it early are recorded for Esker beach, Brae North supply (St Fergus), Haldor supply (Easington), Kestrel supply (TTF), Kestrel UK leg (TTF, sold at NBP), Skarv West tender; ending a contract without them is not valued.",
+    "Rotterdam terminal: no purchase contract names the cargo; the cargo's own cost is not in the plan's money, so a what-if on it counts the gas only.",
+    "No fee to trade is held for CEGH, NBP, TTF on 14 Dec to 27 Dec; trades there are counted at the quote.",
+    "CEGH to NBP: no complete tariff route in EUR; new capacity not offered",
+    "CEGH to TTF: no complete tariff route in EUR; new capacity not offered",
+    "NBP to CEGH: no complete tariff route in EUR; new capacity not offered",
+    "TTF to CEGH: no complete tariff route in EUR; new capacity not offered",
+    "No minimum gain is approved, so the plan uses held storage wherever that earns anything at all.",
+    "Rotterdam terminal added cargo: an outage at the terminal is not applied to its send-out, and the terminal's operator times are not read."
+   ],
+   "replaced": [
+    {
+     "route": "demo-route-ttf-nbp-bbl",
+     "label": "TTF -> BBL -> NBP",
+     "day": "2026-12-14",
+     "mwh": 400.0
+    },
+    {
+     "route": "demo-route-ttf-nbp-bbl",
+     "label": "TTF -> BBL -> NBP",
+     "day": "2026-12-15",
+     "mwh": 400.0
+    }
+   ],
+   "warnings": []
+  },
+  "gone": [
+   {
+    "kind": "buy",
+    "where": "NBP",
+    "label": "NBP",
+    "day": "2026-12-14",
+    "last_day": "2026-12-14",
+    "mwh": 268.648,
+    "scheduled_mwh": null,
+    "minimum_mwh": null,
+    "maximum_mwh": null,
+    "price_per_mwh": 40.533646,
+    "price_basis": "gas day",
+    "amount": -10889.28,
+    "capped_by": null,
+    "by": {
+     "at_utc": "2026-12-15T02:00:00+00:00",
+     "key": "last_renomination",
+     "name": null,
+     "basis": "assumption",
+     "source": "Network-code default (EU balancing code, Regulation 312/2014): nominations by 13:00 UTC (winter) or 12:00 UTC (summer) the day before, renominations until 3 hours before the gas day ends"
+    },
+    "ahead": false
+   }
+  ],
+  "as_of_utc": "2026-12-14T09:42:00+00:00",
+  "timing": {
+   "read_ms": 158.0,
+   "solve_ms": 97.0
+  }
+ },
+ "empty": null
+}

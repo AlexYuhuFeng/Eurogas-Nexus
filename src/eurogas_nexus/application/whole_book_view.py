@@ -173,6 +173,20 @@ def _storage(
     )
 
 
+def _cash_out(plan: dict[str, Any]) -> dict[str, float] | None:
+    """The plan's gas left to cash-out and its money, by side, as the run stored them."""
+
+    if not plan.get("imbalances"):
+        return None
+    money = plan.get("money") or {}
+    return {
+        "long_mwh": float(plan.get("imbalance_long_mwh") or 0.0),
+        "short_mwh": float(plan.get("imbalance_short_mwh") or 0.0),
+        "received": float(money.get("cash_out_received") or 0.0),
+        "paid": float(money.get("cash_out_paid") or 0.0),
+    }
+
+
 def _plan(
     plan: dict[str, Any],
     links: dict[str, dict[str, Any]],
@@ -246,6 +260,10 @@ def _plan(
         "imbalance_mwh": round(
             (plan.get("imbalance_long_mwh") or 0.0) + (plan.get("imbalance_short_mwh") or 0.0), 3
         ),
+        # The run's own totals of what is left to cash-out, by side, as it valued the plan
+        # (``Plan.imbalance_*_mwh``, ``Money.cash_out_*``): passed on, never summed here, so
+        # the screen can say the total without adding the rows up. ``None`` when nothing is.
+        "cash_out": _cash_out(plan),
         "flows": flows,
         "storage": _storage(plan, stores, scheduled),
         # An LNG terminal's send-out beside what the cargo plan has: one row per span of gas

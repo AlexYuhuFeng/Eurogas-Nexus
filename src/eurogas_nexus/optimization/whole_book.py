@@ -19,7 +19,14 @@ constraint is answered for the whole book at once:
   paid for at the short price. Neither is ever better than the hub's own quote, so the hub is
   traded first; no gas the book may leave is taken, and no gas it need not sell is sold, to
   be settled at cash-out; and each is reported as an imbalance with its price, never as a
-  step;
+  step. Gas left long is gas the book had to take, on a gas day it stands at that hub on its
+  way from where it was forced on the book (directly, out of a cargo's tank, over a route);
+  gas kept in storage on a gas day it could have been left long is the book's to keep and is
+  not left long later;
+- **unplaced**: gas the book has to take and has nowhere to put at a level, at any price, is
+  left at its node with no value (unknown is not zero). Placing gas comes before any price,
+  so what is left unplaced is the least the level cannot place, and no gas is taken to be
+  left there;
 - **links**: transport between two nodes, on capacity the book holds or on capacity it
   would have to book;
 - **stores**: storage the book holds, carrying gas from one gas day to the next;
@@ -49,8 +56,10 @@ constraint is answered for the whole book at once:
 
 The result is never one answer (Decision 36): it is the complete plan at each level of new
 commitment, ranked. ``held`` uses only what the book already holds; ``trade`` adds hub
-trades; ``book`` adds new capacity; ``trade_and_book`` adds both. A level that changes
-nothing against a lighter one is left out. Every new commitment is an action a person takes;
+trades; ``book`` adds new capacity; ``trade_and_book`` adds both. Every lighter level's plan
+is open to a heavier one, so a heavier level is never ranked below a lighter level it
+contains: it keeps the lighter plan where its own ranks lower. A level that changes nothing
+against a lighter one is left out. Every new commitment is an action a person takes;
 nothing here trades, books or nominates (AGENTS rule 8).
 
 Money is in one currency, stated on the result; the caller converts before the run. Gas days
@@ -95,6 +104,9 @@ _SCHEDULE_BIAS = _COMMITMENT_BIAS / 2
 #: How much more a move off the schedule has to pay on the nearest gas day than on the last,
 #: under a floor (a share of the schedule bias; the whole stays below a new commitment's).
 _NEARER_FIRST = 0.8
+#: While the least gas left unplaced is found, what a MWh lost in a store weighs against
+#: one left unplaced: a little more, so gas is never lost to keep it from being unplaced.
+_LOST = 1.001
 #: Two plans whose value differs by less than this are the same plan for ranking.
 _SAME_VALUE = 0.005
 _QUANTITY = 1e-6
@@ -457,8 +469,10 @@ class Shortfall:
 
 @dataclass(frozen=True, slots=True)
 class Unplaced:
-    """Gas that arrives and has nowhere to go at this level: left long at ``node``, not
-    valued (no cash-out price is given for the node that gas day)."""
+    """Gas the book has to take and has nowhere to go at this level, at any price: left long
+    at ``node``, not valued. Gas the book may leave long at a cash-out price is left long
+    there instead (an ``Imbalance``); unplaced gas stands where no long price is given that
+    gas day, or is gas the book kept in storage where it could have been left long."""
 
     node: str
     first_day: date
@@ -666,7 +680,16 @@ def optimise(book: Book) -> Result:
             continue
         if CAPACITY in levers and not run.has_bookable:
             continue
-        candidates.append((key, levers, run.outcome(levers, skip=None)))
+        own = run.outcome(levers, skip=None)
+        # A level contains every lighter one: its plan is open to it. Where the level's own
+        # plan ranks below a lighter level's (the short cash-out price is planned above the
+        # dearest bid that gas day, so a heavier level may cover firm gas dearer than the
+        # cash-out a lighter one settles), the level keeps the lighter plan, and is then
+        # left out as changing nothing.
+        for _key, lighter, other in candidates:
+            if lighter < levers and _better(other, own):
+                own = other
+        candidates.append((key, levers, own))
     kept: list[tuple[str, frozenset[str], _Outcome]] = []
     for key, levers, outcome in candidates:
         # A level that changes nothing against a lighter one adds a commitment for nothing.
@@ -808,6 +831,15 @@ class _Outcome:
     imbalance_short_mwh: float = 0.0
 
 
+def _better(a: _Outcome, b: _Outcome) -> bool:
+    """Whether plan ``a`` ranks above plan ``b``: less firm gas short with no recorded
+    penalty, or as much and a value higher by more than ``_SAME_VALUE``."""
+
+    if abs(a.unpenalised_short_mwh - b.unpenalised_short_mwh) >= _QUANTITY:
+        return a.unpenalised_short_mwh < b.unpenalised_short_mwh
+    return a.money.value > b.money.value + _SAME_VALUE
+
+
 def _same(a: _Outcome, b: _Outcome) -> bool:
     return (
         abs(a.money.value - b.money.value) < _SAME_VALUE
@@ -873,6 +905,10 @@ class _Run:
             if gain > 0 and not loose:
                 self.floor_gain[index] = gain
         self.must_serve = _must_serve_price(book)
+        # What leaving a MWh unplaced is weighed at: above anything placing it can cost, so
+        # gas is left unplaced only where the level has nowhere to put it, and below serving
+        # a firm delivery with no recorded penalty, which still comes first.
+        self.unplaced_price = self.must_serve / 2.0
         # Per gas day, what its money is worth against the first gas day's.
         self.worth: dict[date, float] = {item.day: item.factor for item in book.worth}
         # Per gas day and node, what a long and a short imbalance settle at, and what the
@@ -1005,10 +1041,43 @@ class _Run:
         within = frozenset(hold for hold in holds if days[0] <= hold.day <= days[-1])
         key = (index, levers, skip if self._touches(skip, days) else None, within)
         if key not in self._solved:
-            flows, self.solver = _solve(self._arcs(days, levers, key[2], within), self.losses)
+            arcs = self._arcs(days, levers, key[2], within)
+            flows, self.solver = _solve(arcs, self.losses, self._labels(arcs, days))
             self.solves += 1
             self._solved[key] = flows
         return self._solved[key]
+
+    def _labels(self, arcs: list[Arc], days: tuple[date, ...]) -> _Labels | None:
+        """Which gas each arc may carry, where gas may be left long at cash-out.
+
+        Gas is told apart by why the book has it: ``forced`` gas arrives whatever is decided
+        (an inflow's least take, what a floor's takes must add up to, a store's opening
+        stock) and has not yet stood at a hub on a gas day with a long price; ``cashable`` is
+        forced gas standing at such a hub that gas day, or moved on from it over a route the
+        same gas day; ``chosen`` is everything else (gas bought, taken above the least, or
+        kept). Every arc carries the three together inside its own bounds; only cashable gas
+        may be left long. Forced gas keeps its kind through a store at a node with no long
+        price that gas day (a cargo's tank at its terminal, where gas waits for send-out),
+        and is left long where it is sent out; gas kept in a store on a gas day its node
+        could have left it long, or carried there after standing where it could, is chosen:
+        the book does not keep gas to leave it long on a better gas day. ``None`` where no
+        long price is given: the labels then change nothing and the network is solved as one.
+        """
+
+        if not any(arc.arc_id.startswith("cashlong:") for arc in arcs):
+            return None
+        priced = {
+            _hub(day, node)
+            for (day, node), (long_price, _short) in self.cash_out.items()
+            if long_price is not None
+        }
+        # Per store's gas-day node, whether its node has a long price that gas day.
+        kept_where_priced = {
+            f"before:{store.store_id}:{index}": _hub(day, store.node) in priced
+            for store in self.book.stores
+            for index, day in enumerate(days)
+        }
+        return _Labels(priced, kept_where_priced, _forced(arcs))
 
     def _held(self, arcs: list[Arc], holds: Iterable[Hold]) -> list[Arc]:
         """``arcs`` with each held quantity fixed (inside what its arc can carry)."""
@@ -1095,7 +1164,6 @@ class _Run:
         book = self.book
         wanted = set(days)
         arcs: list[Arc] = []
-        arrives = 0.0
         hubs: set[tuple[date, str]] = set()
         # Firm gas with no recorded penalty, per gas day and node: the most a short
         # imbalance there can stand for.
@@ -1109,7 +1177,6 @@ class _Run:
             cap = self._cap("inflow", item.inflow_id, item.day, skip)
             price = item.cost_per_mwh * self.worth.get(item.day, 1.0)
             lower, held, upper = self._take(item, skip)
-            arrives += lower
             hubs.add((item.day, item.node))
             # A take under a floor comes through the floor's own node, which counts it.
             under = self.floor_at.get((item.inflow_id, item.day))
@@ -1325,7 +1392,6 @@ class _Run:
         for store in book.stores:
             if store.level == "capacity" and CAPACITY not in levers:
                 continue
-            arrives += store.opening_mwh
             arcs.append(
                 Arc(
                     f"open:{store.store_id}",
@@ -1439,9 +1505,10 @@ class _Run:
                     )
                 )
         if holds:
-            before = sum(arc.lower for arc in arcs if arc.source == "source")
             arcs = self._held(arcs, holds)
-            arrives += max(sum(arc.lower for arc in arcs if arc.source == "source") - before, 0.0)
+        # Gas that arrives whatever is decided: every least take (a floor's included), the
+        # stock the stores open with, and what a hold fixes.
+        forced = sum(_forced(arcs).values())
         for (day, node), room in sorted(uncovered.items()):
             short_price = self.cash_out.get((day, node), (None, None))[1]
             if short_price is not None and room > _QUANTITY:
@@ -1458,32 +1525,30 @@ class _Run:
                         + _COMMITMENT_BIAS / 2,
                     )
                 )
-        if arrives > 0:
+        if forced > _QUANTITY:
             # Gas that arrives whatever is decided can be left to cash-out where a long
-            # price is given: up to what must arrive that gas day, so a long imbalance
-            # stands for gas the book had to take.
-            day_of = {_hub(day, node): day for day, node in hubs}
-            forced: dict[date, float] = {}
-            for arc in arcs:
-                if arc.source == "source" and arc.lower > 0 and arc.target in day_of:
-                    day = day_of[arc.target]
-                    forced[day] = forced.get(day, 0.0) + arc.lower
+            # price is given: on the gas day it stands at that hub, on its way from where it
+            # was forced on the book (directly, out of a cargo's tank, over a route). Which
+            # gas that is, the solve tracks (``_labels``): no gas the book chose to take, and
+            # none it chose to keep in storage past a gas day it could have been left long.
             for day, node in sorted(hubs):
                 long_price = self.cash_out.get((day, node), (None, None))[0]
-                if long_price is not None and forced.get(day, 0.0) > _QUANTITY:
+                if long_price is not None:
                     arcs.append(
                         Arc(
                             f"cashlong:{day}:{node}",
                             _hub(day, node),
                             "sink",
                             0.0,
-                            forced[day],
+                            forced,
                             -self.cash_planned[(day, node)][0] * self.worth.get(day, 1.0)
                             + _COMMITMENT_BIAS / 2,
                         )
                     )
             # Gas that arrives whatever is decided always has somewhere to go: left long,
-            # at no value, when nothing better is open at this level.
+            # at no value, only where the level has no way at all to place it. Placing gas
+            # comes before any price (unknown is not zero), so gas left unplaced is the
+            # least the level cannot place, and no gas is taken to be left there.
             for day, node in sorted(hubs):
                 arcs.append(
                     Arc(
@@ -1491,8 +1556,8 @@ class _Run:
                         _hub(day, node),
                         "sink",
                         0.0,
-                        arrives,
-                        _COMMITMENT_BIAS,
+                        forced,
+                        self.unplaced_price,
                     )
                 )
         total = sum(arc.upper for arc in arcs if arc.source == "source")
@@ -1765,13 +1830,101 @@ def _highs() -> Any | None:
     return highspy
 
 
+def _forced(arcs: Sequence[Arc]) -> dict[str, float]:
+    """Per arc out of the source, the gas on it the book has to take whatever is decided.
+
+    An arc's own least (an inflow's least take, a store's opening stock, a held quantity);
+    into a floor's node, what its takes must add up to, or what each gas day's own least
+    take asks of them where that is more.
+    """
+
+    forced = {
+        arc.arc_id: arc.lower for arc in arcs if arc.source == "source" and arc.lower > _QUANTITY
+    }
+    into: dict[str, float] = {}
+    out_of: dict[str, float] = {}
+    for arc in arcs:
+        if arc.source == "source" and arc.target.startswith("take:"):
+            into[arc.target] = into.get(arc.target, 0.0) + arc.lower
+        if arc.source.startswith("take:"):
+            out_of[arc.source] = out_of.get(arc.source, 0.0) + arc.lower
+    for node, least in sorted(out_of.items()):
+        more = least - into.get(node, 0.0)
+        for arc in sorted(arcs, key=lambda item: item.arc_id):
+            if more <= _QUANTITY:
+                break
+            if arc.source == "source" and arc.target == node:
+                added = min(arc.upper - forced.get(arc.arc_id, 0.0), more)
+                if added > 0:
+                    forced[arc.arc_id] = forced.get(arc.arc_id, 0.0) + added
+                    more -= added
+    return forced
+
+
+#: The kinds of gas the labels tell apart (``_Run._labels``).
+_CHOSEN, _FORCED, _CASHABLE = "chosen", "forced", "cashable"
+
+
+@dataclass(frozen=True, slots=True)
+class _Labels:
+    """Which gas each arc may carry (``_Run._labels``): ``priced`` hub nodes have a long
+    price that gas day; ``kept`` maps a store's gas-day node to whether its node has one;
+    ``forced`` is the forced gas on each arc out of the source."""
+
+    priced: frozenset[str] | set[str]
+    kept: Mapping[str, bool]
+    forced: Mapping[str, float]
+
+    @staticmethod
+    def pooled(node: str) -> bool:
+        # The source, the sink and a limit's account are money, not gas at a place.
+        return node in ("source", "sink") or node.startswith("account:")
+
+    def arriving(self, kind: str, node: str) -> str | None:
+        """What gas of ``kind`` is once it reaches ``node``."""
+
+        if self.pooled(node):
+            return None
+        if node in self.kept:
+            # Kept in a store: forced gas stays forced only where its node could not have
+            # left it long that gas day; gas that could have been is now gas kept by choice.
+            return _FORCED if kind == _FORCED and not self.kept[node] else _CHOSEN
+        if node in self.priced and kind != _CHOSEN:
+            return _CASHABLE
+        return kind
+
+    def columns(self, arc: Arc) -> list[tuple[str | None, str | None, float]]:
+        """Per kind of gas the arc may carry: what it is where it leaves, where it arrives,
+        and the most of it."""
+
+        if self.pooled(arc.source):
+            if self.pooled(arc.target):
+                return [(None, None, arc.upper)]
+            kinds = [(_CHOSEN, arc.upper)]
+            forced = self.forced.get(arc.arc_id, 0.0) if arc.source == "source" else 0.0
+            if forced > 0:
+                kinds.append((_FORCED, forced))
+            return [(None, self.arriving(kind, arc.target), most) for kind, most in kinds]
+        if arc.arc_id.startswith("cashlong:"):
+            leaving: tuple[str, ...] = (_CASHABLE,)
+        elif arc.source in self.priced:
+            leaving = (_CHOSEN, _CASHABLE)
+        else:
+            leaving = (_CHOSEN, _FORCED, _CASHABLE)
+        return [(kind, self.arriving(kind, arc.target), arc.upper) for kind in leaving]
+
+
 def _solve(
-    arcs: list[Arc], losses: Mapping[str, float] | None = None
+    arcs: list[Arc],
+    losses: Mapping[str, float] | None = None,
+    labels: _Labels | None = None,
 ) -> tuple[dict[str, float], str]:
     """The cheapest flow over ``arcs`` that keeps every node in balance, and the solver.
 
     ``losses`` names, per arc id, the share of its flow that does not reach the arc's target
-    (a store's injection or withdrawal loss): that share leaves the network.
+    (a store's injection or withdrawal loss): that share leaves the network. ``labels``
+    splits each arc's flow by the kind of gas it carries, each kind in balance at every
+    node, the kinds together inside the arc's bounds.
     """
 
     arcs = sorted(arcs, key=lambda arc: arc.arc_id)
@@ -1782,6 +1935,8 @@ def _solve(
     if highspy is None:
         if lost:
             raise ValueError("a store that loses gas on the way needs the HiGHS solver")
+        if labels is not None:
+            raise ValueError("gas left long at cash-out needs the HiGHS solver")
         nodes = {node for arc in arcs for node in (arc.source, arc.target)}
         if len(arcs) > MAX_ARCS or len(nodes) > MAX_NODES:
             raise ValueError(
@@ -1798,38 +1953,119 @@ def _solve(
         )
     from eurogas_nexus.core.numeric_threads import highs_threads
 
-    rows: dict[str, int] = {}
-    starts, indices, values = [], [], []
-    for arc in arcs:
-        starts.append(len(indices))
-        indices.extend(
-            (rows.setdefault(arc.source, len(rows)), rows.setdefault(arc.target, len(rows)))
+    model, owner = _model(arcs, lost, labels, highspy)
+    model.setOptionValue("threads", highs_threads())
+    unplaced = [
+        column
+        for column, position in enumerate(owner)
+        if arcs[position].arc_id.startswith("unplaced:")
+    ]
+    # Gas lost in a store is not placed: while the least left unplaced is found, a MWh
+    # lost weighs a little more than one left unplaced, so no gas is cycled through a store
+    # to be lost instead.
+    lossy = [column for column, position in enumerate(owner) if arcs[position].arc_id in lost]
+    if unplaced and lossy:
+        weight = max(arcs[owner[column]].cost for column in unplaced)
+        model.changeColsCost(
+            len(lossy),
+            lossy,
+            [
+                arcs[owner[column]].cost + _LOST * weight * lost[arcs[owner[column]].arc_id]
+                for column in lossy
+            ],
         )
+    _run_model(model, highspy)
+    if unplaced:
+        # Placing gas comes first: the least this level must leave unplaced is found with
+        # unplaced gas weighed above any price, then the plan is solved again for its value
+        # with no more left unplaced than that, each MWh of it weighed as a new commitment.
+        solution = model.getSolution().col_value
+        least = sum(solution[column] for column in unplaced)
+        if lossy:
+            model.changeColsCost(len(lossy), lossy, [arcs[owner[column]].cost for column in lossy])
+        model.changeColsCost(len(unplaced), unplaced, [_COMMITMENT_BIAS] * len(unplaced))
+        model.addRow(
+            -highspy.kHighsInf,
+            least + 1e-7 + 1e-9 * least,
+            len(unplaced),
+            unplaced,
+            [1.0] * len(unplaced),
+        )
+        _run_model(model, highspy)
+    solution = model.getSolution().col_value
+    flows = {arc.arc_id: 0.0 for arc in arcs}
+    for column, position in enumerate(owner):
+        flows[arcs[position].arc_id] += float(solution[column])
+    return flows, LP_SOLVER
+
+
+def _model(
+    arcs: list[Arc], lost: Mapping[str, float], labels: _Labels | None, highspy: Any
+) -> tuple[Any, list[int]]:
+    """``arcs`` as a HiGHS linear programme, and per column the arc it belongs to.
+
+    One column per arc, a row per node; with ``labels``, one column per kind of gas the arc
+    may carry, a row per node and kind, and a row holding the kinds together inside the
+    arc's bounds.
+    """
+
+    rows: dict[tuple[str, str | None], int] = {}
+    row_lower: list[float] = []
+    row_upper: list[float] = []
+
+    def row(key: tuple[str, str | None], low: float = 0.0, high: float = 0.0) -> int:
+        if key not in rows:
+            rows[key] = len(rows)
+            row_lower.append(low)
+            row_upper.append(high)
+        return rows[key]
+
+    starts, indices, values = [], [], []
+    costs, lowers, uppers = [], [], []
+    owner: list[int] = []
+    for position, arc in enumerate(arcs):
+        columns = (
+            [(None, None, arc.upper)]
+            if labels is None
+            else [
+                (leaving, arriving, most)
+                for leaving, arriving, most in labels.columns(arc)
+                if most > 0 or arc.upper <= 0
+            ]
+        )
+        together = row(("\0arc", arc.arc_id), arc.lower, arc.upper) if len(columns) > 1 else None
         share = lost.get(arc.arc_id, 0.0)
-        values.extend((-1.0, 1.0 - share))
-        if share:
-            # What is lost leaves the network, so the whole stays in balance.
-            indices.append(rows.setdefault("sink", len(rows)))
-            values.append(share)
+        for leaving, arriving, most in columns:
+            starts.append(len(indices))
+            owner.append(position)
+            costs.append(arc.cost)
+            if together is None:
+                lowers.append(arc.lower)
+                uppers.append(arc.upper)
+            else:
+                lowers.append(0.0)
+                uppers.append(min(most, arc.upper))
+            indices.extend((row((arc.source, leaving)), row((arc.target, arriving))))
+            values.extend((-1.0, 1.0 - share))
+            if share:
+                # What is lost leaves the network, so the whole stays in balance.
+                indices.append(row(("sink", None)))
+                values.append(share)
+            if together is not None:
+                indices.append(together)
+                values.append(1.0)
     model = highspy.Highs()
     model.setOptionValue("output_flag", False)
-    model.setOptionValue("threads", highs_threads())
     model.setOptionValue("time_limit", TIME_LIMIT_SECONDS)
     # The biases that order plans of the same value are far below a price step; the
     # solver's own tolerance has to be below them for the order to hold gas day by gas day.
     model.setOptionValue("dual_feasibility_tolerance", 1e-9)
-    zeros = [0.0] * len(rows)
-    model.addRows(len(rows), zeros, zeros, 0, [], [], [])
-    model.addCols(
-        len(arcs),
-        [arc.cost for arc in arcs],
-        [arc.lower for arc in arcs],
-        [arc.upper for arc in arcs],
-        len(indices),
-        starts,
-        indices,
-        values,
-    )
+    model.addRows(len(rows), row_lower, row_upper, 0, [], [], [])
+    model.addCols(len(costs), costs, lowers, uppers, len(indices), starts, indices, values)
+    return model, owner
+
+
+def _run_model(model: Any, highspy: Any) -> None:
     model.run()
     status = model.getModelStatus()
     if status in (
@@ -1839,8 +2075,6 @@ def _solve(
         raise ValueError(_STORE_BOUNDS)
     if status != highspy.HighsModelStatus.kOptimal:
         raise NotSolved(f"whole-book run not solved: {status.name.removeprefix('k')}")
-    solution = model.getSolution().col_value
-    return {arc.arc_id: float(solution[index]) for index, arc in enumerate(arcs)}, LP_SOLVER
 
 
 _STORE_BOUNDS = (
@@ -2068,8 +2302,9 @@ def _cash_out_planned(
     The settled price, held below the cheapest gas the book may leave that gas day when long
     (a take above its minimum, a hub's ask) and above the dearest use it need not serve when
     short (a delivery above its firm part, a hub's bid): an imbalance is then never worth
-    making, only worth leaving where every other way is worse. The plan's money counts the
-    settled price.
+    making, only worth leaving where every other way is worse. A gas day's prices move
+    together, so between two hubs the plan leaves an imbalance where it settles better. The
+    plan's money counts the settled price.
     """
 
     cheapest: dict[date, float] = {}
@@ -2089,15 +2324,47 @@ def _cash_out_planned(
         if item.max_sell_mwh > 0:
             dearest[item.day] = max(dearest.get(item.day, item.sell_value), item.sell_value)
     planned: dict[tuple[date, str], tuple[float, float]] = {}
-    for (day, node), (long_price, short_price) in settled.items():
-        long_planned = long_price or 0.0
+    # A price that has to move is moved to within half a step past the figure it must clear,
+    # in the order the prices settle in, and no further: between two hubs the plan leaves an
+    # imbalance where it settles better (2026-12-14: moved each to the same figure, two
+    # hubs' shorts were planned alike and the plan could go short at the dearer one), and a
+    # price that need not move is weighed against storage and routes as it settles.
+    by_day: dict[date, dict[str, tuple[float | None, float | None]]] = {}
+    for (day, node), prices in settled.items():
+        by_day.setdefault(day, {})[node] = prices
+    for day, nodes in by_day.items():
+        longs = {node: lp for node, (lp, _sp) in nodes.items() if lp is not None}
+        shorts = {node: sp for node, (_lp, sp) in nodes.items() if sp is not None}
         if day in cheapest:
-            long_planned = max(min(long_planned, cheapest[day] - _CASH_OUT_STEP), 0.0)
-        short_planned = short_price or 0.0
+            longs = {
+                node: max(-price, 0.0)
+                for node, price in _past(
+                    {node: -price for node, price in longs.items()},
+                    -(cheapest[day] - _CASH_OUT_STEP),
+                ).items()
+            }
         if day in dearest:
-            short_planned = max(short_planned, dearest[day] + _CASH_OUT_STEP)
-        planned[(day, node)] = (long_planned, short_planned)
+            shorts = _past(shorts, dearest[day] + _CASH_OUT_STEP)
+        for node in nodes:
+            planned[(day, node)] = (longs.get(node, 0.0), shorts.get(node, 0.0))
     return planned
+
+
+def _past(prices: Mapping[str, float], least: float) -> dict[str, float]:
+    """``prices`` with every one below ``least`` raised to within half a cash-out step past
+    it, in their own order, and below any price that was at ``least`` or above already."""
+
+    low = {node: price for node, price in prices.items() if price < least}
+    if not low:
+        return dict(prices)
+    above = min((price for price in prices.values() if price >= least), default=math.inf)
+    room = (min(above, least + _CASH_OUT_STEP) - least) / 2.0
+    lowest = min(low.values())
+    span = least - lowest
+    out = dict(prices)
+    for node, price in low.items():
+        out[node] = least + room * (price - lowest) / span
+    return out
 
 
 def _unplaced(rows: Sequence[tuple[str, date, float]]) -> tuple[Unplaced, ...]:
