@@ -32,6 +32,7 @@ import { lineMatters, NO_ROUTES_MATTER, type RoutesThatMatter } from "@/app/rout
 import { warmMapAssets } from "@/app/mapAssetWarmup";
 import { type DisruptionMark, type ProposalLine } from "@/app/mapBookRelevance";
 import { cameraMotion, prefersReducedMotion } from "@/app/mapMotion";
+import { corridorHoverCard, corridorHoverHtml } from "@/app/mapCorridorHover";
 import { opportunityHoverHtml, type OpportunityHoverCard } from "@/app/mapOpportunityHover";
 import type { OpportunityHoverHtml } from "@/components/mapScene/opportunityHover";
 import {
@@ -1077,7 +1078,18 @@ export function GasNetworkMap({
   // Motion rules (design system): nothing on the map loops continuously. Flows, voyages, and
   // disruption rings are drawn still so the desk map never burns idle GPU/CPU.
 
-  const corridorDrawn = useMemo(() => corridorLines(corridors), [corridors]);
+  const corridorHoverRef = useRef<OpportunityHoverHtml | undefined>(undefined);
+  corridorHoverRef.current = (id) => {
+    const corridor = corridors.find((item) => item.id === id);
+    if (!corridor) return null;
+    try {
+      return corridorHoverHtml(corridorHoverCard(corridor, t), escapeHtml);
+    } catch {
+      // A payload missing a field still gets its name, never a silent card.
+      return `<div class="node-popup situation-card map-corridor-hover" data-corridor-hover><strong>${escapeHtml(corridor.name)}</strong></div>`;
+    }
+  };
+  const corridorDrawn = useMemo(() => corridorLines(corridors, t), [corridors, t]);
   useSupplyCorridorLayers({
     mapRef,
     mapReady,
@@ -1086,6 +1098,8 @@ export function GasNetworkMap({
     corridorDrawn,
     toMapCoordinates,
     onSelectCorridor,
+    labelFont: labelFont(mapTileProvider.id),
+    corridorHoverRef,
   });
   const extraLabels = useMemo<MapLabel[]>(() => {
     const base = { price: "", sim: "", action: "" };

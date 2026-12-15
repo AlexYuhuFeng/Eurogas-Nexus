@@ -375,8 +375,19 @@ def test_network_geometry_does_not_overstate_route_corridor_coverage() -> None:
     assert 't("map.route_corridors_only")' in network_workspace
     assert 't("map.visual_legend")' in network_workspace
     # The key names only the lines drawn: a dashed connection has no surveyed route.
-    assert 't("map.key.connection")' in network_workspace
-    assert 't("map.indicative_route_lines")' in network_workspace
+    # The line rows live in app/mapLineKey.ts (one module for both views); the workspace
+    # renders them, counting only the connections and indicative routes it actually draws.
+    line_key = _read(WEB / "app" / "mapLineKey.ts")
+    assert 'labelKey: "map.key.connection"' in line_key
+    assert 'swatch: "link"' in line_key
+    assert 'labelKey: "map.indicative_route_lines"' in line_key
+    assert 'swatch: "indicative"' in line_key
+    assert "if (input.connections > 0)" in line_key
+    assert "if (input.indicativeRoutes > 0)" in line_key
+    assert "lineKeyRows(" in network_workspace
+    assert "data-line-key={row.id}" in network_workspace
+    assert 'line.displayKind === "network_link"' in network_workspace
+    assert 'line.displayKind === "indicative_route"' in network_workspace
     assert 't("map.suppressed_route_lines")' not in network_workspace
     assert "unmatchedRouteLegsWarning" in resource_pool_paths
     assert 't("map.unmatched_route_legs_warning", { count })' in resource_pool_paths

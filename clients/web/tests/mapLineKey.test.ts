@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import type { BookOpportunityPathDTO } from "../src/api/types/portfolio.ts";
-import { bookLineKeyRows, type BookLineKeyInput } from "../src/app/mapLineKey.ts";
+import { bookLineKeyRows, lineKeyRows, networkLineKeyRows, ownCargoLines, type BookLineKeyInput } from "../src/app/mapLineKey.ts";
 import { opportunityHoverCard, opportunityHoverFor, opportunityHoverHtml } from "../src/app/mapOpportunityHover.ts";
 import { opportunityLabel } from "../src/app/mapBookRelevance.ts";
 
@@ -18,6 +18,12 @@ const period = (elapsed: number) => ({ label: "Dec", start: "2026-12-01", end: "
 test("no book line rows outside the book view or with nothing drawn", () => {
   assert.deepEqual(ids({}), []);
   assert.deepEqual(ids({ view: "network", reachableCount: 3, opportunities: [{ emphasis: "pop" }], proposalCount: 1 }), []);
+});
+
+test("our contracts' route (the thin blue line to a terminal) has its row in the default network view too", () => {
+  const flows = [{ period: period(10) }];
+  assert.deepEqual(ids({ view: "network", bookFlows: flows }), ["book_flow"]);
+  assert.deepEqual(ids({ view: "network", bookFlows: flows, positionsOn: false }), []);
 });
 
 test("a row shows only when that line is on the map", () => {
@@ -108,4 +114,67 @@ test("the hover markup escapes the server's text and ends with the action", () =
   assert.ok(html.includes("<strong>A &lt;b&gt;&amp;&lt;/b&gt; B</strong>"));
   assert.ok(html.includes("<small>Actionable · THE → CEGH</small>"));
   assert.ok(html.endsWith("<small>Click to open</small></div>"));
+});
+
+test("every key swatch has a fixed width and the dashed kinds are drawn dashed", () => {
+  const css = ["../src/components/map-calm.css", "../src/styles/app/network-cockpit.css", "../src/styles/design-system.css"]
+    .map((file) => readFileSync(new URL(file, import.meta.url), "utf8")).join("\n");
+  const base = css.match(/\.line-swatch \{([^}]*)\}/)?.[1] ?? "";
+  assert.match(base, /\bwidth:\s*\d+px/, "base swatch has a fixed width");
+  assert.match(base, /flex:\s*0 0 \d+px/, "and never shrinks in the row");
+  const rule = (swatch: string) => css.match(new RegExp(`\\.line-swatch\\.${swatch} \\{([^}]*)\\}`))?.[1] ?? "";
+  const rows = lineKeyRows(
+    { view: "book", layers: ["corridors", "flows", "cargoes", "routes"], corridors: { inService: 2, inServiceSchematic: 1, notInService: 1 }, ownCargoSailed: true, ownCargoAhead: true, livePipelineFlows: 1, surveyedPipelines: 1, connections: 1, indicativeRoutes: 1 },
+    { view: "book", positionsOn: true, bookFlows: [{ period: period(5) }], reachableCount: 1, opportunities: [{ emphasis: "pop" }, { emphasis: "outline" }], proposalCount: 1 },
+  );
+  for (const row of rows) {
+    if (row.swatch === "flow") continue;
+    assert.ok(rule(row.swatch), `${row.swatch} swatch styled`);
+    const width = rule(row.swatch).match(/(?:^|[;\s])width:\s*(\d+)px/)?.[1];
+    if (width) assert.ok(Number(width) > 0);
+  }
+  for (const dashed of ["corridor-schematic", "ahead", "indicative", "link", "flow-ahead", "reachable", "pipeline-flow"]) {
+    assert.match(rule(dashed), /dashed|repeating-linear-gradient/, `${dashed} is dashed`);
+  }
+  assert.doesNotMatch(rule("corridor"), /dashed/, "the in-service corridor is solid");
+});
+
+test("a row with a tooltip names a longer explanation in both languages", () => {
+  const en = JSON.parse(readFileSync(new URL("../src/i18n/en.json", import.meta.url), "utf8"));
+  const zh = JSON.parse(readFileSync(new URL("../src/i18n/zh.json", import.meta.url), "utf8"));
+  const [row] = networkLineKeyRows({ view: "network", layers: ["corridors"], corridors: { inService: 1, inServiceSchematic: 0, notInService: 0 }, ownCargoSailed: false, ownCargoAhead: false, livePipelineFlows: 0, surveyedPipelines: 0, connections: 0, indicativeRoutes: 0 });
+  assert.equal(row.id, "corridor");
+  assert.ok(en[row.titleKey!] && zh[row.titleKey!]);
+  assert.ok(en[row.labelKey].length < en[row.titleKey!].length, "the label is the short one");
+  assert.ok(en[row.labelKey].length <= 60);
+});
+
+test("own cargo rows follow the lines actually drawn: a track needs history, the sea route a laden cargo", () => {
+  const cargo = (over: object) => ({ own: true, status: "laden", track: [], position: { lon: 1, lat: 2 }, origin: null, destination: { lon: 3, lat: 4 }, ...over });
+  assert.deepEqual(ownCargoLines([cargo({})]), { sailed: false, ahead: true });
+  assert.deepEqual(ownCargoLines([cargo({ track: [[1, 2], [2, 3]], status: "discharging" })]), { sailed: true, ahead: false });
+  assert.deepEqual(ownCargoLines([cargo({ own: false, track: [[1, 2], [2, 3]] })]), { sailed: false, ahead: false });
+  assert.deepEqual(ownCargoLines([cargo({ position: null })]), { sailed: false, ahead: false });
+});
+
+test("corridor rows follow the corridor data: dashed only when a line is schematic, grey only when one is out", () => {
+  const base = { view: "network" as const, layers: ["corridors"], ownCargoSailed: false, ownCargoAhead: false, livePipelineFlows: 0, surveyedPipelines: 0, connections: 0, indicativeRoutes: 0 };
+  const rows = (corridors: { inService: number; inServiceSchematic: number; notInService: number }) => networkLineKeyRows({ ...base, corridors }).map((row) => row.id);
+  assert.deepEqual(rows({ inService: 3, inServiceSchematic: 0, notInService: 0 }), ["corridor"]);
+  assert.deepEqual(rows({ inService: 3, inServiceSchematic: 1, notInService: 2 }), ["corridor", "corridor_schematic", "corridor_out"]);
+  assert.deepEqual(rows({ inService: 1, inServiceSchematic: 1, notInService: 0 }), ["corridor_schematic"]);
+  assert.deepEqual(networkLineKeyRows({ ...base, layers: [], corridors: { inService: 3, inServiceSchematic: 1, notInService: 2 } }), []);
+});
+
+test("the demo's own laden cargo with a drawn track has both cargo rows next to the contract route", () => {
+  const cargo = {
+    own: true, status: "laden", track: [[-3, 51], [0, 53], [3, 52]], position: { lon: 3, lat: 52 },
+    origin: { lon: -80, lat: 29 }, destination: { lon: 4.1, lat: 51.95 },
+  };
+  const lines = ownCargoLines([cargo]);
+  const rows = lineKeyRows(
+    { view: "network", layers: ["corridors", "cargoes", "positions"], corridors: { inService: 4, inServiceSchematic: 0, notInService: 0 }, ownCargoSailed: lines.sailed, ownCargoAhead: lines.ahead, livePipelineFlows: 0, surveyedPipelines: 0, connections: 0, indicativeRoutes: 0 },
+    { ...none, view: "network", bookFlows: [{ period: period(10) }] },
+  ).map((row) => row.id);
+  assert.deepEqual(rows, ["corridor", "cargo_sailed", "cargo_ahead", "book_flow"]);
 });
