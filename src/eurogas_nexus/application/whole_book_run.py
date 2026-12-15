@@ -129,6 +129,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
+from functools import lru_cache
 from typing import Any
 from uuid import uuid4
 
@@ -1102,14 +1103,27 @@ def _outage_cut(row: Mapping[str, Any], day: date) -> float:
 
 
 def _point_index() -> dict[str, tuple[str, str]]:
-    """Reference network points by key: ``(EIC, name key)``."""
+    """Reference network points by key: ``(EIC, name key)``.
 
+    The shipped bundle is read once per version of the file (its path, size and change
+    time), not on every run.
+    """
+
+    from eurogas_nexus.reference_data.network_bundle import bundle_path
+
+    path = bundle_path()
+    stat = path.stat()
+    return dict(_point_index_of(str(path), stat.st_mtime_ns, stat.st_size))
+
+
+@lru_cache(maxsize=2)
+def _point_index_of(path: str, _changed_ns: int, _size: int) -> dict[str, tuple[str, str]]:
     from eurogas_nexus.reference_data.network_bundle import load_bundle
     from eurogas_nexus.reference_data.outage_aliases import name_key
 
     return {
         str(node["point_key"]): (str(node.get("eic") or ""), name_key(node.get("name")))
-        for node in load_bundle().get("nodes", [])
+        for node in load_bundle(path).get("nodes", [])
         if node.get("point_key")
     }
 
@@ -2102,6 +2116,23 @@ def _formula_price(
     return price, said
 
 
+def _index_lookup(session, caller, today: date):
+    """The contract pricing's index reader for ``caller`` on ``today``: inside one composed
+    read (``db/read_once``) one reader for every formula, so the forward curve it builds for
+    a month not published yet is built once."""
+
+    from eurogas_nexus.application.contract_pricing import IndexLookup
+    from eurogas_nexus.db.read_once import once
+
+    try:
+        hash(caller)
+    except TypeError:
+        return IndexLookup(session, caller, today=today)
+    return once(
+        session, "index_lookup", (caller, today), lambda: IndexLookup(session, caller, today=today)
+    )
+
+
 def terms_price(
     session, caller, money: _Money, formula: Any, name: str, day: date, today: date
 ) -> tuple[float | None, str, Any]:
@@ -2109,11 +2140,10 @@ def terms_price(
     contract's is (``_formula_price``), what to say about it, and the formula's evaluation
     (``price_terms.PriceResult``: its words, inputs and their class)."""
 
-    from eurogas_nexus.application.contract_pricing import IndexLookup
     from eurogas_nexus.domain.contracts import kinds
     from eurogas_nexus.domain.contracts.price_terms import IndexPoint, evaluate
 
-    published = IndexLookup(session, caller, today=today)
+    published = _index_lookup(session, caller, today)
     estimated: list[tuple[str, str]] = []
 
     def lookup(index, first: date, last: date):
