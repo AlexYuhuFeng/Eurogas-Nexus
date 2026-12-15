@@ -96,11 +96,8 @@ def _editor_for(principal):
     """
 
     from eurogas_nexus.api.dependencies.ai_authority import ai_authority_denial
-    from eurogas_nexus.application.ai_controls import (
-        ai_use_enabled,
-        governed_model,
-        provider_key,
-    )
+    from eurogas_nexus.application.ai_call import preflight
+    from eurogas_nexus.application.ai_controls import ai_use_enabled, governed_model
     from eurogas_nexus.application.reports.editor import EDITOR_CALL
     from eurogas_nexus.core.config import get_settings
 
@@ -108,10 +105,10 @@ def _editor_for(principal):
         return None
     if not ai_use_enabled("report_editor"):
         return None
-    api_key = provider_key()
-    if api_key is None:
+    if preflight("report_editor") is not None:
         return None
-    return governed_model("report_editor", api_key=api_key, budget=EDITOR_CALL)
+    return governed_model("report_editor", budget=EDITOR_CALL,
+                          principal_id=getattr(principal, "principal_id", None))
 
 
 _BALANCE_CACHE_TTL_SECONDS = 60.0
@@ -266,7 +263,8 @@ def _ai_state(principal) -> tuple[bool, str]:
     with AI on but no provider or key set up reads as "no key", not as an error."""
 
     from eurogas_nexus.api.dependencies.ai_authority import ai_authority_denial
-    from eurogas_nexus.application.ai_controls import ai_use_enabled, provider_key
+    from eurogas_nexus.application.ai_call import preflight
+    from eurogas_nexus.application.ai_controls import ai_use_enabled
     from eurogas_nexus.core.config import get_settings
 
     try:
@@ -277,7 +275,7 @@ def _ai_state(principal) -> tuple[bool, str]:
         denial = ai_authority_denial(principal)
         if denial:
             return False, "role"
-        if provider_key() is None:
+        if preflight("report_editor") is not None:
             return False, "no_key"
     except Exception:  # an incomplete provider set-up is "not available", never a failure
         return False, "no_key"

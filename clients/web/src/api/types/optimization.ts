@@ -188,6 +188,32 @@ export interface AnalysisResultDTO {
 }
 
 /** `GET /api/settings/ai`: what an administrator set for AI and what is in force. */
+/** One row of `GET /api/settings/ai/usage`: AI calls of one use on one provider and day. */
+export interface AiUsageRowDTO {
+  day: string;
+  feature: string;
+  provider: string;
+  calls: number;
+  outcomes: Record<string, number>;
+  cache_hits: number;
+  fallbacks: number;
+  input_tokens: number;
+  output_tokens: number;
+  /** Summed on the server per currency, as decimal strings; no client arithmetic. */
+  cost: Record<string, string>;
+  unpriced_calls: number;
+  latency_ms_avg: number | null;
+  latency_ms_max: number;
+}
+
+/** `GET /api/settings/ai/usage` (administrators). */
+export interface AiUsageDTO {
+  days: number;
+  since: string;
+  rows: AiUsageRowDTO[];
+  total: Omit<AiUsageRowDTO, "day" | "feature" | "provider">;
+}
+
 export interface AiSettingsDTO {
   enabled: boolean;
   available: boolean;

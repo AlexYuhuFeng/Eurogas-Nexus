@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -28,7 +27,6 @@ from eurogas_nexus.domain.analysis import (
 )
 from eurogas_nexus.domain.glossary import baseline_glossary_terms
 from eurogas_nexus.domain.ontology.notes import split_notes
-from eurogas_nexus.llm import invoke_deepseek
 from eurogas_nexus.security.provider_keys import load_provider_api_key
 
 if TYPE_CHECKING:  # pragma: no cover - a type-only import, never executed
@@ -525,14 +523,8 @@ def _maybe_invoke_provider(
     if not body.invoke_provider:
         return None, "not_invoked"
 
-    from eurogas_nexus.application.ai_controls import (
-        ai_sharing,
-        ai_use_enabled,
-        call_budget,
-        counterparty_aliases,
-        provenance,
-        provider_key,
-    )
+    from eurogas_nexus.application.ai_call import ask_model, preflight
+    from eurogas_nexus.application.ai_controls import ai_sharing, ai_use_enabled
     from eurogas_nexus.core.config import get_settings
 
     if not get_settings().llm_external_provider_enabled:
@@ -577,9 +569,12 @@ def _maybe_invoke_provider(
 
     if body.provider_id != "DEEPSEEK":
         return None, "LLM_PROVIDER_NOT_SUPPORTED_IN_V1"
-    credential = provider_key(load_provider_api_key)
-    if credential is None:
-        return None, "LLM_PROVIDER_CREDENTIAL_MISSING"
+    # No provider with a stored key may take the call: the deterministic answer stands.
+    skip = preflight("analysis_query", key_loader=load_provider_api_key)
+    if skip is not None:
+        if skip.status == "credential_missing":
+            return None, "LLM_PROVIDER_CREDENTIAL_MISSING"
+        return None, f"LLM_PROVIDER_SKIPPED:{skip.reason}"
 
     snapshot_payload = _filtered_llm_payload(
         snapshot,
@@ -603,35 +598,29 @@ def _maybe_invoke_provider(
             ),
         },
     ]
-    # Counterparty names stay on the platform unless the administrator allows them.
-    aliases = counterparty_aliases()
-    sent = aliases.hide_messages(messages) if aliases is not None else messages
-    result = invoke_deepseek(
-        api_key=credential,
-        messages=sent,
-        model=body.model,
-        **call_budget("analysis_query", {**ANSWER_CALL, "temperature": 0.2}),
-    )
-    if result.status == "success" and aliases is not None and result.content:
-        result = replace(result, content=aliases.restore(result.content))
-    if calls is not None:
-        calls.append(
-            provenance(
-                "analysis_query",
-                messages=sent,
-                output=result.content if result.status == "success" else None,
-                status=result.status,
-            )
-        )
-    if result.status == "success":
-        # Shown only if it passes the checks every model text passes (ai_style); otherwise
-        # the deterministic answer stands (build_analysis_result).
-        from eurogas_nexus.application.ai_style import answer_verdict
+    # ask_model: aliases for counterparty names, one deadline, retry and fallback, then the
+    # checks every model text passes (ai_style); a refused text leaves the deterministic answer.
+    from eurogas_nexus.application.ai_style import answer_verdict
 
-        verdict = answer_verdict(result.content, evidence_text=messages[1]["content"])
-        if not verdict.ok:
-            return None, f"LLM_OUTPUT_REFUSED:{verdict.check}"
-        return result.content, "success"
+    result = ask_model(
+        "analysis_query",
+        messages,
+        call={**ANSWER_CALL, "temperature": 0.2},
+        check=lambda text: answer_verdict(text, evidence_text=messages[1]["content"]),
+        key_loader=load_provider_api_key,
+        principal_id=getattr(principal, "principal_id", None),
+        correlation_id=request_id,
+        # The licence stage: every source family the snapshot holds (application/ai_licence).
+        sources=_snapshot_source_systems(snapshot),
+    )
+    if calls is not None and result.provenance is not None:
+        calls.append(result.provenance)
+    if result.answered:
+        return result.text, "success"
+    if result.outcome == "refused":
+        return None, f"LLM_OUTPUT_REFUSED:{result.reason}"
+    if result.outcome == "skipped":
+        return None, f"LLM_PROVIDER_SKIPPED:{result.reason}"
     return None, f"LLM_PROVIDER_CALL_FAILED:{result.error_code or result.status}"
 
 

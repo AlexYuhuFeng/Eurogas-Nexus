@@ -296,6 +296,28 @@ def read_ai_settings(request: Request) -> dict:
     )
 
 
+@router.get("/api/settings/ai/usage")
+def read_ai_usage(request: Request, days: int = 30) -> dict:
+    """AI calls by use, provider and day: outcomes, cache hits, fallbacks, tokens, cost, time.
+
+    Administrators only, as ``GET /api/settings/ai``. Read from ``ai_call_records``; cost is
+    summed per currency from the declared price table and calls with no declared price are
+    counted apart (``unpriced_calls``). Sums are made on the server.
+    人工智能用量：按功能、供应商与日期汇总（仅管理员）。
+    """
+
+    principal = getattr(request.state, "identity", None)
+    if principal is None or not authorize(principal, Permission.IDENTITY_MANAGE).allowed:
+        raise HTTPException(status_code=403, detail={"code": "permission_denied"})
+    from eurogas_nexus.application.ai_usage import usage_summary
+    from eurogas_nexus.db.session import get_session_factory, resolve_database_url
+
+    if resolve_database_url() is None:
+        raise HTTPException(status_code=503, detail={"code": "runtime_db_not_configured"})
+    with get_session_factory()() as session:
+        return _env(usage_summary(session, days=days))
+
+
 @router.get("/api/settings/organisation")
 def read_organisation_settings(request: Request) -> dict:
     """Organisation defaults every signed-in user starts from.

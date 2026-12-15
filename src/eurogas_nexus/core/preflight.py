@@ -407,6 +407,54 @@ def _check_llm_egress(
     return []
 
 
+def _check_ai_providers(environ: Mapping[str, str]) -> list[Finding]:
+    """Say which model providers are configured, in the order the one AI call path tries them.
+
+    A provider with no endpoint or key is unavailable, not an error: the product runs with
+    zero, one or two (``application/ai_call.py``). A key's value is never shown. Said only
+    where a model is set up at all.
+    """
+
+    if not any(_value(environ, name) for name in (
+            "EUROGAS_NEXUS_LLM_BASE_URL", "EUROGAS_NEXUS_AI_PROVIDER_ORDER",
+            "EUROGAS_NEXUS_ANTHROPIC_API_KEY")):
+        return []
+    order = [
+        part.strip().lower()
+        for part in (_value(environ, "EUROGAS_NEXUS_AI_PROVIDER_ORDER") or "openai_compatible")
+        .split(",")
+        if part.strip()
+    ]
+    data = _value(environ, "EUROGAS_NEXUS_AI_PROVIDER_DATA")
+    named = {entry.partition("=")[0].strip().lower() for entry in data.split(";") if entry}
+    states = []
+    findings: list[Finding] = []
+    for name in order:
+        if name == "openai_compatible":
+            ready = bool(_value(environ, "EUROGAS_NEXUS_LLM_BASE_URL"))
+            states.append(f"{name}={'configured' if ready else 'no endpoint'}")
+        elif name == "anthropic":
+            ready = bool(_value(environ, "EUROGAS_NEXUS_ANTHROPIC_API_KEY"))
+            states.append(f"{name}={'configured' if ready else 'no key'}")
+            if ready and name not in named:
+                findings.append(Finding(
+                    severity="warning",
+                    code="ai_provider_receives_nothing",
+                    variable="EUROGAS_NEXUS_AI_PROVIDER_DATA",
+                    message="anthropic has a key but no data class: it receives nothing",
+                    remedy="name the classes it may receive, e.g. anthropic=public,market",
+                ))
+        else:
+            states.append(f"{name}=unknown provider (ignored)")
+    findings.insert(0, Finding(
+        severity="info",
+        code="ai_providers",
+        variable="EUROGAS_NEXUS_AI_PROVIDER_ORDER",
+        message="model providers in order: " + (", ".join(states) or "none"),
+    ))
+    return findings
+
+
 def _check_gateway_auth(environ: Mapping[str, str]) -> list[Finding]:
     """Gateway SSO trusts headers, so it starts only with a strong shared secret."""
 
@@ -850,6 +898,7 @@ def check_environment(
     )
     report.findings.extend(
         _check_llm_egress(source, environment=environment, api_profile=api_profile)
+        + _check_ai_providers(source)
     )
     report.findings.extend(_check_oidc(source))
     report.findings.extend(_check_gateway_auth(source))

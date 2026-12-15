@@ -31,14 +31,12 @@ from eurogas_nexus.domain.ai.register import (
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src" / "eurogas_nexus"
 
-#: The only modules that may call the provider directly; each must bind a registered use.
+#: The only modules that may call the provider directly (the adapters and their registry);
+#: every feature asks through ``application/ai_call.ask_model`` (owner, 2026-12-15).
 PROVIDER_CALLERS = {
     "llm/__init__.py",
     "llm/deepseek.py",
-    "application/ai_controls.py",
-    "api/routes/public/analysis.py",
-    "api/routes/public/monitoring.py",
-    "application/monitoring_service.py",
+    "llm/providers.py",
 }
 
 
@@ -87,11 +85,13 @@ def test_only_pinned_modules_call_the_provider_and_each_binds_a_registered_use()
     for name in ("api/routes/public/analysis.py", "api/routes/public/monitoring.py",
                  "application/monitoring_service.py"):
         text = (SRC / name).read_text(encoding="utf-8")
-        assert "ai_use_enabled(" in text and "provenance(" in text, name
+        assert "ai_use_enabled(" in text and "ask_model(" in text, name
     bound = set()
     for path in SRC.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
-        bound.update(re.findall(r'(?:ai_use_enabled|governed_model|provenance)\(\s*"(\w+)"', text))
+        bound.update(re.findall(
+            r'(?:ai_use_enabled|governed_model|provenance|ask_model|preflight)\(\s*"(\w+)"',
+            text))
         bound.update(re.findall(r'_model_for\([^)]*use="(\w+)"', text))
     assert bound and bound <= set(AI_USES_BY_NAME), sorted(bound - set(AI_USES_BY_NAME))
 

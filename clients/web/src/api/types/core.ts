@@ -12,6 +12,13 @@ export interface ApiRequestOptions {
    * a caller's wait bound measures the server's answer, not the browser's queue.
    */
   onDispatch?: () => void;
+  /**
+   * Who is waiting for the answer: `"user"` for a request the user just made (it leaves ahead of
+   * queued refreshes, on a lane background reads cannot take); `"background"` for a refresh the
+   * page makes by itself. Unset: the user action being started (`asUser`), else a POST read is the
+   * user's and a GET is background.
+   */
+  priority?: "user" | "background";
 }
 
 export interface EventStreamHandle {

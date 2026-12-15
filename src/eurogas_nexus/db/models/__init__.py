@@ -16,6 +16,7 @@ from eurogas_nexus.db.models.agents import (
     AgentRunRecord,
     AgentToolInvocationRecord,
 )
+from eurogas_nexus.db.models.ai_calls import AiCallRecord
 from eurogas_nexus.db.models.analysis import (
     AnalysisRunRecord,
     GeneratedReportRecord,
@@ -333,6 +334,7 @@ class IngestionRunRecord(Base):
 
 
 __all__ = [
+    "AiCallRecord",
     "OpportunityPendingInputRecord",
     "FreightRouteRecord",
     "GasDayDelegationRecord",

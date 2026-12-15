@@ -11,6 +11,7 @@ import test, { after } from "node:test";
 import type { LiveQuoteDelta } from "../src/app/data/liveStream.ts";
 import {
   QUOTE_RESYNC_COALESCE_MS,
+  QUOTE_SOFT_RESYNC_MS,
   createQuoteJoin,
   isNewerQuote,
   reconcileQuotes,
@@ -422,7 +423,7 @@ test("the memory of absent series is bounded", () => {
   assert.ok(remembered <= 500, `remembered ${remembered}`);
 });
 
-test("a notice burst inside 2 s is one read now (none recent) plus one trailing", () => {
+test("a notice burst inside the floor is one read now (none recent) plus one trailing", () => {
   const time = fakeTime();
   const reads: string[] = [];
   const join = createQuoteJoin({ clock: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer });
@@ -432,7 +433,7 @@ test("a notice burst inside 2 s is one read now (none recent) plus one trailing"
     time.advance(100);
   }
   assert.equal(reads.length, 1, "immediate, then held for the floor");
-  time.advance(1_000);
+  time.advance(QUOTE_SOFT_RESYNC_MS);
   assert.equal(reads.length, 2, "the trailing one fires when the window ends, once");
   time.advance(10_000);
   assert.equal(reads.length, 2);
@@ -449,7 +450,7 @@ test("a soft request while a read is in flight fires once after it, no sooner th
   time.advance(500);
   join.end();
   assert.equal(reads.length, 0, "inside the floor of the read that just ran");
-  time.advance(1_500);
+  time.advance(QUOTE_SOFT_RESYNC_MS);
   assert.equal(reads.length, 1);
 });
 

@@ -80,6 +80,8 @@ ROUTE_PERMISSIONS: tuple[tuple[str, Permission], ...] = (
     ("/api/settings/market-access", Permission.READ),
     # AI settings in force (provider, time limits, what may be sent): administration only.
     ("/api/settings/ai", Permission.ADMIN),
+    # AI calls by use, provider and day (cost, tokens, outcomes): administration only.
+    ("/api/settings/ai/usage", Permission.ADMIN),
     ("/api/access/groups", Permission.ADMIN),
     ("/api/access/groups/{group_id}", Permission.ADMIN),
     ("/api/access/groups/{group_id}/members/{principal_id}", Permission.ADMIN),

@@ -206,7 +206,7 @@ def test_viewer_cannot_spend_a_provider_credential_on_alert_analysis(
         lambda _provider: "never-returned-test-key",
     )
     monkeypatch.setattr(
-        "eurogas_nexus.api.routes.public.monitoring.invoke_deepseek",
+        "eurogas_nexus.llm.invoke_deepseek",
         lambda **kwargs: calls.append(kwargs)
         or DeepSeekCallResult(status="success", content="should not happen"),
     )
@@ -268,7 +268,7 @@ def test_analyst_alert_analysis_runs_and_records_the_identity_it_ran_under(
         lambda **kwargs: persisted.append(kwargs),
     )
     monkeypatch.setattr(
-        "eurogas_nexus.api.routes.public.monitoring.invoke_deepseek",
+        "eurogas_nexus.llm.invoke_deepseek",
         lambda **_kwargs: DeepSeekCallResult(
             status="success",
             content="Check the ingestion endpoint and retry schedule.",
@@ -303,7 +303,7 @@ def test_legacy_deployment_token_keeps_its_documented_ai_posture(tmp_path, monke
         lambda _provider: "never-returned-test-key",
     )
     monkeypatch.setattr(
-        "eurogas_nexus.api.routes.public.monitoring.invoke_deepseek",
+        "eurogas_nexus.llm.invoke_deepseek",
         lambda **_kwargs: DeepSeekCallResult(status="success", content="ok"),
     )
     client = TestClient(create_app(Settings(api_profile="release")))

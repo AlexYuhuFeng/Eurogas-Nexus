@@ -148,11 +148,16 @@ def model_task(facts: Facts) -> str:
 
 
 def _model_note(model: ModelCall, facts: Facts, language: str) -> str | None:
+    from eurogas_nexus.application.ai_licence import declare_check_to, declare_to, sources_in
     from eurogas_nexus.application.ai_style import checked_note, note_messages
 
     payload = model_payload(facts)
-    content = model(note_messages(model_task(facts), payload, language=language))
     evidence_text = json.dumps(payload, ensure_ascii=False, default=str)
+    declare_to(model, sources_in(facts.sources))  # the licence stage of ai_call.ask_model
+    declare_check_to(model, lambda text: None if checked_note(
+        text, evidence_text=evidence_text, sources=payload["sources"], simulated=facts.simulated,
+        language=language) else "note_checks")
+    content = model(note_messages(model_task(facts), payload, language=language))
     note = checked_note(
         content,
         evidence_text=evidence_text,

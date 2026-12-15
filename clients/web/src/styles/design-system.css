@@ -4856,6 +4856,25 @@
     overflow-wrap: anywhere;
   }
 
+  /* Settings → Organisation → AI: calls per day, use and provider (the server's sums). */
+  .settings-ai-usage {
+    margin-top: var(--ds-space-3);
+    overflow-x: auto;
+  }
+
+  .settings-ai-usage-table {
+    border-collapse: collapse;
+    font-size: var(--ds-text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .settings-ai-usage-table th,
+  .settings-ai-usage-table td {
+    padding: var(--ds-space-1) var(--ds-space-2);
+    text-align: left;
+    border-bottom: 1px solid var(--ds-border);
+  }
+
   .copilot-ai-off {
     margin: 0 0 var(--ds-space-2);
     color: var(--ds-text-2);

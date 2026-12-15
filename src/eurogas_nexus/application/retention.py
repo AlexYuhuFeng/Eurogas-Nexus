@@ -138,6 +138,8 @@ DATA_CLASSES: tuple[DataClass, ...] = (
             "change_requests",
             "entitlement_decisions",
             "licensed_data_use",
+            # One row per model call (use, provider, tokens, cost, outcome; no text).
+            "ai_call_records",
             "lng_disruption_decisions",
             "gas_day_delegations",
         ),

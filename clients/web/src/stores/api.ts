@@ -158,6 +158,14 @@ let marketReadSequence = 0;
 let marketSourcesDue = true;
 let marketSourcesReadAtMs = Number.NEGATIVE_INFINITY;
 
+/**
+ * The exchange rates change once a day, not with a tick: the market lane reads them on its first
+ * pass and then at most this often (a failed read is due again at once). Every snapshot read used
+ * to send them too, which doubled the idle request count for no new figure.
+ */
+export const FX_REFRESH_MS = 5 * 60_000;
+let fxRatesReadAtMs = Number.NEGATIVE_INFINITY;
+
 /** A `sources` notice, a reconnect or a new identity: the next market read reads the sources. */
 export function noteMarketSourcesChanged(): void {
   marketSourcesDue = true;
@@ -270,6 +278,7 @@ function invalidateIdentitySession() {
   identityReadCoordinator.invalidate();
   marketSourcesDue = true;
   marketSourcesReadAtMs = Number.NEGATIVE_INFINITY;
+  fxRatesReadAtMs = Number.NEGATIVE_INFINITY;
   readRefreshCoordinator.invalidateLanes();
   workspaceLoadCoordinator.cancel();
   endLiveSession();
@@ -1962,10 +1971,14 @@ export const useApiStore = create<ApiState>((set, get) => ({
       const readSources = marketSourcesWanted(Date.now());
       if (readSources) marketSourcesDue = false;
       const sourcesPromise = readSources ? loadWorkspaceEndpoint(api.sources, options) : null;
-      const [contextResult, fxResult] = await Promise.all([
+      const readFx = Date.now() - fxRatesReadAtMs >= FX_REFRESH_MS;
+      const [contextResult, fxRead] = await Promise.all([
         loadWorkspaceEndpoint((loaderOptions) => api.marketContext(query, loaderOptions), options),
-        loadWorkspaceEndpoint(api.fxRates, options),
+        readFx ? loadWorkspaceEndpoint(api.fxRates, options) : Promise.resolve(null),
       ]);
+      if (fxRead?.ok) fxRatesReadAtMs = Date.now();
+      // Not re-read this time: the rates held stand (and no failure is recorded for a read not made).
+      const fxResult = fxRead ?? { ok: true as const, value: { data: get().fxRates, meta: get().meta } };
       if (answerIsCurrent()) {
         set((state) => {
           // The projection is the market surface's coherent source. Its slices are
@@ -2002,7 +2015,7 @@ export const useApiStore = create<ApiState>((set, get) => ({
             fxRates,
             ...endpointRecordsAfterPass(state, [
               { key: "marketContext", outcome: contextResult },
-              { key: "fxRates", outcome: fxResult },
+              ...(fxRead ? [{ key: "fxRates" as const, outcome: fxRead }] : []),
             ]),
             meta: contextResult.ok ? contextResult.value.meta : state.meta,
             error: failedMarketEndpoints.length > 0

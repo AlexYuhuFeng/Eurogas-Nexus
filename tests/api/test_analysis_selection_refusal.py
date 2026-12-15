@@ -180,7 +180,8 @@ def test_a_refused_selection_is_refused_before_the_provider_is_called() -> None:
         called.append(kwargs)
         raise AssertionError("a refused selection must not reach the provider")
 
-    import eurogas_nexus.api.routes.public.analysis as analysis_routes
+    # Every model call goes through application/ai_call.ask_model, which reaches the adapter.
+    import eurogas_nexus.llm as analysis_routes
 
     original = analysis_routes.invoke_deepseek
     analysis_routes.invoke_deepseek = _record_call
