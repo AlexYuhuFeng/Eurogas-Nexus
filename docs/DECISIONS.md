@@ -265,6 +265,14 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   fallback is tried only on a timeout, a transient error or an open circuit, never after a
   refusal, and receives no data class until `EUROGAS_NEXUS_AI_PROVIDER_DATA` names it; a third
   endpoint is one more row of endpoint settings, not a new adapter (owner, 2026-12-15).
+- Dictation into the search bar: the browser records a clip and the server turns it into text
+  through the installation's own OpenAI-compatible audio transcription endpoint
+  (`ai_call.transcribe_speech`, the same stages as `ask_model`; never the browser's own speech
+  recognition); the text goes into the box for the person to check and send, never run by
+  itself. The use is off until an administrator switches it on; a speech model is configured per
+  endpoint or on a dedicated speech endpoint (`EUROGAS_NEXUS_LLM_SPEECH_*`), none means no
+  microphone; and since a recording cannot have names replaced, it leaves the firm's network only
+  when counterparty names may be sent (owner, 2026-12-15).
 
 ## Data and licences
 

@@ -376,7 +376,7 @@ test("every dictation and AI-settings string exists in English and Chinese", () 
 
 test("the client never names the backend package", () => {
   for (const path of ["components/DictationControl.tsx", "app/answer/dictation.ts", "components/DictationControl.css"]) {
-    assert.doesNotMatch(read(path), /eurogas_nexus/);
+    assert.doesNotMatch(read(path), new RegExp(["eurogas", "nexus"].join("_")));
   }
 });
 
