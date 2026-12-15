@@ -4,7 +4,7 @@ import { useApiStore } from "@/stores/api";
 import { api, type EdgeDTO, type NodeDTO, type RouteEligibilityDTO, type TodayNeedsMeItemDTO } from "@/api/client";
 import { buildVisibleMapNetworkLines } from "@/app/networkMapLines";
 import { legPaths, zoneMemberIds } from "@/app/mapLineGeometry";
-import { corridorFlowDay, corridorFlowText } from "@/app/mapCorridors";
+import { corridorFlowDay, corridorFlowText, corridorLines } from "@/app/mapCorridors";
 import { readKey, useCachedRead } from "@/app/data/readCache";
 import { useNow } from "@/app/data/connection";
 import { INTENSITY_METRICS, rankIntensity, intensityPoints, type IntensityDatum, type IntensityMetric } from "@/app/mapIntensity";
@@ -26,7 +26,7 @@ import {
   windowClosed,
   windowLeft,
 } from "@/app/mapBookRelevance";
-import { bookLineKeyRows } from "@/app/mapLineKey";
+import { lineKeyRows } from "@/app/mapLineKey";
 import { opportunityHoverFor } from "@/app/mapOpportunityHover";
 import { MapBookRelevance, OpportunityCard, type NeedsYouRow } from "@/components/MapBookRelevance";
 import { GasNetworkMap, type MapCallout } from "@/components/GasNetworkMap";
@@ -1007,15 +1007,33 @@ export function NetworkWorkspace({
   const livePipelineFlowCount = visibleMapLines.filter(
     (line) => Number(line.edge?.metadata_json?.live_physical_flow_mwh_d ?? 0) > 0,
   ).length;
-  const bookLineRows = bookLineKeyRows({
-    view: mapView,
-    positionsOn: mapLayers.includes("positions"),
-    bookFlows,
-    reachableCount: reachableLines.length,
-    opportunities: opportunityLines,
-    proposalCount: proposals.length,
-  });
   const showsOwnCargo = mapLayers.includes("cargoes") && (situation?.cargoes ?? []).some((item) => item.own);
+  const corridorDrawnLines = corridorLines(corridors);
+  // One module owns every line row (app/mapLineKey.ts), so the key matches what is drawn.
+  const lineRows = lineKeyRows(
+    {
+      view: mapView,
+      layers: mapLayers,
+      corridors: {
+        inService: corridorDrawnLines.filter((line) => line.inService).length,
+        inServiceSchematic: corridorDrawnLines.filter((line) => line.inService && line.schematic).length,
+        notInService: corridorDrawnLines.filter((line) => !line.inService).length,
+      },
+      ownCargo: showsOwnCargo,
+      livePipelineFlows: livePipelineFlowCount,
+      surveyedPipelines: surveyedPipelineCount,
+      connections: connectionLinkCount,
+      indicativeRoutes: indicativeRouteCount,
+    },
+    {
+      view: mapView,
+      positionsOn: mapLayers.includes("positions"),
+      bookFlows,
+      reachableCount: reachableLines.length,
+      opportunities: opportunityLines,
+      proposalCount: proposals.length,
+    },
+  );
   const keyExtra = (
     <div className="map-key-extra">
       <div className="map-visual-legend" aria-label={t("map.visual_legend")}>
@@ -1025,25 +1043,13 @@ export function NetworkWorkspace({
         )}
         {mapLayers.includes("positions") && <span><i className="situation-dot own ring" />{t("map.key.own_position")}</span>}
         {showsOwnCargo && <span><i className="map-key-vessel" />{t("map.key.own_cargo")}</span>}
-        {showsOwnCargo && <span><i className="line-swatch sailed" />{t("map.key.sailed")}</span>}
-        {showsOwnCargo && <span><i className="line-swatch ahead" />{t("map.key.ahead")}</span>}
         {(mapLayers.includes("outages") || mapLayers.includes("outages_all")) && (
           <span><i className="situation-dot outage-active" />{t("map.key.outage_active")}</span>
         )}
         {(mapLayers.includes("outages") || mapLayers.includes("outages_all")) && (
           <span><i className="situation-dot outage-scheduled" />{t("map.key.outage_scheduled")}</span>
         )}
-        {mapLayers.includes("corridors") && <span><i className="line-swatch corridor" />{t("map.key.corridor")}</span>}
-        {surveyedPipelineCount > 0 && <span><i className="line-swatch verified" />{t("map.key.pipeline")}</span>}
-        {connectionLinkCount > 0 && <span><i className="line-swatch link" />{t("map.key.connection")}</span>}
-        {mapLayers.includes("routes") && mapView === "network" && (
-          <span><i className="line-swatch context" />{t("map.key.context_pipelines")}</span>
-        )}
-        {indicativeRouteCount > 0 && <span><i className="line-swatch indicative" />{t("map.indicative_route_lines")}</span>}
-        {livePipelineFlowCount > 0 && mapLayers.includes("flows") && (
-          <span><i className="line-swatch pipeline-flow" />{t("map.key.pipeline_flow")}</span>
-        )}
-        {bookLineRows.map((row) => (
+        {lineRows.map((row) => (
           <span key={row.id} data-line-key={row.id}><i className={`line-swatch ${row.swatch}`} />{t(row.labelKey)}</span>
         ))}
         {mapLayers.includes("vessels") && situation?.vessel_feed?.entitled === false && (

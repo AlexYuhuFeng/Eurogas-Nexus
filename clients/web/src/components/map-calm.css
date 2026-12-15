@@ -494,9 +494,27 @@
 @layer ds-components {
   /* An import corridor in the key: a firm line, as drawn. */
   .line-swatch.corridor {
-    border-top-width: var(--ds-space-05);
+    border-top-width: var(--ds-space-1);
     border-top-style: solid;
     border-top-color: var(--ds-series-2);
+    opacity: 0.85;
+  }
+
+  /* The same line where its path is a schematic straight line: dashed, as drawn. */
+  .line-swatch.corridor-schematic {
+    border-top-width: var(--ds-space-1);
+    border-top-style: dashed;
+    border-top-color: var(--ds-series-2);
+    border-radius: 0;
+    opacity: 0.85;
+  }
+
+  /* Out of service: thin and grey, no arrow. */
+  .line-swatch.corridor-out {
+    border-top-width: var(--ds-space-05);
+    border-top-style: solid;
+    border-top-color: var(--ds-map-context);
+    opacity: 0.6;
   }
 }
 

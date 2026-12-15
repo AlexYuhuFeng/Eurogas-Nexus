@@ -1,11 +1,23 @@
 /**
- * The map key's rows for the "Our book" view's lines: one row per line style actually on the
+ * The map key's rows for every line the map draws, in both views: one row per line style actually on the
  * map, each with a swatch class (CSS in components/map-calm.css, same tokens and widths as the
  * canvas layers in components/mapScene/) and a label saying what the line means to a trader.
  * Kept free of React so a test can state which rows show in which state.
  */
 import { periodFraction } from "./mapBookRelevance.ts";
 import type { BookFlowLine } from "./mapLineGeometry.ts";
+
+export type NetworkLineKeyId =
+  | "corridor"
+  | "corridor_schematic"
+  | "corridor_out"
+  | "pipeline_flow"
+  | "cargo_sailed"
+  | "cargo_ahead"
+  | "pipeline_surveyed"
+  | "connection"
+  | "context"
+  | "indicative";
 
 export type BookLineKeyId =
   | "book_flow"
@@ -17,7 +29,7 @@ export type BookLineKeyId =
   | "proposal_proposed";
 
 export interface BookLineKeyRow {
-  id: BookLineKeyId;
+  id: BookLineKeyId | NetworkLineKeyId;
   /** The `line-swatch` modifier class. */
   swatch: string;
   /** The i18n key of the row's label. */
@@ -62,4 +74,55 @@ export function bookLineKeyRows(input: BookLineKeyInput): BookLineKeyRow[] {
   if (input.opportunities.some((line) => line.emphasis !== "pop")) ids.push("opportunity_watch");
   if (input.proposalCount > 0) ids.push("proposal_current", "proposal_proposed");
   return ids.map((id) => ({ id, ...ROWS[id] }));
+}
+
+/** What the page knows about the lines it draws outside the book (counts, never figures). */
+export interface NetworkLineKeyInput {
+  view: "network" | "book";
+  /** The layer chips that are on. */
+  layers: readonly string[];
+  /** Supply corridors as drawn: in service (of which dashed, schematic paths) and not in service. */
+  corridors: { inService: number; inServiceSchematic: number; notInService: number };
+  /** An own cargo is on the map (its sailed track and sea route are lines). */
+  ownCargo: boolean;
+  /** Pipelines carrying a live physical flow today. */
+  livePipelineFlows: number;
+  surveyedPipelines: number;
+  connections: number;
+  indicativeRoutes: number;
+}
+
+const NETWORK_ROWS: Record<NetworkLineKeyId, Omit<BookLineKeyRow, "id">> = {
+  corridor: { swatch: "corridor", labelKey: "map.key.corridor" },
+  corridor_schematic: { swatch: "corridor-schematic", labelKey: "map.key.corridor_schematic" },
+  corridor_out: { swatch: "corridor-out", labelKey: "map.key.corridor_out" },
+  pipeline_flow: { swatch: "pipeline-flow", labelKey: "map.key.pipeline_flow" },
+  cargo_sailed: { swatch: "sailed", labelKey: "map.key.sailed" },
+  cargo_ahead: { swatch: "ahead", labelKey: "map.key.ahead" },
+  pipeline_surveyed: { swatch: "verified", labelKey: "map.key.pipeline" },
+  connection: { swatch: "link", labelKey: "map.key.connection" },
+  context: { swatch: "context", labelKey: "map.key.context_pipelines" },
+  indicative: { swatch: "indicative", labelKey: "map.indicative_route_lines" },
+};
+
+/** The rows for the non-book lines on the map now, in the order the key lists them. */
+export function networkLineKeyRows(input: NetworkLineKeyInput): BookLineKeyRow[] {
+  const ids: NetworkLineKeyId[] = [];
+  if (input.layers.includes("corridors")) {
+    if (input.corridors.inService - input.corridors.inServiceSchematic > 0) ids.push("corridor");
+    if (input.corridors.inServiceSchematic > 0) ids.push("corridor_schematic");
+    if (input.corridors.notInService > 0) ids.push("corridor_out");
+  }
+  if (input.layers.includes("flows") && input.livePipelineFlows > 0) ids.push("pipeline_flow");
+  if (input.layers.includes("cargoes") && input.ownCargo) ids.push("cargo_sailed", "cargo_ahead");
+  if (input.surveyedPipelines > 0) ids.push("pipeline_surveyed");
+  if (input.connections > 0) ids.push("connection");
+  if (input.layers.includes("routes") && input.view === "network") ids.push("context");
+  if (input.indicativeRoutes > 0) ids.push("indicative");
+  return ids.map((id) => ({ id, ...NETWORK_ROWS[id] }));
+}
+
+/** Every line row for the map now: the network's lines, then the book's. */
+export function lineKeyRows(network: NetworkLineKeyInput, book: BookLineKeyInput): BookLineKeyRow[] {
+  return [...networkLineKeyRows(network), ...bookLineKeyRows(book)];
 }
