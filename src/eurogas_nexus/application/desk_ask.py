@@ -98,6 +98,9 @@ class FactLine:
     #: False for a line shown to the reader but not sent to the model (a stored suggestion or
     #: plan step, whose words the advice check would let the model repeat).
     for_model: bool = True
+    #: The source system the line's figure was read from, where it is licensed market data
+    #: (a hub close): what the licence check before the model call reads (``ai_licence``).
+    family: str | None = None
 
 
 REFUSED_WARNING = "ASK_MODEL_TEXT_REFUSED"
@@ -209,6 +212,14 @@ def ask(
         headlines.append(_zh_dates(headline) if language.lower().startswith("zh") else headline)
     simulated = any(line.simulated for line in lines)
     model_lines = [line for line in lines if line.for_model]
+    withheld: set[str] = set()
+    if model is not None:
+        # A close whose licence does not let it go to any configured model provider is shown
+        # to the reader and kept off the payload (application/ai_licence).
+        from eurogas_nexus.application.ai_licence import withheld as licence_withheld
+
+        withheld = licence_withheld({line.family for line in model_lines if line.family})
+        model_lines = [line for line in model_lines if line.family not in withheld]
     sources = sorted({line.source for line in model_lines})
     answer = Answer(
         question=question,
@@ -223,6 +234,8 @@ def ask(
         warnings=warnings,
         headline=" ".join(text for text in headlines if text) or None,
     )
+    if withheld:
+        answer.warnings.append("ASK_LICENSED_FACTS_WITHHELD:" + ",".join(sorted(withheld)))
     if model is None or not lines:
         if not lines:
             answer.warnings.append("ASK_NO_FACTS")
@@ -236,6 +249,12 @@ def ask(
     from eurogas_nexus.application.ai_style import answer_verdict
 
     messages = ask_messages(question, model_lines, simulated=simulated, language=language)
+    from eurogas_nexus.application.ai_licence import declare_check_to, declare_to
+
+    # The licence stage of ai_call.ask_model checks these again before anything leaves.
+    declare_to(model, {line.family for line in model_lines if line.family})
+    declare_check_to(model, lambda text: answer_verdict(
+        text, evidence_text=messages[1]["content"], simulated=simulated, language=language))
     content = model(messages)
     if not content:
         answer.warnings.append("ASK_MODEL_NO_REPLY")
@@ -390,7 +409,8 @@ def _price_lines(key_figures: dict[str, Any]) -> list[FactLine]:
         if price.get("simulated"):
             text += T(", simulated price, not a market price", "，模拟价格，非市场价格")
         lines.append(FactLine("prices", text + T(".", "。"), f"price:{price.get('hub')}",
-                              price.get("as_of"), bool(price.get("simulated"))))
+                              price.get("as_of"), bool(price.get("simulated")),
+                              family=str(price.get("source") or "") or None))
     return lines
 
 

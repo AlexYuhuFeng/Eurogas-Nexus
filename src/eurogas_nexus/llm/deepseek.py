@@ -52,10 +52,21 @@ class DeepSeekCallResult:
     status: str
     content: str | None = None
     error_code: str | None = None
+    #: Tokens the provider reported (``None`` when it reported none).
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
-def _blocked(api_key: str | None) -> DeepSeekCallResult | None:
-    """Why no request may leave now, or ``None`` (checked before every connection)."""
+#: The one result type every adapter returns (``llm/anthropic.py`` too).
+ModelCallResult = DeepSeekCallResult
+
+
+def _blocked(api_key: str | None, *, key_needed: bool | None = None) -> DeepSeekCallResult | None:
+    """Why no request may leave now, or ``None`` (checked before every connection).
+
+    Every adapter calls this before it opens a connection (``llm/anthropic.py`` passes
+    ``key_needed=True``: a hosted provider always needs its key).
+    """
 
     if not get_settings().llm_external_provider_enabled:
         return DeepSeekCallResult(
@@ -65,7 +76,8 @@ def _blocked(api_key: str | None) -> DeepSeekCallResult | None:
 
     if not ai_enabled():
         return DeepSeekCallResult(status="ai_off", error_code="AI_SWITCHED_OFF")
-    if not (api_key or "").strip() and key_required():
+    needed = key_required() if key_needed is None else key_needed
+    if not (api_key or "").strip() and needed:
         return DeepSeekCallResult(status="credential_missing", error_code="credential_missing")
     return None
 
@@ -85,11 +97,15 @@ def invoke_deepseek(
     temperature: float = 0.2,
     max_tokens: int = 1600,
     timeout_seconds: float | None = None,
+    installation_model: str | None = None,
 ) -> DeepSeekCallResult:
     """Call the configured chat-completions endpoint with bounded output and a hard deadline.
 
     ``model`` defaults to the configured model; a caller-supplied model that differs from
     the configured one is replaced by it, so the installation decides which model runs.
+    ``installation_model`` is the installation's own per-feature choice
+    (``EUROGAS_NEXUS_AI_FEATURE_SETTINGS``, read by ``application/ai_call.py``), never a
+    request's.
     ``timeout_seconds`` is the whole call's limit; by default the interactive one
     (``provider.call_timeout_seconds``). A ``None`` or empty key is allowed only for a model on
     the firm's own network.
@@ -106,7 +122,7 @@ def invoke_deepseek(
         )
     deadline = timeout_seconds if timeout_seconds is not None else call_timeout_seconds()
     body = {
-        "model": endpoint.model,
+        "model": (installation_model or "").strip()[:128] or endpoint.model,
         "messages": messages,
         "temperature": temperature,
         "max_tokens": max_tokens,
@@ -139,7 +155,13 @@ def invoke_deepseek(
         response.raise_for_status()
         payload: dict[str, Any] = response.json()
         content = payload["choices"][0]["message"]["content"]
-        return DeepSeekCallResult(status="success", content=str(content))
+        usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
+        return DeepSeekCallResult(
+            status="success",
+            content=str(content),
+            input_tokens=_count(usage.get("prompt_tokens")),
+            output_tokens=_count(usage.get("completion_tokens")),
+        )
     except httpx.HTTPStatusError as exc:
         return DeepSeekCallResult(
             status="provider_http_error",
@@ -150,6 +172,10 @@ def invoke_deepseek(
             status="provider_call_failed",
             error_code=exc.__class__.__name__,
         )
+
+
+def _count(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
 def test_deepseek_connection(

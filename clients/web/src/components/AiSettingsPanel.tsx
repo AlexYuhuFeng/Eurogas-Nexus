@@ -10,7 +10,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 
-import { api, type AiSettingsDTO } from "@/api/client";
+import { api, type AiSettingsDTO, type AiUsageDTO } from "@/api/client";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -18,6 +18,14 @@ export function AiSettingsPanel({ t }: { t: Translate }) {
   const [settings, setSettings] = useState<AiSettingsDTO | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [usage, setUsage] = useState<AiUsageDTO | null>(null);
+
+  useEffect(() => {
+    api
+      .aiUsage(30)
+      .then((response) => setUsage(response.data))
+      .catch(() => setUsage(null));
+  }, []);
 
   const read = useCallback(async () => {
     try {
@@ -99,7 +107,70 @@ export function AiSettingsPanel({ t }: { t: Translate }) {
           </fieldset>
         </>
       )}
+      {usage && <AiUsageTable usage={usage} t={t} />}
       {message && <p className="settings-backend-message" role="status">{message}</p>}
+    </section>
+  );
+}
+
+/** What the AI calls came to, per day, use and provider; every figure is the server's own sum. */
+function AiUsageTable({ usage, t }: { usage: AiUsageDTO; t: Translate }) {
+  const cost = (row: { cost: Record<string, string>; unpriced_calls: number }) => {
+    const parts = Object.entries(row.cost).map(([currency, amount]) => `${amount} ${currency}`);
+    if (row.unpriced_calls > 0) parts.push(t("ai.usage.unpriced", { count: row.unpriced_calls }));
+    return parts.join(" · ") || "–";
+  };
+  return (
+    <section className="settings-ai-usage" aria-labelledby="settings-ai-usage-title" data-ai-usage="">
+      <h3 id="settings-ai-usage-title">{t("ai.usage.title", { days: usage.days })}</h3>
+      {usage.rows.length === 0 ? (
+        <p className="settings-preference-hint">{t("ai.usage.empty")}</p>
+      ) : (
+        <table className="settings-ai-usage-table">
+          <thead>
+            <tr>
+              <th scope="col">{t("ai.usage.day")}</th>
+              <th scope="col">{t("ai.usage.feature")}</th>
+              <th scope="col">{t("ai.usage.provider")}</th>
+              <th scope="col">{t("ai.usage.calls")}</th>
+              <th scope="col">{t("ai.usage.answered")}</th>
+              <th scope="col">{t("ai.usage.cache_hits")}</th>
+              <th scope="col">{t("ai.usage.fallbacks")}</th>
+              <th scope="col">{t("ai.usage.tokens")}</th>
+              <th scope="col">{t("ai.usage.cost")}</th>
+              <th scope="col">{t("ai.usage.latency")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {usage.rows.map((row) => (
+              <tr key={`${row.day}-${row.feature}-${row.provider}`}>
+                <td>{row.day}</td>
+                <td>{row.feature}</td>
+                <td>{row.provider}</td>
+                <td>{row.calls}</td>
+                <td>{row.outcomes.answered ?? 0}</td>
+                <td>{row.cache_hits}</td>
+                <td>{row.fallbacks}</td>
+                <td>{`${row.input_tokens} / ${row.output_tokens}`}</td>
+                <td>{cost(row)}</td>
+                <td>{`${row.latency_ms_avg ?? "–"} / ${row.latency_ms_max}`}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row" colSpan={3}>{t("ai.usage.total")}</th>
+              <td>{usage.total.calls}</td>
+              <td>{usage.total.outcomes.answered ?? 0}</td>
+              <td>{usage.total.cache_hits}</td>
+              <td>{usage.total.fallbacks}</td>
+              <td>{`${usage.total.input_tokens} / ${usage.total.output_tokens}`}</td>
+              <td>{cost(usage.total)}</td>
+              <td>{`${usage.total.latency_ms_avg ?? "–"} / ${usage.total.latency_ms_max}`}</td>
+            </tr>
+          </tfoot>
+        </table>
+      )}
     </section>
   );
 }

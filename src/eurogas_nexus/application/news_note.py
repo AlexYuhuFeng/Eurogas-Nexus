@@ -253,8 +253,11 @@ def note_messages(evidence: Evidence, *, language: str) -> list[dict[str, str]]:
 def model_note(model, evidence: Evidence, *, language: str) -> dict[str, Any]:
     """Call the model once and check its note; ``{"status", "sentences", "flags", ...}``."""
 
+    from eurogas_nexus.application.ai_licence import declare_check_to, declare_to, sources_in
     from eurogas_nexus.application.news_grounding import check_note
 
+    declare_to(model, sources_in(evidence.sources))  # the licence stage of ai_call.ask_model
+    declare_check_to(model, lambda text: check_note(text, evidence.lines, language=language))
     content = model(note_messages(evidence, language=language))
     if content is None:
         return {"status": "unavailable", "sentences": None, "flags": [], "check": "no_reply"}

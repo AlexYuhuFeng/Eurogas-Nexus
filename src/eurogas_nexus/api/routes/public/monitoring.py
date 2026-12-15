@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import uuid4
@@ -14,8 +13,6 @@ from eurogas_nexus.api.dependencies.acting_actor import require_acting_actor
 from eurogas_nexus.api.dependencies.ai_authority import require_ai_authority
 from eurogas_nexus.application.ai_payloads import alert_answer_messages
 from eurogas_nexus.application.ai_style import ANSWER_CALL
-from eurogas_nexus.llm import invoke_deepseek
-from eurogas_nexus.llm.provider import LlmEndpointError, configured_endpoint
 from eurogas_nexus.security.provider_keys import load_provider_api_key
 
 router = APIRouter(tags=["monitoring"])
@@ -313,13 +310,9 @@ def analyze_alert(alert_id: str, payload: AlertAnalysisRequest, request: Request
             raise _not_found(alert_id)
         alert_snapshot = monitoring_alert_payload(row)
 
-    from eurogas_nexus.application.ai_controls import (
-        ai_use_enabled,
-        call_budget,
-        counterparty_aliases,
-        provenance,
-        provider_key,
-    )
+    from eurogas_nexus.application.ai_call import ask_model, preflight
+    from eurogas_nexus.application.ai_controls import ai_use_enabled
+    from eurogas_nexus.application.ai_licence import sources_in
 
     if not ai_use_enabled("alert_analysis"):
         # GOV-1: the organisation switched this AI use off; no provider call, the alert's own
@@ -338,8 +331,8 @@ def analyze_alert(alert_id: str, payload: AlertAnalysisRequest, request: Request
         }
         return _env(data, warnings=data["warnings"])
 
-    api_key = provider_key(load_provider_api_key)
-    if api_key is None:
+    skip = preflight("alert_analysis", key_loader=load_provider_api_key)
+    if skip is not None and skip.status == "credential_missing":
         data = {
             "analysis_id": None,
             "alert_id": alert_id,
@@ -354,45 +347,37 @@ def analyze_alert(alert_id: str, payload: AlertAnalysisRequest, request: Request
         }
         return _env(data, warnings=data["warnings"])
 
-    try:
-        endpoint = configured_endpoint()
-        provider_id, model_used = endpoint.provider_name, endpoint.model
-    except LlmEndpointError:
-        provider_id, model_used = "DEEPSEEK", payload.model
     messages = _analysis_messages(alert_snapshot, payload)
-    # Counterparty names stay on the platform unless the administrator allows them.
-    aliases = counterparty_aliases()
-    sent = aliases.hide_messages(messages) if aliases is not None else messages
-    result = invoke_deepseek(
-        api_key=api_key, messages=sent, **call_budget("alert_analysis", ANSWER_CALL)
-    )
-    if result.status == "success" and aliases is not None and result.content:
-        result = replace(result, content=aliases.restore(result.content))
-    call = provenance(
+    from eurogas_nexus.application.ai_style import answer_verdict
+
+    # ask_model: aliases for counterparty names, the deadline, retry and fallback, and the
+    # checks every model text passes (ai_style.answer_verdict); otherwise the alert's own rule
+    # text stands.
+    result = ask_model(
         "alert_analysis",
-        messages=sent,
-        output=result.content if result.status == "success" else None,
-        status=result.status,
+        messages,
+        call=ANSWER_CALL,
+        check=lambda text: answer_verdict(
+            text,
+            evidence_text=_analysis_messages(alert_snapshot, payload)[1]["content"],
+            simulated=bool(alert_snapshot.get("simulated")),
+            language=payload.language,
+        ),
+        key_loader=load_provider_api_key,
+        principal_id=principal.principal_id,
+        sources=sources_in(alert_snapshot),
+        correlation_id=getattr(request.state, "request_id", None),
     )
+    provider_id = result.provider or "DEEPSEEK"
+    model_used = result.model or payload.model
+    call = result.provenance
     analysis_id = f"monitoring-analysis-{uuid4().hex}"
     warnings = list(alert_snapshot.get("warnings") or [])
     if result.status != "success":
         warnings.append(f"{provider_id.lower()}:{result.error_code or result.status}")
-    answer = result.content
-    if result.status == "success":
-        # The answer is shown only if it passes the same checks as every model text
-        # (ai_style.answer_verdict); otherwise the alert's own rule text stands.
-        from eurogas_nexus.application.ai_style import answer_verdict
-
-        verdict = answer_verdict(
-            result.content,
-            evidence_text=_analysis_messages(alert_snapshot, payload)[1]["content"],
-            simulated=bool(alert_snapshot.get("simulated")),
-            language=payload.language,
-        )
-        if not verdict.ok:
-            answer = None
-            warnings.append(f"model_answer_refused:{verdict.check}")
+    answer = result.text if result.answered else None
+    if result.outcome == "refused" and result.status == "success":
+        warnings.append(f"model_answer_refused:{result.reason}")
     data = {
         "analysis_id": analysis_id,
         "alert_id": alert_id,
@@ -429,7 +414,7 @@ def analyze_alert(alert_id: str, payload: AlertAnalysisRequest, request: Request
         detail=f"analysis_id={analysis_id}; status={result.status}",
         source_system="monitoring",
         request_id=getattr(request.state, "request_id", None),
-        after_summary=provenance_summary([call]),
+        after_summary=provenance_summary([call] if call else []),
     )
     return _env(data, warnings=data["warnings"])
 

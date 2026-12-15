@@ -207,11 +207,8 @@ def _model_for(principal, *, answer: bool = False, use: str = "explain"):
     audit row.
     """
 
-    from eurogas_nexus.application.ai_controls import (
-        ai_use_enabled,
-        governed_model,
-        provider_key,
-    )
+    from eurogas_nexus.application.ai_call import preflight
+    from eurogas_nexus.application.ai_controls import ai_use_enabled, governed_model
     from eurogas_nexus.application.ai_style import ANSWER_CALL, NOTE_CALL
     from eurogas_nexus.core.config import get_settings
 
@@ -219,10 +216,11 @@ def _model_for(principal, *, answer: bool = False, use: str = "explain"):
         return None
     if not ai_use_enabled(use):
         return None
-    api_key = provider_key()
-    if api_key is None:
+    if preflight(use) is not None:
+        # No provider may take the call (no key, or none allowed this data): the rule text.
         return None
-    return governed_model(use, api_key=api_key, budget=ANSWER_CALL if answer else NOTE_CALL)
+    return governed_model(use, budget=ANSWER_CALL if answer else NOTE_CALL,
+                          principal_id=getattr(principal, "principal_id", None))
 
 
 def _audit(

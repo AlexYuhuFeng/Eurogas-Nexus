@@ -65,7 +65,7 @@ def test_monitoring_api_lists_acknowledges_and_calls_deepseek(
         lambda _provider: "never-returned-test-key",
     )
     monkeypatch.setattr(
-        "eurogas_nexus.api.routes.public.monitoring.invoke_deepseek",
+        "eurogas_nexus.llm.invoke_deepseek",
         lambda **_kwargs: DeepSeekCallResult(
             status="success",
             content="Check the ingestion endpoint and retry schedule.",

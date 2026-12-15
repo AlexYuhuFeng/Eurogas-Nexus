@@ -3,9 +3,10 @@
 Every place a language model takes part in the product is one :class:`AiUse` here: who owns
 it, what it is for, its level of involvement, the data it may see, the tools it may call, the
 prompt it is sent (by reference, so a change to the text is detected), the evaluation set that
-gates a change and the pass threshold. A model call from a use that is not in this register
-fails (``application/ai_controls.governed_model``), and a test fails when code calls the
-provider anywhere else.
+gates a change and the pass threshold, and its call settings (data classes, model tier, how
+long a text may be served again). A model call from a use that is not in this register is
+refused (``application/ai_call.ask_model``, the one call path), and a test fails when code
+reaches a provider anywhere else (``tests/contract/test_ai_one_call_path.py``).
 
 Two further rules live here because they are data, not code:
 
@@ -54,6 +55,18 @@ AI_SHARING_CATEGORIES: dict[str, str] = {
 #: ``llm/provider.call_timeout_seconds``.
 TIMINGS = ("interactive", "draft")
 
+#: What a use's payload holds, for the providers' data-governance rule
+#: (``llm/providers.provider_data_classes``): ``public`` (published sources, a typed question),
+#: ``market`` (prices and fundamentals, licensed data included, as the caller may see them),
+#: ``book`` (the caller's positions, exposures, limits), ``document`` (a pasted notice or a
+#: contract's text). The sharing categories switched on (``AI_SHARING_CATEGORIES``) are added
+#: per call, since they widen what the payload holds.
+DATA_CLASSES = ("public", "market", "book", "document")
+
+#: Model tiers: ``cheap`` for short interactive text, ``standard`` otherwise; each provider maps
+#: a tier to a default model (``llm/providers.default_model``), overridable per use.
+MODEL_TIERS = ("cheap", "standard")
+
 
 @dataclass(frozen=True, slots=True)
 class AiUse:
@@ -89,6 +102,13 @@ class AiUse:
     calls_model: bool = True
     #: ``interactive`` or ``draft`` (:data:`TIMINGS`): which hard time limit its calls get.
     timing: str = "interactive"
+    #: What its payload holds (:data:`DATA_CLASSES`): which providers may receive it.
+    data_classes: tuple[str, ...] = ("market", "book")
+    #: :data:`MODEL_TIERS`; the installation may name a model per use and provider instead.
+    model_tier: str = "standard"
+    #: How long a model text for the same input may be served again (``application/ai_call``);
+    #: 0 means never cached. The installation may change it per use.
+    cache_ttl_seconds: int = 300
 
 
 _NOTE = "application.ai_style"
@@ -117,6 +137,8 @@ AI_USES: tuple[AiUse, ...] = (
         evaluation_set="tests/evals/ai_note_cases.json",
         scorer="note_cases:explain",
         threshold=1.0,
+        model_tier="cheap",
+        cache_ttl_seconds=900,
     ),
     AiUse(
         use="brief",
@@ -140,6 +162,7 @@ AI_USES: tuple[AiUse, ...] = (
         evaluation_set="tests/evals/ai_note_cases.json",
         scorer="note_cases:brief",
         threshold=1.0,
+        cache_ttl_seconds=900,
     ),
     AiUse(
         use="answer",
@@ -161,6 +184,7 @@ AI_USES: tuple[AiUse, ...] = (
         evaluation_set="tests/evals/ai_note_cases.json",
         scorer="note_cases:answer:ask",
         threshold=1.0,
+        model_tier="cheap",
     ),
     AiUse(
         use="alert_analysis",
@@ -182,6 +206,7 @@ AI_USES: tuple[AiUse, ...] = (
         evaluation_set="tests/evals/ai_note_cases.json",
         scorer="note_cases:answer:alert",
         threshold=1.0,
+        model_tier="cheap",
     ),
     AiUse(
         use="enrichment",
@@ -203,6 +228,8 @@ AI_USES: tuple[AiUse, ...] = (
         evaluation_set="tests/evals/ai_note_cases.json",
         scorer="note_cases:enrichment",
         threshold=1.0,
+        model_tier="cheap",
+        cache_ttl_seconds=0,
         timing="draft",
     ),
     AiUse(
@@ -268,6 +295,8 @@ AI_USES: tuple[AiUse, ...] = (
         evaluation_set="tests/evals/report_plan_cases.json",
         scorer="pytest:tests/evals/test_report_plan_evals.py",
         threshold=1.0,
+        data_classes=("public",),
+        model_tier="cheap",
     ),
     AiUse(
         use="spreads_interpret",
@@ -287,6 +316,8 @@ AI_USES: tuple[AiUse, ...] = (
         evaluation_set="tests/unit/test_spreads_workbench.py",
         scorer="pytest:tests/unit/test_spreads_workbench.py",
         threshold=1.0,
+        data_classes=("public", "market"),
+        model_tier="cheap",
     ),
     AiUse(
         use="benchmark_methodology_draft",
@@ -313,6 +344,8 @@ AI_USES: tuple[AiUse, ...] = (
         evaluation_set="tests/evals/benchmark_methodology_draft_cases.json",
         scorer="pytest:tests/evals/test_benchmark_methodology_draft_evals.py",
         threshold=1.0,
+        data_classes=("public", "document"),
+        cache_ttl_seconds=0,
         timing="draft",
     ),
     AiUse(
@@ -340,6 +373,8 @@ AI_USES: tuple[AiUse, ...] = (
         evaluation_set="tests/evals/contract_terms_draft_cases.json",
         scorer="pytest:tests/evals/test_contract_terms_draft_evals.py",
         threshold=1.0,
+        data_classes=("document",),
+        cache_ttl_seconds=0,
         timing="draft",
     ),
     AiUse(
@@ -369,6 +404,9 @@ AI_USES: tuple[AiUse, ...] = (
         evaluation_set="tests/evals/news_note_cases.json",
         scorer="pytest:tests/evals/test_news_note_evals.py",
         threshold=1.0,
+        data_classes=("public", "market", "book"),
+        model_tier="cheap",
+        cache_ttl_seconds=900,
     ),
     AiUse(
         use="mcp_tools",
@@ -399,6 +437,8 @@ AI_USES: tuple[AiUse, ...] = (
         evaluation_set="tests/evals/agent_task_evals.json",
         scorer="pytest:tests/evals/test_agent_evals.py",
         threshold=1.0,
+        data_classes=(),
+        cache_ttl_seconds=0,
         calls_model=False,
     ),
 )
@@ -485,7 +525,9 @@ __all__ = [
     "TIMINGS",
     "AI_USES",
     "AI_USES_BY_NAME",
+    "DATA_CLASSES",
     "LEVELS",
+    "MODEL_TIERS",
     "NEVER_MODEL_TOOLS",
     "ROLE_TOOL_ALLOWLIST",
     "AiUse",
