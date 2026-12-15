@@ -417,12 +417,14 @@ def _check_ai_providers(environ: Mapping[str, str]) -> list[Finding]:
 
     from eurogas_nexus.core.llm_endpoint import (
         ENDPOINT_SPECS,
+        SPEECH_ENDPOINT_SPEC,
         LlmEndpointError,
         configured_endpoint,
         key_required,
     )
 
-    if not any(_value(environ, spec.base_url_env) for spec in ENDPOINT_SPECS.values()):
+    specs = (*ENDPOINT_SPECS.values(), SPEECH_ENDPOINT_SPEC)
+    if not any(_value(environ, spec.base_url_env) for spec in specs):
         return []
     order = [
         part.strip().lower()
@@ -472,6 +474,47 @@ def _check_ai_providers(environ: Mapping[str, str]) -> list[Finding]:
         code="ai_providers",
         variable="EUROGAS_NEXUS_AI_PROVIDER_ORDER",
         message="model providers in order: " + (", ".join(states) or "none"),
+    ))
+    findings.extend(_dictation_findings(environ, tuple(order)))
+    return findings
+
+
+def _dictation_findings(environ: Mapping[str, str], order: tuple[str, ...]) -> list[Finding]:
+    """Which endpoints can turn speech into text for dictation; none means it is off."""
+
+    from eurogas_nexus.core.llm_endpoint import (
+        SPEECH,
+        SPEECH_ENDPOINT_SPEC,
+        LlmEndpointError,
+        configured_endpoint,
+        transcription_endpoint,
+        transcription_slots,
+    )
+
+    findings: list[Finding] = []
+    if _value(environ, SPEECH_ENDPOINT_SPEC.base_url_env):
+        try:
+            configured_endpoint(environ, SPEECH)
+        except LlmEndpointError as exc:
+            findings.append(Finding(
+                severity="warning",
+                code="ai_speech_endpoint_invalid",
+                variable=SPEECH_ENDPOINT_SPEC.base_url_env,
+                message=f"speech endpoint is not usable: {exc}",
+                remedy="use an https URL (http only on the firm's own network) and set "
+                       f"{SPEECH_ENDPOINT_SPEC.model_env}",
+            ))
+    slots = transcription_slots(environ, order)
+    states = []
+    for slot in slots:
+        endpoint = transcription_endpoint(environ, slot)
+        states.append(f"{slot}={endpoint.provider_name} {endpoint.model}")
+    findings.insert(0, Finding(
+        severity="info",
+        code="ai_dictation",
+        variable="EUROGAS_NEXUS_LLM_TRANSCRIPTION_MODEL",
+        message=("dictation (speech to text) in order: " + ", ".join(states)) if states else
+                "dictation is off: no endpoint names a speech model",
     ))
     return findings
 
