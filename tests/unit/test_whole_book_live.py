@@ -477,3 +477,39 @@ def test_the_stale_alert_threshold_is_a_bounded_setting(monkeypatch) -> None:
     assert live.stale_alert_after() == timedelta(minutes=1)
     monkeypatch.setenv(live.STALE_ALERT_ENV, "not a number")
     assert live.stale_alert_after() == timedelta(minutes=15)
+
+
+# ------------------------------------------------------------------------- the refresh row
+
+
+def test_a_refresh_row_moved_since_it_was_read_is_not_written_over(factory) -> None:
+    from eurogas_nexus.db.models import OptimizationRunRecord
+    from eurogas_nexus.db.repositories.optimization import persist_optimization_run
+
+    with factory() as session:
+        persist_optimization_run(
+            session, run_id="wb-refresh", optimization_type=whole_book.OPTIMIZATION_TYPE,
+            decision_context="RUNTIME_DECISION", status="COMPLETED",
+            input_snapshot={"trigger": "before"}, output_snapshot={"refresh": True, "n": 0},
+            source_refs=[], warnings=[], created_at_utc=NOW,
+        )
+        session.commit()
+    with factory() as reader, factory() as other:
+        row = reader.get(OptimizationRunRecord, "wb-refresh")
+        assert row.output_snapshot["n"] == 0
+        # Another writer takes the row over after this one read it.
+        moved = other.get(OptimizationRunRecord, "wb-refresh")
+        assert whole_book._take_over(
+            other, moved, {"trigger": "other"}, {"refresh": True, "n": 1}, [], [],
+            NOW + timedelta(seconds=1),
+        )
+        other.commit()
+        assert not whole_book._take_over(
+            reader, row, {"trigger": "late"}, {"refresh": True, "n": 2}, [], [],
+            NOW + timedelta(seconds=2),
+        )
+        reader.commit()
+    with factory() as session:
+        kept = session.get(OptimizationRunRecord, "wb-refresh")
+        assert kept.output_snapshot["n"] == 1 and kept.input_snapshot["trigger"] == "other"
+

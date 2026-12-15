@@ -4405,21 +4405,43 @@ def _runs(session, limit: int = 20) -> list:
     )
 
 
-def _take_over(session, row, given, out, source_refs, warnings, moment) -> None:
-    """Replace a refresh row's content with this run's, keeping its run id.
+def _take_over(session, row, given, out, source_refs, warnings, moment) -> bool:
+    """Replace a refresh row's content with this run's, keeping its run id; False (nothing
+    written) when the row changed since this run read it.
 
-    Its own valuation snapshot (nothing else refers to it: the run was never told) goes with
-    it, so a refresh does not leave a snapshot behind either.
+    A compare-and-set on the row's ``created_at_utc``, which every take-over moves: two
+    writers that read the same refresh row cannot both write it, so neither update is lost
+    (the second waits for the first's commit on PostgreSQL, then finds the row moved). Its
+    own valuation snapshot (nothing else refers to it: the run was never told) goes with it,
+    so a refresh does not leave a snapshot behind either.
     """
 
-    from eurogas_nexus.db.models import ValuationSnapshotInputRecord, ValuationSnapshotRecord
+    from eurogas_nexus.db.models import (
+        OptimizationRunRecord,
+        ValuationSnapshotInputRecord,
+        ValuationSnapshotRecord,
+    )
 
     old = (row.input_snapshot or {}).get("snapshot_id")
-    row.input_snapshot = given
-    row.output_snapshot = out
-    row.source_refs = source_refs
-    row.warnings = warnings
-    row.created_at_utc = moment
+    read_at = row.created_at_utc
+    taken = (
+        session.query(OptimizationRunRecord)
+        .filter(OptimizationRunRecord.run_id == row.run_id)
+        .filter(OptimizationRunRecord.created_at_utc == read_at)
+        .update(
+            {
+                OptimizationRunRecord.input_snapshot: given,
+                OptimizationRunRecord.output_snapshot: out,
+                OptimizationRunRecord.source_refs: source_refs,
+                OptimizationRunRecord.warnings: warnings,
+                OptimizationRunRecord.created_at_utc: moment,
+            },
+            synchronize_session=False,
+        )
+    )
+    session.expire(row)
+    if not taken:
+        return False
     session.flush()
     if old and old != given.get("snapshot_id"):
         session.query(ValuationSnapshotInputRecord).filter(
@@ -4428,6 +4450,7 @@ def _take_over(session, row, given, out, source_refs, warnings, moment) -> None:
         session.query(ValuationSnapshotRecord).filter(
             ValuationSnapshotRecord.snapshot_id == old
         ).delete(synchronize_session=False)
+    return True
 
 
 def _unmarked(now: Mapping[str, Any]) -> dict[str, Any]:
@@ -4732,9 +4755,13 @@ def store(
             if item.get("reference")
         }
     )
-    if over is not None:
-        _take_over(session, over, input_snapshot, output_snapshot, source_refs, warnings, moment)
-    else:
+    if over is not None and not _take_over(
+        session, over, input_snapshot, output_snapshot, source_refs, warnings, moment
+    ):
+        # Another writer refreshed the row after this run read it: its content is kept and
+        # this run's is a row of its own (the read picks the newest), never written over it.
+        over, run_id = None, f"wb-{uuid4().hex[:24]}"
+    if over is None:
         persist_optimization_run(
             session,
             run_id=run_id,
