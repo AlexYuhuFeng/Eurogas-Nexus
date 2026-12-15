@@ -395,6 +395,56 @@ def test_the_regas_cases_open_over_the_api(tmp_path, monkeypatch):
         assert response.status_code == 200, (case_id, response.text)
 
 
+def test_cargoes_written_before_the_full_size_finish_at_their_size(session, monkeypatch):
+    """Owner, 2026-12-14: the demo is scaled up to full-size cargoes. A demo already running
+    holds cargoes written at the old size (60 to 70 GWh): rolled forward, they finish at that
+    size with their slot and hedges, never half-migrated; every cargo written from then on is
+    full size, and the LNG mandate takes the declared room. A re-seed rolls the book full size
+    throughout."""
+
+    from eurogas_nexus.db.models import TraderMandateRecord
+
+    seed = _load()
+    book = seed._load_demo_book()
+    full = book.planned
+    monkeypatch.setattr(book, "planned", lambda number, legacy=False: full(number, legacy=True))
+    monkeypatch.setattr(book, "_scale", lambda: type("Old", (), {"lng_mandate_mwh_per_month":
+                                                                    book.LEGACY_MANDATE_MWH})())
+    _seed_desk(seed, session, SEEDED, 5)
+    session.commit()
+    old = {row.cargo_id: (row.status, row.energy_gwh)
+           for row in session.query(LngCargoRecord) if row.cargo_id.startswith("demo-bk-")}
+    assert old and all(60 <= energy <= 70 for _status, energy in old.values())
+    assert session.get(TraderMandateRecord, book.MANDATE_ID).max_net_mwh_per_month == 250_000
+
+    monkeypatch.undo()
+    later = SEEDED + timedelta(days=20)
+    counts = seed.roll_demo_book(session, later)
+    session.commit()
+
+    assert "book_kept_edited" not in counts, counts
+    rows = {row.cargo_id: row for row in session.query(LngCargoRecord)
+            if row.cargo_id.startswith("demo-bk-")}
+    slots = {row.cargo_id: row for row in session.query(RegasSlotRecord)}
+    advanced = 0
+    for cargo_id, row in rows.items():
+        cargo = book._cargo_of(cargo_id)
+        if cargo_id in old:
+            # Finishes at its old size, on its old slot, and keeps moving.
+            assert row.energy_gwh == old[cargo_id][1]
+            assert float(slots[cargo_id].send_out_gwh_d) == book.LEGACY_SEND_OUT_GWH_D
+            assert row.status == book.stage_at(book.planned(cargo.number, legacy=True), later)
+            advanced += row.status != old[cargo_id][0]
+        else:
+            # Written now: full size.
+            assert row.energy_gwh == cargo.energy_gwh and cargo.size_class != "legacy"
+            assert float(slots[cargo_id].send_out_gwh_d) == cargo.send_out_gwh_d
+    assert advanced and any(cargo_id not in old for cargo_id in rows)
+    assert any(row.energy_gwh > 900 for row in rows.values())
+    mandate = session.get(TraderMandateRecord, book.MANDATE_ID)
+    assert mandate.max_net_mwh_per_month == seed.DESK_SCALE.lng_mandate_mwh_per_month
+
+
 def test_a_three_day_suspend_ages_the_book_in_one_roll_and_a_second_roll_changes_nothing(session):
     """The sandbox was suspended for 3 days 5 hours (processes frozen, then resumed): the one
     roll after it ages every cargo as three daily rolls would have, and agrees with a store

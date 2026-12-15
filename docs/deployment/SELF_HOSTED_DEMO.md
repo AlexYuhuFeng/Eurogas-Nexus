@@ -516,6 +516,17 @@ the tester identities. The same value later does nothing more. Rows testers crea
 themselves (contracts, scenarios, reviews, users) are kept. For a completely clean store:
 `docker compose down -v` (deletes the database volume) and `up -d` again.
 
+**The desk's size.** Two gas traders hold an NBP and a TTF book at a two-person scale (hub
+contracts up to a few GWh a day, at most a few TWh open); the LNG desk beside them handles
+full-size cargoes: a standard carrier of 145,000 to 174,000 m3 (0.94 to 1.13 TWh at 6.5 MWh a
+m3) about every ten days, a small-scale cargo every sixth, sent out at 80 GWh a gas day (5.4
+for small-scale) at Rotterdam and Zeebrugge, under a mandate with room for a month's cargoes
+and one more. The sizes are declared once, in `DESK_SCALE` (`scripts/demo/seed_demo_desk.py`).
+A demo started before full-size cargoes (14 Dec 2026) keeps the cargoes it already wrote at
+their old size (60 to 70 GWh) until they are delivered and pruned; the roll writes every new
+cargo full size and raises the LNG mandate. A reset (a new reset token) rolls the whole LNG
+book full size at once.
+
 What persists: everything in PostgreSQL (testers' work, users, audit, stored provider keys,
 ingested public data). What does not: files inside the container (research dataset
 artifacts in `/tmp`), in-process sign-in throttling.

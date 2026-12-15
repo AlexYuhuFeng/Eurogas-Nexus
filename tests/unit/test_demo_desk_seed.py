@@ -1206,16 +1206,24 @@ def test_one_factor_puts_the_whole_simulated_complex_at_the_real_level(session):
     session.commit()
     factor = seed._real_level_factor(session, now)
     assert factor == pytest.approx(2.0, abs=0.02)  # median of 2.0, 2.2, 1.9 (NBP, PEG... out)
+    # Read, the board does not jump (2026-12-14: the level is applied once, never per read);
+    # the gap is folded into the daily closes over LEVEL_FOLD_DAYS gas days.
+    assert _board_mids(seed, session, now) == base
+    later = now
+    for _day in range(seed.LEVEL_FOLD_DAYS + 1):
+        later += timedelta(days=1)
+        seed.roll_forward(session, later)
+        session.commit()
 
-    moved = _board_mids(seed, session, now)
-    assert moved[("TTF", "M+1")] == pytest.approx(ttf_ma * factor, rel=0.03)
+    moved = _board_mids(seed, session, later)
+    assert moved[("TTF", "M+1")] == pytest.approx(ttf_ma * factor, rel=0.1)
     # The designed spreads between simulated hubs are kept, in proportion, within rounding
     # and the demo market's own arbitrage band.
     for hub in ("PEG", "ZTP", "PSV", "CEGH"):
         assert moved[(hub, "M+1")] / moved[("TTF", "M+1")] == pytest.approx(
-            base[(hub, "M+1")] / base[("TTF", "M+1")], rel=0.04), hub
+            base[(hub, "M+1")] / base[("TTF", "M+1")], rel=0.06), hub
     assert all(row["simulated"] is True and row["source_system"] == "DEMO_Sim"
-               for row in seed.demo_board_now(session, now))
+               for row in seed.demo_board_now(session, later))
 
 
 def test_the_level_shift_is_made_once_and_not_again_on_restart(session):
@@ -1232,14 +1240,20 @@ def test_the_level_shift_is_made_once_and_not_again_on_restart(session):
     same = now + timedelta(hours=1)  # a restart on the same day: the same board, no 2nd shift
     seed.roll_forward(session, same)
     session.commit()
-    assert _board_mids(seed, session, same)[("TTF", "M+1")] == pytest.approx(
-        first[("TTF", "M+1")], rel=0.03)
-    # The next day's rows are written at the real level, so the factor is near 1 again.
-    later = now + timedelta(days=1, hours=1)
-    session.add(_real_row("TTF", "within-day", real, later, suffix="-2"))
-    session.commit()
-    seed.roll_forward(session, later)
-    session.commit()
+    assert _board_mids(seed, session, same)[("TTF", "M+1")] == first[("TTF", "M+1")]
+    # The next day's close takes one fold step of the gap (LEVEL_FOLD_STEP), not the whole of
+    # it; after LEVEL_FOLD_DAYS gas days the closes are at the real level and the factor is
+    # about 1 again.
+    later = now
+    for day in range(1, seed.LEVEL_FOLD_DAYS + 2):
+        later = now + timedelta(days=day, hours=1)
+        session.add(_real_row("TTF", "within-day", real, later, suffix=f"-{day}"))
+        session.commit()
+        seed.roll_forward(session, later)
+        session.commit()
+        if day == 1:
+            step = _board_mids(seed, session, later)[("TTF", "M+1")] / first[("TTF", "M+1")]
+            assert 1.0 < step < (1 + seed.LEVEL_FOLD_STEP) * 1.05
     assert seed._real_level_factor(session, later) == pytest.approx(1.0, abs=0.15)
     again = seed.roll_forward(session, later)
     assert again["month_ahead_rows"] == 0
@@ -1324,11 +1338,15 @@ def test_a_paused_demo_catches_up_history_curve_and_board_at_the_real_level(sess
     history = seed._month_ahead_history(session, "TTF", now.date() - timedelta(days=19))
     caught_up = [price for day, (price, _at) in sorted(history.items())
                  if day > start.date()]
-    assert caught_up and all(price == pytest.approx(real, rel=0.2) for price in caught_up)
+    # The gap is folded in over the first LEVEL_FOLD_DAYS caught-up gas days, then held.
+    folded = caught_up[seed.LEVEL_FOLD_DAYS:]
+    assert folded and all(price == pytest.approx(real, rel=0.2) for price in folded)
+    step = 1 + seed.LEVEL_FOLD_STEP
+    assert all(b / a < step * 1.1 for a, b in zip(caught_up, caught_up[1:], strict=False))
     closes = [row.price for row in session.query(MarketObservationRecord).filter(
         MarketObservationRecord.source_reference == "demo:market",
         MarketObservationRecord.observation_id.like("demo-mkt-TTF-day-ahead-%"),
-        MarketObservationRecord.observed_at_utc > start)]
+        MarketObservationRecord.observed_at_utc > start + timedelta(days=seed.LEVEL_FOLD_DAYS))]
     assert closes and all(price == pytest.approx(real, rel=0.25) for price in closes)
     curve = [row.price for row in session.query(MarketObservationRecord).filter(
         MarketObservationRecord.source_reference == "demo:curve",
@@ -1338,9 +1356,10 @@ def test_a_paused_demo_catches_up_history_curve_and_board_at_the_real_level(sess
     assert _board_mids(seed, session, now)[("TTF", "M+1")] == pytest.approx(real, rel=0.2)
 
 
-def test_recovered_closes_curve_and_board_agree_on_the_real_level(session):
+def test_recovered_closes_curve_and_board_agree_on_the_stored_level(session):
     """A store whose history is still at the invented level and whose close history is gone
-    (the live demo's state) rebuilds closes at the same real level as curve and board."""
+    rebuilds closes at the level of the stored history, as the board reads it (2026-12-14:
+    the level is the stored closes' own; a real price folds into new closes over days)."""
 
     seed = _load()
     now = datetime(2026, 12, 13, 9, tzinfo=UTC)
@@ -1357,8 +1376,9 @@ def test_recovered_closes_curve_and_board_agree_on_the_real_level(session):
     session.commit()
     closes = [row.price for row in session.query(MarketObservationRecord).filter(
         MarketObservationRecord.observation_id.like("demo-mkt-TTF-day-ahead-%"))]
-    assert closes and all(price == pytest.approx(real, rel=0.2) for price in closes)
-    assert _board_mids(seed, session, now)[("TTF", "M+1")] == pytest.approx(real, rel=0.2)
+    held = float(stored.price)
+    assert closes and all(price == pytest.approx(held, rel=0.2) for price in closes)
+    assert _board_mids(seed, session, now)[("TTF", "M+1")] == pytest.approx(held, rel=0.2)
 
 
 def test_a_real_weekend_or_bom_close_replaces_the_simulated_one_of_that_day(session):
@@ -1593,3 +1613,64 @@ def test_a_failed_seed_names_the_blocking_constraint_and_exits_nonzero(
         dispose_cached_engines()
     err = capsys.readouterr().err
     assert "DEMO SEED FAILED" in err and 'constraint "fk_x" on table "t"' in err
+
+
+def _anchors_and_closes(seed, session, now):
+    """Every hub's board anchor and newest stored month-ahead close, to the cent."""
+
+    since = now.date() - timedelta(days=seed.BOARD_ANCHOR_LOOKBACK_DAYS)
+    out = {}
+    for hub, _currency in seed.DEMO_PRICE_HUBS:
+        history = seed._month_ahead_history(session, hub, since)
+        newest = history[max(history)][0]
+        anchor, _at = seed._board_anchor(history, 1.0)
+        out[hub] = (round(anchor, 2), round(newest, 2))
+    mids = {key: round(mid, 2) for key, mid in _board_mids(seed, session, now).items()
+            if key[1] in ("M+1", "M+2", "Q+1")}
+    return out, mids
+
+
+def test_restarts_and_rolls_never_move_the_simulated_level(session):
+    """Live demo, 2026-12-14: a redeploy moved TTF month-ahead 73.70 to 71.58 because every
+    roll applied the real level again. With a real index slightly off the simulated close,
+    rolls and restarts on one day leave every hub's board anchor, newest close and curve
+    products unchanged to the cent; across days the closes move only by the daily model's own
+    step: exactly as a store with no real index at all."""
+
+    seed = _load()
+    now = datetime(2026, 12, 13, 9, tzinfo=UTC)
+    seed.seed(session, now, history_days=20)
+    session.commit()
+    # The same store with no real price at all: the daily model's own steps.
+    plain_engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(plain_engine)
+    plain = Session(plain_engine)
+    seed.seed(plain, now, history_days=20)
+    plain.commit()
+    ttf = seed._last_history(session, "TTF")
+    # Within the dead band: 2 % above the simulated close.
+    session.add(_real_row("TTF", "within-day", float(ttf.price) * 1.02, now))
+    session.commit()
+    assert seed._real_level_factor(session, now) == pytest.approx(1.02, abs=1e-6)
+
+    first = _anchors_and_closes(seed, session, now)
+    for hours in (1, 2, 3, 3, 5):  # hourly rolls, and restarts (a roll at the same instant)
+        same = now + timedelta(hours=hours)
+        seed.roll_forward(session, same)
+        session.commit()
+        assert _anchors_and_closes(seed, session, same)[0] == first[0], hours
+        assert _anchors_and_closes(seed, session, same)[1] == first[1], hours
+
+    for day in (1, 2, 3):
+        later = now + timedelta(days=day, hours=1)
+        session.add(_real_row("TTF", "within-day", float(ttf.price) * 0.98, later,
+                              suffix=f"-{day}"))
+        session.commit()
+        for store in (session, plain):
+            seed.roll_forward(store, later)
+            seed.roll_forward(store, later + timedelta(minutes=30))  # and a restart
+            store.commit()
+        # The real index changes nothing: the day's step is the model's own.
+        assert (_anchors_and_closes(seed, session, later)[0]
+                == _anchors_and_closes(seed, plain, later)[0]), day
+    plain.close()
