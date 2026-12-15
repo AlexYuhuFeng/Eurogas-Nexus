@@ -51,9 +51,10 @@ AI_SHARING_CATEGORIES: dict[str, str] = {
 }
 
 #: How long a use may wait for the model: ``interactive`` (a person is waiting on a page,
-#: default 3 s) or ``draft`` (a report or background note read later, default 240 s). See
+#: default 3 s), ``draft`` (a report or background note read later, default 240 s) or
+#: ``speech`` (a spoken question being turned into text, default 20 s). See
 #: ``llm/provider.call_timeout_seconds``.
-TIMINGS = ("interactive", "draft")
+TIMINGS = ("interactive", "draft", "speech")
 
 #: What a use's payload holds, for the providers' data-governance rule
 #: (``llm/providers.provider_data_classes``): ``public`` (published sources, a typed question),
@@ -103,6 +104,9 @@ class AiUse:
     #: How long a model text for the same input may be served again (``application/ai_call``);
     #: 0 means never cached. The installation may change it per use.
     cache_ttl_seconds: int = 300
+    #: Whether the use is on while no administrator has set its switch. ``False``: off until
+    #: an administrator switches it on (which is itself a four-eyed change).
+    default_on: bool = True
 
 
 _NOTE = "application.ai_style"
@@ -394,6 +398,32 @@ AI_USES: tuple[AiUse, ...] = (
         threshold=1.0,
         data_classes=("public", "market", "book"),
         cache_ttl_seconds=900,
+    ),
+    AiUse(
+        use="voice_dictation",
+        title="Dictation into the search bar (speech to text)",
+        owner="Product owner, desk analytics",
+        purpose="Turn a short spoken question into text placed in the search box, for the "
+        "person to read, correct and send themselves; nothing is run on it",
+        level="classify",
+        surfaces=("POST /api/analysis/transcribe",),
+        data=(
+            "a clip of at most 30 s the person recorded with the microphone button; it may name "
+            "positions, prices or counterparties and, being audio, cannot have names replaced "
+            "by aliases, so it goes only to a speech endpoint on the firm's network unless the "
+            "administrator allows counterparty names to be sent (only its SHA-256 is kept)",
+        ),
+        tools=(),
+        controls=("T", "G", "A", "U"),
+        prompt_refs=("application.ai_call:TRANSCRIPTION_REQUEST",),
+        prompt_version="voice-dictation-2026.12.15",
+        evaluation_set="tests/unit/test_voice_dictation.py",
+        scorer="pytest:tests/unit/test_voice_dictation.py",
+        threshold=1.0,
+        timing="speech",
+        data_classes=("public", "book"),
+        cache_ttl_seconds=0,
+        default_on=False,
     ),
     AiUse(
         use="mcp_tools",

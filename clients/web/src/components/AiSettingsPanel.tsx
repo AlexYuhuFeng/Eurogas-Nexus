@@ -42,7 +42,7 @@ export function AiSettingsPanel({ t }: { t: Translate }) {
     void read();
   }, [read]);
 
-  const save = async (patch: { ai_enabled?: boolean; ai_data_sharing?: Record<string, boolean> }) => {
+  const save = async (patch: { ai_enabled?: boolean; ai_data_sharing?: Record<string, boolean>; ai_features?: Record<string, boolean> }) => {
     setBusy(true);
     try {
       await api.saveAiSettings(patch);
@@ -50,7 +50,8 @@ export function AiSettingsPanel({ t }: { t: Translate }) {
       const applied =
         now !== null &&
         (patch.ai_enabled === undefined || now.enabled === patch.ai_enabled) &&
-        Object.entries(patch.ai_data_sharing ?? {}).every(([key, value]) => now.sharing[key] === value);
+        Object.entries(patch.ai_data_sharing ?? {}).every(([key, value]) => now.sharing[key] === value) &&
+        Object.entries(patch.ai_features ?? {}).every(([use, value]) => now.uses.find((row) => row.use === use)?.on === value);
       setMessage(t(applied ? "preferences.organisation_saved" : "ai.settings.pending"));
     } catch {
       setMessage(t("preferences.save_failed"));
@@ -87,8 +88,40 @@ export function AiSettingsPanel({ t }: { t: Translate }) {
             </dd>
             <dt>{t("ai.settings.timeouts")}</dt>
             <dd>{t("ai.settings.timeouts_value", { interactive: settings.timeouts_seconds.interactive, draft: settings.timeouts_seconds.draft })}</dd>
+            {settings.timeouts_seconds.speech !== undefined && (
+              <dd>{t("ai.settings.timeouts_speech", { speech: settings.timeouts_seconds.speech })}</dd>
+            )}
+            {settings.dictation && (
+              <>
+                <dt>{t("ai.settings.dictation")}</dt>
+                <dd data-ai-dictation={settings.dictation.reason}>
+                  {t(`ai.dictation.${settings.dictation.reason}`, { provider: settings.dictation.provider ?? "" })}
+                </dd>
+              </>
+            )}
           </dl>
           <p className="settings-preference-hint">{t("ai.settings.endpoint_help")}</p>
+          {settings.uses.length > 0 && (
+            <fieldset className="settings-language-set" data-ai-uses="">
+              <legend>{t("ai.settings.uses")}</legend>
+              {settings.uses.map((row) => (
+                <label key={row.use} className="settings-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={row.on}
+                    disabled={busy || !settings.enabled}
+                    data-ai-use={row.use}
+                    onChange={(event) => void save({ ai_features: { [row.use]: event.target.checked } })}
+                  />
+                  {t(`ai.use.${row.use}`, { defaultValue: row.title })}
+                  {row.default_on === false && !row.on && (
+                    <span className="settings-preference-hint"> · {t("ai.settings.use_off_by_default")}</span>
+                  )}
+                </label>
+              ))}
+              <p className="settings-preference-hint">{t("ai.settings.uses_help")}</p>
+            </fieldset>
+          )}
           <fieldset className="settings-language-set">
             <legend>{t("ai.settings.sharing")}</legend>
             {settings.sharing_categories.map((row) => (
@@ -119,6 +152,14 @@ function AiUsageTable({ usage, t }: { usage: AiUsageDTO; t: Translate }) {
     const parts = Object.entries(row.cost).map(([currency, amount]) => `${amount} ${currency}`);
     if (row.unpriced_calls > 0) parts.push(t("ai.usage.unpriced", { count: row.unpriced_calls }));
     return parts.join(" · ") || "–";
+  };
+  /** Tokens in / out; seconds of audio where a call sent speech (the server's own sums). */
+  const tokens = (row: { input_tokens: number; output_tokens: number; audio_seconds?: string }) => {
+    const audio = Boolean(row.audio_seconds) && row.audio_seconds !== "0.0";
+    const parts: string[] = [];
+    if (row.input_tokens || row.output_tokens || !audio) parts.push(`${row.input_tokens} / ${row.output_tokens}`);
+    if (audio) parts.push(t("ai.usage.seconds", { seconds: row.audio_seconds }));
+    return parts.join(" · ");
   };
   return (
     <section className="settings-ai-usage" aria-labelledby="settings-ai-usage-title" data-ai-usage="">
@@ -151,7 +192,7 @@ function AiUsageTable({ usage, t }: { usage: AiUsageDTO; t: Translate }) {
                 <td>{row.outcomes.answered ?? 0}</td>
                 <td>{row.cache_hits}</td>
                 <td>{row.fallbacks}</td>
-                <td>{`${row.input_tokens} / ${row.output_tokens}`}</td>
+                <td>{tokens(row)}</td>
                 <td>{cost(row)}</td>
                 <td>{`${row.latency_ms_avg ?? "–"} / ${row.latency_ms_max}`}</td>
               </tr>
@@ -164,7 +205,7 @@ function AiUsageTable({ usage, t }: { usage: AiUsageDTO; t: Translate }) {
               <td>{usage.total.outcomes.answered ?? 0}</td>
               <td>{usage.total.cache_hits}</td>
               <td>{usage.total.fallbacks}</td>
-              <td>{`${usage.total.input_tokens} / ${usage.total.output_tokens}`}</td>
+              <td>{tokens(usage.total)}</td>
               <td>{cost(usage.total)}</td>
               <td>{`${usage.total.latency_ms_avg ?? "–"} / ${usage.total.latency_ms_max}`}</td>
             </tr>

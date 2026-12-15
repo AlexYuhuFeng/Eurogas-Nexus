@@ -145,13 +145,15 @@ def test_every_registered_use_has_a_timing_and_interactive_uses_get_three_second
 
     monkeypatch.delenv("EUROGAS_NEXUS_AI_TIMEOUT_SECONDS", raising=False)
     monkeypatch.delenv("EUROGAS_NEXUS_AI_DRAFT_TIMEOUT_SECONDS", raising=False)
+    monkeypatch.delenv("EUROGAS_NEXUS_AI_SPEECH_TIMEOUT_SECONDS", raising=False)
     for item in AI_USES:
         assert item.timing in TIMINGS
-        expected = 3.0 if item.timing == "interactive" else 240.0
+        expected = {"interactive": 3.0, "speech": 20.0}.get(item.timing, 240.0)
         assert call_budget(item.use, {})["timeout_seconds"] == expected
     drafts = {item.use for item in AI_USES if item.timing == "draft"}
     assert drafts == {"report_editor", "enrichment", "benchmark_methodology_draft",
                       "contract_terms_draft"}
+    assert {item.use for item in AI_USES if item.timing == "speech"} == {"voice_dictation"}
 
 
 def test_counterparty_names_are_aliased_out_and_restored_in_the_reply():
@@ -235,9 +237,31 @@ def test_preflight_lists_the_endpoints_in_order_without_showing_a_key():
     info = findings[0].message
     assert info.index("primary=") < info.index("fallback=")
     assert "fallback-model-id" in info and "secret-value-never-shown" not in info
-    assert [item.code for item in findings[1:]] == ["ai_provider_receives_nothing"]
+    assert [item.code for item in findings[1:]] == ["ai_provider_receives_nothing", "ai_dictation"]
+    assert findings[-1].message == "dictation is off: no endpoint names a speech model"
     environ["EUROGAS_NEXUS_AI_PROVIDER_DATA"] = "fallback=public"
-    assert len(_check_ai_providers(environ)) == 1
+    assert [item.code for item in _check_ai_providers(environ)] == ["ai_providers", "ai_dictation"]
     del environ["EUROGAS_NEXUS_LLM_FALLBACK_BASE_URL"]
     assert "fallback=not configured" in _check_ai_providers(environ)[0].message
     assert _check_ai_providers({}) == []
+
+
+def test_preflight_lists_the_speech_endpoints_without_failing_start_up():
+    from eurogas_nexus.core.preflight import _check_ai_providers
+
+    environ = {
+        "EUROGAS_NEXUS_LLM_SPEECH_BASE_URL": "http://10.0.0.20:8000/v1",
+        "EUROGAS_NEXUS_LLM_SPEECH_MODEL": "speech-model-id",
+        "EUROGAS_NEXUS_LLM_SPEECH_API_KEY": "secret-value-never-shown",
+        "EUROGAS_NEXUS_LLM_BASE_URL": "https://primary.example.test/v1",
+        "EUROGAS_NEXUS_LLM_TRANSCRIPTION_MODEL": "primary-speech-id",
+    }
+    findings = {item.code: item for item in _check_ai_providers(environ)}
+    message = findings["ai_dictation"].message
+    assert message == ("dictation (speech to text) in order: speech=CONFIGURED speech-model-id, "
+                       "primary=CONFIGURED primary-speech-id")
+    assert all(item.severity != "error" for item in findings.values())
+    assert "secret-value-never-shown" not in str(list(findings.values()))
+    environ["EUROGAS_NEXUS_LLM_SPEECH_BASE_URL"] = "http://speech.example.test/v1"
+    codes = [item.code for item in _check_ai_providers(environ)]
+    assert "ai_speech_endpoint_invalid" in codes

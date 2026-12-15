@@ -16,8 +16,10 @@ key (vLLM and Ollama need none by default): :func:`key_required` says whether on
 Every call has a hard time limit (:func:`call_timeout_seconds`): interactive uses wait at most
 ``EUROGAS_NEXUS_AI_TIMEOUT_SECONDS`` (default 3 s, small-desk plan section 5), drafts that a
 person reads later (the market report editor, the alert enrichment worker) at most
-``EUROGAS_NEXUS_AI_DRAFT_TIMEOUT_SECONDS`` (default 240 s). After it the caller carries on
-without the model's text.
+``EUROGAS_NEXUS_AI_DRAFT_TIMEOUT_SECONDS`` (default 240 s), and dictation (a spoken question
+turned into text while the person waits) at most ``EUROGAS_NEXUS_AI_SPEECH_TIMEOUT_SECONDS``
+(default 20 s: a 30-second clip is uploaded and transcribed in that time). After it the caller
+carries on without the model's text.
 """
 
 from __future__ import annotations
@@ -32,6 +34,10 @@ from eurogas_nexus.core.llm_endpoint import (  # noqa: F401 - re-exported
     ENDPOINT_SPECS,
     FALLBACK,
     PRIMARY,
+    SPEECH,
+    SPEECH_ENDPOINT_SPEC,
+    SPEECH_ENV_VARS,
+    TRANSCRIPTION_MODEL_ENVS,
     EndpointSpec,
     LlmEndpoint,
     LlmEndpointError,
@@ -39,6 +45,8 @@ from eurogas_nexus.core.llm_endpoint import (  # noqa: F401 - re-exported
     endpoint_api_key,
     key_required,
     private_endpoint,
+    transcription_endpoint,
+    transcription_slots,
     validate_base_url,
 )
 
@@ -51,16 +59,23 @@ DEFAULT_INTERACTIVE_TIMEOUT_SECONDS = 3.0
 DEFAULT_DRAFT_TIMEOUT_SECONDS = 240.0
 INTERACTIVE_TIMEOUT_ENV = "EUROGAS_NEXUS_AI_TIMEOUT_SECONDS"
 DRAFT_TIMEOUT_ENV = "EUROGAS_NEXUS_AI_DRAFT_TIMEOUT_SECONDS"
+#: Dictation: the person waits for the text of what they said.
+DEFAULT_SPEECH_TIMEOUT_SECONDS = 20.0
+SPEECH_TIMEOUT_ENV = "EUROGAS_NEXUS_AI_SPEECH_TIMEOUT_SECONDS"
 #: The bounds a configured value must sit in; outside them the default applies.
-_TIMEOUT_BOUNDS = {"interactive": (0.5, 60.0), "draft": (1.0, 900.0)}
+_TIMEOUT_BOUNDS = {"interactive": (0.5, 60.0), "draft": (1.0, 900.0), "speech": (2.0, 60.0)}
 
 
 def call_timeout_seconds(timing: str = "interactive",
                          environ: Mapping[str, str] | None = None) -> float:
-    """The hard time limit of one model call of this timing (``interactive`` or ``draft``)."""
+    """The hard time limit of one model call of this timing (``interactive``, ``draft`` or
+    ``speech``)."""
 
     env = os.environ if environ is None else environ
-    if timing == "draft":
+    if timing == "speech":
+        raw = env.get("EUROGAS_NEXUS_AI_SPEECH_TIMEOUT_SECONDS")
+        default = DEFAULT_SPEECH_TIMEOUT_SECONDS
+    elif timing == "draft":
         raw, default = env.get("EUROGAS_NEXUS_AI_DRAFT_TIMEOUT_SECONDS"), (
             DEFAULT_DRAFT_TIMEOUT_SECONDS
         )

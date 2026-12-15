@@ -1,0 +1,86 @@
+@layer legacy {
+/* Dictation in the search bar: the microphone sits at the end of the box, the state below it. */
+.command-palette:has(> .dictation-mic) {
+  position: relative;
+}
+
+.command-palette:has(> .dictation-mic) .command-palette-input {
+  padding-right: calc(var(--ds-control-sm) + var(--ds-space-3));
+}
+
+.dictation-mic {
+  position: absolute;
+  top: var(--ds-space-2);
+  right: var(--ds-space-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ds-control-sm);
+  height: var(--ds-control-sm);
+  border: 1px solid transparent;
+  border-radius: var(--ds-radius-pill);
+  background: transparent;
+  color: var(--ds-text-2);
+  cursor: pointer;
+}
+
+.dictation-mic:hover {
+  border-color: var(--ds-border);
+  color: var(--ds-text-1);
+}
+
+.dictation-mic:focus-visible {
+  outline: 2px solid var(--ds-focus-ring);
+  outline-offset: 1px;
+}
+
+.dictation-mic[aria-pressed="true"] {
+  border-color: var(--ds-negative);
+  color: var(--ds-negative);
+}
+
+.dictation-mic:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.dictation-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-bottom: 1px solid var(--ds-border);
+  font-size: var(--ds-text-sm);
+  color: var(--ds-text-2);
+}
+
+.dictation-status[data-dictation-status="error"] {
+  color: var(--ds-negative);
+}
+
+/* The microphone's level: a short bar whose fill follows --dictation-level (0–1). */
+.dictation-level {
+  position: relative;
+  width: var(--ds-space-8);
+  height: var(--ds-space-1);
+  overflow: hidden;
+  border-radius: var(--ds-radius-pill);
+  background: var(--ds-border);
+}
+
+.dictation-level::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--ds-accent);
+  transform-origin: left center;
+  transform: scaleX(var(--dictation-level, 0));
+}
+
+.dictation-privacy {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ds-text-1);
+}
+}

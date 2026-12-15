@@ -38,6 +38,9 @@ this order for every call, and a stage that says no ends the call:
    (use, provider, model, tokens, cost from the declared price table, latency, outcome,
    principal, correlation id; no text).
 
+Speech to text (dictation into the search bar) has its own entry, :func:`transcribe_speech`,
+which runs the same stages wherever they apply to a clip of audio; see its docstring.
+
 The result is typed (:class:`AiResult`): ``answered``, ``skipped`` with a reason, ``refused``
 with the check, or ``failed`` with the cause, plus the provider's own status for the warnings
 each feature already writes.
@@ -104,6 +107,11 @@ class AiResult:
     latency_ms: int = 0
     #: ``ai_controls.provenance`` of the call sent, for the feature's audit row.
     provenance: dict[str, Any] | None = None
+    #: Speech to text: seconds and bytes of audio sent (in place of input tokens), and the
+    #: language the provider said it heard.
+    audio_seconds: float | None = None
+    audio_bytes: int | None = None
+    language: str | None = None
 
     @property
     def answered(self) -> bool:
@@ -126,6 +134,12 @@ class _Slot:
     call: Callable[..., Any]
     #: A model on the firm's own network: licensed data stays inside the firm.
     on_premises: bool = False
+    #: The circuit breaker's key; the slot's name unless set (speech calls have their own).
+    circuit: str = ""
+
+    @property
+    def breaker(self) -> str:
+        return self.circuit or self.name
 
 
 @dataclass
@@ -205,6 +219,39 @@ def price_for(provider_name: str | None, model: str | None,
     return None
 
 
+def audio_price_for(provider_name: str | None, model: str | None,
+                    environ: Mapping[str, str] | None = None) -> tuple[Any, str] | None:
+    """``(price per second, currency)`` of a speech model from ``EUROGAS_NEXUS_AI_PRICES``.
+
+    Entries ``<provider>:<model>=<price>/min`` or ``/s`` (``[ <currency>]``, USD when not
+    written). ``None`` when none is declared: the cost is then unknown, never guessed.
+    """
+
+    import os
+    from decimal import Decimal, InvalidOperation
+
+    if not provider_name or not model:
+        return None
+    env = os.environ if environ is None else environ
+    for entry in str(env.get(PRICES_ENV) or "").split(";"):
+        key, _, value = entry.partition("=")
+        if key.strip() != f"{provider_name}:{model}":
+            continue
+        amount, _, currency = value.strip().partition(" ")
+        given, _, unit = amount.partition("/")
+        per = {"min": 60, "s": 1}.get(unit.strip().lower())
+        if per is None:
+            return None
+        try:
+            price = Decimal(given.strip())
+        except InvalidOperation:
+            return None
+        if price < 0:
+            return None
+        return price / per, (currency.strip() or "USD").upper()[:3]
+    return None
+
+
 def call_cost(result: AiResult) -> tuple[Any, str | None]:
     """The call's cost and currency; ``(0, None)`` for a cache hit, ``(None, None)`` unknown."""
 
@@ -212,6 +259,11 @@ def call_cost(result: AiResult) -> tuple[Any, str | None]:
 
     if result.cache == "hit":
         return Decimal(0), None
+    if result.audio_seconds is not None:
+        audio = audio_price_for(result.provider_name, result.model)
+        if audio is not None:
+            cost = audio[0] * Decimal(str(result.audio_seconds))
+            return cost.quantize(Decimal("0.000001")), audio[1]
     if result.input_tokens is None or result.output_tokens is None:
         return None, None
     price = price_for(result.provider_name, result.model)
@@ -227,6 +279,7 @@ def record_row(result: AiResult, *, principal_id: str | None,
     """The ``ai_call_records`` row of one call."""
 
     from datetime import UTC, datetime
+    from decimal import Decimal
     from uuid import uuid4
 
     from eurogas_nexus.domain.ai.register import AI_USES_BY_NAME
@@ -252,6 +305,9 @@ def record_row(result: AiResult, *, principal_id: str | None,
         "principal_id": (principal_id or None) and principal_id[:64],
         "correlation_id": (correlation_id or None) and str(correlation_id)[:64],
         "prompt_version": item.prompt_version if item is not None else None,
+        "audio_seconds": (None if result.audio_seconds is None
+                          else Decimal(str(round(float(result.audio_seconds), 2)))),
+        "audio_bytes": result.audio_bytes,
     }
 
 
@@ -492,6 +548,21 @@ def _call_providers(slots: list[_Slot], sent: list[dict[str, str]], *, max_token
                                                                           bool]:
     """``(last result, slot that gave it, attempts, fell back)``; never past ``deadline``."""
 
+    def request(budget: float) -> dict[str, Any]:
+        kwargs: dict[str, Any] = {"messages": sent, "max_tokens": max_tokens,
+                                  "timeout_seconds": budget}
+        if temperature is not None:
+            kwargs["temperature"] = temperature
+        return kwargs
+
+    return _attempts(slots, request, deadline=deadline)
+
+
+def _attempts(slots: list[_Slot], request: Callable[[float], dict[str, Any]], *,
+              deadline: float) -> tuple[Any, _Slot | None, int, bool]:
+    """Stage 6 for any request: per slot a bounded retry on a transient error, then the next
+    slot, all within one ``deadline``; ``request(budget)`` builds the adapter's arguments."""
+
     from eurogas_nexus.llm.deepseek import ModelCallResult
 
     last: Any = ModelCallResult(status="circuit_open", error_code="every_provider_circuit_open")
@@ -499,7 +570,7 @@ def _call_providers(slots: list[_Slot], sent: list[dict[str, str]], *, max_token
     attempts = 0
     tried = 0
     for index, slot in enumerate(slots):
-        if CIRCUIT.is_open(slot.name):
+        if CIRCUIT.is_open(slot.breaker):
             continue
         tried += 1
         has_next = index < len(slots) - 1
@@ -510,20 +581,17 @@ def _call_providers(slots: list[_Slot], sent: list[dict[str, str]], *, max_token
                     last = ModelCallResult(status="timeout", error_code="ai_deadline_exceeded")
                 return last, used, attempts, tried > 1
             budget = remaining * ATTEMPT_SHARE_WITH_FALLBACK if has_next else remaining
-            kwargs: dict[str, Any] = {"api_key": slot.api_key, "messages": sent,
-                                      "max_tokens": max_tokens, "timeout_seconds": budget}
-            if temperature is not None:
-                kwargs["temperature"] = temperature
+            kwargs = {"api_key": slot.api_key, **request(budget)}
             attempts += 1
             last, used = slot.call(**kwargs), slot
             if last.status == "success":
-                CIRCUIT.succeeded(slot.name)
+                CIRCUIT.succeeded(slot.breaker)
                 return last, used, attempts, tried > 1
             if not transient(last):
                 # A refusal, a bad request, a missing key: the same everywhere; no fallback.
                 return last, used, attempts, tried > 1
-            CIRCUIT.failed(slot.name)
-            if attempt + 1 < MAX_ATTEMPTS_PER_PROVIDER and not CIRCUIT.is_open(slot.name):
+            CIRCUIT.failed(slot.breaker)
+            if attempt + 1 < MAX_ATTEMPTS_PER_PROVIDER and not CIRCUIT.is_open(slot.breaker):
                 pause = RETRY_BASE_SECONDS * (2 ** attempt) * random.uniform(0.5, 1.5)
                 pause = min(pause, max(0.0, deadline - _clock() - MIN_ATTEMPT_SECONDS))
                 if pause > 0:
@@ -759,9 +827,295 @@ def _cache_keys(plan: _Plan, feature: str, sent: list[dict[str, str]], call: dic
         for slot in plan.slots
     }
 
+# ------------------------------------------------------------------------- speech to text
+
+#: What a dictation call sends beside the clip, for the use's fingerprint and evaluation
+#: record: the endpoint's speech model, a JSON reply, no prompt and no language, so the model
+#: detects it (mixed English and Chinese speech), unless the caller names one.
+TRANSCRIPTION_REQUEST: dict[str, Any] = {
+    "api": "OpenAI-compatible audio transcription, multipart form",
+    "fields": ("file", "model", "response_format=json", "language only when named"),
+    "prompt": None,
+    "reply": "the text heard, placed in the search box for the person to check and send",
+}
+#: The clip types dictation accepts (what browsers' MediaRecorder writes, and WAV/MP3).
+AUDIO_TYPES = frozenset({"audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav"})
+#: A clip is refused above this size, whatever its length (30 s of speech at the browser's
+#: low bitrate is about 120 kB).
+MAX_AUDIO_BYTES = 2 * 1024 * 1024
+DEFAULT_SPEECH_MAX_SECONDS = 30.0
+SPEECH_MAX_SECONDS_ENV = "EUROGAS_NEXUS_AI_SPEECH_MAX_SECONDS"
+#: The longest text kept from one clip (30 s of fast speech is well under it).
+MAX_TRANSCRIPT_CHARS = 2000
+
+
+def speech_max_seconds(environ: Mapping[str, str] | None = None) -> float:
+    """The longest clip accepted (``EUROGAS_NEXUS_AI_SPEECH_MAX_SECONDS``, 5 to 60 s)."""
+
+    import os
+
+    env = os.environ if environ is None else environ
+    try:
+        value = float(str(env.get("EUROGAS_NEXUS_AI_SPEECH_MAX_SECONDS") or "").strip())
+    except ValueError:
+        return DEFAULT_SPEECH_MAX_SECONDS
+    return value if 5.0 <= value <= 60.0 else DEFAULT_SPEECH_MAX_SECONDS
+
+
+def audio_type(content_type: str | None) -> str | None:
+    """The clip's base type if dictation accepts it (``audio/webm;codecs=opus`` is webm)."""
+
+    base = str(content_type or "").partition(";")[0].strip().lower()
+    aliases = {"audio/x-wav": "audio/wav", "audio/wave": "audio/wav", "audio/mp3": "audio/mpeg",
+               "audio/x-m4a": "audio/mp4", "audio/m4a": "audio/mp4"}
+    base = aliases.get(base, base)
+    return base if base in AUDIO_TYPES else None
+
+
+def wav_seconds(audio: bytes) -> float | None:
+    """The length of a PCM WAV clip from its header, or ``None`` when it does not read."""
+
+    if len(audio) < 44 or audio[:4] != b"RIFF" or audio[8:12] != b"WAVE":
+        return None
+    byte_rate = int.from_bytes(audio[28:32], "little")
+    if byte_rate <= 0:
+        return None
+    return max(0.0, (len(audio) - 44) / byte_rate)
+
+
+def _transcription_plan(feature: str, *, session: Any | None,
+                        key_loader: Callable[[str], str | None] | None,
+                        calls: Mapping[str, Callable[..., Any]] | None = None) -> _Plan:
+    """Stages 1-2 for a clip: register, switches, speech endpoints that may receive it."""
+
+    from eurogas_nexus.application.ai_controls import ai_sharing, ai_use_enabled
+    from eurogas_nexus.core.config import get_settings
+    from eurogas_nexus.domain.ai.register import AI_USES_BY_NAME
+    from eurogas_nexus.llm import providers
+
+    item = AI_USES_BY_NAME.get(feature)
+    if item is None or not item.calls_model or item.timing != "speech":
+        return _Plan(item, Skip("refused", "unregistered_feature", "unregistered_feature"))
+    if not get_settings().llm_external_provider_enabled:
+        return _Plan(item, Skip("provider_disabled", "LLM_PROVIDER_DISABLED_IN_PROFILE",
+                                "provider_disabled"))
+    if not ai_use_enabled(feature, session):
+        return _Plan(item, Skip("switched_off", "ai_use_switched_off", "switched_off"))
+    order = providers.transcription_order()
+    if not order:
+        return _Plan(item, Skip("not_configured", "speech_not_configured", "not_configured"))
+    classes = _payload_classes(item, session)
+    # Stage 3 for audio: names cannot be replaced by aliases in a recording, so a clip leaves
+    # the firm's network only when the administrator allows counterparty names to be sent.
+    names_allowed = bool(ai_sharing(session).get("counterparty_names"))
+    settings = feature_settings(feature)
+    slots: list[_Slot] = []
+    withheld = names_withheld = False
+    for name in order:
+        if not providers.may_receive(name, classes):
+            withheld = True
+            continue
+        on_premises = providers.provider_on_premises(name)
+        if not on_premises and not names_allowed:
+            names_withheld = True
+            continue
+        key = _slot_key(name, key_loader)
+        if key is None:
+            continue
+        chosen = settings.get("models", {}).get(name)
+        call = (calls or {}).get(name) or providers.transcription_call(name)
+        slots.append(_Slot(name, providers.provider_label(name),
+                           chosen or providers.transcription_model(name), key,
+                           _bind_model(call, chosen), on_premises, circuit=f"speech:{name}"))
+    if not slots:
+        if names_withheld:
+            return _Plan(item, Skip("data_not_allowed", "counterparty_names_not_allowed",
+                                    "counterparty_names"))
+        if withheld:
+            return _Plan(item, Skip("data_not_allowed", "provider_data_class", "data_class"))
+        return _Plan(item, Skip("credential_missing", "credential_missing", "no_provider"))
+    return _Plan(item, None, slots)
+
+
+def transcription_preflight(feature: str = "voice_dictation", *, session: Any | None = None,
+                            key_loader: Callable[[str], str | None] | None = None
+                            ) -> Skip | None:
+    """Why :func:`transcribe_speech` would skip now, or ``None`` (stages 1-2 only)."""
+
+    return _transcription_plan(feature, session=session, key_loader=key_loader).skip
+
+
+def dictation_state(*, role_denied: bool = False,
+                    key_loader: Callable[[str], str | None] | None = None) -> dict[str, Any]:
+    """Whether dictation can be used now, why not, and who would hear it (never raises).
+
+    ``reason``: ``on``, ``role``, or the skip reason of :func:`transcription_preflight`
+    (``provider_disabled``, ``switched_off``, ``not_configured``, ``counterparty_names``,
+    ``data_class``, ``no_provider``). ``provider``: the label of the first endpoint that would
+    be asked, for the privacy line the person reads before speaking. Grants nothing.
+    """
+
+    try:
+        plan = _transcription_plan("voice_dictation", session=None, key_loader=key_loader)
+    except Exception:  # noqa: BLE001 - an incomplete set-up reads as unavailable
+        return {"available": False, "reason": "switched_off", "provider": None,
+                "max_seconds": speech_max_seconds()}
+    reason = plan.skip.reason if plan.skip is not None else ("role" if role_denied else "on")
+    first = plan.slots[0] if plan.slots else None
+    return {
+        "available": reason == "on",
+        "reason": reason,
+        "provider": first.label if first is not None and reason == "on" else None,
+        "on_premises": bool(first.on_premises) if first is not None else False,
+        "max_seconds": speech_max_seconds(),
+    }
+
+
+def transcribe_speech(
+    feature: str,
+    audio: bytes,
+    *,
+    content_type: str,
+    seconds: float | None = None,
+    language: str | None = None,
+    principal_id: str | None = None,
+    correlation_id: str | None = None,
+    session: Any | None = None,
+    key_loader: Callable[[str], str | None] | None = None,
+    calls: Mapping[str, Callable[..., Any]] | None = None,
+) -> AiResult:
+    """Turn one spoken clip into text for ``feature`` (dictation), through the same stages.
+
+    1. **Register**: the use must be registered with the ``speech`` timing.
+    2. **Gate**: the installation switch, the master and per-use switches (dictation is off
+       until an administrator switches it on), and at least one endpoint with a speech model
+       (:func:`llm.providers.transcription_order`) that may receive the use's data classes
+       and has its key. **Licences**: the stage is about licensed market data in a payload;
+       a recording of the person's own voice carries none by construction, so it runs with
+       no sources and leaves every endpoint in place.
+    3. **Minimisation**: audio cannot have names replaced by aliases, so an endpoint off the
+       firm's network is used only when the administrator allows counterparty names to be
+       sent; otherwise ``skipped`` (``counterparty_names``). The clip's type, size and length
+       are checked (``refused`` with ``audio_type``, ``audio_too_large``, ``audio_too_long``).
+    4. **Budget**: the use's daily call limit, as for text.
+    5. **Cache**: none. A recording is not repeatable input, and nothing of it is kept.
+    6. **Providers**: one deadline (the ``speech`` timing, ``EUROGAS_NEXUS_AI_SPEECH_TIMEOUT_
+       SECONDS``, or a lower per-use setting), a bounded retry on a transient error, then the
+       next endpoint with a speech model; a circuit breaker per endpoint for speech calls.
+    7. **Post-check**: none on the words (the person reads and edits them before anything is
+       asked); the text is trimmed and capped at :data:`MAX_TRANSCRIPT_CHARS`.
+    8. **Recording**: the provenance facts (hash of the audio, hash of the text, never either
+       itself) and one ``ai_call_records`` row with the seconds and bytes of audio in place of
+       tokens and the cost from a per-minute or per-second price, if one is declared.
+
+    ``seconds``: the clip's length as the browser measured it (a WAV clip's header is read
+    instead); the provider's own figure, if it gives one, is what is recorded.
+    """
+
+    from eurogas_nexus.application.ai_controls import call_timeout_for, provenance
+
+    started = _clock()
+    size = len(audio)
+    kind = audio_type(content_type)
+    length = wav_seconds(audio) if kind == "audio/wav" else None
+    if length is None and seconds is not None and seconds >= 0:
+        length = float(seconds)
+    sent = {"audio_sha256": _sha256_bytes(audio), "audio_bytes": size,
+            "content_type": kind or "unsupported", "language": language or "auto"}
+
+    def finish(**values: Any) -> AiResult:
+        values.setdefault("audio_bytes", size)
+        values.setdefault("audio_seconds", length)
+        result = AiResult(feature=feature,
+                          latency_ms=int(round((_clock() - started) * 1000)), **values)
+        _store(record_row(result, principal_id=principal_id, correlation_id=correlation_id))
+        return result
+
+    plan = _transcription_plan(feature, session=session, key_loader=key_loader, calls=calls)
+    if plan.skip is not None:
+        if plan.skip.status == "refused":
+            return finish(outcome="refused", reason=plan.skip.reason, status="refused",
+                          error_code=plan.skip.error_code)
+        return finish(outcome="skipped", reason=plan.skip.reason, status=plan.skip.status,
+                      error_code=plan.skip.error_code,
+                      provenance=provenance(feature, messages=sent, output=None,
+                                            status=plan.skip.status))
+    refusal = None
+    if kind is None:
+        refusal = "audio_type"
+    elif size == 0:
+        refusal = "audio_empty"
+    elif size > MAX_AUDIO_BYTES:
+        refusal = "audio_too_large"
+    elif length is not None and length > speech_max_seconds() + 1.0:
+        refusal = "audio_too_long"
+    if language is not None and not (len(language) == 2 and language.isascii()
+                                     and language.isalpha() and language.islower()):
+        refusal = refusal or "language_invalid"
+    if refusal:
+        return finish(outcome="refused", reason=refusal, status="refused",
+                      error_code=refusal,
+                      provenance=provenance(feature, messages=sent, output=None,
+                                            status="refused"))
+    settings = feature_settings(feature)
+    limit = settings.get("daily_calls")
+    if _budget_spent(feature, limit):
+        return finish(outcome="skipped", reason="budget_spent", status="budget_spent",
+                      error_code="ai_daily_call_limit", provider=plan.slots[0].label,
+                      provenance=provenance(feature, messages=sent, output=None,
+                                            status="budget_spent"))
+    timeout = call_timeout_for(feature)
+    if settings.get("timeout"):
+        timeout = min(timeout, settings["timeout"])
+    _budget_count(feature, limit)
+
+    def request(budget: float) -> dict[str, Any]:
+        return {"audio": audio, "content_type": kind, "language": language,
+                "timeout_seconds": budget}
+
+    result, slot, attempts, fell_back = _attempts(plan.slots, request,
+                                                  deadline=started + timeout)
+    reported = getattr(result, "seconds", None)
+    common = {
+        "status": result.status, "error_code": result.error_code,
+        "provider": slot.label if slot else None,
+        "provider_name": slot.name if slot else None,
+        "model": slot.model if slot else None, "attempts": attempts, "fallback": fell_back,
+        "input_tokens": getattr(result, "input_tokens", None),
+        "output_tokens": getattr(result, "output_tokens", None),
+        "audio_seconds": reported if reported is not None else length,
+        "language": getattr(result, "language", None),
+    }
+    raw = result.content if result.status == "success" else None
+    text = None if raw is None else " ".join(str(raw).split())[:MAX_TRANSCRIPT_CHARS]
+    record = provenance(feature, messages=sent, output=text, status=result.status,
+                        model_id=common["model"])
+    if result.status == "content_refused":
+        return finish(outcome="refused", reason="provider_refusal", provenance=record, **common)
+    if text is None:
+        return finish(outcome="failed", reason=result.error_code or result.status,
+                      provenance=record, **common)
+    return finish(outcome="answered", text=text, provenance=record, **common)
+
+
+def _sha256_bytes(data: bytes) -> str:
+    import hashlib
+
+    return hashlib.sha256(data).hexdigest()
+
+
 __all__ = [
+    "AUDIO_TYPES",
     "AiResult",
     "CIRCUIT",
+    "MAX_AUDIO_BYTES",
+    "TRANSCRIPTION_REQUEST",
+    "audio_price_for",
+    "audio_type",
+    "dictation_state",
+    "speech_max_seconds",
+    "transcribe_speech",
+    "transcription_preflight",
     "FEATURE_SETTINGS_ENV",
     "PRICES_ENV",
     "call_cost",
