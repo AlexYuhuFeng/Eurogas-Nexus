@@ -475,7 +475,7 @@ test("the panel answers a range first, then where to regas, then invites the det
   const end = (value: number, id: string, name: string, hub: string, gas_day: string) => ({ value, terminal_id: id, name, hub, gas_day, simulated: true });
   const result: CargoHypotheticalDTO = {
     ...RESULT,
-    range: { unit: "EUR/MWh", days: ["2026-12-21", "2026-12-24", "2026-12-27"], terminals: 2, simulated: true, margin: {}, break_even: { min: end(73.1, "gate", "Gate", "TTF", "2026-12-21"), max: end(74.6, "fos", "Fos Cavaou", "PEG", "2026-12-27") } },
+    range: { unit: "EUR/MWh", days: ["2026-12-21", "2026-12-24", "2026-12-27"], terminals: 2, considered: 4, not_priced: { no_hub_price: 2 }, best: { terminal_id: "gate", name: "Gate", hub: "TTF", ends: { min: end(73.1, "gate", "Gate", "TTF", "2026-12-21"), max: end(73.4, "gate", "Gate", "TTF", "2026-12-27") } }, others_terminals: 1, others: { min: end(70.2, "fos", "Fos Cavaou", "PEG", "2026-12-21"), max: end(70.9, "fos", "Fos Cavaou", "PEG", "2026-12-27") }, simulated: true, margin: {}, break_even: { min: end(73.1, "gate", "Gate", "TTF", "2026-12-21"), max: end(74.6, "fos", "Fos Cavaou", "PEG", "2026-12-27") } },
     where: { state: "priced", terminal_id: "gate", name: "Gate", hub: "TTF", considered: 2, priced: 2, no_winner: false, text: "x", ranked: [{ rank: 1, terminal_id: "gate", name: "Gate", hub: "TTF", break_even_eur_mwh: 73.1, simulated: true }, { rank: 2, terminal_id: "fos", name: "Fos Cavaou", hub: "PEG", break_even_eur_mwh: 74.6, simulated: true }] },
     window: { first_gas_day: "2026-12-21", last_gas_day: "2026-12-27", days: 7, requested_days: 7, capped: false, max_days: 31, priced_at: "first_mid_last", priced_days: ["2026-12-21", "2026-12-24", "2026-12-27"], best_changes: false, last_day: { gas_day: "2026-12-27", best_terminal_id: "gate", headline: RESULT.headline, rows: [] } },
   };
@@ -488,6 +488,14 @@ test("the panel answers a range first, then where to regas, then invites the det
   assert.match(html, /data-cargo-window="true"/);
   assert.match(html, /data-cargo-term-assumed="true"/);
   assert.match(html, /data-cargo-narrow="true"/);
+  assert.match(html, /data-cargo-range-others="true"/);
+  assert.match(html, /data-cargo-range-coverage="true"/);
+  assert.match(html, /answer\.cargo\.range\.meaning/);
+  // The simulated chip sits inline inside the headline's strong, never as a block of its own.
+  assert.match(html, /<strong>answer\.cargo\.range\.best[^<]*[^]*?<span class="ds-cell-mark" data-state="simulated"[^]*?<\/strong>/);
+  // Assumed inputs are tagged where they are, under one grid.
+  assert.equal((html.match(/class="cargo-answer-assumed-tag"/g) ?? []).length, 2, "term and where are tagged assumed");
+  assert.match(html, /data-cargo-term-assumed="true"/);
   assert.match(html, /data-state="simulated"/);
   assert.ok(html.indexOf("data-cargo-range-headline") < html.indexOf("data-cargo-where"), "range, then where");
   assert.ok(html.indexOf("data-cargo-where") < html.indexOf("data-cargo-headline"), "where, then price");

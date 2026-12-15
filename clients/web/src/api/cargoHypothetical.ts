@@ -65,6 +65,14 @@ export interface CargoRangeDTO {
   unit: string;
   days: string[];
   terminals: number;
+  /** Terminals the question reached (priced or not), and how many were not priced, by the server's reason. */
+  considered: number;
+  not_priced: Record<string, number>;
+  /** The best terminal's own ends over the priced days, and the other terminals' ends. */
+  best: { terminal_id: string | null; name: string | null; hub: string | null; ends: CargoRangeEndsDTO | null } | null;
+  others: CargoRangeEndsDTO | null;
+  /** How many terminals the others' ends cover. */
+  others_terminals: number;
   break_even: CargoRangeEndsDTO | null;
   /** Margin ends per currency (a hub's own currency). */
   margin: Record<string, CargoRangeEndsDTO | null>;

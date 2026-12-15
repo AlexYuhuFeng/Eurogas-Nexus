@@ -1,16 +1,25 @@
 @layer legacy {
 /* The answer bar's cargo question (CargoAnswer.tsx): dense, tabular, tokens only. */
 .cargo-answer-understood {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  align-items: start;
   gap: var(--ds-space-2);
 }
 
-.cargo-answer-caption {
-  flex-basis: 100%;
+.cargo-answer-caption,
+.cargo-answer-server {
+  grid-column: 1 / -1;
+}
+
+.cargo-answer-assumed-tag {
+  margin-left: var(--ds-space-1);
+  padding: 0 var(--ds-space-1);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-status-stale-soft);
+  color: var(--ds-status-stale);
+  font-style: normal;
   font-size: var(--ds-text-xs);
-  color: var(--ds-text-3);
 }
 
 .cargo-answer-terms {
@@ -31,7 +40,9 @@
 }
 
 .cargo-answer-field input {
-  min-width: 9rem;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
   padding: var(--ds-space-1) var(--ds-space-2);
   border: 1px solid var(--ds-border-subtle);
   border-radius: var(--ds-radius-sm);
@@ -50,10 +61,14 @@
 
 .cargo-answer-headline {
   margin: 0;
-  display: grid;
-  gap: var(--ds-space-1);
+  display: block;
   font-size: var(--ds-text-base);
   color: var(--ds-text-1);
+}
+
+.cargo-answer-headline > small {
+  display: block;
+  margin-top: var(--ds-space-05);
 }
 
 .cargo-answer-scroll {

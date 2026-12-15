@@ -593,6 +593,8 @@ def test_the_range_leads_with_the_best_terminal_then_the_others_and_counts_why_n
         pool += [summary["others"]["min"]["value"], summary["others"]["max"]["value"]]
         assert all(o["terminal_id"] != best_id for o in summary["others"].values())
     assert min(pool) == ends[0] and max(pool) == ends[1]
+    assert summary["others_terminals"] == len(
+        {r["terminal_id"] for r in answer["rows"] if r["rank"] is not None} - {best_id})
     # Counts: considered = priced + not priced by reason (each reason from the server).
     unpriced = [r for r in answer["rows"] if r["rank"] is None]
     assert summary["considered"] == len(answer["rows"]) + len(answer["excluded"])

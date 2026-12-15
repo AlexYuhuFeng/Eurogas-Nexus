@@ -1336,6 +1336,7 @@ def price_range(priced: list[tuple[date, dict[str, Any]]]) -> dict[str, Any]:
             "ends": ends(best_cells),
         },
         "others": ends(other_cells),
+        "others_terminals": len({c["terminal_id"] for c in other_cells}),
         "break_even": ends(cells),
         "margin": {currency: ends(items) for currency, items in margins.items()},
         "simulated": any(c["simulated"] for c in cells),
