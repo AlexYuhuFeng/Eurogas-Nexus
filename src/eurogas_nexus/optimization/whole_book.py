@@ -81,6 +81,7 @@ from typing import Any, Literal
 
 from .circulation import MAX_ARCS, MAX_NODES, Arc, solve_circulation
 from .circulation import VERSION as _KERNEL
+from .storage import StorageRatchetSegment
 
 MODEL = "whole-book/1"
 #: New commitments a plan may need, lightest first.
@@ -288,6 +289,7 @@ class Store:
     holding_cost_per_mwh: float = 0.0
     level: Level = "held"
     minimum_gain_per_mwh: float = 0.0
+    ratchet_segments: tuple[StorageRatchetSegment, ...] = ()
 
     def limit(self, day: date) -> float:
         """The most the store may hold at the end of ``day``."""
@@ -840,6 +842,60 @@ def hold_costs(book: Book, key: str, holds: Sequence[Sequence[Hold]]) -> tuple[H
     return tuple(costs)
 
 
+def nodal_shadow_prices(
+    book: Book, *, key: str | None = None
+) -> dict[tuple[date, str], float]:
+    """Gauge-invariant marginal value (per MWh, in ``book.currency``) at each ``(day, node)``.
+
+    Extracted directly from HiGHS LP mass-balance duals relative to the circulation ``source``
+    node, undone for financing discount factors (``Worth``) so prices are in nominal gas-day
+    currency/MWh. Requires the HiGHS solver.
+    """
+
+    _validate(book)
+    if key is None:
+        result = optimise(book)
+        key = result.best.key
+    levers = dict(LEVELS).get(key)
+    if levers is None:
+        raise ValueError(f"no plan level {key!r}")
+    run = _Run(book)
+    shadows: dict[tuple[date, str], float] = {}
+    for days in run.groups:
+        arcs = run._arcs(days, levers, None)
+        labels = run._labels(arcs, days)
+        ratchets = run._ratchets(days, levers)
+        highspy = _highs()
+        if highspy is None:
+            raise ValueError("nodal shadow prices need the HiGHS solver")
+        sorted_arcs = sorted(arcs, key=lambda arc: arc.arc_id)
+        if not sorted_arcs:
+            continue
+        lost = {
+            arc.arc_id: run.losses[arc.arc_id]
+            for arc in sorted_arcs
+            if arc.arc_id in run.losses
+        }
+        warm = _WarmLp(sorted_arcs, lost, labels, highspy, ratchets=ratchets)
+        warm.solve(sorted_arcs, labels, update_bounds=False)
+        duals = warm.last_row_dual
+        source_row = warm.rows.get(("source", None))
+        source_dual = duals[source_row] if source_row is not None else 0.0
+        for (node_name, kind), row_idx in warm.rows.items():
+            if not node_name.startswith("hub:"):
+                continue
+            # With cash-out labels, "chosen" gas is the marginal tradable gas at the hub.
+            if labels is not None and kind != _CHOSEN:
+                continue
+            if labels is None and kind is not None:
+                continue
+            _tag, day_text, hub = node_name.split(":", 2)
+            day = date.fromisoformat(day_text)
+            factor = run.worth.get(day, 1.0) or 1.0
+            shadows[(day, hub)] = round((duals[row_idx] - source_dual) / factor, 6)
+    return shadows
+
+
 @dataclass(frozen=True, slots=True)
 class _Outcome:
     money: Money
@@ -1144,6 +1200,41 @@ class _Run:
 
     # ------------------------------------------------------------------------------- solve
 
+    def _ratchets(
+        self, days: tuple[date, ...], levers: frozenset[str]
+    ) -> tuple[tuple[str, str, date, float, float, float], ...]:
+        """Piecewise-linear ratchet inequalities ``move * scale - slope * held <= intercept``."""
+
+        rows: list[tuple[str, str, date, float, float, float]] = []
+        for store in self.book.stores:
+            if store.level == "capacity" and CAPACITY not in levers:
+                continue
+            segs = store.ratchet_segments
+            if len(segs) < 2:
+                continue
+            for seg_idx in range(len(segs) - 1):
+                a, b = segs[seg_idx], segs[seg_idx + 1]
+                span = b.inventory_mwh - a.inventory_mwh
+                slope_u = (b.max_injection_mwh - a.max_injection_mwh) / span
+                intercept_u = a.max_injection_mwh - slope_u * a.inventory_mwh
+                slope_w = (b.max_withdrawal_mwh - a.max_withdrawal_mwh) / span
+                intercept_w = a.max_withdrawal_mwh - slope_w * a.inventory_mwh
+                for day in days:
+                    if store.injection_limit_mwh > 0:
+                        rows.append(("inject", store.store_id, day, slope_u, intercept_u, 1.0))
+                    if store.withdrawal_limit_mwh > 0:
+                        rows.append(
+                            (
+                                "withdraw",
+                                store.store_id,
+                                day,
+                                slope_w,
+                                intercept_w,
+                                store.withdrawal_efficiency,
+                            )
+                        )
+        return tuple(rows)
+
     def _flows(
         self,
         index: int,
@@ -1161,6 +1252,7 @@ class _Run:
                 arcs,
                 self.losses,
                 self._labels(arcs, days),
+                ratchets=self._ratchets(days, levers),
                 warm_cache=self._warm_lps,
                 warm_group=index,
             )
@@ -2089,6 +2181,7 @@ class _WarmLp:
         "lost_by_col",
         "unplaced_row",
         "rows",
+        "last_row_dual",
     )
 
     def __init__(
@@ -2097,6 +2190,8 @@ class _WarmLp:
         lost: Mapping[str, float],
         labels: _Labels | None,
         highspy: Any,
+        *,
+        ratchets: Sequence[tuple[str, str, date, float, float, float]] = (),
     ) -> None:
         from eurogas_nexus.core.numeric_threads import highs_threads
 
@@ -2114,9 +2209,25 @@ class _WarmLp:
         self.lossy = [col for col, pos in enumerate(owner) if arcs[pos].arc_id in lost]
         self.lost_by_col = [lost[arcs[owner[col]].arc_id] for col in self.lossy]
         self.rows = rows
+        self.last_row_dual: list[float] = []
+        next_row = len(rows)
+        if ratchets:
+            cols_by_arc: dict[str, list[int]] = {}
+            for col, pos in enumerate(owner):
+                cols_by_arc.setdefault(arcs[pos].arc_id, []).append(col)
+            for direction, store_id, day, slope, intercept, scale in ratchets:
+                base_id = f"{direction}:{day}:{store_id}"
+                move_cols = cols_by_arc.get(base_id, []) + cols_by_arc.get(base_id + _ABOVE, [])
+                held_cols = cols_by_arc.get(f"held:{day}:{store_id}", [])
+                if not move_cols or not held_cols:
+                    continue
+                r_cols = move_cols + held_cols
+                r_vals = [scale] * len(move_cols) + [-slope] * len(held_cols)
+                model.addRow(-highspy.kHighsInf, intercept, len(r_cols), r_cols, r_vals)
+                next_row += 1
         self.unplaced_row: int | None = None
         if self.unplaced:
-            self.unplaced_row = len(rows)
+            self.unplaced_row = next_row
             model.addRow(
                 -highspy.kHighsInf,
                 highspy.kHighsInf,
@@ -2208,7 +2319,9 @@ class _WarmLp:
             model.clearSolver()
             raise
 
-        solution = model.getSolution().col_value
+        sol = model.getSolution()
+        solution = sol.col_value
+        self.last_row_dual = [float(v) for v in sol.row_dual]
         flows = {arc.arc_id: 0.0 for arc in arcs}
         for col, pos in enumerate(self.owner):
             flows[arcs[pos].arc_id] += float(solution[col])
@@ -2216,28 +2329,33 @@ class _WarmLp:
 
 
 def _structure_key(
-    arcs: list[Arc], lost: Mapping[str, float], labels: _Labels | None
+    arcs: list[Arc],
+    lost: Mapping[str, float],
+    labels: _Labels | None,
+    ratchets: Sequence[tuple[str, str, date, float, float, float]] = (),
 ) -> tuple:
     """Canonical LP matrix topology key for safe basis reuse across bound/cost mutations."""
 
     if labels is None:
-        return tuple(
+        arc_sig = tuple(
             (arc.arc_id, arc.source, arc.target, lost.get(arc.arc_id, 0.0)) for arc in arcs
         )
-    return tuple(
-        (
-            arc.arc_id,
-            arc.source,
-            arc.target,
-            lost.get(arc.arc_id, 0.0),
-            tuple(
-                (leaving, arriving)
-                for leaving, arriving, most in labels.columns(arc)
-                if most > 0 or arc.upper <= 0
-            ),
+    else:
+        arc_sig = tuple(
+            (
+                arc.arc_id,
+                arc.source,
+                arc.target,
+                lost.get(arc.arc_id, 0.0),
+                tuple(
+                    (leaving, arriving)
+                    for leaving, arriving, most in labels.columns(arc)
+                    if most > 0 or arc.upper <= 0
+                ),
+            )
+            for arc in arcs
         )
-        for arc in arcs
-    )
+    return (arc_sig, tuple(ratchets)) if ratchets else arc_sig
 
 
 def _solve(
@@ -2245,6 +2363,7 @@ def _solve(
     losses: Mapping[str, float] | None = None,
     labels: _Labels | None = None,
     *,
+    ratchets: Sequence[tuple[str, str, date, float, float, float]] = (),
     warm_cache: dict[tuple[int, tuple], _WarmLp] | None = None,
     warm_group: int = 0,
 ) -> tuple[dict[str, float], str]:
@@ -2266,6 +2385,8 @@ def _solve(
             raise ValueError("a store that loses gas on the way needs the HiGHS solver")
         if labels is not None:
             raise ValueError("gas left long at cash-out needs the HiGHS solver")
+        if ratchets:
+            raise ValueError("a store with ratchet curves needs the HiGHS solver")
         nodes = {node for arc in arcs for node in (arc.source, arc.target)}
         if len(arcs) > MAX_ARCS or len(nodes) > MAX_NODES:
             raise ValueError(
@@ -2282,15 +2403,15 @@ def _solve(
         )
 
     if warm_cache is not None:
-        cache_key = (warm_group, _structure_key(arcs, lost, labels))
+        cache_key = (warm_group, _structure_key(arcs, lost, labels, ratchets))
         warm = warm_cache.get(cache_key)
         if warm is None:
-            warm = _WarmLp(arcs, lost, labels, highspy)
+            warm = _WarmLp(arcs, lost, labels, highspy, ratchets=ratchets)
             warm_cache[cache_key] = warm
             return warm.solve(arcs, labels, update_bounds=False), LP_SOLVER
         return warm.solve(arcs, labels, update_bounds=True), LP_SOLVER
 
-    warm = _WarmLp(arcs, lost, labels, highspy)
+    warm = _WarmLp(arcs, lost, labels, highspy, ratchets=ratchets)
     return warm.solve(arcs, labels, update_bounds=False), LP_SOLVER
 
 
@@ -2822,6 +2943,21 @@ def _validate(book: Book) -> None:
             store.opening_mwh > 0 or store.minimum_mwh > 0 or store.closing_minimum_mwh > 0
         ):
             raise ValueError(f"store {store.store_id}: storage on offer starts and ends empty")
+        if store.ratchet_segments:
+            if len(store.ratchet_segments) < 2:
+                raise ValueError(
+                    f"store {store.store_id}: ratchet_segments needs at least two breakpoints"
+                )
+            prev_inv = -math.inf
+            for seg in store.ratchet_segments:
+                number(seg.inventory_mwh, f"store {store.store_id} ratchet inventory")
+                number(seg.max_injection_mwh, f"store {store.store_id} ratchet max injection")
+                number(seg.max_withdrawal_mwh, f"store {store.store_id} ratchet max withdrawal")
+                if seg.inventory_mwh <= prev_inv:
+                    raise ValueError(
+                        f"store {store.store_id}: ratchet_segments inventory must strictly ascend"
+                    )
+                prev_inv = seg.inventory_mwh
     unique([store.store_id for store in book.stores], "store")
     known = {
         "inflow": {item.inflow_id for item in book.inflows},
