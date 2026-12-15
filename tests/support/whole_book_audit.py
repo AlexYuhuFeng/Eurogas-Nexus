@@ -53,6 +53,9 @@ BIAS_PER_MWH = 1e-6
 #: The settled cash-out price is never better than the hub's own quote after its fee by less
 #: than this (``whole_book._CASH_OUT_STEP``, documented on ``CashOut``).
 CASH_OUT_STEP = 0.01
+#: While the least gas left unplaced is found, a MWh lost in a store weighs this much against
+#: one left unplaced (``whole_book._LOST``): gas is not lost to keep it from being unplaced.
+LOST_WEIGHT = 1.001
 
 
 def quantity_tolerance(scale: float) -> float:
@@ -125,14 +128,173 @@ def _scale(book: Book) -> float:
 
 
 def audit(book: Book, result: Result) -> list[str]:
-    """What every plan of ``result`` breaks: conservation, limits, money. Empty: nothing."""
+    """What every plan of ``result`` breaks: conservation, limits, money, where gas is left
+    long or unplaced, and the order of the levels. Empty: nothing."""
 
     found: list[str] = []
     for plan in result.plans:
         found += [f"{plan.key}: {text}" for text in conservation(book, plan)]
         found += [f"{plan.key}: {text}" for text in limits(book, plan)]
         found += [f"{plan.key}: {text}" for text in money(book, plan)]
+        found += [f"{plan.key}: {text}" for text in left_gas(book, plan)]
+    found += nesting(result)
     return found
+
+
+#: Which lighter levels each level contains (``whole_book.LEVELS``).
+CONTAINS = {
+    "held": (),
+    "trade": ("held",),
+    "book": ("held",),
+    "trade_and_book": ("held", "trade", "book"),
+}
+
+
+def nesting(result: Result) -> list[str]:
+    """Every lighter level's plan is open to a heavier one: no plan ranks below a lighter
+    level it contains (more firm gas short with no penalty, or as much and less value)."""
+
+    out: list[str] = []
+    plans = {plan.key: plan for plan in result.plans}
+    for key, plan in plans.items():
+        for lighter in CONTAINS.get(key, ()):
+            other = plans.get(lighter)
+            if other is None:
+                continue
+            if plan.unpenalised_short_mwh > other.unpenalised_short_mwh + 1e-6:
+                out.append(f"{key} leaves more firm gas short with no penalty than {lighter}")
+            elif (
+                abs(plan.unpenalised_short_mwh - other.unpenalised_short_mwh) <= 1e-6
+                and plan.value < other.value - 0.005 - 1e-9
+            ):
+                out.append(f"{key} is worth {plan.value}, less than {lighter}'s {other.value}")
+    return out
+
+
+def forced_intake(book: Book, *, capacity: bool) -> float:
+    """The gas a plan at this level has to take whatever it decides: every inflow's least
+    take (an unpriced one's whole), what each floor's takes must add up to (or their own
+    least where that is more), and the stock the stores it uses open with."""
+
+    floored = {
+        (i.inflow_id, i.day)
+        for f in book.floors
+        for i in book.inflows
+        if i.inflow_id == f.inflow_id and f.first_day <= i.day <= f.last_day
+    }
+
+    def least(item: Inflow) -> float:
+        upper = min(item.maximum_mwh, _cap(book, "inflow", item.inflow_id, item.day))
+        return min(item.minimum_mwh if item.priced else item.maximum_mwh, upper)
+
+    total = sum(least(i) for i in book.inflows if (i.inflow_id, i.day) not in floored)
+    for floor in book.floors:
+        under = [
+            i
+            for i in book.inflows
+            if i.inflow_id == floor.inflow_id and floor.first_day <= i.day <= floor.last_day
+        ]
+        if under:
+            owed = max(floor.carried_mwh + floor.per_day_mwh * len(under), 0.0)
+            most = sum(min(i.maximum_mwh, _cap(book, "inflow", i.inflow_id, i.day)) for i in under)
+            total += max(min(owed, most), sum(least(i) for i in under))
+    total += sum(s.opening_mwh for s in book.stores if s.level == "held" or capacity)
+    return total
+
+
+def _reached(book: Book, plan: Plan, *, keep_rule: bool) -> set[tuple[date, str]]:
+    """The hub gas days gas forced on the book can stand at, over routes and through stores
+    the plan's level uses. With ``keep_rule``, as gas that may still be left long: a store
+    holds it only on gas days its node has no long price, and once it has stood where a long
+    price is given it is not carried to another gas day."""
+
+    _market, capacity = _levers(plan)
+    priced = {key for key, (lp, _sp) in settled_cash_out(book).items() if lp is not None}
+    days = list(book.days)
+    stores = [s for s in book.stores if s.level == "held" or capacity]
+    links = [
+        lk
+        for lk in book.links
+        if (lk.level == "held" or capacity)
+        and min(lk.capacity_mwh, _cap(book, "link", lk.link_id, lk.day)) > 0
+    ]
+    floored = {
+        (i.inflow_id, i.day)
+        for f in book.floors
+        for i in book.inflows
+        if i.inflow_id == f.inflow_id
+        and f.first_day <= i.day <= f.last_day
+        and max(f.carried_mwh + f.per_day_mwh, 0.0) > 0
+    }
+    # States: ("hub", day, node, cashable) and ("store", store_id, day index).
+    todo: list[tuple] = []
+    for item in book.inflows:
+        forced = (item.minimum_mwh > 0 or not item.priced) or (item.inflow_id, item.day) in floored
+        if forced and min(item.maximum_mwh, _cap(book, "inflow", item.inflow_id, item.day)) > 0:
+            todo.append(("hub", item.day, item.node, (item.day, item.node) in priced))
+    for store in stores:
+        if store.opening_mwh > 0 and not (keep_rule and (days[0], store.node) in priced):
+            todo.append(("store", store.store_id, 0))
+    seen: set[tuple] = set()
+    by_id = {s.store_id: s for s in stores}
+    while todo:
+        state = todo.pop()
+        if state in seen:
+            continue
+        seen.add(state)
+        if state[0] == "hub":
+            _tag, day, node, cashable = state
+            for lk in links:
+                if lk.day == day and lk.source == node:
+                    todo.append(("hub", day, lk.target, cashable or (day, lk.target) in priced))
+            for store in stores:
+                if store.node == node and store.injection_limit_mwh > 0:
+                    if not keep_rule or (not cashable and (day, node) not in priced):
+                        todo.append(("store", store.store_id, days.index(day)))
+        else:
+            _tag, store_id, t = state
+            store = by_id[store_id]
+            if store.withdrawal_limit_mwh > 0:
+                day = days[t]
+                todo.append(("hub", day, store.node, (day, store.node) in priced))
+            if t + 1 < len(days) and not (keep_rule and (days[t + 1], store.node) in priced):
+                todo.append(("store", store_id, t + 1))
+    return {
+        (state[1], state[2]) for state in seen if state[0] == "hub" and (not keep_rule or state[3])
+    }
+
+
+def left_gas(book: Book, plan: Plan) -> list[str]:
+    """Where gas is left long or unplaced: never more than the book had to take; long only
+    at a hub gas day gas forced on the book can stand at and still be left long; unplaced
+    only where forced gas can stand at all, and, where a long price is given, only gas that
+    could not be left long there."""
+
+    out: list[str] = []
+    _market, capacity = _levers(plan)
+    tol = quantity_tolerance(_scale(book)) * (len(plan.days) + 1)
+    long_mwh = sum(mwh for d in plan.days for _n, mwh in d.imbalance if mwh > 0)
+    forced = forced_intake(book, capacity=capacity)
+    if plan.unplaced_mwh + long_mwh > forced + tol:
+        out.append(
+            f"{plan.unplaced_mwh} unplaced and {long_mwh} long, more than the {forced} MWh "
+            "the book had to take"
+        )
+    cashable = _reached(book, plan, keep_rule=True)
+    anywhere = _reached(book, plan, keep_rule=False)
+    priced = {key for key, (lp, _sp) in settled_cash_out(book).items() if lp is not None}
+    for d in plan.days:
+        for node, mwh in d.imbalance:
+            if mwh > tol and (d.day, node) not in cashable:
+                out.append(f"{d.day} {node}: {mwh} left long where no forced gas may be")
+        for node, mwh in d.unplaced:
+            if mwh <= tol:
+                continue
+            if (d.day, node) not in anywhere:
+                out.append(f"{d.day} {node}: {mwh} unplaced where no forced gas can be")
+            elif (d.day, node) in priced and (d.day, node) in cashable:
+                out.append(f"{d.day} {node}: {mwh} unplaced where it could be left long")
+    return out
 
 
 def conservation(book: Book, plan: Plan) -> list[str]:
@@ -577,12 +739,17 @@ class OracleAnswer:
 
 def oracle(book: Book, *, market: bool, capacity: bool) -> OracleAnswer:
     """The most value a plan at this level can reach, solved as one ``highspy`` LP with a
-    variable per quantity: not the engine's arcs, bounds or biases.
+    variable per quantity and kind of gas: not the engine's arcs, bounds or biases.
 
-    Least firm gas short with no recorded penalty first, then the most value: two solves.
-    Gas a plan has to take (an inflow's minimum, a store's opening stock) may be left
-    unplaced at any node at no value, as the engine documents; a long imbalance is unlimited
-    at the settled price. Raises ``NotImplementedError`` for what it does not model.
+    The rules, as the engine documents them (``whole_book`` module, ``Unplaced``,
+    ``CashOut``): firm gas with no recorded penalty is served first; then gas left unplaced
+    is the least the level cannot place (gas lost in a store does not count as placed); then
+    the most value. Only gas the book had to take may be left long, at the settled price, on
+    a gas day it stands at a hub with a long price or is moved on from one that gas day; gas
+    kept in a store on a gas day its node has a long price is the book's to keep. Each
+    quantity is split by kind: ``c`` chosen, ``f`` forced and not yet at a priced hub that
+    gas day, ``g`` forced at (or moved on from) one. Raises ``NotImplementedError`` for what
+    it does not model.
     """
 
     import highspy
@@ -608,7 +775,10 @@ def oracle(book: Book, *, market: bool, capacity: bool) -> OracleAnswer:
     cost: list[float] = []
     biased: list[float] = []
     names: list[str] = []
-    rows: dict[tuple[date, str], list[tuple[int, float]]] = defaultdict(list)
+    rows: dict[tuple[date, str, str], list[tuple[int, float]]] = defaultdict(list)
+    extra: list[tuple[float, float, list[tuple[int, float]]]] = []
+    settled = settled_cash_out(book)
+    priced = {key for key, (long_price, _short) in settled.items() if long_price is not None}
 
     def var(name: str, low: float, high: float, value: float, bias: float = 0.0) -> int:
         h.addVar(low, high)
@@ -617,38 +787,97 @@ def oracle(book: Book, *, market: bool, capacity: bool) -> OracleAnswer:
         names.append(name)
         return len(cost) - 1
 
+    def at(day: date, node: str) -> tuple[str, ...]:
+        """The kinds of gas that can stand at ``node`` on ``day``."""
+
+        return ("c", "g") if (day, node) in priced else ("c", "f", "g")
+
+    def arriving(kind: str, day: date, node: str) -> str:
+        return "g" if kind != "c" and (day, node) in priced else kind
+
+    def split(
+        name: str, kinds: tuple[str, ...], low: float, high: float, value: float, bias: float = 0.0
+    ) -> dict[str, int]:
+        """One quantity as a variable per kind of gas, together inside ``[low, high]``."""
+
+        out = {k: var(f"{name}:{k}", 0.0, high, value, bias) for k in kinds}
+        extra.append((low, high, [(i, 1.0) for i in out.values()]))
+        return out
+
     constant = 0.0
     forced = 0.0
-    unpenalised: list[tuple[int, float]] = []
-    take_var: dict[tuple[str, date], int] = {}
+    unpenalised: list[tuple[list[int], float]] = []
+    takes: dict[tuple[str, date], dict[str, int]] = {}
+    under_floor = {
+        (i.inflow_id, i.day)
+        for f in book.floors
+        for i in book.inflows
+        if i.inflow_id == f.inflow_id and f.first_day <= i.day <= f.last_day
+    }
     for item in book.inflows:
         cap = _cap(book, "inflow", item.inflow_id, item.day)
         upper = min(item.maximum_mwh, cap)
         lower = min(item.minimum_mwh if item.priced else item.maximum_mwh, upper)
-        forced += lower
-        x = var(
+        x = split(
             f"take:{item.inflow_id}:{item.day}",
+            ("c", "f"),
             lower,
             upper,
             -item.cost_per_mwh if item.priced else 0.0,
         )
-        take_var[(item.inflow_id, item.day)] = x
-        rows[(item.day, item.node)].append((x, 1.0))
+        takes[(item.inflow_id, item.day)] = x
+        rows[(item.day, item.node, "c")].append((x["c"], 1.0))
+        rows[(item.day, item.node, arriving("f", item.day, item.node))].append((x["f"], 1.0))
+        if (item.inflow_id, item.day) not in under_floor:
+            # The forced gas of a take is its least take.
+            forced += lower
+            h.changeColBounds(x["f"], 0.0, lower)
+    for floor in book.floors:
+        under = [
+            i
+            for i in book.inflows
+            if i.inflow_id == floor.inflow_id and floor.first_day <= i.day <= floor.last_day
+        ]
+        if not under:
+            continue
+        owed = max(floor.carried_mwh + floor.per_day_mwh * len(under), 0.0)
+        most = sum(min(i.maximum_mwh, _cap(book, "inflow", i.inflow_id, i.day)) for i in under)
+        both = [(x, 1.0) for i in under for x in takes[(i.inflow_id, i.day)].values()]
+        extra.append((min(owed, most), inf, both))
+        # Forced gas under a floor: what the takes must add up to, or what each gas day's own
+        # least take asks where that is more.
+        least = sum(
+            min(
+                i.minimum_mwh if i.priced else i.maximum_mwh,
+                i.maximum_mwh,
+                _cap(book, "inflow", i.inflow_id, i.day),
+            )
+            for i in under
+        )
+        floor_forced = max(min(owed, most), least)
+        forced += floor_forced
+        extra.append((-inf, floor_forced, [(takes[(i.inflow_id, i.day)]["f"], 1.0) for i in under]))
+    for store in book.stores:
+        if store.level == "held" or capacity:
+            forced += store.opening_mwh
     for item in book.outflows:
         cap = _cap(book, "outflow", item.outflow_id, item.day)
         upper = min(item.maximum_mwh, cap)
         firm = min(item.firm_mwh, upper)
         value = item.value_per_mwh if item.priced else 0.0
+        kinds = at(item.day, item.node)
         if firm > 0:
             penalty = item.shortfall_cost_per_mwh or 0.0
-            x = var(f"firm:{item.outflow_id}:{item.day}", 0.0, firm, value + penalty)
+            x = split(f"firm:{item.outflow_id}:{item.day}", kinds, 0.0, firm, value + penalty)
             constant -= penalty * firm
-            rows[(item.day, item.node)].append((x, -1.0))
+            for k, i in x.items():
+                rows[(item.day, item.node, k)].append((i, -1.0))
             if item.shortfall_cost_per_mwh is None:
-                unpenalised.append((x, firm))
+                unpenalised.append((list(x.values()), firm))
         if item.priced and upper - firm > 0:
-            x = var(f"flex:{item.outflow_id}:{item.day}", 0.0, upper - firm, value)
-            rows[(item.day, item.node)].append((x, -1.0))
+            x = split(f"flex:{item.outflow_id}:{item.day}", kinds, 0.0, upper - firm, value)
+            for k, i in x.items():
+                rows[(item.day, item.node, k)].append((i, -1.0))
     trades: dict[int, list[tuple[int, float]]] = defaultdict(list)
     if market:
         for m in book.markets:
@@ -658,6 +887,7 @@ def oracle(book: Book, *, market: bool, capacity: bool) -> OracleAnswer:
                 if limit.node == m.node and limit.first_day <= m.day <= limit.last_day
             ]
             if m.max_buy_mwh > 0:
+                # Gas bought is chosen gas.
                 x = var(
                     f"buy:{m.node}:{m.day}",
                     0.0,
@@ -665,51 +895,61 @@ def oracle(book: Book, *, market: bool, capacity: bool) -> OracleAnswer:
                     -(m.ask + m.fee_per_mwh),
                     BIAS_PER_MWH,
                 )
-                rows[(m.day, m.node)].append((x, 1.0))
+                rows[(m.day, m.node, "c")].append((x, 1.0))
                 for k in within:
                     trades[k].append((x, 1.0))
             if m.max_sell_mwh > 0:
-                x = var(
+                x = split(
                     f"sell:{m.node}:{m.day}",
+                    at(m.day, m.node),
                     0.0,
                     m.max_sell_mwh,
                     m.bid - m.fee_per_mwh,
                     BIAS_PER_MWH,
                 )
-                rows[(m.day, m.node)].append((x, -1.0))
-                for k in within:
-                    trades[k].append((x, -1.0))
+                for k, i in x.items():
+                    rows[(m.day, m.node, k)].append((i, -1.0))
+                    for limit in within:
+                        trades[limit].append((i, -1.0))
     for link in book.links:
         if link.level == "capacity" and not capacity:
             continue
         upper = min(link.capacity_mwh, _cap(book, "link", link.link_id, link.day))
         if upper <= 0:
             continue
-        x = var(
+        x = split(
             f"flow:{link.link_id}:{link.day}",
+            at(link.day, link.source),
             0.0,
             upper,
             -link.cost_per_mwh,
             BIAS_PER_MWH if link.level == "capacity" else 0.0,
         )
-        rows[(link.day, link.source)].append((x, -1.0))
-        rows[(link.day, link.target)].append((x, 1.0))
-    balances: list[tuple[float, list[tuple[int, float]]]] = []
+        for k, i in x.items():
+            rows[(link.day, link.source, k)].append((i, -1.0))
+            rows[(link.day, link.target, arriving(k, link.day, link.target))].append((i, 1.0))
+    # Per store variable, the share of it lost on the way (counted as unplaced while the
+    # least unplaced is found).
+    lost: list[tuple[int, float]] = []
     for store in book.stores:
         if store.level == "capacity" and not capacity:
             continue
-        forced += store.opening_mwh
-        before: int | None = None
+        before: dict[str, int] | None = None
         for t, day in enumerate(book.days):
-            inj = var(
+            # Gas kept where its node has a long price that gas day is the book's to keep:
+            # the store holds forced gas only where its node has none.
+            here = ("c",) if (day, store.node) in priced else ("c", "f")
+            inj = split(
                 f"inject:{store.store_id}:{day}",
+                at(day, store.node),
                 0.0,
                 store.injection_limit_mwh,
                 -store.injection_cost_per_mwh,
                 BIAS_PER_MWH,
             )
-            wd = var(
+            wd = split(
                 f"withdraw:{store.store_id}:{day}",
+                here,
                 0.0,
                 store.withdrawal_limit_mwh,
                 -store.withdrawal_cost_per_mwh,
@@ -718,72 +958,92 @@ def oracle(book: Book, *, market: bool, capacity: bool) -> OracleAnswer:
             last = t == len(book.days) - 1
             closing = store.closing_value_per_mwh or 0.0
             low = max(store.minimum_mwh, store.closing_minimum_mwh if last else 0.0)
-            stock = var(
+            stock = split(
                 f"stock:{store.store_id}:{day}",
+                here,
                 low,
                 _store_limit(store, day),
                 -store.holding_cost_per_mwh + (closing if last else 0.0),
             )
-            rows[(day, store.node)].append((inj, -1.0))
-            rows[(day, store.node)].append((wd, 1.0))
-            terms = [
-                (stock, 1.0),
-                (inj, -store.injection_efficiency),
-                (wd, 1.0 / store.withdrawal_efficiency),
-            ]
-            if before is None:
-                balances.append((store.opening_mwh, terms))
-            else:
-                balances.append((0.0, [*terms, (before, -1.0)]))
+            for k, i in inj.items():
+                rows[(day, store.node, k)].append((i, -1.0))
+                lost.append((i, 1.0 - store.injection_efficiency))
+            for k, i in wd.items():
+                rows[(day, store.node, arriving(k, day, store.node))].append((i, 1.0))
+                lost.append((i, 1.0 / store.withdrawal_efficiency - 1.0))
+            for k in here:
+                # Forced gas stays forced in the store; everything else kept is chosen.
+                entering = [i for kind, i in inj.items() if (kind == "f") == (k == "f")]
+                carried = [k] if k == "f" or "f" in here else ["c", "f"]
+                terms = [(stock[k], 1.0), (wd[k], 1.0 / store.withdrawal_efficiency)]
+                terms += [(i, -store.injection_efficiency) for i in entering]
+                if before is None:
+                    opening = store.opening_mwh if "f" in carried else 0.0
+                    extra.append((opening, opening, terms))
+                else:
+                    terms += [(before[c], -1.0) for c in carried if c in before]
+                    extra.append((0.0, 0.0, terms))
             before = stock
-    settled = settled_cash_out(book)
-    for (day, node), (long_price, _short) in settled.items():
-        if long_price is not None and forced > 0:
-            x = var(f"long:{node}:{day}", 0.0, inf, long_price, BIAS_PER_MWH / 2)
-            rows[(day, node)].append((x, -1.0))
     if forced > 0:
-        for day, node in list(rows):
-            x = var(f"unplaced:{node}:{day}", 0.0, inf, 0.0, BIAS_PER_MWH)
-            rows[(day, node)].append((x, -1.0))
+        for (day, node), (long_price, _short) in settled.items():
+            if long_price is not None:
+                # Only forced gas standing at a hub with a long price may be left long.
+                x = var(f"long:{node}:{day}", 0.0, inf, long_price, BIAS_PER_MWH / 2)
+                rows[(day, node, "g")].append((x, -1.0))
+    unplaced: list[int] = []
+    if forced > 0:
+        for day, node in sorted({(day, node) for day, node, _k in rows}):
+            for k in at(day, node):
+                x = var(f"unplaced:{node}:{day}:{k}", 0.0, inf, 0.0, BIAS_PER_MWH)
+                rows[(day, node, k)].append((x, -1.0))
+                unplaced.append(x)
     for _key, terms in sorted(rows.items()):
         h.addRow(0.0, 0.0, len(terms), [i for i, _ in terms], [v for _, v in terms])
-    for rhs, terms in balances:
-        h.addRow(rhs, rhs, len(terms), [i for i, _ in terms], [v for _, v in terms])
+    for low, high, terms in extra:
+        h.addRow(low, high, len(terms), [i for i, _ in terms], [v for _, v in terms])
     for k, terms in trades.items():
         limit = book.limits[k]
         low = -inf if limit.most_sold_mwh is None else -limit.most_sold_mwh
         high = inf if limit.most_bought_mwh is None else limit.most_bought_mwh
         h.addRow(low, high, len(terms), [i for i, _ in terms], [v for _, v in terms])
-    for floor in book.floors:
-        under = [
-            (i, take_var[(i.inflow_id, i.day)])
-            for i in book.inflows
-            if i.inflow_id == floor.inflow_id and floor.first_day <= i.day <= floor.last_day
-        ]
-        if not under:
-            continue
-        owed = max(floor.carried_mwh + floor.per_day_mwh * len(under), 0.0)
-        most = sum(min(i.maximum_mwh, _cap(book, "inflow", i.inflow_id, i.day)) for i, _ in under)
-        h.addRow(min(owed, most), inf, len(under), [x for _, x in under], [1.0] * len(under))
     h.changeObjectiveSense(highspy.ObjSense.kMaximize)
+    everything = list(range(len(cost)))
     short = 0.0
     if unpenalised:
-        h.changeColsCost(len(cost), list(range(len(cost))), [0.0] * len(cost))
-        for x, _firm in unpenalised:
-            h.changeColCost(x, 1.0)
+        h.changeColsCost(len(cost), everything, [0.0] * len(cost))
+        idx = [x for xs, _firm in unpenalised for x in xs]
+        h.changeColsCost(len(idx), idx, [1.0] * len(idx))
         _run(h, highspy)
         served = h.getInfo().objective_function_value
-        short = sum(firm for _x, firm in unpenalised) - served
-        idx = [x for x, _ in unpenalised]
+        short = sum(firm for _xs, firm in unpenalised) - served
         h.addRow(served - 1e-7, inf, len(idx), idx, [1.0] * len(idx))
-    h.changeColsCost(len(cost), list(range(len(cost))), cost)
+    if unplaced:
+        # Placing gas first: the least left unplaced, a MWh lost in a store weighed a little
+        # more than one left unplaced (``LOST_WEIGHT``).
+        h.changeColsCost(len(cost), everything, [0.0] * len(cost))
+        weights: dict[int, float] = defaultdict(float)
+        for x in unplaced:
+            weights[x] -= 1.0
+        for x, share in lost:
+            weights[x] -= LOST_WEIGHT * share
+        idx = sorted(weights)
+        h.changeColsCost(len(idx), idx, [weights[x] for x in idx])
+        _run(h, highspy)
+        solution = h.getSolution().col_value
+        least = sum(solution[x] for x in unplaced)
+        h.addRow(-inf, least + 1e-7 + 1e-9 * least, len(unplaced), unplaced, [1.0] * len(unplaced))
+    h.changeColsCost(len(cost), everything, cost)
     _run(h, highspy)
     solution = h.getSolution().col_value
+    quantities: dict[str, float] = defaultdict(float)
+    for i, name in enumerate(names):
+        base = name.rsplit(":", 1)[0] if name.endswith((":c", ":f", ":g")) else name
+        quantities[base] += float(solution[i])
     return OracleAnswer(
         value=h.getInfo().objective_function_value + constant,
         unpenalised_short_mwh=max(short, 0.0),
         bias=sum(b * abs(solution[i]) for i, b in enumerate(biased)),
-        quantities={name: float(solution[i]) for i, name in enumerate(names)},
+        quantities=dict(quantities),
     )
 
 
@@ -1159,15 +1419,19 @@ def plan_volume(plan: Plan) -> float:
 
 
 __all__ = [
+    "CONTAINS",
     "LNG_MWH_PER_M3",
     "OracleAnswer",
     "Restriction",
     "Shape",
     "audit",
     "conservation",
+    "forced_intake",
     "generated",
+    "left_gas",
     "limits",
     "money",
+    "nesting",
     "oracle",
     "plan_volume",
     "scaled",

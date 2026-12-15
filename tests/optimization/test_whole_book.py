@@ -2292,3 +2292,265 @@ def test_a_minimum_gain_that_does_not_fit_is_refused(change: dict, message: str)
     parts = {"currency": "EUR", "days": (D1,)} | change
     with pytest.raises(ValueError, match=message):
         optimise(Book(**parts))
+
+
+# ---------------------------------------- forced gas, unplaced gas and nested levels (D1-D3)
+# Owner, 2026-12-14: "You can test all kinds of sizes to see if our whole book optimisation is
+# correct." The size sweep found three plans that broke the engine's own rules; each is pinned
+# here at its minimal book (docs/DECISIONS.md, 2026-12-14).
+
+
+def _tank_book(**parts) -> Book:
+    """An unpriced 100 MWh cargo landing at a terminal on D1, sent out to TTF at 50 a gas
+    day, its tank holding nothing after D1."""
+
+    return _book(
+        (D1, D2),
+        inflows=(Inflow("cargo", "lng", "Terminal", D1, 100.0, 100.0, priced=False),),
+        links=tuple(Link("sendout", "Terminal", "TTF", day, 50.0) for day in (D1, D2)),
+        stores=(Store("tank", "Terminal", 0.0, 100.0, 100.0, 100.0, stock_limits=((D2, 0.0),)),),
+        **parts,
+    )
+
+
+def test_gas_forced_out_of_a_tank_is_left_long_where_it_is_sent_out() -> None:
+    # D1: 50 MWh is sent out on D1 and 50 waits in the tank, which must be empty on D2: both
+    # reach TTF the gas day they are sent out and are left long at 10 (was 500: the 50 sent
+    # out on D2 was left unplaced at the terminal, though TTF had a long price).
+    result = optimise(_tank_book(cash_out=tuple(CashOut("TTF", day, 10.0) for day in (D1, D2))))
+
+    (plan,) = result.plans
+    assert plan.value == 1000.0
+    assert [d.imbalance for d in plan.days] == [(("TTF", 50.0),), (("TTF", 50.0),)]
+    assert (plan.unplaced_mwh, plan.imbalance_long_mwh) == (0.0, 100.0)
+    # With no long price on D2 the 50 MWh that cannot be sent out on D1 has nowhere to go
+    # with a price: it is unplaced.
+    partly = optimise(_tank_book(cash_out=(CashOut("TTF", D1, 10.0),))).best
+    assert partly.value == 500.0
+    assert (partly.unplaced_mwh, partly.imbalance_long_mwh) == (50.0, 50.0)
+
+
+def test_gas_that_must_be_taken_under_a_floor_is_left_long_where_it_arrives() -> None:
+    # 120 MWh over two gas days must be taken at 20 and has no use: it is taken when its
+    # cash-out pays most (the floor leaves the spread to the book) and left long (was: no
+    # long price at all for gas a floor forces, and the run failed for want of a place).
+    result = optimise(
+        _book(
+            (D1, D2),
+            inflows=tuple(
+                Inflow("top", "contract", "NBP", day, 100.0, cost_per_mwh=20.0) for day in (D1, D2)
+            ),
+            floors=(TakeFloor("top", D1, D2, per_day_mwh=60.0),),
+            cash_out=(CashOut("NBP", D1, 10.0), CashOut("NBP", D2, 12.0)),
+        )
+    )
+
+    (plan,) = result.plans
+    assert [d.takes for d in plan.days] == [(("top", 20.0),), (("top", 100.0),)]
+    assert plan.imbalance_long_mwh == 120.0 and plan.unplaced_mwh == 0.0
+    assert plan.value == 20 * 10.0 + 100 * 12.0 - 120 * 20.0 == -1000.0
+
+
+def test_gas_kept_in_storage_where_it_could_be_left_long_is_not_left_long_later() -> None:
+    # Gas forced on the book at TTF on D1, where it can be left long at 10, is not stored to
+    # be left long on D2 at 20: forced gas is cashed out when it is forced out.
+    cash_out = (CashOut("TTF", D1, 10.0), CashOut("TTF", D2, 20.0))
+    store = Store("cavern", "TTF", 0.0, 100.0, 100.0, 100.0)
+    forced = Inflow("cargo", "lng", "TTF", D1, 100.0, 100.0, priced=False)
+    plan = optimise(_book((D1, D2), inflows=(forced,), stores=(store,), cash_out=cash_out)).best
+    assert plan.value == 1000.0
+    assert [d.imbalance for d in plan.days] == [(("TTF", 100.0),), ()]
+    assert all(d.injections == () for d in plan.days)
+    # Nor by moving it first to a node with no long price and storing it there.
+    links = tuple(
+        Link(link_id, source, target, day, 100.0)
+        for link_id, source, target in (("out", "TTF", "B"), ("back", "B", "TTF"))
+        for day in (D1, D2)
+    )
+    moved = optimise(
+        _book(
+            (D1, D2),
+            inflows=(forced,),
+            links=links,
+            stores=(replace(store, node="B"),),
+            cash_out=cash_out,
+        )
+    ).best
+    assert moved.value == 1000.0 and moved.days[1].imbalance == ()
+    # Stock a hub store opens with is the book's to keep: it is never taken out to be left
+    # long.
+    opened = optimise(
+        _book((D1, D2), stores=(replace(store, opening_mwh=100.0),), cash_out=cash_out)
+    )
+    assert opened.best.imbalances == () and opened.best.value == 0.0
+
+
+def test_gas_paid_for_by_its_seller_is_never_taken_to_be_left_unplaced() -> None:
+    # D2: 100 MWh forced at TTF, sold at TTF's bid of 1; THE pays 5 to take gas (ask -5) and
+    # has nowhere to send it. The trade plan sells at TTF and takes nothing at THE: 100 (was
+    # 600: it took 100 at THE, was paid 500 and left it unplaced).
+    result = optimise(
+        _book(
+            inflows=(Inflow("cargo", "lng", "TTF", D1, 100.0, 100.0),),
+            markets=(
+                Market("TTF", D1, bid=1.0, ask=2.0, max_buy_mwh=0.0, max_sell_mwh=100.0),
+                Market("THE", D1, bid=-6.0, ask=-5.0, max_buy_mwh=1000.0, max_sell_mwh=1000.0),
+            ),
+        )
+    )
+
+    plans = _plans(result)
+    assert plans["trade"].value == 100.0
+    assert plans["trade"].days[0].buys == () and plans["trade"].unplaced_mwh == 0.0
+    assert plans["held"].value == 0.0 and plans["held"].unplaced_mwh == 100.0
+
+
+def test_a_mandate_is_not_defeated_by_buying_gas_and_leaving_the_book_s_own_unplaced() -> None:
+    # D2: a 200 MWh cargo into a 200 MWh store at TTF; TTF 10/11 on D1, 20/21 on D2; the desk
+    # may sell 100 net. The trade plan sells 100 on D2 and keeps 100: 2,000 (was 2,900: it
+    # bought 100 on D1, left 100 of the cargo unplaced and sold 200 on D2, 100 net).
+    result = optimise(
+        _book(
+            (D1, D2),
+            inflows=(Inflow("cargo", "lng", "TTF", D1, 200.0, 200.0),),
+            stores=(Store("tank", "TTF", 0.0, 200.0, 200.0, 200.0),),
+            markets=(
+                Market("TTF", D1, bid=10.0, ask=11.0, max_buy_mwh=1000.0, max_sell_mwh=1000.0),
+                Market("TTF", D2, bid=20.0, ask=21.0, max_buy_mwh=1000.0, max_sell_mwh=1000.0),
+            ),
+            limits=(TradeLimit("TTF", D1, D2, most_sold_mwh=100.0),),
+        )
+    )
+
+    plans = _plans(result)
+    trade = plans["trade"]
+    assert trade.value == 2000.0
+    assert all(d.buys == () for d in trade.days) and trade.unplaced_mwh == 0.0
+    assert trade.days[1].sells == (("TTF", 100.0),) and trade.days[1].stock == (("tank", 100.0),)
+    # Held: the store keeps the whole cargo rather than leave any of it unplaced.
+    assert plans["held"].unplaced_mwh == 0.0 and plans["held"].days[1].stock == (("tank", 200.0),)
+
+
+def test_gas_is_left_unplaced_only_where_no_way_of_placing_it_is_open() -> None:
+    # A forced cargo at A, a held route to B costing 3, a sale at B worth 1 for up to 60 MWh:
+    # delivering loses 2 a MWh, but it is the only place for the gas, so 60 MWh go there and
+    # 40 are unplaced (unknown is not zero; was: all 100 unplaced at no value).
+    parts = {
+        "inflows": (Inflow("cargo", "lng", "A", D1, 100.0, 100.0, priced=False),),
+        "links": (Link("route", "A", "B", D1, 100.0, cost_per_mwh=3.0),),
+        "outflows": (Outflow("sale", "sale", "B", D1, 60.0, value_per_mwh=1.0),),
+    }
+    (plan,) = optimise(_book(**parts)).plans
+    assert plan.days[0].deliveries == (("sale", 60.0),)
+    assert (plan.unplaced_mwh, plan.value) == (40.0, -120.0)
+    # Where a heavier level could also sell at A at a bid below zero, its own plan is worth
+    # less than the held one, which is open to it: it keeps the held plan and is left out.
+    market = Market("A", D1, bid=-3.0, ask=-2.0, max_buy_mwh=0.0, max_sell_mwh=40.0)
+    result = optimise(_book(markets=(market,), **parts))
+    assert [(p.key, p.value, p.unplaced_mwh) for p in result.plans] == [("held", -120.0, 40.0)]
+
+
+def test_no_gas_is_cycled_through_a_lossy_store_to_be_lost_instead_of_unplaced() -> None:
+    store = Store("cavern", "TTF", 0.0, 1000.0, 100.0, 100.0, injection_efficiency=0.9)
+    plan = optimise(
+        _book(
+            (D1, D2),
+            inflows=(Inflow("cargo", "lng", "TTF", D1, 500.0, 500.0, priced=False),),
+            stores=(replace(store, closing_value_per_mwh=None),),
+        )
+    ).best
+    # 100 MWh is put into the store on D1 (90 kept); nothing comes out again to be lost.
+    assert [d.injections for d in plan.days] == [(("cavern", 100.0),), ()]
+    assert all(d.withdrawals == () for d in plan.days)
+    assert plan.unplaced_mwh == 400.0
+
+
+def test_a_heavier_level_never_ranks_below_a_lighter_level_it_contains() -> None:
+    # D3: firm 100 MWh at NBP, no penalty, short cash-out 40; TTF at 44 over a route costing
+    # 1; a hub X bids 50. The short price is planned above X's bid so that no plan goes short
+    # to sell; so planned, the trade level would cover through TTF for 4,500 although the
+    # cash-out the held plan settles for 4,000 is open to it. It keeps the held plan, and is
+    # left out as changing nothing (was: trade -4,500 ranked below held -4,000).
+    result = optimise(
+        _book(
+            outflows=(Outflow("firm", "obligation", "NBP", D1, 100.0, firm_mwh=100.0),),
+            links=(Link("route", "TTF", "NBP", D1, 1000.0, cost_per_mwh=1.0),),
+            markets=(
+                Market("TTF", D1, bid=43.0, ask=44.0, max_buy_mwh=1000.0, max_sell_mwh=1000.0),
+                Market("X", D1, bid=50.0, ask=51.0, max_buy_mwh=0.0, max_sell_mwh=1000.0),
+            ),
+            cash_out=(CashOut("NBP", D1, None, 40.0),),
+        )
+    )
+
+    assert [(plan.key, plan.value) for plan in result.plans] == [("held", -4000.0)]
+    (short,) = result.best.imbalances
+    assert (short.side, short.mwh_per_day, short.price_per_mwh) == ("short", 100.0, 40.0)
+
+
+def test_between_two_hubs_firm_gas_is_left_short_where_it_settles_cheaper() -> None:
+    # Firm 100 MWh at TTF and at NBP with no penalty; 100 MWh of supply at TTF and a free
+    # route to NBP; TTF short 41.96, NBP 42.92; a bid of 50 elsewhere lifts both short prices
+    # as planned above it. They are lifted together, so the supply goes to NBP and the plan
+    # is short at TTF, where it settles cheaper (the demo's 1 Dec, 2026-12-14: lifted to one
+    # figure, the plan could go short at NBP and pay 258.49 more).
+    result = optimise(
+        _book(
+            inflows=(Inflow("supply", "contract", "TTF", D1, 100.0, 100.0, priced=False),),
+            outflows=tuple(
+                Outflow(f"firm-{hub}", "obligation", hub, D1, 100.0, firm_mwh=100.0)
+                for hub in ("TTF", "NBP")
+            ),
+            links=(Link("route", "TTF", "NBP", D1, 1000.0),),
+            markets=(Market("X", D1, bid=50.0, ask=51.0, max_buy_mwh=0.0, max_sell_mwh=10.0),),
+            cash_out=(CashOut("TTF", D1, None, 41.96), CashOut("NBP", D1, None, 42.92)),
+        )
+    )
+
+    plan = result.best
+    assert [(i.node, i.side, i.mwh_per_day) for i in plan.imbalances] == [("TTF", "short", 100.0)]
+    assert plan.days[0].flows == (("route", 100.0),) and plan.value == -4196.0
+    # Which of two equal planned prices a solve returns is not fixed, so the order itself is
+    # pinned: both past the bid of 50 (by half a step at most), in the order they settle.
+    book = _book(
+        cash_out=(CashOut("TTF", D1, None, 41.96), CashOut("NBP", D1, None, 42.92)),
+        markets=(Market("X", D1, bid=50.0, ask=51.0, max_buy_mwh=0.0, max_sell_mwh=10.0),),
+    )
+    planned = wb._cash_out_planned(book, wb._cash_out_prices(book))
+    assert planned[(D1, "TTF")][1] == pytest.approx(50.01)
+    assert 50.01 < planned[(D1, "NBP")][1] < 50.015
+
+
+def test_a_short_price_already_above_the_bids_is_weighed_against_stock_as_it_settles() -> None:
+    # Firm 100 MWh at CEGH and at TTF with no penalty and no gas; stock at CEGH worth 42.22
+    # with a fee of 0.47 to draw (42.69 a MWh); CEGH short 42.67, TTF short 39.935; a bid of
+    # 41 elsewhere. TTF's short is planned past 41; CEGH's already is, and stays at 42.67, so
+    # the delivery is left short at CEGH rather than drawn from stock at 42.69 (the demo's
+    # 17 Nov, 2026-12-14: moving CEGH's price with TTF's drew the stock and lost 184.88).
+    days = (D1,)
+    store = Store(
+        "cavern",
+        "CEGH",
+        opening_mwh=500.0,
+        maximum_mwh=1000.0,
+        injection_limit_mwh=500.0,
+        withdrawal_limit_mwh=500.0,
+        withdrawal_cost_per_mwh=0.47,
+        closing_value_per_mwh=42.22,
+    )
+    book = _book(
+        days,
+        outflows=tuple(
+            Outflow(f"firm-{hub}", "obligation", hub, D1, 100.0, firm_mwh=100.0)
+            for hub in ("CEGH", "TTF")
+        ),
+        stores=(store,),
+        markets=(Market("X", D1, bid=41.0, ask=42.0, max_buy_mwh=0.0, max_sell_mwh=10.0),),
+        cash_out=(CashOut("CEGH", D1, None, 42.67), CashOut("TTF", D1, None, 39.935)),
+    )
+    planned = wb._cash_out_planned(book, wb._cash_out_prices(book))
+    assert planned[(D1, "CEGH")][1] == 42.67 and planned[(D1, "TTF")][1] == pytest.approx(41.01)
+
+    plan = optimise(book).best
+    assert plan.days[0].withdrawals == ()
+    assert [(i.node, i.mwh_per_day) for i in plan.imbalances] == [("CEGH", 100.0), ("TTF", 100.0)]

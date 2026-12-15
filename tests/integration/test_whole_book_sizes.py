@@ -142,6 +142,37 @@ def test_a_cargo_of_any_size_gives_plans_that_balance_hold_their_limits_and_add_
     assert all(tank[day] == pytest.approx(0.0, abs=1e-6) for day in DAYS if day > last)
 
 
+@pytest.mark.parametrize(
+    ("mwh", "value", "long_mwh", "sold_mwh"),
+    [
+        # 2026-12-14 (D1, D2): was 29,659,610.81 (trade_and_book) with 289,186 MWh unplaced
+        # (91,000 at the terminal, 198,186 at TTF where a long price is held) and 424,995 MWh
+        # bought while gas was left unplaced.
+        (1_000_000.0, 40_240_752.29, 727_255.083, 331_654.538),
+        # 2026-12-14 (D1, D2): was 61,188,064.86 with 480,186 MWh unplaced and 600,530 bought.
+        (2_000_000.0, 78_773_899.79, 918_255.083, 331_654.538),
+    ],
+)
+def test_a_cargo_past_what_the_desk_can_sell_is_left_long_at_cash_out_not_unplaced(
+    engine, composed, mwh, value, long_mwh, sold_mwh
+) -> None:
+    # The hubs and the mandate take 331,655 MWh; every other MWh the terminal sends out in
+    # the plan's gas days reaches TTF, where a long price is held, and is left long at it.
+    # Nothing is bought but the 14,342.5 MWh the book's own deliveries need, and nothing is
+    # unplaced. The heavier levels change nothing against these two and are left out.
+    after, _told = _with(engine, composed, _cargo(mwh))
+    result = optimise(after.book)
+    best = result.best
+
+    assert audit(after.book, result) == []
+    assert [plan.key for plan in result.plans] == ["trade", "held"]
+    assert best.key == "trade" and best.value == pytest.approx(value, abs=0.01)
+    assert best.unplaced_mwh == 0.0
+    assert best.imbalance_long_mwh == pytest.approx(long_mwh, abs=1e-3)
+    assert sum(mwh for d in best.days for _hub, mwh in d.sells) == pytest.approx(sold_mwh, abs=1e-3)
+    assert sum(mwh for d in best.days for _hub, mwh in d.buys) == pytest.approx(14_342.5, abs=1e-3)
+
+
 def _documented(composed, told, store: Store) -> tuple:
     """The cargo as the what-if documents it, built here from what it told: delivered on its
     arrival gas day into a tank of its own, sent out at its rate on every gas day of its
@@ -224,12 +255,11 @@ def test_two_added_cargoes_plan_the_same_in_either_order(engine, composed, small
     }
 
     assert [(p.key, p.value) for p in one.plans] == [(p.key, p.value) for p in other.plans]
-    assert one.best.unplaced_mwh == other.best.unplaced_mwh
-    if one.best.unplaced_mwh == 0:
-        assert _steps(one.best) == _steps(other.best, swap)
-    # Otherwise gas is left unplaced at no value, and on which gas day is a tie the solver
-    # breaks by the order of the lines (with 1 TWh added the two orders leave 137,768 and
-    # 60,419 MWh unplaced at TTF on 21 and 22 Nov, or the other way round).
+    # 2026-12-14 (D1): with 1 TWh added nothing is unplaced any more (was 289,186 MWh, on
+    # gas days the solver broke a tie for by the order of the lines): what the hubs cannot
+    # take is left long at TTF, and the two orders give the same steps.
+    assert one.best.unplaced_mwh == other.best.unplaced_mwh == 0.0
+    assert _steps(one.best) == _steps(other.best, swap)
 
 
 @pytest.mark.parametrize("mwh", (10_000.0, 1_000_000.0))

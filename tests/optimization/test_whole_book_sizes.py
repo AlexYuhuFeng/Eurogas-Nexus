@@ -40,6 +40,7 @@ from eurogas_nexus.optimization.whole_book import (  # noqa: E402
     Inflow,
     Link,
     Market,
+    Store,
     optimise,
 )
 from tests.support.whole_book_audit import (  # noqa: E402
@@ -450,14 +451,13 @@ def test_small_two_hub_books_match_every_plan_tried(cargo, route, depth_a, depth
 # --------------------------------------------------------- 4e: a second, independent formulation
 
 #: Deterministic seeds of the random family (recorded: a failure names its seed).
-ORACLE_SEEDS = tuple(range(48))
+ORACLE_SEEDS = tuple(range(128))
 
 
 def _random_shape(seed: int) -> Shape:
-    """A random book of the family the oracle models. A long cash-out is held only where the
-    gas the book must take arrives at the hub on its own gas day (no tank, store or floor):
-    the engine caps a long imbalance at what must arrive that gas day, by design, and the
-    oracle does not reproduce that cap."""
+    """A random book of the family the oracle models, a long cash-out price held in any of
+    them (tanks, storage, floors included: 2026-12-14, the oracle tells forced gas from
+    chosen as the engine documents it)."""
 
     rng = random.Random(seed)
     size = rng.choice(SIZES)
@@ -483,7 +483,7 @@ def _random_shape(seed: int) -> Shape:
         firm_delivery_mwh=rng.choice([0.0, 8_000.0 * k]),
         firm_penalty=rng.choice([5.0, None]),
         forward_sale_mwh=rng.choice([0.0, 6_000.0 * k]),
-        cash_out=not (terminal or storage or offered or take_or_pay) and rng.random() < 0.7,
+        cash_out=rng.random() < 0.7,
         fee=rng.choice([0.0, 0.02]),
         seed=seed,
     )
@@ -584,3 +584,121 @@ def test_the_audit_finds_a_plan_that_does_not_balance_or_add_up() -> None:
     fuller = replace(day, stock=((store_id, kept + 1.0), *day.stock[1:]))
     broken = replace(plan, days=tuple(fuller if d is day else d for d in plan.days))
     assert any("but flows give" in text for text in audit(book, replace(result, plans=(broken,))))
+
+
+# ------------------------------------------- 6: forced gas, unplaced gas, nested levels (D1-D3)
+
+
+def _defect_books() -> dict[str, Book]:
+    """The minimal books of the three defects the size sweep found (docs/DECISIONS.md,
+    2026-12-14), as pinned in ``tests/optimization/test_whole_book.py``."""
+
+    from eurogas_nexus.optimization.whole_book import CashOut, Outflow, TradeLimit
+
+    two = (D1, D2)
+    return {
+        "tank": Book(
+            "EUR",
+            two,
+            inflows=(Inflow("cargo", "lng", "Terminal", D1, 100.0, 100.0, priced=False),),
+            links=tuple(Link("sendout", "Terminal", "TTF", d, 50.0) for d in two),
+            stores=(
+                Store("tank", "Terminal", 0.0, 100.0, 100.0, 100.0, stock_limits=((D2, 0.0),)),
+            ),
+            cash_out=tuple(CashOut("TTF", d, 10.0) for d in two),
+        ),
+        "paid_to_take": Book(
+            "EUR",
+            (D1,),
+            inflows=(Inflow("cargo", "lng", "TTF", D1, 100.0, 100.0),),
+            markets=(
+                Market("TTF", D1, 1.0, 2.0, 0.0, 100.0),
+                Market("THE", D1, -6.0, -5.0, 1000.0, 1000.0),
+            ),
+        ),
+        "mandate": Book(
+            "EUR",
+            two,
+            inflows=(Inflow("cargo", "lng", "TTF", D1, 200.0, 200.0),),
+            stores=(Store("tank", "TTF", 0.0, 200.0, 200.0, 200.0),),
+            markets=(
+                Market("TTF", D1, 10.0, 11.0, 1000.0, 1000.0),
+                Market("TTF", D2, 20.0, 21.0, 1000.0, 1000.0),
+            ),
+            limits=(TradeLimit("TTF", D1, D2, most_sold_mwh=100.0),),
+        ),
+        "nested": Book(
+            "EUR",
+            (D1,),
+            outflows=(Outflow("firm", "obligation", "NBP", D1, 100.0, firm_mwh=100.0),),
+            links=(Link("route", "TTF", "NBP", D1, 1000.0, cost_per_mwh=1.0),),
+            markets=(
+                Market("TTF", D1, 43.0, 44.0, 1000.0, 1000.0),
+                Market("X", D1, 50.0, 51.0, 0.0, 1000.0),
+            ),
+            cash_out=(CashOut("NBP", D1, None, 40.0),),
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    ("name", "best"),
+    [("tank", 1000.0), ("paid_to_take", 100.0), ("mandate", 2000.0), ("nested", -4000.0)],
+)
+def test_the_defect_books_pass_the_audit_and_agree_with_the_oracle(name, best) -> None:
+    book = _defect_books()[name]
+    result = optimise(book)
+
+    assert result.best.value == best
+    assert audit(book, result) == []
+    if name == "nested":
+        return  # the oracle does not model the short cash-out side
+    for plan in result.plans:
+        answer = oracle(book, market="market" in plan.needs, capacity="capacity" in plan.needs)
+        assert plan.value == pytest.approx(answer.value, abs=VALUE_ROUNDING + answer.bias)
+
+
+def test_the_audit_finds_gas_left_where_it_may_not_be_and_levels_out_of_order() -> None:
+    from tests.support.whole_book_audit import left_gas, nesting
+
+    books = _defect_books()
+    # Gas bought at THE and left unplaced there, where no gas the book had to take can be.
+    book = books["paid_to_take"]
+    trade = next(p for p in optimise(book).plans if p.key == "trade")
+    day = replace(trade.days[0], buys=(("THE", 100.0),), unplaced=(("THE", 100.0),))
+    dumped = replace(trade, days=(day,), unplaced_mwh=100.0)
+    found = left_gas(book, dumped)
+    assert any("unplaced where no forced gas can be" in text for text in found)
+    # Its own cargo left unplaced too: more is left than the book had to take.
+    both = replace(day, sells=(), unplaced=(("THE", 100.0), ("TTF", 100.0)))
+    found = left_gas(book, replace(trade, days=(both,), unplaced_mwh=200.0))
+    assert any("more than the 100.0 MWh the book had to take" in text for text in found)
+    # Gas sent out of the tank on D2 left unplaced at TTF, where it could be left long.
+    book = books["tank"]
+    (plan,) = optimise(book).plans
+    d2 = replace(plan.days[1], imbalance=(), unplaced=(("TTF", 50.0),))
+    found = left_gas(book, replace(plan, days=(plan.days[0], d2), unplaced_mwh=50.0))
+    assert any("unplaced where it could be left long" in text for text in found)
+    # Gas kept in storage where it could have been left long, left long a gas day later.
+    store = Store("cavern", "TTF", 0.0, 100.0, 100.0, 100.0)
+    parked = Book(
+        "EUR",
+        (D1, D2),
+        inflows=(Inflow("cargo", "lng", "TTF", D1, 100.0, 100.0, priced=False),),
+        stores=(store,),
+        cash_out=(wb.CashOut("TTF", D1, 10.0), wb.CashOut("TTF", D2, 20.0)),
+    )
+    (plan,) = optimise(parked).plans
+    kept = (
+        replace(plan.days[0], imbalance=(), injections=(("cavern", 100.0),)),
+        replace(plan.days[1], imbalance=(("TTF", 100.0),), withdrawals=(("cavern", 100.0),)),
+    )
+    found = left_gas(parked, replace(plan, days=kept))
+    assert found == [f"{D2} TTF: 100.0 left long where no forced gas may be"]
+    # A heavier level worth less than a lighter one it contains.
+    result = optimise(books["mandate"])
+    plans = {p.key: p for p in result.plans}
+    poorer = replace(plans["trade"], value=plans["held"].value - 1.0)
+    assert nesting(replace(result, plans=(plans["held"], poorer))) == [
+        f"trade is worth {poorer.value}, less than held's {plans['held'].value}"
+    ]
