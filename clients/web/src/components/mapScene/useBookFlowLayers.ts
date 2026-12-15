@@ -1,10 +1,11 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { PnlColorConvention } from "@/app/model/pnlColor";
-import { Marker, type Map as MapLibreMap } from "maplibre-gl";
+import { Marker, type Popup, type Map as MapLibreMap } from "maplibre-gl";
 import { periodFraction, splitAtFraction } from "@/app/mapBookRelevance";
 import type { BookFlowLine } from "@/app/mapLineGeometry";
 import { SITUATION_COLOURS, situationPalette } from "@/app/mapSituation";
 import { upsertSource } from "./mapGeoJsonSource";
+import { attachOpportunityHover, type OpportunityHoverHtml } from "./opportunityHover";
 
 export interface BookReachableLine {
   id: string;
@@ -45,6 +46,8 @@ interface BookFlowLayersOptions {
   bookFlowOpacity: number;
   toMapCoordinates: (lon: number, lat: number) => [number, number];
   selectOpportunityRef: RefObject<((id: string) => void) | undefined>;
+  /** The hover card for an opportunity line. */
+  opportunityHoverRef: RefObject<OpportunityHoverHtml | undefined>;
   onSelectContractLine?: (id: string) => void;
 }
 
@@ -67,6 +70,7 @@ export function useBookFlowLayers({
   bookFlowOpacity,
   toMapCoordinates,
   selectOpportunityRef,
+  opportunityHoverRef,
   onSelectContractLine,
 }: BookFlowLayersOptions) {
   // Reachable neighbouring market areas (book view, dashed medium emphasis).
@@ -103,6 +107,7 @@ export function useBookFlowLayers({
   }, [bookReachable, effectiveTheme, mapReady, view]);
 
   // Actionable and watch-state opportunity paths (book view).
+  const hoverPopupRef = useRef<Popup | null>(null);
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -143,17 +148,13 @@ export function useBookFlowLayers({
         const id = event.features?.[0]?.properties?.opportunity_id;
         if (id) selectOpportunityRef.current?.(String(id));
       });
-      map.on("mouseenter", "book-opportunity-hit", () => {
-        map.getCanvas().style.cursor = "pointer";
-      });
-      map.on("mouseleave", "book-opportunity-hit", () => {
-        map.getCanvas().style.cursor = "";
-      });
+      hoverPopupRef.current = attachOpportunityHover(map, "book-opportunity-hit", opportunityHoverRef);
     }
     map.setPaintProperty("book-opportunity-lines", "line-color", colour);
     const visible = view === "book" ? "visible" : "none";
     map.setLayoutProperty("book-opportunity-lines", "visibility", visible);
     map.setLayoutProperty("book-opportunity-hit", "visibility", visible);
+    if (visible === "none") hoverPopupRef.current?.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookOpportunities, effectiveTheme, mapReady, pnlConvention, view]);
 

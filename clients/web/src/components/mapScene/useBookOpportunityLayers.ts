@@ -1,11 +1,12 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { PnlColorConvention } from "@/app/model/pnlColor";
-import { Marker, type GeoJSONSource, type Map as MapLibreMap } from "maplibre-gl";
+import { Marker, type GeoJSONSource, type Popup, type Map as MapLibreMap } from "maplibre-gl";
 import { splitAtFraction, type DisruptionMark, type ProposalLine } from "@/app/mapBookRelevance";
 import { drawInDuration, easeOut } from "@/app/mapMotion";
 import { situationPalette } from "@/app/mapSituation";
 import { upsertSource } from "./mapGeoJsonSource";
 import { labelColours } from "@/app/mapPalette";
+import { attachOpportunityHover, type OpportunityHoverHtml } from "./opportunityHover";
 
 interface BookOpportunityLayersOptions {
   mapRef: RefObject<MapLibreMap | null>;
@@ -20,6 +21,8 @@ interface BookOpportunityLayersOptions {
   toMapCoordinates: (lon: number, lat: number) => [number, number];
   onSelectDisruption?: (id: string) => void;
   selectOpportunityRef: RefObject<((id: string) => void) | undefined>;
+  /** The hover card for a proposed path. */
+  opportunityHoverRef: RefObject<OpportunityHoverHtml | undefined>;
   t: (key: string) => string;
 }
 
@@ -36,6 +39,7 @@ export function useBookOpportunityLayers({
   toMapCoordinates,
   onSelectDisruption,
   selectOpportunityRef,
+  opportunityHoverRef,
   t,
 }: BookOpportunityLayersOptions) {
   // Disruptions touching the book (book view only): a quiet mark each; the ones active and
@@ -63,6 +67,7 @@ export function useBookOpportunityLayers({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookDisruptions, mapReady, view]);
 
+  const proposalPopupRef = useRef<Popup | null>(null);
   // Re-route and locational alternatives (book view): the current way dimmed, the proposed
   // one highlighted, with its benefit on the line. The proposed line draws in once (at most
   // 600 ms, the map's motion tokens) when it first shows or is selected; at once under
@@ -116,7 +121,9 @@ export function useBookOpportunityLayers({
         const id = event.features?.[0]?.properties?.opportunity_id;
         if (id) selectOpportunityRef.current?.(String(id));
       });
+      proposalPopupRef.current = attachOpportunityHover(map, "book-proposal-lines", opportunityHoverRef);
     }
+    if (view !== "book") proposalPopupRef.current?.remove();
     map.setPaintProperty("book-proposal-current", "line-color", muted);
     map.setPaintProperty("book-proposal-lines", "line-color", colour);
     const source = map.getSource("book-proposals") as GeoJSONSource;

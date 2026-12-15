@@ -496,7 +496,7 @@
   .line-swatch.corridor {
     border-top-width: var(--ds-space-05);
     border-top-style: solid;
-    border-top-color: var(--ds-text-2);
+    border-top-color: var(--ds-series-2);
   }
 }
 
@@ -585,5 +585,68 @@
   .map-intensity-rank-row strong {
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+  }
+}
+
+@layer ds-components {
+  /* The book view's lines in the key, drawn as on the canvas (components/mapScene/useBook*Layers.ts):
+     same token, width, dash and opacity. */
+  .line-swatch.flow-ahead {
+    border-top-width: var(--ds-space-1);
+    border-top-style: dashed;
+    border-top-color: var(--ds-accent);
+    border-radius: 0;
+    opacity: 0.8;
+  }
+
+  .line-swatch.reachable {
+    border-top-width: var(--ds-space-05);
+    border-top-style: dashed;
+    border-top-color: var(--ds-accent);
+    border-radius: 0;
+    opacity: 0.55;
+  }
+
+  /* An opportunity you can act on (emphasis "pop"): solid and bold. */
+  .line-swatch.opportunity {
+    border-top-width: var(--ds-space-1);
+    border-top-style: solid;
+    border-top-color: var(--ds-map-opportunity);
+    opacity: 0.95;
+  }
+
+  /* One being watched (emphasis "outline"): the same green, a thin line. */
+  .line-swatch.opportunity-watch {
+    border-top-width: var(--ds-space-05);
+    border-top-style: solid;
+    border-top-color: var(--ds-map-opportunity);
+    opacity: 0.7;
+  }
+
+  .line-swatch.proposal-current {
+    border-top-width: 3px;
+    border-top-style: solid;
+    border-top-color: var(--ds-text-3);
+    opacity: 0.45;
+  }
+
+  .line-swatch.proposal-proposed {
+    border-top-width: 4px;
+    border-top-style: solid;
+    border-top-color: var(--ds-map-opportunity);
+    opacity: 0.95;
+  }
+
+  /* Gas moving along a pipeline: the flow colour, dashed as drawn. */
+  .line-swatch.pipeline-flow {
+    border-top-width: var(--ds-space-05);
+    border-top-style: dashed;
+    border-top-color: var(--ds-series-2);
+    border-radius: 0;
+    opacity: 0.9;
+  }
+
+  .map-opportunity-hover small {
+    display: block;
   }
 }
