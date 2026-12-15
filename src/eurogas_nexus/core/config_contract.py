@@ -1693,6 +1693,69 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
         ),
     ),
     ConfigVar(
+        name="EUROGAS_NEXUS_LLM_TRANSCRIPTION_API",
+        scope="OPERATOR",
+        purpose=(
+            "Which speech API the primary endpoint speaks for dictation: openai "
+            "(POST <base>/audio/transcriptions, a speech model named) or deepseek_asr "
+            "(DeepSeek's POST <host>/v1/tools/asr)."
+        ),
+        default="openai",
+        example="deepseek_asr",
+        notes=(
+            "Chosen by this setting, never read from the host name. deepseek_asr sends one "
+            "multipart field file (no model, no language: DeepSeek detects it), reads text and "
+            "duration_ms, and needs no speech model: the endpoint counts as speech-capable "
+            "with this setting alone and is recorded as model deepseek-asr (price it as "
+            "speech:deepseek-asr=<price>/hour). It takes 16-bit PCM WAV or Ogg Opus only, at "
+            "most 120 s and 8 MiB; a clip in another format skips this endpoint before any "
+            "connection and goes to the next endpoint that takes it. The base URL is the one "
+            "used for DeepSeek chat (https://api.deepseek.com or https://api.deepseek.com/v1).",
+        ),
+    ),
+    ConfigVar(
+        name="EUROGAS_NEXUS_LLM_FALLBACK_TRANSCRIPTION_API",
+        scope="OPERATOR",
+        purpose=(
+            "Which speech API the fallback endpoint speaks for dictation: openai "
+            "(POST <base>/audio/transcriptions, a speech model named) or deepseek_asr "
+            "(DeepSeek's POST <host>/v1/tools/asr)."
+        ),
+        default="openai",
+        example="deepseek_asr",
+        notes=(
+            "Chosen by this setting, never read from the host name. deepseek_asr sends one "
+            "multipart field file (no model, no language: DeepSeek detects it), reads text and "
+            "duration_ms, and needs no speech model: the endpoint counts as speech-capable "
+            "with this setting alone and is recorded as model deepseek-asr (price it as "
+            "speech:deepseek-asr=<price>/hour). It takes 16-bit PCM WAV or Ogg Opus only, at "
+            "most 120 s and 8 MiB; a clip in another format skips this endpoint before any "
+            "connection and goes to the next endpoint that takes it. The base URL is the one "
+            "used for DeepSeek chat (https://api.deepseek.com or https://api.deepseek.com/v1).",
+        ),
+    ),
+    ConfigVar(
+        name="EUROGAS_NEXUS_LLM_SPEECH_API",
+        scope="OPERATOR",
+        purpose=(
+            "Which speech API the dedicated speech endpoint speaks for dictation: openai "
+            "(POST <base>/audio/transcriptions, a speech model named) or deepseek_asr "
+            "(DeepSeek's POST <host>/v1/tools/asr)."
+        ),
+        default="openai",
+        example="deepseek_asr",
+        notes=(
+            "Chosen by this setting, never read from the host name. deepseek_asr sends one "
+            "multipart field file (no model, no language: DeepSeek detects it), reads text and "
+            "duration_ms, and needs no speech model: the endpoint counts as speech-capable "
+            "with this setting alone and is recorded as model deepseek-asr (price it as "
+            "speech:deepseek-asr=<price>/hour). It takes 16-bit PCM WAV or Ogg Opus only, at "
+            "most 120 s and 8 MiB; a clip in another format skips this endpoint before any "
+            "connection and goes to the next endpoint that takes it. The base URL is the one "
+            "used for DeepSeek chat (https://api.deepseek.com or https://api.deepseek.com/v1).",
+        ),
+    ),
+    ConfigVar(
         name="EUROGAS_NEXUS_LLM_SPEECH_BASE_URL",
         scope="OPERATOR",
         purpose=(
@@ -1818,7 +1881,7 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
             "A model with no declared price is recorded with no cost; no price is guessed. "
             "Check the provider's current price list before declaring one.",
             "A speech model is priced per minute or second of audio: "
-            "<provider>:<model>=<price>/min or /s[ <currency>], provider speech, primary or "
+            "<provider>:<model>=<price>/hour, /min or /s[ <currency>], provider speech, primary or "
             "fallback.",
         ),
     ),

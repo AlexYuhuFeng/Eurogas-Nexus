@@ -223,10 +223,14 @@ def _settings(environ: Mapping[str, str] | None) -> dict[str, str]:
         value = str(env.get(variable) or "").strip()
         if value:
             found[variable] = value
-    for speech_variable in (*SPEECH_ENV_VARS, *SPEECH_API_ENV_VARS):
+    for speech_variable in SPEECH_ENV_VARS:
         value = str(env.get(speech_variable) or "").strip()
         if value:
             found[speech_variable] = value
+    for api_variable in SPEECH_API_ENV_VARS:
+        value = str(env.get(api_variable) or "").strip()
+        if value:
+            found[api_variable] = value
     return found
 
 
