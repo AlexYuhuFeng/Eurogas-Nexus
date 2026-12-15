@@ -190,6 +190,11 @@ export function liveSubscriberCount(): number {
   return count;
 }
 
+/** Tests and the retention budget: every listener set this module holds, by kind. */
+export function liveStreamSizes(): { subscribers: number; topicKeys: number; status: number; gaps: number } {
+  return { subscribers: liveSubscriberCount(), topicKeys: listeners.size + eventListeners.size, status: statusListeners.size, gaps: gapListeners.size };
+}
+
 function jittered(base: number, jitter: number): number {
   return Math.round(base * (0.8 + 0.4 * jitter));
 }

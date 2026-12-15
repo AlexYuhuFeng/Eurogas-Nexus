@@ -1,6 +1,7 @@
 import { marketReadWantsSources, needsCommercialWorkspaceReads, workspaceReadNeeded, workspaceReadOrder } from "./workspaceReadScope";
 import { create } from "zustand";
 import { liveStatus, onLiveStatus, setLiveEnabled, type LiveQuoteDelta } from "@/app/data/liveStream";
+import { shareRows } from "@/app/data/sameValue";
 import { quoteJoin } from "@/app/data/quoteSequence";
 import { clearQuoteFeed, patchMarketQuotesInPlace } from "@/stores/quoteFeed";
 import {
@@ -662,17 +663,20 @@ function applyMarketContext(
   | "marketLastUpdatedAtUtc"
 > {
   const usable = contextIsUsable(projection);
-  const normalizedMarkets = usable ? contextNormalizedRows(projection) : state.normalizedMarkets;
+  // Structural sharing (app/data/sameValue.ts): a re-read (every 30 s while prices stream) that
+  // repeats a row keeps the held object, and a slice it repeats whole keeps the held array, so
+  // the board, the charts and the lists are not rebuilt for a snapshot that changed nothing.
+  const normalizedMarkets = usable ? shareRows(state.normalizedMarkets, contextNormalizedRows(projection)) : state.normalizedMarkets;
   const marketSpreads = usable
-    ? sliceRows<MarketSpreadDTO>(projection, "spreads")
+    ? shareRows(state.marketSpreads, sliceRows<MarketSpreadDTO>(projection, "spreads"))
     : state.marketSpreads;
   const marketQuotes = usable
-    ? contextQuotes(projection)
+    ? shareRows(state.marketQuotes, contextQuotes(projection))
     : state.marketQuotes;
   const intradayOpportunities = usable
-    ? contextOpportunities(projection)
+    ? shareRows(state.intradayOpportunities, contextOpportunities(projection))
     : state.intradayOpportunities;
-  const monitoringAlerts = usable ? contextAlerts(projection) : state.monitoringAlerts;
+  const monitoringAlerts = usable ? shareRows(state.monitoringAlerts, contextAlerts(projection)) : state.monitoringAlerts;
 
   return {
     marketContext: projection,

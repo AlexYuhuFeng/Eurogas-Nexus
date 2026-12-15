@@ -104,15 +104,33 @@ export function peekAnswerBarReferences(): { units: UnitsReferenceDTO | null; fx
 }
 
 const readCache = new Map<string, { at: number; value: Promise<unknown>; settled: boolean }>();
+/**
+ * Shared reads kept at most. Keys carry what was typed (`normalise:<body>`, `storage:<code>`),
+ * so without a bound every distinct look-up of a session stayed held, its answer with it.
+ */
+export const ANSWER_READ_CACHE_CAPACITY = 32;
+
+/** Drop reads past their minute, then the least recently stored past the capacity. */
+function pruneReads(now: number): void {
+  for (const [key, entry] of readCache) if (entry.settled && now - entry.at >= READ_TTL_MS) readCache.delete(key);
+  while (readCache.size > ANSWER_READ_CACHE_CAPACITY) readCache.delete(readCache.keys().next().value as string);
+}
 
 function shared<T>(key: string, read: () => Promise<T>): Promise<T> {
   const hit = readCache.get(key);
   if (hit && Date.now() - hit.at < READ_TTL_MS) return hit.value as Promise<T>;
   const value = read();
   const entry = { at: Date.now(), value: value as Promise<unknown>, settled: false };
+  readCache.delete(key);
   readCache.set(key, entry);
+  pruneReads(entry.at);
   value.then(() => { entry.settled = true; }, () => { if (readCache.get(key) === entry) readCache.delete(key); });
   return value;
+}
+
+/** Tests and the retention budget: how many shared reads the bar keeps. */
+export function answerBarReadCacheSize(): number {
+  return readCache.size;
 }
 
 /** Whether a shared read is held and answered (so a look-up on it needs no debounce). */
@@ -227,6 +245,11 @@ export interface AnswerBarOptions {
   streaming?: boolean;
   /** The store's quotes, used for a live answer while the stream keeps them current. */
   liveQuotes?: readonly MarketQuoteDTO[];
+  /**
+   * The store's quotes read when a look-up runs, in place of `liveQuotes`: the caller then need
+   * not subscribe to every tick while no live answer is shown (`followsLive`).
+   */
+  readLiveQuotes?: () => readonly MarketQuoteDTO[];
 }
 
 export interface AnswerBarController {
@@ -246,10 +269,15 @@ export interface AnswerBarController {
   canOpen: (target: AnswerTarget, needs?: string) => boolean;
   /** A cargo question's panel: read, edited and priced by the server. */
   cargo: CargoController;
+  /**
+   * Whether a live answer is shown: only then does it follow the market (`liveStamp`, price
+   * notices). An Ask answer, a cargo panel or a fixed figure re-renders for no tick.
+   */
+  followsLive: boolean;
 }
 
 export function useAnswerBar({
-  open, query, glossary, permissions, language, liveStamp = null, streaming = false, liveQuotes,
+  open, query, glossary, permissions, language, liveStamp = null, streaming = false, liveQuotes, readLiveQuotes,
 }: AnswerBarOptions): AnswerBarController {
   const aiOn = useAiAvailability().available;
   const [reference, setReference] = useState<Reference>(() => ({
@@ -267,8 +295,12 @@ export function useAnswerBar({
   unitsRef.current = reference.units;
   const fxRef = useRef<FxHeld | null>(null);
   fxRef.current = reference.fx;
-  const streamRef = useRef<readonly MarketQuoteDTO[] | null>(null);
-  streamRef.current = streaming && liveQuotes?.length ? liveQuotes : null;
+  const streamRef = useRef<() => readonly MarketQuoteDTO[] | null>(() => null);
+  streamRef.current = () => {
+    if (!streaming) return null;
+    const quotes = liveQuotes?.length ? liveQuotes : readLiveQuotes?.();
+    return quotes?.length ? quotes : null;
+  };
 
   // Read once a signed-in caller is known (not at the first keystroke), and again on open
   // if the first read failed.
@@ -318,8 +350,11 @@ export function useAnswerBar({
   const tick = tickState.key === key ? tickState.count : 0;
   const bump = useCallback(() => setTickState((current) => ({ key, count: current.key === key ? current.count + 1 : 1 })), [key]);
 
-  // A quote on the open bar follows the market: a price notice drops the cached market reads
-  // and looks the answer up again (it stays on screen meanwhile).
+  const liveShown = open && lookupState.status === "done" && lookupState.key === key && Boolean(lookupState.answer.live);
+  // A live answer on the open bar follows the market: a price notice drops the cached market
+  // reads and looks the answer up again (it stays on screen meanwhile). Only while one is shown:
+  // under an Ask answer or a cargo panel every notice re-read Today, the quotes and 2,000
+  // normalised prices and re-rendered the palette for nothing on screen (15 Dec 2026).
   const [marketVersion, setMarketVersion] = useState(0);
   useLiveTopics(
     ["prices"],
@@ -327,12 +362,12 @@ export function useAnswerBar({
       for (const cached of ["quotes", "normalized", "today"]) readCache.delete(cached);
       setMarketVersion((version) => version + 1);
     },
-    { enabled: open && marketAllowed },
+    { enabled: liveShown && marketAllowed },
   );
 
   useEffect(() => {
     if (!open || route.kind !== "lookup" || !key) {
-      setLookupState({ status: "idle" });
+      setLookupState((current) => (current.status === "idle" ? current : { status: "idle" }));
       return;
     }
     const intent = route.intent;
@@ -341,9 +376,9 @@ export function useAnswerBar({
     setLookupState((current) => (current.status === "done" && current.key === key ? current : { status: "loading", key }));
     const needs = readsFor(intent);
     // The session's streamed quotes count as held.
-    const ready = tick > 0 || Boolean(needs && needs.every((name) => (name === "quotes" && streamRef.current) || held(name)));
+    const ready = tick > 0 || Boolean(needs && needs.every((name) => (name === "quotes" && streamRef.current()) || held(name)));
     const run = () => {
-      lookup(intent, reads(() => unitsRef.current, () => fxRef.current, () => streamRef.current), controller.signal)
+      lookup(intent, reads(() => unitsRef.current, () => fxRef.current, () => streamRef.current()), controller.signal)
         .then((answer) => { if (!controller.signal.aborted) setLookupState({ status: "done", key, answer }); })
         .catch(() => {
           // A failed re-read keeps the figure shown; a first read says it failed.
@@ -358,7 +393,6 @@ export function useAnswerBar({
     // `route` changes identity with every keystroke; the intent key is what matters.
   }, [open, key, marketVersion, tick]);
 
-  const liveShown = open && lookupState.status === "done" && lookupState.key === key && Boolean(lookupState.answer.live);
   // No stream: read a live answer again on a short interval, only while it is shown.
   useEffect(() => {
     if (!liveShown) return;
@@ -439,6 +473,7 @@ export function useAnswerBar({
     cancelAsk,
     canOpen: (target, needs) => (!needs || permissions.includes(needs)) && answerTargetAllowed(target, permissions),
     cargo,
+    followsLive: liveShown,
   };
 }
 

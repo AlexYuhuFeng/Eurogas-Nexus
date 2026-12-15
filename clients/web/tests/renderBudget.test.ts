@@ -58,7 +58,11 @@ test("the root controller and the shell never subscribe to the whole store or to
   // The shell's leaves, not the shell, subscribe to the quotes: the palette only while it is open.
   const shell = code(read("app/shell/AppShell.tsx"));
   assert.match(shell, /function ShellCommandPalette\(/);
-  assert.match(shell, /palette\.open \? state\.marketQuotes : NO_QUOTES/);
+  // The palette follows the market only while it shows a live answer, and reads the quotes when
+  // a look-up runs: an Ask answer or a cargo panel re-renders for no tick.
+  assert.match(shell, /palette\.open && followLive \? state\.marketLastUpdatedAtUtc : null/);
+  const palette = shell.slice(shell.indexOf("function ShellCommandPalette("), shell.indexOf("function ShellInspector("));
+  assert.equal(/useApiStore\(\(state\) => [^)]*marketQuotes/.test(palette), false, "the palette does not subscribe to the quotes");
   assert.match(shell, /function ShellInspector\(/);
 });
 

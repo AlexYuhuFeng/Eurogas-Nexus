@@ -17,6 +17,8 @@
  */
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
+import { sameAnswer } from "./sameValue.ts";
+
 export const DEFAULT_FRESH_MS = 15_000;
 export const MAX_ENTRIES = 120;
 
@@ -117,14 +119,6 @@ function isBenignAbort(error: unknown): boolean {
   return false;
 }
 
-function sameAnswer(shown: unknown, next: unknown): boolean {
-  if (shown === next) return true;
-  try {
-    return JSON.stringify(shown) === JSON.stringify(next);
-  } catch {
-    return false;
-  }
-}
 
 /** A stable key from an endpoint and its parameters. */
 export function readKey(path: string, params: Record<string, unknown> = {}): string {
@@ -184,6 +178,13 @@ export function peekRead<T>(key: string): ReadSnapshot<T> {
   return (entries.get(scoped(key))?.snapshot ?? EMPTY) as ReadSnapshot<T>;
 }
 
+/** Tests and the retention budget: entries kept, keys with a listener set, listeners. */
+export function readCacheSizes(): { entries: number; listenerKeys: number; listeners: number } {
+  let count = 0;
+  for (const set of listeners.values()) count += set.size;
+  return { entries: entries.size, listenerKeys: listeners.size, listeners: count };
+}
+
 /** Forget everything (sign-out, tests). */
 export function clearReadCache(): void {
   const keys = [...entries.keys()];
@@ -211,6 +212,9 @@ export function useCachedRead<T>(
       listeners.set(fullKey, set);
       return () => {
         set.delete(listener);
+        // A key nobody listens to any more holds no empty set (keys carry dates and selections,
+        // so the sets of keys left behind grew with every page and day visited).
+        if (set.size === 0 && listeners.get(fullKey) === set) listeners.delete(fullKey);
       };
     },
     [fullKey],
