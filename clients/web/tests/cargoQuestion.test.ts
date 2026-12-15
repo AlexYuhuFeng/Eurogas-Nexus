@@ -11,7 +11,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { CargoHypotheticalDTO } from "../src/api/cargoHypothetical.ts";
-import { missingFields, parseArrival, parseCargoQuestion, parsePrice, parseVolume } from "../src/app/answer/cargoQuestion.ts";
+import { missingFields, parseArrival, parseCargoQuestion, parseOrigin, parsePrice, parseVolume } from "../src/app/answer/cargoQuestion.ts";
 import { routeQuery } from "../src/app/answer/route.ts";
 import {
   assumedParts,
@@ -28,7 +28,9 @@ import { closeApiStoreHarness, loadApiStore } from "./support/apiStoreHarness.ts
 
 after(closeApiStoreHarness);
 
+const OWNER_SENTENCE = "If I have a cargo from the United States coming roughly next week, 175,000 m3, where should I regas it? How should I price it";
 const OWNER = "if I have a DES cargo 140,000 m3 arriving tomorrow at NWE, how should I price it?";
+const NOW = new Date("2026-12-15T12:00:00Z"); // Tuesday; next week is Mon 21 to Sun 27 Dec
 const CONTEXT = { units: null, fx: null, glossary: [], bookAllowed: true, zh: false };
 
 test("the owner's question is read word for word into the request", () => {
@@ -59,8 +61,9 @@ test("arrivals: tomorrow, a date, +N days, a month after an arrival word, Chines
   assert.equal(parseArrival("arriving 14 Dec")?.code, "--12-14");
   assert.equal(parseArrival("ETA Dec 14th 2026")?.code, "2026-12-14");
   assert.equal(parseArrival("in 3 days")?.code, "+3");
-  assert.equal(parseArrival("arriving in January")?.code, "--01");
-  assert.equal(parseArrival("due Feb-27")?.code, "2027-02");
+  assert.equal(parseArrival("arriving in January", NOW)?.code, "2027-01-01", "a month is a window from its first gas day");
+  assert.equal(parseArrival("arriving in January", NOW)?.window?.days, 31);
+  assert.equal(parseArrival("due Feb-27", NOW)?.code, "2027-02-01");
   assert.equal(parseArrival("明天到港")?.code, "tomorrow");
   assert.equal(parseArrival("12月20日到港")?.code, "--12-20");
   assert.equal(parseArrival("后天")?.code, "+2");
@@ -87,7 +90,8 @@ test("terminals, hubs and the TTF month in the price are told apart", () => {
   const fob = parseCargoQuestion("what if I have an FOB cargo 3.4 TBtu arriving in March into NBP with no slot, break-even?");
   assert.equal(fob?.term, "FOB");
   assert.equal(fob?.hub, "NBP");
-  assert.equal(fob?.arrival?.code, "--03");
+  assert.equal(fob?.arrival?.code, "2027-03-01");
+  assert.equal(fob?.arrival?.window?.days, 31);
   assert.equal(fob?.slotHeld, false);
 });
 
@@ -113,11 +117,13 @@ test("routing: a cargo question is priced, not converted or asked; others are un
   assert.equal(routeQuery(`?${OWNER}`, CONTEXT).kind, "ask");
 });
 
-test("the minimum is asked for, never guessed", () => {
-  const question = parseCargoQuestion("if I have an LNG cargo at NWE, how should I price it?");
+test("nothing blocks: what is left out is a stated default and the server answers a range", () => {
+  const question = parseCargoQuestion("if I have an LNG cargo at NWE, how should I price it?")!;
   assert.ok(question);
-  assert.deepEqual(missingFields(question), ["term", "volume", "arrival"]);
-  assert.equal(requestFromQuestion(question), null);
+  assert.deepEqual(missingFields(question), []);
+  assert.equal(question.termAssumed, true);
+  assert.deepEqual(requestFromQuestion(question), { delivery_term: "DES", region: "NWE" });
+  assert.deepEqual(assumedParts(question).map((item) => item.key).slice(0, 3), ["answer.cargo.assumed.term", "answer.cargo.assumed.size", "answer.cargo.assumed.arrival"]);
 });
 
 test("Understood as and Assumed: each stated field as typed; the rest left to the server", () => {
@@ -259,4 +265,246 @@ test("en and zh hold the same cargo keys", () => {
   assert.ok(keys(en).length > 60);
   const panel = readFileSync(new URL("../src/components/CargoAnswer.tsx", import.meta.url), "utf8");
   for (const match of panel.matchAll(/t\("(answer\.cargo\.[\w.]+)"/g)) assert.ok(match[1] in en, `${match[1]} is translated`);
+});
+
+
+// ------------------------------------------------------------------ the owner's sentence (15 Dec 2026)
+
+test("the owner's sentence: size, next week as a window, DES assumed, origin, all terminals, both intents", () => {
+  const question = parseCargoQuestion(OWNER_SENTENCE, NOW)!;
+  assert.ok(question);
+  assert.equal(question.volume?.value, 175000);
+  assert.equal(question.volume?.unit, "m3");
+  assert.deepEqual(question.arrival?.window, { first: "2026-12-21", last: "2026-12-27", days: 7 });
+  assert.equal(question.term, "DES");
+  assert.equal(question.termAssumed, true);
+  assert.deepEqual(question.origin, { typed: "United States", query: "United States" });
+  assert.deepEqual(question.intents, { where: true, price: true });
+  assert.equal(question.region, null);
+  assert.deepEqual(missingFields(question), []);
+  assert.deepEqual(requestFromQuestion(question), {
+    delivery_term: "DES", volume: 175000, volume_multiplier: "", volume_unit: "m3",
+    arrival: "2026-12-21", arrival_window_days: 7, origin: "United States", region: "ALL",
+  });
+  const fields = understoodParts(question).map((part) => part.field);
+  assert.deepEqual(fields, ["term", "volume", "arrival", "origin", "region"]);
+  assert.equal(understoodParts(question)[0].text.key, "answer.cargo.part.term_assumed");
+  assert.equal(understoodParts(question)[4].text.key, "answer.cargo.part.region_all_assumed");
+  assert.equal(routeQuery(OWNER_SENTENCE, { ...CONTEXT, now: NOW }).kind, "cargo");
+});
+
+const PHRASES: [string, string, string | undefined, number | undefined][] = [
+  // [typed, code, last gas day of the window, days]
+  ["next week", "2026-12-21", "2026-12-27", 7],
+  ["roughly next week", "2026-12-21", "2026-12-27", 7],
+  ["this week", "2026-12-15", "2026-12-20", 6],
+  ["the week after next", "2026-12-28", "2027-01-03", 7],
+  ["in two weeks", "+14", undefined, undefined],
+  ["in 10 days", "+10", undefined, undefined],
+  ["about in 3 days", "+3", undefined, undefined],
+  ["end of the month", "2026-12-25", "2026-12-31", 7],
+  ["early January", "2027-01-01", "2027-01-10", 10],
+  ["mid-Jan", "2027-01-11", "2027-01-20", 10],
+  ["late January", "2027-01-21", "2027-01-31", 11],
+  ["first half of Jan", "2027-01-01", "2027-01-15", 15],
+  ["H1 Jan", "2027-01-01", "2027-01-15", 15],
+  ["Jan", "2027-01-01", "2027-01-31", 31],
+  ["approx. 22 Dec", "--12-22", undefined, undefined],
+  ["22/12", "--12-22", undefined, undefined],
+  ["20-27 Dec", "2026-12-20", "2026-12-27", 8],
+  ["20 to 27 December", "2026-12-20", "2026-12-27", 8],
+  ["20–27 Dec", "2026-12-20", "2026-12-27", 8],
+  ["w/c 21 Dec", "2026-12-21", "2026-12-27", 7],
+  ["~ 28 Dec - 3 Jan", "2026-12-28", "2027-01-03", 7],
+  ["next Tuesday", "2026-12-22", undefined, undefined],
+  ["circa tomorrow", "tomorrow", undefined, undefined],
+  ["下周", "2026-12-21", "2026-12-27", 7],
+  ["12月20日到港", "--12-20", undefined, undefined],
+];
+
+test("arrival phrases a trader types become windows by the gas-day calendar, hedges ignored", () => {
+  for (const [typed, code, last, days] of PHRASES) {
+    const read = parseArrival(typed, NOW, true);
+    assert.ok(read, typed);
+    assert.equal(read.code, code, typed);
+    assert.equal(read.window?.last, last, typed);
+    assert.equal(read.window?.days, days, typed);
+  }
+  // "20-27 Dec" is the window 20 to 27, never the 27th alone.
+  assert.equal(parseArrival("20-27 Dec", NOW)?.window?.first, "2026-12-20");
+  // The gas day, not the browser's date: 03:00 UTC on 15 Dec is still gas day 14 Dec in winter.
+  assert.equal(parseArrival("this week", new Date("2026-12-15T03:00:00Z"))?.code, "2026-12-14");
+  assert.equal(parseArrival("31 Feb", NOW), null);
+});
+
+test("the same phrases are read inside a question", () => {
+  const question = parseCargoQuestion("a DES cargo of 175,000 m3 arriving 20-27 Dec at NWE, how should I price it?", NOW)!;
+  assert.deepEqual(question.arrival?.window, { first: "2026-12-20", last: "2026-12-27", days: 8 });
+  assert.equal(question.volume?.value, 175000);
+  assert.equal(parseCargoQuestion("what if I have a cargo, say 170,000 m3, w/c 21 Dec, where do I regas it", NOW)?.arrival?.window?.days, 7);
+});
+
+test("origin and delivery term: from/ex/lifting, FOB phrases, no weekday or month as a place", () => {
+  assert.equal(parseOrigin("a cargo from Sabine Pass next week")?.query, "Sabine Pass");
+  assert.equal(parseOrigin("a cargo from USGC")?.query, "USGC");
+  assert.equal(parseOrigin("a cargo from Qatar")?.query, "Qatar");
+  assert.equal(parseOrigin("a cargo from Nigeria")?.query, "Nigeria");
+  assert.deepEqual(parseOrigin("a cargo from Norway (Hammerfest)"), { typed: "Norway (Hammerfest)", query: "Hammerfest" });
+  assert.equal(parseOrigin("a cargo ex Sabine Pass")?.query, "Sabine Pass");
+  assert.equal(parseOrigin("a cargo from Monday"), null);
+  assert.equal(parseOrigin("a cargo from 22 Dec"), null);
+  const fob = parseCargoQuestion("I can buy FOB 3.4 TBtu lifting from Sabine Pass in March, what is it worth?", NOW)!;
+  assert.equal(fob.term, "FOB");
+  assert.equal(fob.termAssumed, false);
+  assert.equal(fob.origin?.query, "Sabine Pass");
+  const des = parseCargoQuestion("a cargo coming to Europe, 140k m3 tomorrow, where should I regas it?", NOW)!;
+  assert.equal(des.term, "DES");
+  assert.equal(des.termAssumed, true);
+});
+
+test("sizes: every thousands style, repeated numbers, every unit", () => {
+  for (const typed of ["175,000 m3", "175.000 m3", "175 000 m3", "175k m3", "175000 cbm", "175,000 m³", "175 thousand m3"]) {
+    assert.equal(parseVolume(typed)?.value === 175000 || (parseVolume(typed)?.value === 175 && parseVolume(typed)?.multiplier === "thousand"), true, typed);
+  }
+  assert.equal(parseVolume("3.4 TBtu")?.value, 3.4, "a lone dot group of an energy unit is decimals");
+  assert.equal(parseVolume("3.100.000 MMBtu")?.value, 3100000);
+  assert.equal(parseVolume("950 GWh")?.unit, "GWh");
+  assert.equal(parseVolume("175,000 m3 or 170,000 m3")?.value, 175000, "the first stated size");
+  assert.equal(parseCargoQuestion("a cargo of 175,000 m3 or 170,000 m3 next week, how should I price it?", NOW)?.volume?.value, 175000);
+});
+
+// ------------------------------------------------------------------ bounded work
+
+const BUDGET_MS = 50;
+
+function timed(label: string, run: () => unknown): void {
+  run(); // warm up
+  const start = performance.now();
+  run();
+  const elapsed = performance.now() - start;
+  assert.ok(elapsed < BUDGET_MS, `${label} took ${elapsed.toFixed(1)} ms (budget ${BUDGET_MS} ms)`);
+}
+
+test("the parser is linear and bounded on adversarial input", () => {
+  const inputs: Record<string, string> = {
+    "10,000 chars of a size and a week": "175,000 m3 next week ".repeat(500),
+    "the question pasted twice": `${OWNER_SENTENCE} ${OWNER_SENTENCE}`.repeat(30),
+    "5,000 characters of text": "if I have a cargo from the United States arriving roughly next week where should I regas it ".repeat(55),
+    "a long run of digits": `cargo ${"9".repeat(10000)} m3`,
+    "a long run of spaces": `if cargo 175 ${" ".repeat(10000)} m3 price`,
+    "a long run of grouped digits": `cargo ${"175,000,".repeat(1500)} m3 price`,
+    "capitalised words": `cargo at ${"Gate Of Zee ".repeat(800)} price`,
+    "origins": `cargo ${"from Qatar ".repeat(900)} price`,
+    "ranges": `cargo ${"20-27 Dec ".repeat(1000)} price`,
+    "a range of years": "cargo 1-99999999 Dec price",
+    "hedges": `cargo ${"roughly about ~ ".repeat(700)} next week price`,
+    "dots and commas": `cargo ${"1.000.000,".repeat(1000)} m3`,
+    "Chinese": `如果 船货 ${"14万方 明天 ".repeat(800)}`,
+  };
+  for (const [label, text] of Object.entries(inputs)) {
+    timed(label, () => parseCargoQuestion(text, NOW));
+    timed(`${label} (route)`, () => routeQuery(text, { ...CONTEXT, now: NOW }));
+    timed(`${label} (arrival)`, () => parseArrival(text, NOW, true));
+  }
+});
+
+test("the work is bounded: input cut, nothing generated by the question grows with it", () => {
+  const question = parseCargoQuestion(`cargo 175,000 m3 next week price ${"at Gate Zee Fos Dunkirk ".repeat(400)}`, NOW)!;
+  assert.ok(question.terminals.length <= 20, "the terminals one question names are capped");
+  const tail = parseCargoQuestion(`${"x ".repeat(3000)}cargo 175,000 m3 next week price`, NOW);
+  assert.equal(tail, null, "text beyond the cap is not read");
+});
+
+test("audit: no nested quantifier and no loop over days in the parser sources", () => {
+  for (const file of ["../src/app/answer/cargoQuestion.ts", "../src/app/answer/arrivalPhrase.ts"]) {
+    const code = readFileSync(new URL(file, import.meta.url), "utf8");
+    for (const bad of ["(.*)+", "(.+)+", "(\\w+)*", "(\\s*)*", "(\\d+)+", ".*.*"]) assert.ok(!code.includes(bad), `${file} holds ${bad}`);
+    assert.ok(!/\bwhile\s*\(/.test(code), `${file} has no while loop`);
+  }
+  const arrival = readFileSync(new URL("../src/app/answer/arrivalPhrase.ts", import.meta.url), "utf8");
+  const loops = arrival.match(/\bfor\s*\(/g) ?? [];
+  assert.equal(loops.length, 1, "the only loop is over this year and next");
+  assert.match(arrival, /for \(const year of \[thisYear, thisYear \+ 1\]\)/);
+});
+
+test("typing issues no request: the bar parses locally, the server is asked once on Enter, and a newer ask aborts the older", async () => {
+  const sent: string[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: unknown) => { sent.push(String(input)); return new Response("{}"); }) as typeof fetch;
+  try {
+    const typed = OWNER_SENTENCE.slice(0, 120);
+    let cargoReads = 0;
+    for (let length = 1; length <= typed.length; length += 1) {
+      if (routeQuery(typed.slice(0, length), { ...CONTEXT, now: NOW }).kind === "cargo") cargoReads += 1;
+    }
+    assert.ok(cargoReads > 0, "the question is recognised while typing");
+    assert.equal(sent.length, 0, "no request while typing");
+  } finally {
+    globalThis.fetch = original;
+  }
+  const palette = readFileSync(new URL("../src/components/CommandPalette.tsx", import.meta.url), "utf8");
+  assert.equal((palette.match(/cargo\?\.start\(/g) ?? []).length, 1, "start is called from one place: choosing the cargo row");
+  const hook = readFileSync(new URL("../src/app/hooks/useCargoAnswer.ts", import.meta.url), "utf8");
+  assert.match(hook, /abort\.current\?\.abort\(\);\s*closeWhatIf\(\);/, "a newer request aborts the one before it");
+  for (const file of ["../src/app/answer/cargoQuestion.ts", "../src/app/answer/arrivalPhrase.ts", "../src/app/answer/route.ts"]) {
+    assert.ok(!/\bfetch\(|api\./.test(readFileSync(new URL(file, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")), `${file} makes no request`);
+  }
+});
+
+test("filling a field narrows the request: an arrival day drops the window, a terminal drops the all-terminals default", () => {
+  const question = parseCargoQuestion(OWNER_SENTENCE, NOW)!;
+  const wide = requestFromQuestion(question);
+  assert.equal(wide.arrival_window_days, 7);
+  assert.equal(wide.region, "ALL");
+  const day = requestFromQuestion({ ...question, arrival: parseArrival("22 Dec", NOW, true) });
+  assert.equal(day.arrival, "--12-22");
+  assert.equal(day.arrival_window_days, undefined);
+  const gate = requestFromQuestion({ ...question, terminals: ["Gate"] });
+  assert.deepEqual(gate.terminals, ["Gate"]);
+  assert.equal(gate.region, undefined);
+  const fob = requestFromQuestion({ ...question, term: "FOB", termAssumed: false });
+  assert.equal(fob.delivery_term, "FOB");
+  const offered = requestFromQuestion({ ...question, price: parsePrice("at TTF Jan minus 0.1")?.price ?? null });
+  assert.equal(offered.price?.benchmark, "TTF");
+});
+
+test("the panel answers a range first, then where to regas, then invites the details that narrow it", async () => {
+  const harness = await loadApiStore();
+  const { CargoPanel } = await harness.load<typeof import("../src/components/CargoAnswer.tsx")>("/src/components/CargoAnswer.tsx");
+  const question = parseCargoQuestion(OWNER_SENTENCE, NOW)!;
+  const end = (value: number, id: string, name: string, hub: string, gas_day: string) => ({ value, terminal_id: id, name, hub, gas_day, simulated: true });
+  const result: CargoHypotheticalDTO = {
+    ...RESULT,
+    range: { unit: "EUR/MWh", days: ["2026-12-21", "2026-12-24", "2026-12-27"], terminals: 2, simulated: true, margin: {}, break_even: { min: end(73.1, "gate", "Gate", "TTF", "2026-12-21"), max: end(74.6, "fos", "Fos Cavaou", "PEG", "2026-12-27") } },
+    where: { state: "priced", terminal_id: "gate", name: "Gate", hub: "TTF", considered: 2, priced: 2, no_winner: false, text: "x", ranked: [{ rank: 1, terminal_id: "gate", name: "Gate", hub: "TTF", break_even_eur_mwh: 73.1, simulated: true }, { rank: 2, terminal_id: "fos", name: "Fos Cavaou", hub: "PEG", break_even_eur_mwh: 74.6, simulated: true }] },
+    window: { first_gas_day: "2026-12-21", last_gas_day: "2026-12-27", days: 7, requested_days: 7, capped: false, max_days: 31, priced_at: "first_mid_last", priced_days: ["2026-12-21", "2026-12-24", "2026-12-27"], best_changes: false, last_day: { gas_day: "2026-12-27", best_terminal_id: "gate", headline: RESULT.headline, rows: [] } },
+  };
+  const controller = { state: { status: "done", text: OWNER_SENTENCE, question, result, chosen: null }, allowed: true, permissions: ["market.read"], whatIf: { status: "idle" }, openWhatIf: () => {}, closeWhatIf: () => {}, start: () => {}, update: () => {}, choose: () => {}, retry: () => {}, close: () => {} } as never;
+  const html = renderToStaticMarkup(React.createElement(CargoPanel, { controller, onOpenStudy: () => {}, onOpenReport: () => {} }));
+  assert.doesNotMatch(html, /data-cargo-missing/, "never 'Still needed'");
+  assert.match(html, /answer\.cargo\.title\.both/);
+  assert.match(html, /data-cargo-range-headline="true"/);
+  assert.match(html, /data-cargo-where="true"/);
+  assert.match(html, /data-cargo-window="true"/);
+  assert.match(html, /data-cargo-term-assumed="true"/);
+  assert.match(html, /data-cargo-narrow="true"/);
+  assert.match(html, /data-state="simulated"/);
+  assert.ok(html.indexOf("data-cargo-range-headline") < html.indexOf("data-cargo-where"), "range, then where");
+  assert.ok(html.indexOf("data-cargo-where") < html.indexOf("data-cargo-headline"), "where, then price");
+  assert.ok(html.indexOf("data-cargo-headline") < html.indexOf("data-cargo-narrow"), "price, then the invitation to narrow");
+  // Before the server answers, the assumptions already stand and nothing is asked for.
+  const running = renderToStaticMarkup(React.createElement(CargoPanel, { controller: { ...(controller as object), state: { status: "running", text: OWNER_SENTENCE, question } } as never, onOpenStudy: () => {}, onOpenReport: () => {} }));
+  assert.match(running, /answer\.cargo\.assumed_before/);
+  assert.doesNotMatch(running, /data-cargo-missing/);
+});
+
+test("the new panel keys exist in en and zh", () => {
+  const en = JSON.parse(readFileSync(new URL("../src/i18n/en.json", import.meta.url), "utf8")) as Record<string, string>;
+  const zh = JSON.parse(readFileSync(new URL("../src/i18n/zh.json", import.meta.url), "utf8")) as Record<string, string>;
+  const model = readFileSync(new URL("../src/app/model/cargoHypothetical.ts", import.meta.url), "utf8");
+  const panel = readFileSync(new URL("../src/components/CargoAnswer.tsx", import.meta.url), "utf8");
+  for (const match of `${model}${panel}`.matchAll(/"(answer\.cargo\.[\w.]+)"/g)) {
+    assert.ok(match[1] in en, `${match[1]} in en`);
+    assert.ok(match[1] in zh, `${match[1]} in zh`);
+  }
 });

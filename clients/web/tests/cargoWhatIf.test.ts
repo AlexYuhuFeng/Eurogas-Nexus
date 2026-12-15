@@ -84,7 +84,7 @@ test("the action is blocked, with its reason, without portfolio.read or when the
 test("the panel shows the action for the selected row, disabled with a reason when it cannot be used", async () => {
   const harness = await loadApiStore();
   const { CargoPanel } = await harness.load<typeof import("../src/components/CargoAnswer.tsx")>("/src/components/CargoAnswer.tsx");
-  const question = { term: "DES", volume: { value: 140000, multiplier: "", unit: "m3", typed: "140,000 m3" }, arrival: { code: "tomorrow", typed: "tomorrow" }, region: "NWE", hub: null, terminals: [], price: null, priceTyped: null, slotHeld: null };
+  const question = { term: "DES", termAssumed: false, origin: null, intents: { where: false, price: true }, volume: { value: 140000, multiplier: "", unit: "m3", typed: "140,000 m3" }, arrival: { code: "tomorrow", typed: "tomorrow" }, region: "NWE", hub: null, terminals: [], price: null, priceTyped: null, slotHeld: null };
   const render = (permissions: string[], chosen: string | null, whatIf: unknown = { status: "idle" }) =>
     renderToStaticMarkup(React.createElement(CargoPanel, {
       controller: { state: { status: "done", text: "q", question, result: RESULT, chosen }, allowed: true, permissions, whatIf, openWhatIf: () => {}, closeWhatIf: () => {}, start: () => {}, update: () => {}, choose: () => {}, retry: () => {}, close: () => {} } as never,
@@ -188,7 +188,7 @@ test("with no row the book can take, the offer is blocked with that reason, and 
 test("the panel shows, for every ranked row, whether the whole book can take it", async () => {
   const harness = await loadApiStore();
   const { CargoPanel } = await harness.load<typeof import("../src/components/CargoAnswer.tsx")>("/src/components/CargoAnswer.tsx");
-  const question = { term: "DES", volume: { value: 140000, multiplier: "", unit: "m3", typed: "140,000 m3" }, arrival: { code: "tomorrow", typed: "tomorrow" }, region: "NWE", hub: null, terminals: [], price: null, priceTyped: null, slotHeld: null };
+  const question = { term: "DES", termAssumed: false, origin: null, intents: { where: false, price: true }, volume: { value: 140000, multiplier: "", unit: "m3", typed: "140,000 m3" }, arrival: { code: "tomorrow", typed: "tomorrow" }, region: "NWE", hub: null, terminals: [], price: null, priceTyped: null, slotHeld: null };
   const render = (result: CargoHypotheticalDTO, whatIf: unknown = { status: "idle" }) =>
     renderToStaticMarkup(React.createElement(CargoPanel, {
       controller: { state: { status: "done", text: "q", question, result, chosen: null }, allowed: true, permissions: BOOK, whatIf, openWhatIf: () => {}, closeWhatIf: () => {}, start: () => {}, update: () => {}, choose: () => {}, retry: () => {}, close: () => {} } as never,

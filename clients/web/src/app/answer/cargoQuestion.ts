@@ -62,7 +62,7 @@ export interface CargoQuestion {
   volume: CargoVolume | null;
   arrival: CargoArrival | null;
   origin: CargoOrigin | null;
-  /** What the question asks: where to regas, how to price (both when it names neither). */
+  /** What the question asks: where to regas, how to price (price when it names neither). */
   intents: { where: boolean; price: boolean };
   region: string | null;
   hub: string | null;
@@ -121,7 +121,7 @@ const UNIT_WORDS: [RegExp, CargoUnit][] = [
 const MULTIPLIER_WORDS: Record<string, CargoMultiplier> = {
   k: "thousand", thousand: "thousand", 千: "thousand", mn: "million", million: "million", 万: "ten_thousand",
 };
-const LIQUID_UNIT = /^\s*(?:k|thousand|mn|million|千|万)?\s*(?:m3|m³|cbm|cubic\s+met(?:re|er)s?)(?![a-z0-9])/i;
+const LIQUID_TAIL = /^\d{1,3}(?:[ .]\d{3})+\s*(?:k|thousand|mn|million|千|万)?\s*(?:m3|m³|cbm|cubic\s+met(?:re|er)s?)(?![a-z0-9])/i;
 const GROUPED = /(?<![\d,.])(\d{1,3}(?:[ .]\d{3})+)(?=\s*(?:k|thousand|mn|million|千|万)?\s*(?:m3|m³|cbm|cubic|sm3|scm|nm3|mwh|gwh|twh|mmbtu|tbtu|therm|thm|立方米|方))/gi;
 
 /** "175 000 m3" and "175.000 m3" as "175,000 m3" (a lone dot group is decimals unless the unit is liquid m3). */
@@ -129,7 +129,7 @@ function ungroup(text: string): string {
   return text.replace(GROUPED, (whole: string, digits: string, offset: number) => {
     const dotted = digits.includes(".");
     const groups = digits.split(/[ .]/).length;
-    if (dotted && groups === 2 && !LIQUID_UNIT.test(text.slice(offset + whole.length))) return whole;
+    if (dotted && groups === 2 && !LIQUID_TAIL.test(text.slice(offset))) return whole;
     return digits.replace(/[ .]/g, ",");
   });
 }
@@ -279,7 +279,7 @@ export function parseCargoQuestion(raw: string, now: Date = new Date()): CargoQu
     volume,
     arrival,
     origin,
-    intents: { where: where || !price, price: price || !where },
+    intents: { where, price: price || !where },
     region,
     hub: hubMatch ? hubMatch[1] : null,
     terminals,
@@ -289,10 +289,12 @@ export function parseCargoQuestion(raw: string, now: Date = new Date()): CargoQu
   };
 }
 
-/** The minimum the server needs that the question does not give. */
-export function missingFields(question: CargoQuestion): CargoField[] {
-  return [
-    ...(question.volume ? [] : (["volume"] as const)),
-    ...(question.arrival ? [] : (["arrival"] as const)),
-  ];
+/**
+ * What a question must still give before the server answers: nothing. A size, an arrival, a
+ * term, a region and a price each have a stated default (the server's standard cargo and window,
+ * DES, every terminal, break-even only), so the answer is a range under those assumptions and the
+ * panel invites the details that narrow it.
+ */
+export function missingFields(_question: CargoQuestion): CargoField[] {
+  return [];
 }

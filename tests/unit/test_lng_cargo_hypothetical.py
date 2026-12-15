@@ -563,3 +563,12 @@ def test_no_size_and_no_arrival_are_assumed_and_said_never_refused(session):
     assert answer["window"]["days"] == hypo.DEFAULT_WINDOW_DAYS
     ends = answer["range"]["break_even"]
     assert ends["min"]["value"] <= ends["max"]["value"]
+
+
+def test_naming_a_terminal_and_a_day_collapses_the_range_to_a_point(session):
+    wide = _answer(session, {"arrival": "2026-12-14", "arrival_window_days": 3})
+    point = _answer(session, {"terminals": ["Gate"]})
+    ends = point["range"]["break_even"]
+    assert point["range"]["terminals"] == 1 and point["range"]["days"] == ["2026-12-14"]
+    assert ends["min"]["value"] == ends["max"]["value"]
+    assert wide["range"]["terminals"] >= 1

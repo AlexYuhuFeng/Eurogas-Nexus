@@ -84,7 +84,7 @@ export function routeQuery(raw: string, context: RouteContext): Route {
   // A cargo question is read first: its size ("140,000 m3") is not a conversion and its
   // "how should I price it?" is not a question for the model; the server prices it on Enter.
   if (!forceAsk && !forced) {
-    const cargo = parseCargoQuestion(body);
+    const cargo = parseCargoQuestion(body, context.now);
     if (cargo) return { tier: 2, kind: "cargo", question: cargo, text: body };
   }
 
