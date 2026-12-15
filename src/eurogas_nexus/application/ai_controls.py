@@ -1,8 +1,8 @@
 """AI controls at run time (GOV-1, AI controls stage 2): switch, provenance, tool allowlists.
 
-Every model call in the product goes through :func:`governed_model` (a call bound to one
-registered use) or, where a route calls the provider itself, :func:`provenance` and
-:func:`ai_use_enabled`. What that gives, per call:
+Every model call in the product goes through ``application/ai_call.ask_model``, which runs the
+controls below in a fixed order; :func:`governed_model` binds it to one registered use for
+features that take a ``model(messages)`` callable. What that gives, per call:
 
 * **One switch for all AI, and a switch per AI use.** The organisation setting ``ai_enabled``
   (``false``) turns every AI feature off at once (small-desk plan section 3 item 6); the
@@ -173,6 +173,14 @@ def ai_switches(session: Any | None = None) -> dict[str, bool]:
     return {item.use: stored.get(item.use, True) is not False for item in AI_USES}
 
 
+def call_timeout_for(use: str) -> float:
+    """The hard time limit of one call of this use (its ``interactive`` or ``draft`` timing)."""
+
+    from eurogas_nexus.llm.provider import call_timeout_seconds
+
+    return call_timeout_seconds(ai_use(use).timing)
+
+
 def call_budget(use: str, budget: dict[str, Any]) -> dict[str, Any]:
     """A use's call budget with its hard time limit (``interactive`` or ``draft`` timing)."""
 
@@ -316,7 +324,9 @@ class GovernedModel:
     """A model call bound to one registered AI use that records each call's provenance.
 
     ``call`` takes the messages and returns ``(content, status)``; this object is what the
-    application code receives as its ``model`` and calls with the messages only.
+    application code receives as its ``model`` and calls with the messages only. Built by
+    :func:`governed_model`, ``call`` is ``ai_call.ask_model`` for the use, which runs every
+    control; ``aliases`` are then applied there, once per call.
     """
 
     def __init__(
@@ -333,6 +343,8 @@ class GovernedModel:
         #: sent; ``None`` when the administrator allows them.
         self._aliases = aliases
         self.calls: list[dict[str, Any]] = []
+        #: The typed result of each call made through ``ai_call.ask_model``.
+        self.results: list[Any] = []
 
     def __call__(self, messages: list[dict[str, str]]) -> str | None:
         sent = self._aliases.hide_messages(messages) if self._aliases is not None else messages
@@ -346,21 +358,42 @@ class GovernedModel:
         return provenance_summary(self.calls)
 
 
-def governed_model(use: str, *, api_key: str | None, budget: dict[str, Any]) -> GovernedModel:
-    """The provider call for one registered use, bounded by its budget and its time limit.
+class _AskedModel(GovernedModel):
+    """:class:`GovernedModel` whose every call is ``ai_call.ask_model`` for the use."""
 
-    Counterparty names are aliased unless the administrator allows them (``ai_sharing``).
+    def __init__(self, use: str, *, budget: dict[str, Any], principal_id: str | None,
+                 aliases: Any | None):
+        super().__init__(use, lambda _messages: (None, "unused"), aliases=aliases)
+        self._budget = dict(budget)
+        self._principal_id = principal_id
+        self._sources: set[str] = set()
+
+    def declare_sources(self, sources: Any) -> None:
+        """The source labels the next payloads are built from (the licence stage reads them)."""
+
+        self._sources |= {str(item) for item in sources or () if str(item).strip()}
+
+    def __call__(self, messages: list[dict[str, str]]) -> str | None:
+        from eurogas_nexus.application.ai_call import ask_model
+
+        result = ask_model(self.use, messages, call=self._budget, aliases=self._aliases,
+                           principal_id=self._principal_id, sources=set(self._sources))
+        self.results.append(result)
+        if result.provenance is not None:
+            self.calls.append(result.provenance)
+        return result.text if result.answered else None
+
+
+def governed_model(use: str, *, budget: dict[str, Any],
+                   principal_id: str | None = None) -> GovernedModel:
+    """The model call for one registered use: ``ai_call.ask_model`` bound to it.
+
+    Counterparty names are aliased unless the administrator allows them (``ai_sharing``); one
+    set of aliases serves every call this object makes.
     """
 
-    from eurogas_nexus.llm import invoke_deepseek
-
-    bounded = call_budget(use, budget)
-
-    def call(messages: list[dict[str, str]]) -> tuple[str | None, str]:
-        result = invoke_deepseek(api_key=api_key, messages=messages, **bounded)
-        return (result.content if result.status == "success" else None), result.status
-
-    return GovernedModel(use, call, aliases=counterparty_aliases())
+    return _AskedModel(use, budget=budget, principal_id=principal_id,
+                       aliases=counterparty_aliases())
 
 
 def counterparty_aliases(session: Any | None = None) -> Any | None:
@@ -419,6 +452,7 @@ __all__ = [
     "ai_state",
     "ai_switches",
     "call_budget",
+    "call_timeout_for",
     "counterparty_aliases",
     "provider_key",
     "ai_tool_refusal",

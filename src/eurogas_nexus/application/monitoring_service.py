@@ -27,7 +27,7 @@ from eurogas_nexus.db.repositories.monitoring import (
 )
 from eurogas_nexus.domain.dataops.run_status import is_failed_run_status
 from eurogas_nexus.domain.monitoring import MonitoringCandidate
-from eurogas_nexus.llm import DEEPSEEK_DEFAULT_MODEL, DeepSeekCallResult, invoke_deepseek
+from eurogas_nexus.llm.deepseek import DeepSeekCallResult
 from eurogas_nexus.security.identity import AuthenticatedPrincipal
 from eurogas_nexus.security.provider_keys import load_provider_api_key
 
@@ -125,7 +125,7 @@ def scan_monitoring_conditions(
                 now_utc=now,
                 limit=max_llm_enrichments,
                 api_key_loader=api_key_loader or load_provider_api_key,
-                provider_call=provider_call or invoke_deepseek,
+                provider_call=provider_call,
                 actor=authority.principal,
             )
         else:
@@ -188,24 +188,19 @@ def enrich_monitoring_alert(
         )
 
     principal = authority.principal
-    from eurogas_nexus.application.ai_controls import (
-        ai_use_enabled,
-        call_budget,
-        counterparty_aliases,
-        provenance,
-        provider_key,
-    )
+    from eurogas_nexus.application.ai_call import ask_model, preflight
+    from eurogas_nexus.application.ai_controls import ai_use_enabled
+    from eurogas_nexus.application.ai_licence import sources_in
 
     if not ai_use_enabled("enrichment", session):
         # GOV-1: switched off in organisation settings. No credential is loaded, no provider
         # is called and the alert is left as it is: its own rule text stands.
         return DeepSeekCallResult(status="switched_off", error_code=AI_USE_SWITCHED_OFF)
     key_loader = api_key_loader or load_provider_api_key
-    call = provider_call or invoke_deepseek
-    api_key = provider_key(key_loader)
+    skip = preflight("enrichment", session=session, key_loader=key_loader)
     alert.llm_provider_id = "DEEPSEEK"
     alert.llm_last_attempt_at_utc = now
-    if api_key is None:
+    if skip is not None and skip.status == "credential_missing":
         result = DeepSeekCallResult(
             status="missing_credential",
             error_code="credential_missing",
@@ -215,29 +210,32 @@ def enrich_monitoring_alert(
         return result
 
     messages = _alert_enrichment_messages(alert)
-    # Counterparty names stay on the platform unless the administrator allows them.
-    aliases = counterparty_aliases(session)
-    sent = aliases.hide_messages(messages) if aliases is not None else messages
-    result = call(
-        api_key=api_key,
-        messages=sent,
-        model=DEEPSEEK_DEFAULT_MODEL,
-        **call_budget("enrichment", ENRICHMENT_CALL),
-    )
-    if result.status == "success" and aliases is not None and result.content:
-        result = replace(result, content=aliases.restore(result.content))
-    call_record = provenance(
+    # ask_model: aliases for counterparty names, the draft deadline, retry and fallback, and the
+    # checks every model text passes (ai_style), here on each half of the bilingual summary.
+    asked = ask_model(
         "enrichment",
-        messages=sent,
-        output=result.content if result.status == "success" else None,
-        status=result.status,
+        messages,
+        call=ENRICHMENT_CALL,
+        check=lambda text: _enrichment_refusal(alert, text),
+        session=session,
+        key_loader=key_loader,
+        principal_id=principal.principal_id,
+        sources=sources_in([alert.source_refs, alert.evidence_snapshot]),
+        calls={"openai_compatible": provider_call} if provider_call is not None else None,
     )
+    if asked.provider and asked.provider_name not in (None, "openai_compatible"):
+        # Answered (or failed) on another provider than the configured endpoint: say which.
+        alert.llm_provider_id = asked.provider[:32]
+    call_record = asked.provenance
+    result = DeepSeekCallResult(
+        status=asked.status,
+        content=asked.text,
+        error_code=asked.error_code,
+        input_tokens=asked.input_tokens,
+        output_tokens=asked.output_tokens,
+    )
+    refusal = asked.reason if asked.outcome == "refused" and asked.status == "success" else None
     alert.llm_status = result.status
-    refusal = (
-        _enrichment_refusal(alert, result.content)
-        if result.status == "success" and result.content
-        else None
-    )
     if result.status == "success" and result.content and refusal is None:
         summary_en, summary_zh_cn = _parse_bilingual_summary(result.content)
         alert.llm_summary_en = summary_en
@@ -1353,7 +1351,7 @@ def _enrich_pending_alerts(
     now_utc: datetime,
     limit: int,
     api_key_loader: ApiKeyLoader,
-    provider_call: ProviderCall,
+    provider_call: ProviderCall | None,
     actor: AuthenticatedPrincipal | None = None,
 ) -> tuple[int, str, str]:
     """Enrich eligible alerts under the acting service identity (owner decision D7).

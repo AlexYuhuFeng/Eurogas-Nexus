@@ -989,7 +989,8 @@ _PROVIDER_GATE_SEQUENCE = (
     "llm_external_provider_enabled",
     "_snapshot_entitlement_blocker(snapshot)",
     "load_provider_api_key",
-    "invoke_deepseek(",
+    # Every model call goes through application/ai_call.ask_model (owner, 2026-12-15).
+    "ask_model(",
 )
 
 

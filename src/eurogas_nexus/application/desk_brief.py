@@ -158,9 +158,11 @@ def lead_task(kind: str, simulated: bool) -> str:
 
 
 def _lead(model, kind: str, sections: list[Section], simulated: bool, language: str):
+    from eurogas_nexus.application.ai_licence import declare_to, sources_in
     from eurogas_nexus.application.ai_style import checked_note, note_messages
 
     facts = lead_payload(kind, sections, simulated)
+    declare_to(model, sources_in([s.sources for s in sections]))  # ai_call's licence stage
     content = model(note_messages(lead_task(kind, simulated), facts, language=language))
     note = checked_note(
         content,

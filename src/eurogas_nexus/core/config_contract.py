@@ -1619,6 +1619,62 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
         notes=("Accepted from 1 to 900 seconds; any other value uses the default.",),
     ),
     ConfigVar(
+        name="EUROGAS_NEXUS_AI_PROVIDER_ORDER",
+        scope="OPERATOR",
+        purpose=(
+            "Model providers to try, first is primary, comma separated (openai_compatible: the "
+            "endpoint of EUROGAS_NEXUS_LLM_BASE_URL; anthropic: the Claude Messages API)."
+        ),
+        default="openai_compatible",
+        example="openai_compatible",
+        notes=(
+            "The next provider is asked only after a timeout, a transient error or an open "
+            "circuit on the one before, with the same payload and the same checks; never after "
+            "a refusal. Zero, one or two providers may be configured.",
+        ),
+    ),
+    ConfigVar(
+        name="EUROGAS_NEXUS_AI_PROVIDER_DATA",
+        scope="OPERATOR",
+        purpose=(
+            "Which data classes each provider may receive: <provider>=<class>,<class>;... with "
+            "classes public, market, book, document, deal_level, counterparty_names, or *."
+        ),
+        default="openai_compatible=*",
+        example="openai_compatible=*",
+        notes=(
+            "A provider not named receives nothing, except openai_compatible, which receives "
+            "every class the administrator's AI data sharing allows (as before). Licensed "
+            "market data also needs its licence to allow it (application/ai_licence.py).",
+        ),
+    ),
+    ConfigVar(
+        name="EUROGAS_NEXUS_AI_FEATURE_SETTINGS",
+        scope="OPERATOR",
+        purpose=(
+            "Per AI use: <use>.ttl, .daily_calls, .max_tokens, .timeout or .model.<provider>, "
+            "as <use>.<key>=<value>;... (uses are listed in domain/ai/register.py)."
+        ),
+        example="news_note.ttl=900;answer.model.anthropic=claude-haiku-5-5",
+        notes=(
+            "max_tokens and timeout can only lower what the use has. A model not evaluated for "
+            "the use's prompt version is recorded as such on every call.",
+        ),
+    ),
+    ConfigVar(
+        name="EUROGAS_NEXUS_AI_PRICES",
+        scope="OPERATOR",
+        purpose=(
+            "Declared model prices per million tokens for the AI cost record: "
+            "<provider>:<model>=<input>/<output>[ <currency>];... (currency USD if omitted)."
+        ),
+        example="anthropic:claude-haiku-5-5=0.10/0.50 USD;anthropic:claude-sonnet-5-5=2/10 USD",
+        notes=(
+            "A model with no declared price is recorded with no cost; no price is guessed. "
+            "Check the provider's current price list before declaring one.",
+        ),
+    ),
+    ConfigVar(
         name="EUROGAS_NEXUS_STREAM_POLL_SECONDS",
         scope="OPERATOR",
         purpose=(

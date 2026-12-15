@@ -455,6 +455,9 @@ def edit_report(model, sheet: list[dict], sections: list[dict], rule: dict, plan
 
     payload = fact_sheet_payload(sheet, sections, plan, language, rule.get("cannot_tell"))
     started = time.monotonic()
+    from eurogas_nexus.application.ai_licence import declare_to, sources_in
+
+    declare_to(model, sources_in([sheet, sections]))  # the licence stage of ai_call.ask_model
     try:
         content = model(editor_messages(payload))
     except Exception as exc:  # noqa: BLE001 - a provider failure leaves the rule plan
