@@ -208,7 +208,7 @@ def test_a_window_an_origin_and_the_where_answer_travel_the_route(client):
     assert response.status_code == 200, response.text
     data = response.json()["data"]
     window = data["window"]
-    assert window["days"] == 7 and window["priced_at"] == "first_and_last"
+    assert window["days"] == 7 and window["priced_at"] == "first_mid_last"
     assert data["request"]["region"]["code"] == "ALL"
     assert data["where"]["terminal_id"] == "gate"
     assert data["request"]["origin"]["stated"] == "United States"

@@ -449,12 +449,12 @@ def test_an_arrival_window_is_priced_at_both_ends_and_says_so(session):
     assert answer["window"] == window
     assert (window["first_gas_day"], window["last_gas_day"], window["days"]) == (
         "2026-12-21", "2026-12-27", 7)
-    assert window["capped"] is False and window["priced_at"] == "first_and_last"
+    assert window["capped"] is False and window["priced_at"] == "first_mid_last"
     assert answer["request"]["arrival"]["gas_day"] == "2026-12-21"
     assert window["last_day"]["gas_day"] == "2026-12-27"
     assert {row["terminal_id"] for row in window["last_day"]["rows"]} >= {"gate"}
     assert answer["assumptions"][0]["key"] == "arrival_window"
-    assert "first gas day" in answer["assumptions"][0]["text"]
+    assert "first, middle and last" in answer["assumptions"][0]["text"]
 
 
 def test_a_window_longer_than_the_maximum_is_cut_and_the_cut_is_stated(session):
@@ -474,7 +474,10 @@ def test_a_single_day_has_no_window(session):
 def test_the_where_answer_names_the_best_terminal_and_ranks_the_others(session):
     where = _answer(session)["where"]
     assert where["state"] == "priced" and where["terminal_id"] == "gate"
-    assert where["ranked"][0] == {"rank": 1, "terminal_id": "gate", "name": "Gate", "hub": "TTF"}
+    first = where["ranked"][0]
+    assert (first["rank"], first["terminal_id"], first["name"], first["hub"]) == (
+        1, "gate", "Gate", "TTF")
+    assert first["break_even_eur_mwh"] is not None
     assert where["priced"] == len(where["ranked"]) <= where["considered"]
     assert where["text"].startswith("Regas at Gate (TTF)")
 
@@ -514,3 +517,49 @@ def test_a_fob_origin_with_one_saved_route_uses_it_and_otherwise_says_what_it_us
     assert "desk standard voyage" in next(
         a for a in miss["assumptions"] if a["key"] == "origin")["text"]
     assert hypo.choices(session)["origins"] == ["Sabine Pass"]
+
+
+def test_the_range_is_the_min_and_max_of_the_answers_own_rows(session):
+    answer = _answer(session, {"arrival": "2026-12-14", "arrival_window_days": 3})
+    summary = answer["range"]
+    assert summary["days"] == ["2026-12-14", "2026-12-15", "2026-12-16"]
+    priced_first = [row for row in answer["rows"] if row["rank"] is not None]
+    values = [row["break_even"]["eur_mwh"]["value"] for row in priced_first]
+    ends = summary["break_even"]
+    # Over every priced day the ends bracket the first day's own rows.
+    assert ends["min"]["value"] <= min(values) and ends["max"]["value"] >= max(values)
+    assert ends["min"]["value"] <= ends["max"]["value"]
+    assert {ends["min"]["terminal_id"], ends["max"]["terminal_id"]} <= {
+        row["terminal_id"] for row in priced_first}
+    assert ends["min"]["gas_day"] in summary["days"]
+    assert summary["terminals"] == len(priced_first)
+
+
+def test_a_single_day_range_is_exactly_the_rows_min_and_max(session):
+    answer = _answer(session)
+    values = {row["terminal_id"]: row["break_even"]["eur_mwh"]["value"]
+              for row in answer["rows"] if row["rank"] is not None}
+    ends = answer["range"]["break_even"]
+    assert ends["min"]["value"] == min(values.values())
+    assert ends["max"]["value"] == max(values.values())
+    assert answer["range"]["days"] == ["2026-12-14"]
+
+
+def test_an_offered_price_gives_a_margin_range(session):
+    answer = _answer(session, {"price": {"mode": "fixed", "value": 25.0}})
+    margin = answer["range"]["margin"]["EUR"]
+    assert margin["min"]["value"] <= margin["max"]["value"]
+
+
+def test_no_size_and_no_arrival_are_assumed_and_said_never_refused(session):
+    request = {k: v for k, v in QUESTION.items() if k not in {"volume", "volume_unit", "arrival"}}
+    answer = hypo.cargo_hypothetical(
+        session, {"delivery_term": "DES", **{k: v for k, v in request.items() if k == "region"}},
+        caller=Caller(None), now=NOW, reader=_reader(session, *ALL),
+    )
+    keys = [a["key"] for a in answer["assumptions"]]
+    assert "size" in keys and "arrival_default" in keys and "arrival_window" in keys
+    assert answer["request"]["volume"] == hypo.STANDARD_CARGO_M3
+    assert answer["window"]["days"] == hypo.DEFAULT_WINDOW_DAYS
+    ends = answer["range"]["break_even"]
+    assert ends["min"]["value"] <= ends["max"]["value"]

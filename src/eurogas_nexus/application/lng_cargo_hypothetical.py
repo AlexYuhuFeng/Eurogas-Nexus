@@ -62,6 +62,10 @@ REGION_SOURCES = {
 ALL_REGION = "ALL"
 #: The longest arrival window (gas days) a question may state; a longer one is cut, and said.
 MAX_ARRIVAL_WINDOW_DAYS = 31
+#: The window priced when a question states no arrival (an assumption, said).
+DEFAULT_WINDOW_DAYS = 7
+#: The cargo priced when a question states no size (an assumption, said).
+STANDARD_CARGO_M3 = 140_000
 #: Gas days a cargo is assumed to be sent out over when neither the request, a held slot nor
 #: the tariff register states it. An assumption, said with every answer that uses it, and
 #: overridden by ``send_out_days`` or ``send_out_mwh_per_day``.
@@ -1253,7 +1257,9 @@ def _where(result: dict[str, Any]) -> dict[str, Any]:
 
     ranked = [
         {"rank": row["rank"], "terminal_id": row["terminal_id"], "name": row["name"],
-         "hub": row["hub"]}
+         "hub": row["hub"],
+         "break_even_eur_mwh": ((row.get("break_even") or {}).get("eur_mwh") or {}).get("value"),
+         "simulated": row["simulated"]}
         for row in result["rows"]
         if row["rank"] is not None
     ]
@@ -1278,6 +1284,43 @@ def _where(result: dict[str, Any]) -> dict[str, Any]:
     return where
 
 
+def price_range(priced: list[tuple[date, dict[str, Any]]]) -> dict[str, Any]:
+    """The lowest and highest break-even DES (EUR/MWh) over the priced terminals and the priced
+    arrival days, with the terminal and gas day at each end; margins likewise per currency.
+    Read from the rows the answer holds, nothing recomputed."""
+
+    cells = []
+    margins: dict[str, list[dict[str, Any]]] = {}
+    for day, answer in priced:
+        for row in answer["rows"]:
+            if row["rank"] is None:
+                continue
+            at = {"terminal_id": row["terminal_id"], "name": row["name"], "hub": row["hub"],
+                  "gas_day": day.isoformat()}
+            value = ((row.get("break_even") or {}).get("eur_mwh") or {}).get("value")
+            if value is not None:
+                cells.append({**at, "value": value, "simulated": row["simulated"]})
+            margin = row.get("margin")
+            if margin and margin.get("per_mwh") is not None:
+                margins.setdefault(margin["currency"], []).append(
+                    {**at, "value": margin["per_mwh"], "simulated": row["simulated"]})
+
+    def ends(items: list[dict[str, Any]]) -> dict[str, Any] | None:
+        if not items:
+            return None
+        return {"min": min(items, key=lambda c: c["value"]),
+                "max": max(items, key=lambda c: c["value"])}
+
+    return {
+        "unit": "EUR/MWh",
+        "days": [day.isoformat() for day, _ in priced],
+        "terminals": len({c["terminal_id"] for c in cells}),
+        "break_even": ends(cells),
+        "margin": {currency: ends(items) for currency, items in margins.items()},
+        "simulated": any(c["simulated"] for c in cells),
+    }
+
+
 def _slim(result: dict[str, Any]) -> dict[str, Any]:
     """The other end of a window: who ranks where and at what break-even."""
 
@@ -1288,6 +1331,8 @@ def _slim(result: dict[str, Any]) -> dict[str, Any]:
         "rows": [
             {
                 "terminal_id": row["terminal_id"],
+                "name": row["name"],
+                "hub": row["hub"],
                 "rank": row["rank"],
                 "break_even_eur_mwh": ((row.get("break_even") or {}).get("eur_mwh") or {}).get(
                     "value"
@@ -1345,6 +1390,22 @@ def cargo_hypothetical(
             origin_note = (f"Origin {origin['stated']}: no saved route loads there, so the "
                            "desk standard voyage (US Gulf to NW Europe) is used.")
 
+    stated_notes: list[dict[str, Any]] = []
+    if not request.get("volume") or not request.get("volume_unit"):
+        request.update({"volume": STANDARD_CARGO_M3, "volume_multiplier": "",
+                        "volume_unit": "m3"})
+        stated_notes.append({
+            "key": "size", "override": "volume",
+            "text": f"No size stated: a standard cargo of {STANDARD_CARGO_M3:,} m3 is assumed; "
+            "the per-MWh figures do not depend on it, the totals do.",
+        })
+    if not request.get("arrival"):
+        request["arrival"] = "tomorrow"
+        asked_days = asked_days if asked_days > 1 else DEFAULT_WINDOW_DAYS
+        stated_notes.append({
+            "key": "arrival_default", "override": "arrival",
+            "text": f"No arrival stated: the next {asked_days} gas days from tomorrow.",
+        })
     result = _price_hypothetical(session, request, caller=caller, now=now, reader=reader)
     days = min(int(asked_days), MAX_ARRIVAL_WINDOW_DAYS)
     first = date.fromisoformat(result["request"]["arrival"]["gas_day"])
@@ -1353,12 +1414,16 @@ def cargo_hypothetical(
     # A window never reaches past the horizon an arrival may name.
     days = max(1, min(days, (today + timedelta(days=730) - first).days + 1))
     window = None
+    priced = [(first, result)]
     if days > 1:
         last = first + timedelta(days=days - 1)
-        end = _price_hypothetical(
-            session, {**request, "arrival": last.isoformat()}, caller=caller, now=now,
-            reader=reader,
-        )
+        middle = first + timedelta(days=(days - 1) // 2)
+        for day in sorted({middle, last} - {first}):
+            priced.append((day, _price_hypothetical(
+                session, {**request, "arrival": day.isoformat()}, caller=caller, now=now,
+                reader=reader,
+            )))
+        end = priced[-1][1]
         window = {
             "first_gas_day": first.isoformat(),
             "last_gas_day": last.isoformat(),
@@ -1366,7 +1431,8 @@ def cargo_hypothetical(
             "requested_days": int(asked_days),
             "capped": int(asked_days) > days,
             "max_days": MAX_ARRIVAL_WINDOW_DAYS,
-            "priced_at": "first_and_last",
+            "priced_at": "first_mid_last" if len(priced) == 3 else "first_and_last",
+            "priced_days": [day.isoformat() for day, _ in priced],
             "last_day": _slim(end),
             "best_changes": end["best_terminal_id"] != result["best_terminal_id"],
         }
@@ -1374,12 +1440,16 @@ def cargo_hypothetical(
         result["window"] = window
         cap = (f" (cut from {int(asked_days)} days: the longest window is "
                f"{MAX_ARRIVAL_WINDOW_DAYS})" if window["capped"] else "")
+        shown = ", ".join(window["priced_days"])
         result["assumptions"].insert(0, {
             "key": "arrival_window", "override": "arrival_window_days",
             "text": f"Arrival window {first.isoformat()} to {last.isoformat()}, {days} gas "
-            f"days{cap}: priced at the first gas day, the last gas day is shown beside it; "
+            f"days{cap}: priced on {shown} (first, middle and last gas day), not every day; "
             "send-out starts on the arrival day each is priced for.",
         })
+    for note in reversed(stated_notes):
+        result["assumptions"].insert(0, note)
+    result["range"] = price_range(priced)
     if origin is not None:
         result["request"]["origin"] = origin
         result["assumptions"].append(
