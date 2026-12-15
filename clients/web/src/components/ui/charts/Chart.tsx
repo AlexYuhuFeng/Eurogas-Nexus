@@ -59,6 +59,7 @@ import {
   stackBases,
   summaryFacts,
   tickBudget,
+  timeTicks,
   usesEndLabels,
   valueRange,
   xLabel,
@@ -469,6 +470,10 @@ export function Chart({
       if (data.axis === "gas-day") return gasDayTicks(data.x, budget).map((at) => xs[at]);
       if (data.axis === "period") return periodTicks(data.x.length, budget);
       if (data.axis === "season") return seasonTicks(data.x, budget).map((tick) => tick.index);
+      // A time axis ticks on the clock, by the plot's width, not on every nth point (points
+      // are irregular: labels would bunch where quotes cluster and overlap).
+      const [low, high] = [u.scales.x.min ?? xs[0], u.scales.x.max ?? xs[xs.length - 1]];
+      if (data.axis === "time") return timeTicks(low, high, budget);
       const step = Math.max(1, Math.ceil(xs.length / budget));
       return xs.filter((_, at) => at % step === 0);
     };

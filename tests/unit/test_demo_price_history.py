@@ -115,3 +115,82 @@ def test_a_demo_that_stays_up_writes_each_days_close_once_the_day_has_ended(monk
             assert max(abs(b / a - 1) for a, b in zip(prices, prices[1:], strict=False)) <= (
                 MAX_DAILY_MOVE), product
             assert all((held[day].metadata_json or {}).get("simulated") for day in days)
+
+
+def _seed_module():
+    spec = importlib.util.spec_from_file_location("seed_demo_desk", SCRIPT)
+    seed = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(seed)
+    return seed
+
+
+def test_a_suspend_of_three_days_is_caught_up_with_every_close_and_no_step(monkeypatch):
+    """The sandbox suspended for 3 days 2 hours (processes frozen, then resumed): the next
+    hourly roll writes the close of every day that ended during it, not just the last."""
+
+    from datetime import timedelta
+
+    monkeypatch.setenv("EUROGAS_NEXUS_DEMO_MARKS", "true")
+    seed = _seed_module()
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    started = datetime(2026, 12, 11, 0, 13, tzinfo=UTC)
+    with Session(engine) as session:
+        seed.seed(session, started, history_days=10)
+        session.commit()
+        seed.roll_forward(session, started + timedelta(hours=1))
+        session.commit()
+        resumed = started + timedelta(days=3, hours=2)
+        seed.roll_forward(session, resumed)
+        session.commit()
+        again = seed.roll_forward(session, resumed)
+        assert again["month_ahead_rows"] == 0 and again.get("market_close_rows", 0) == 0
+        for product in ("TTF month-ahead", "NBP month-ahead", "TTF DA", "PVB Jan-27"):
+            held = {_aware(row.observed_at_utc).date(): row.price
+                    for row in session.query(MarketObservationRecord).filter(
+                        MarketObservationRecord.product == product,
+                        MarketObservationRecord.source_system == seed.SOURCE)
+                    if row.source_reference in ("demo:history", "demo:market")}
+            days = sorted(held)
+            assert days[-1] == resumed.date() - timedelta(days=1), product
+            assert all((b - a).days == 1 for a, b in zip(days, days[1:], strict=False)), product
+            prices = [held[day] for day in days]
+            assert max(abs(b / a - 1) for a, b in zip(prices, prices[1:], strict=False)) <= (
+                MAX_DAILY_MOVE), product
+
+
+def test_the_board_level_is_the_same_on_every_start_of_a_day(monkeypatch):
+    """Live demo, 14 Dec 2026: every hub stepped by -2.9 % at a restart. The level factor
+    against the real index is a function of the stored rows alone: two starts on the same
+    stored rows price the whole board at the same level. (A roll-forward in between writes new
+    closes and re-derives the factor from them, so the feed does not rely on the board for
+    continuity: it resumes from its own last quotes, ``exchange_feed.load_resume``.)"""
+
+    from datetime import timedelta
+
+    monkeypatch.setenv("EUROGAS_NEXUS_DEMO_MARKS", "true")
+    seed = _seed_module()
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        seed.seed(session, NOW, history_days=15)
+        session.add(MarketObservationRecord(
+            observation_id="real-ttf-ma", market_venue="EEX", product="TTF month-ahead",
+            price=71.58, unit="EUR/MWh", currency="EUR",
+            period_start_utc=datetime(2027, 1, 1, tzinfo=UTC),
+            period_end_utc=datetime(2027, 2, 1, tzinfo=UTC),
+            observed_at_utc=NOW - timedelta(days=1), source_system="EEX",
+            source_reference="eex:settlement", freshness="end_of_day", quality_score=1.0,
+            research_only=False, metadata_json={"hub": "TTF", "tenor": "month-ahead"}))
+        session.commit()
+
+        def level():
+            rows = seed.demo_board_now(session, NOW)
+            return {(row["hub"], row["metadata_json"].get("rolling_code")):
+                    row["metadata_json"].get("native_mid") for row in rows}
+
+        first = level()
+        assert first
+        assert level() == first  # a second start of the same day
+        again = seed._real_level_factor(session, NOW)
+        assert again == seed._real_level_factor(session, NOW)

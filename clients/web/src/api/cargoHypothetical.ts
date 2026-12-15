@@ -16,6 +16,16 @@ export interface CargoWhatIfNoteDTO {
   reason?: string;
 }
 
+export interface CargoWhatIfPickDTO {
+  terminal_id: string;
+  name: string;
+  hub: string;
+  rank: number;
+  at: "terminal" | "hub";
+  is_top: boolean;
+  top: { terminal_id: string; name: string; hub: string; rank: number };
+}
+
 export interface CargoHypotheticalRequestDTO {
   delivery_term: "DES" | "FOB";
   volume: number;
@@ -101,6 +111,8 @@ export interface CargoHypotheticalRowDTO {
   /** The whole-book what-if's `add_cargo` change for this row, built by the server from this answer; forwarded as it is. Null when the what-if cannot take the row. */
   what_if_change: WholeBookAddCargoBody | null;
   what_if_notes: CargoWhatIfNoteDTO[];
+  /** Where the what-if takes this row: the book's own terminal record, or the row's hub; null when it cannot take it. */
+  what_if_at: { kind: "terminal" | "hub"; id: string } | null;
   arrival_month_view: { month: string; hub_price: number | null; reason: string | null; break_even: CargoBreakEvenDTO | null };
 }
 
@@ -144,6 +156,8 @@ export interface CargoHypotheticalDTO {
   excluded: { terminal_id: string; name: string; hub: string; reason: string; detail: string }[];
   assumptions: CargoAssumptionDTO[];
   best_terminal_id: string | null;
+  /** The best-ranked row the whole book can take (the server's pick); null when it can take none. */
+  what_if_pick: CargoWhatIfPickDTO | null;
   no_winner: boolean;
   blocked: string | null;
   simulated: boolean;

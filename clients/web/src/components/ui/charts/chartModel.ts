@@ -198,6 +198,28 @@ export function periodTicks(count: number, maxTicks: number): number[] {
   return ticks;
 }
 
+const TIME_STEPS_MINUTES = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440];
+
+/**
+ * The x positions (epoch seconds) of the ticks of a time axis between `from` and `to`, at most
+ * `maxTicks`: on a round clock step (every 5, 10, 15, 30 minutes, every hour …, in UTC), the
+ * smallest step that fits, so the labels sit evenly and never on top of each other whatever
+ * instants the points happen to have. A span too short for two ticks gets its two ends.
+ */
+export function timeTicks(from: number, to: number, maxTicks: number): number[] {
+  if (!(to > from)) return Number.isFinite(from) ? [from] : [];
+  const budget = Math.max(2, Math.floor(maxTicks));
+  for (const minutes of TIME_STEPS_MINUTES) {
+    const step = minutes * 60;
+    const first = Math.ceil(from / step) * step;
+    const ticks: number[] = [];
+    for (let at = first; at <= to; at += step) ticks.push(at);
+    if (ticks.length >= 2 && ticks.length <= budget) return ticks;
+    if (ticks.length > budget) continue;
+  }
+  return [from, to];
+}
+
 /** How many labels fit across `widthPx` at about `labelPx` each. */
 export function tickBudget(widthPx: number, labelPx = 64): number {
   return Math.max(2, Math.floor(widthPx / labelPx));

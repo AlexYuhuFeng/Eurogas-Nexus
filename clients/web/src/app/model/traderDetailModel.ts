@@ -254,6 +254,46 @@ export function priceWindow(closes: readonly PricePoint[], fromDay: string, toDa
 /* ------------------------------------------------------------------ today's trace */
 
 /**
+ * Two quotes of Today's trace this many minutes apart or fewer are one line. Farther apart there
+ * was no quote in between (a paused demo, a closed session, a feed that stopped): the line stops
+ * after the earlier one and starts again at the later one, instead of drawing a flat price across
+ * a stretch nobody quoted. The server thins quotes older than an hour to one every ten minutes,
+ * so the limit sits above that.
+ */
+export const MAX_QUOTE_GAP_MINUTES = 15;
+
+export interface IntradayTrace {
+  /** The instants drawn: every quote, and a second after the last quote before each gap. */
+  x: string[];
+  /** The mid at each instant; null at the empty instant inside a gap (the line breaks there). */
+  values: (number | null)[];
+  /** The instant of the last quote before each gap, oldest first. */
+  gaps: string[];
+}
+
+/**
+ * Today's quotes as the chart draws them (placement only, no arithmetic on prices): a stretch of
+ * more than {@link MAX_QUOTE_GAP_MINUTES} minutes with no quote is an empty instant inside the
+ * trace, so the line breaks there. Points are oldest first (`intradayPoints`).
+ */
+export function intradayTrace(points: readonly PricePoint[], maxGapMinutes = MAX_QUOTE_GAP_MINUTES): IntradayTrace {
+  const x: string[] = [];
+  const values: (number | null)[] = [];
+  const gaps: string[] = [];
+  points.forEach((point, at) => {
+    const before = points[at - 1];
+    if (before && Date.parse(point.at) - Date.parse(before.at) > maxGapMinutes * 60_000) {
+      x.push(new Date(Date.parse(before.at) + 1000).toISOString());
+      values.push(null);
+      gaps.push(before.at);
+    }
+    x.push(point.at);
+    values.push(point.value);
+  });
+  return { x, values, gaps };
+}
+
+/**
  * What the Today view can say: `trace` (enough prices to draw), `reading` (the quotes are still
  * being read), `not_quoted` (no price of this series today: no quote at all, or the newest is
  * from an earlier gas day) and `waiting` (quoted today, but fewer prices received than a trace

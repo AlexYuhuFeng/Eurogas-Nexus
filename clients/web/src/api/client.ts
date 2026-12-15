@@ -975,13 +975,21 @@ async function postFile<T, M = ApiMeta>(
  * convert). It changes nothing on the server, so kept answers stay valid: no write notice.
  */
 async function postRead<T, M = ApiMeta>(path: string, body: unknown, options: ApiRequestOptions = {}): Promise<ApiResponse<T, M>> {
-  const res = await trackedFetch(apiUrl(path), requestInit({
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal: options.signal,
-  }));
-  return parseResponse<ApiResponse<T, M>>(res);
+  // A read waits for a lane like every GET: sent beside the page's own reads it would otherwise
+  // queue unseen in the browser's connection pool, with no sign of it on the server.
+  const release = await acquireReadLane(options.signal);
+  try {
+    options.onDispatch?.();
+    const res = await trackedFetch(apiUrl(path), requestInit({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: options.signal,
+    }));
+    return await parseResponse<ApiResponse<T, M>>(res);
+  } finally {
+    release();
+  }
 }
 
 // --- Types ---

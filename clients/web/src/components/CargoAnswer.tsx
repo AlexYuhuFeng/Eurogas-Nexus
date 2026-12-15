@@ -19,7 +19,7 @@ import {
   productsLine,
   selectedRow,
   understoodParts,
-  whatIfAction,
+  whatIfOffer,
 } from "@/app/model/cargoHypothetical";
 import { formatGasDay } from "@/app/time/timeFormat";
 import { answerText } from "@/components/AnswerBar";
@@ -192,6 +192,12 @@ function WhatIfView({ controller, row }: { controller: CargoController; row: Car
           <span>{t("answer.cargo.whatif.running")}</span>
         </div>
       )}
+      {view.status === "timeout" && (
+        <div className="answer-ask-progress" role="alert" data-cargo-whatif-error="timeout">
+          <span>{t("answer.cargo.whatif.error.timeout")}</span>
+          <button type="button" className="answer-ask-link" onClick={() => controller.openWhatIf(view.terminalId)}>{t("answer.cargo.whatif.retry")}</button>
+        </div>
+      )}
       {view.status === "error" && (
         <div className="answer-ask-progress" role="alert" data-cargo-whatif-error={view.reason}>
           <span>{t(`answer.cargo.whatif.error.${view.reason}`)}{view.message ? ` ${view.message}` : ""}</span>
@@ -214,7 +220,7 @@ export function CargoPanel({ controller, onOpenStudy, onOpenReport }: CargoPanel
   const chosen = state.status === "done" ? selectedRow(state.result, state.chosen) : null;
   const rows = result ? panelRows(result) : null;
   const headline = result?.headline;
-  const action = whatIfAction(chosen, controller.permissions);
+  const action = result ? whatIfOffer(result, chosen, controller.permissions) : null;
   const whatIfOpen = controller.whatIf.status !== "idle";
   return (
     <section className="answer-ask-panel cargo-answer-panel" aria-labelledby="cargo-answer-title" aria-busy={state.status === "running"} data-cargo-panel={state.status}>
@@ -327,6 +333,7 @@ export function CargoPanel({ controller, onOpenStudy, onOpenReport }: CargoPanel
                     <th scope="col">{t("answer.cargo.col.break_even_eur")}</th>
                     <th scope="col">{t("answer.cargo.col.break_even_usd")}</th>
                     {result.request.price_offered && <th scope="col">{t("answer.cargo.col.margin")}</th>}
+                    <th scope="col">{t("answer.cargo.whatif.col")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -341,6 +348,11 @@ export function CargoPanel({ controller, onOpenStudy, onOpenReport }: CargoPanel
                       <td className="num">{figure(row.break_even?.eur_mwh?.value ?? null)} <Mark simulated={row.simulated} /></td>
                       <td className="num">{figure(row.break_even?.usd_mmbtu?.value ?? null)}</td>
                       {result.request.price_offered && <td className="num">{figure(row.margin?.per_mwh ?? null)} {row.margin?.currency}</td>}
+                      <td data-whatif-at={row.what_if_at?.kind ?? "none"}>
+                        {row.what_if_at
+                          ? t(`answer.cargo.whatif.at.${row.what_if_at.kind}`, { hub: row.hub })
+                          : t("answer.cargo.whatif.at.none", { hub: row.hub })}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -373,12 +385,17 @@ export function CargoPanel({ controller, onOpenStudy, onOpenReport }: CargoPanel
                 data-cargo-whatif-action={action.state}
                 disabled={action.state !== "ready"}
                 aria-describedby={action.state !== "ready" ? "cargo-whatif-reason" : undefined}
-                onClick={() => chosen && controller.openWhatIf(chosen.terminal_id)}
+                onClick={() => action.state === "ready" && controller.openWhatIf(action.row.terminal_id)}
               >
                 {t("answer.cargo.whatif.open")}
               </button>
             )}
           </div>
+          {action && action.state === "ready" && action.instead && (
+            <p className="answer-detail" data-cargo-whatif-instead={action.row.terminal_id}>
+              {t("answer.cargo.whatif.instead", { from: action.instead.name, fromHub: action.instead.hub, to: action.row.name, toHub: action.row.hub, rank: action.row.rank ?? "" })}
+            </p>
+          )}
           {action && action.state === "blocked" && (
             <p id="cargo-whatif-reason" className="answer-detail" data-cargo-whatif-reason={action.reason}>
               {t(`answer.cargo.whatif.blocked.${action.reason}`)}
