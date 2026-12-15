@@ -2399,6 +2399,15 @@ def compose(
 ) -> Composed:
     """Read the firm's whole book over the horizon into one run's input."""
 
+    from eurogas_nexus.db.read_once import reads_once
+
+    # One read that writes nothing: what every cargo's plan reads again (terminal terms,
+    # assumption versions, cargo contracts) is read once (``db/read_once``).
+    with reads_once():
+        return _compose(session, now=now, demo_desk=demo_desk, horizon_days=horizon_days)
+
+
+def _compose(session, *, now: datetime, demo_desk: bool | None, horizon_days: int) -> Composed:
     from eurogas_nexus.application.caller import firm_caller
     from eurogas_nexus.application.gas_day import active_outages, gas_day_view
     from eurogas_nexus.application.market_access import PLANNED_KINDS, read_access
@@ -2564,6 +2573,8 @@ def compose(
         books |= terminals.books
         restrictions.extend(terminals.restrictions)
         used: set[tuple[str, date]] = set()
+        #: The slots a cargo's send-out is read from, each read once.
+        slots: dict[str, Any] = {}
         contract_refs: set[str] = set()
         # Per hub, the gas of each book there: whose cash-out assumptions are read first.
         hub_books: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
@@ -2635,7 +2646,10 @@ def compose(
             cargo_id = None
             if price is None and direction == _IN and ref.startswith("lng:"):
                 # A cargo's send-out: what the cargo costs, where its contract says.
-                slot = session.get(RegasSlotRecord, ref.split(":", 1)[1])
+                slot_id = ref.split(":", 1)[1]
+                if slot_id not in slots:
+                    slots[slot_id] = session.get(RegasSlotRecord, slot_id)
+                slot = slots[slot_id]
                 cargo_id = slot.cargo_id if slot is not None else None
                 if cargo_id:
                     price = cargoes.cost(cargo_id, str(slot.terminal_name), line.label or ref)

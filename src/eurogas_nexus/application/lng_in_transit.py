@@ -117,6 +117,7 @@ def cargo_boil_off(session, cargo_id: str, contract=None) -> dict[str, Any]:
     """
 
     from eurogas_nexus.db.models import LngVoyageTermsRecord
+    from eurogas_nexus.db.read_once import once, reading_once
 
     notice = None if contract is None else contract[1]
     rate = getattr(notice, "boil_off_pct_per_day", None)
@@ -125,7 +126,16 @@ def cargo_boil_off(session, cargo_id: str, contract=None) -> dict[str, Any]:
             "contract_boil_off": float(rate),
             "contract_boil_off_source": f"cargo contract terms ({contract[0]})",
         }
-    held = session.get(LngVoyageTermsRecord, cargo_id)
+    if reading_once():
+        # Inside one composed read every cargo asks: the terms are read once, whole.
+        held = once(
+            session,
+            "lng_voyage_terms",
+            (),
+            lambda: {row.cargo_id: row for row in session.query(LngVoyageTermsRecord)},
+        ).get(cargo_id)
+    else:
+        held = session.get(LngVoyageTermsRecord, cargo_id)
     if held is not None and held.boil_off_pct_per_day is not None:
         return {
             "contract_boil_off": float(held.boil_off_pct_per_day),
@@ -183,15 +193,19 @@ def _cargo_contract(session, cargo_id: str):
     """The firm's cargo contract (a Confirmation Notice) that names this vessel-feed cargo."""
 
     from eurogas_nexus.db.models.route_cost import UpstreamResourceContractRecord
+    from eurogas_nexus.db.read_once import once
     from eurogas_nexus.domain.contracts import kinds
 
-    rows = (
-        session.query(UpstreamResourceContractRecord)
+    rows = once(
+        session,
+        "lng_cargo_contracts",
+        (),
+        lambda: session.query(UpstreamResourceContractRecord)
         .filter(
             UpstreamResourceContractRecord.contract_kind == kinds.LNG_CARGO,
             UpstreamResourceContractRecord.retired_at_utc.is_(None),
         )
-        .all()
+        .all(),
     )
     for row in rows:
         if (row.kind_terms or {}).get("lng_cargo_id") != cargo_id:
