@@ -13,12 +13,26 @@
  */
 import type { LiveQuoteDelta } from "@/app/data/liveStream";
 import type { MarketQuoteDTO } from "@/api/types/market";
-import { reconcileQuotes, type QuoteReconciled } from "@/app/data/quoteSequence";
+import { isNewerQuote, quoteSeriesKey, reconcileQuotes, type QuoteReconciled } from "@/app/data/quoteSequence";
 
 type QuoteDeltaListener = (delta: LiveQuoteDelta) => void;
 type QuoteFlushListener = (batch: ReadonlyMap<string, LiveQuoteDelta>) => void;
 
+/**
+ * The newest delta of each quote id still current. Every tick is a new `quote_id`, so a map
+ * keyed by id alone grew by every tick of every series (216 series every 15 s: 864 entries a
+ * minute, 103,680 after two hours, 15 Dec 2026). Each series' previous id is dropped when its
+ * next tick arrives: at most one entry per series (`idOfSeries`).
+ */
 const latestById = new Map<string, LiveQuoteDelta>();
+/** The quote id `latestById` holds for each series, least recently ticked first. */
+const idOfSeries = new Map<string, string>();
+/**
+ * Series held at most. A delivery window rolls every day (yesterday's day-ahead is a series that
+ * never ticks again), so the series a session has heard of grow by the day; the board holds a
+ * few hundred. Past this the series that ticked longest ago is dropped.
+ */
+export const QUOTE_FEED_SERIES_CAPACITY = 2_000;
 const latestByHubProduct = new Map<string, LiveQuoteDelta>();
 const pendingBatch = new Map<string, LiveQuoteDelta>();
 const quoteListeners = new Map<string, Set<QuoteDeltaListener>>();
@@ -65,7 +79,21 @@ export function flushQuoteDeltasNow(): void {
   pendingBatch.clear();
 
   for (const [quoteId, delta] of batch) {
-    latestById.set(quoteId, delta);
+    const series = quoteSeriesKey(delta) ?? hubProductKey(delta.hub, delta.product, delta.source_system);
+    const previous = idOfSeries.get(series);
+    const held = previous === undefined ? undefined : latestById.get(previous);
+    // An older quote of a series arriving late is not its latest: the newer one stays held.
+    if (!held || previous === quoteId || isNewerQuote(delta, held)) {
+      if (previous !== undefined && previous !== quoteId) latestById.delete(previous);
+      idOfSeries.delete(series);
+      idOfSeries.set(series, quoteId);
+      latestById.set(quoteId, delta);
+      while (idOfSeries.size > QUOTE_FEED_SERIES_CAPACITY) {
+        const [oldest, oldestId] = idOfSeries.entries().next().value as [string, string];
+        idOfSeries.delete(oldest);
+        latestById.delete(oldestId);
+      }
+    }
     latestByHubProduct.set(hubProductKey(delta.hub, delta.product, delta.source_system), delta);
     const cellListeners = quoteListeners.get(quoteId);
     if (cellListeners) {
@@ -140,6 +168,18 @@ export function patchMarketQuotesInPlace(
   return reconcileQuotes(existing, batch.values());
 }
 
+/** Tests and the retention budget: how much this module holds. */
+export function quoteFeedSizes(): { latestById: number; series: number; latestByHubProduct: number; pending: number; quoteListenerKeys: number; flushListeners: number } {
+  return {
+    latestById: latestById.size,
+    series: idOfSeries.size,
+    latestByHubProduct: latestByHubProduct.size,
+    pending: pendingBatch.size,
+    quoteListenerKeys: quoteListeners.size,
+    flushListeners: flushListeners.size,
+  };
+}
+
 /** Clear cached deltas on sign-out, principal change, or tests. */
 export function clearQuoteFeed(): void {
   flushScheduled = false;
@@ -153,5 +193,6 @@ export function clearQuoteFeed(): void {
   }
   pendingBatch.clear();
   latestById.clear();
+  idOfSeries.clear();
   latestByHubProduct.clear();
 }

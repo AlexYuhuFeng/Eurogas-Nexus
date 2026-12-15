@@ -7,20 +7,29 @@
 
 import type { CargoHypotheticalDTO, CargoHypotheticalRequestDTO, CargoHypotheticalRowDTO, CargoWhatIfNoteDTO } from "../../api/cargoHypothetical.ts";
 import { addCargoQuestion, type WholeBookWhatIfBody } from "../../api/wholeBook.ts";
+import { formatGasDay } from "../time/timeFormat.ts";
 import type { AnswerText } from "../answer/answerModel.ts";
-import { missingFields, type CargoQuestion } from "../answer/cargoQuestion.ts";
+import type { CargoQuestion } from "../answer/cargoQuestion.ts";
 
-/** The request the server prices, or null while the minimum (term, size, arrival) is missing. */
-export function requestFromQuestion(question: CargoQuestion): CargoHypotheticalRequestDTO | null {
-  if (missingFields(question).length || !question.term || !question.volume || !question.arrival) return null;
-  const body: CargoHypotheticalRequestDTO = {
-    delivery_term: question.term,
-    volume: question.volume.value,
-    volume_multiplier: question.volume.multiplier,
-    volume_unit: question.volume.unit,
-    arrival: question.arrival.code,
-  };
-  if (question.region) body.region = question.region;
+/**
+ * The request the server prices. Never null: a size, arrival, term, region or price the question
+ * does not state is left out and the server's stated default answers (a standard cargo, a window
+ * from tomorrow, DES, every terminal when the question asks where to regas, break-even only).
+ */
+export function requestFromQuestion(question: CargoQuestion): CargoHypotheticalRequestDTO {
+  const body: CargoHypotheticalRequestDTO = { delivery_term: question.term ?? "DES" };
+  if (question.volume) {
+    body.volume = question.volume.value;
+    body.volume_multiplier = question.volume.multiplier;
+    body.volume_unit = question.volume.unit;
+  }
+  if (question.arrival) {
+    body.arrival = question.arrival.code;
+    if (question.arrival.window) body.arrival_window_days = question.arrival.window.days;
+  }
+  if (question.origin) body.origin = question.origin.query;
+  const region = question.region ?? (question.intents.where && !question.hub && !question.terminals.length ? "ALL" : null);
+  if (region) body.region = region;
   if (question.hub) body.hub = question.hub;
   if (question.terminals.length) body.terminals = [...question.terminals];
   if (question.price) body.price = { ...question.price };
@@ -30,15 +39,33 @@ export function requestFromQuestion(question: CargoQuestion): CargoHypotheticalR
 
 const UNIT_SHOWN: Record<string, string> = { m3: "m³", sm3: "Sm³", therm: "th" };
 
-/** "Understood as": each field the question stated, as typed. */
-export function understoodParts(question: CargoQuestion): { field: string; text: AnswerText }[] {
+/** "Understood as": each field the question stated as typed, then each default the question leaves to the server, marked assumed. */
+export function understoodParts(question: CargoQuestion, language = "en"): { field: string; text: AnswerText }[] {
   const parts: { field: string; text: AnswerText }[] = [];
-  if (question.term) parts.push({ field: "term", text: { key: "answer.cargo.part.term", values: { term: question.term } } });
+  if (question.term) {
+    parts.push({ field: "term", text: { key: question.termAssumed ? "answer.cargo.part.term_assumed" : "answer.cargo.part.term", values: { term: question.term } } });
+  }
   if (question.volume) {
     parts.push({ field: "volume", text: { key: "answer.cargo.part.volume", values: { volume: question.volume.typed.replace(/\s*(m3|cbm)$/i, " m³") } } });
   }
-  if (question.arrival) parts.push({ field: "arrival", text: { key: "answer.cargo.part.arrival", values: { arrival: question.arrival.typed } } });
-  if (question.region) parts.push({ field: "region", text: { key: "answer.cargo.part.region", values: { region: question.region } } });
+  const arrival = question.arrival;
+  if (arrival?.window) {
+    parts.push({
+      field: "arrival",
+      text: {
+        key: "answer.cargo.part.arrival_window",
+        values: { arrival: arrival.typed, from: formatGasDay(arrival.window.first, language), to: formatGasDay(arrival.window.last, language), days: arrival.window.days },
+      },
+    });
+  } else if (arrival) {
+    parts.push({ field: "arrival", text: { key: "answer.cargo.part.arrival", values: { arrival: arrival.typed } } });
+  }
+  if (question.origin) parts.push({ field: "origin", text: { key: "answer.cargo.part.origin", values: { origin: question.origin.typed } } });
+  if (question.region === "ALL") parts.push({ field: "region", text: { key: "answer.cargo.part.region_all" } });
+  else if (question.region) parts.push({ field: "region", text: { key: "answer.cargo.part.region", values: { region: question.region } } });
+  else if (!question.hub && !question.terminals.length) {
+    parts.push({ field: "region", text: { key: question.intents.where ? "answer.cargo.part.region_all_assumed" : "answer.cargo.part.region_default" } });
+  }
   if (question.hub) parts.push({ field: "hub", text: { key: "answer.cargo.part.hub", values: { hub: question.hub } } });
   if (question.terminals.length) parts.push({ field: "terminals", text: { key: "answer.cargo.part.terminals", values: { terminals: question.terminals.join(", ") } } });
   if (question.priceTyped) parts.push({ field: "price", text: { key: "answer.cargo.part.price", values: { price: question.priceTyped } } });
@@ -49,7 +76,10 @@ export function understoodParts(question: CargoQuestion): { field: string; text:
 /** What the question did not say, which the server assumes and states. */
 export function assumedParts(question: CargoQuestion): AnswerText[] {
   const out: AnswerText[] = [];
-  if (!question.region && !question.hub && !question.terminals.length) out.push({ key: "answer.cargo.assumed.region" });
+  if (question.termAssumed) out.push({ key: "answer.cargo.assumed.term" });
+  if (!question.volume) out.push({ key: "answer.cargo.assumed.size" });
+  if (!question.arrival) out.push({ key: "answer.cargo.assumed.arrival" });
+  if (!question.region && !question.hub && !question.terminals.length) out.push({ key: question.intents.where ? "answer.cargo.assumed.region_all" : "answer.cargo.assumed.region" });
   if (!question.price) out.push({ key: "answer.cargo.assumed.price" });
   if (question.slotHeld === null) out.push({ key: "answer.cargo.assumed.slot" });
   out.push({ key: "answer.cargo.assumed.send_out" });

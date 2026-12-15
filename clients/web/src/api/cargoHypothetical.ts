@@ -26,12 +26,83 @@ export interface CargoWhatIfPickDTO {
   top: { terminal_id: string; name: string; hub: string; rank: number };
 }
 
+/** The arrival window the server priced (first, middle and last gas day), and what it cut. */
+export interface CargoWindowDTO {
+  first_gas_day: string;
+  last_gas_day: string;
+  days: number;
+  requested_days: number;
+  capped: boolean;
+  max_days: number;
+  priced_at: "first_mid_last" | "first_and_last";
+  priced_days: string[];
+  best_changes: boolean;
+  last_day: {
+    gas_day: string;
+    best_terminal_id: string | null;
+    headline: CargoHypotheticalDTO["headline"];
+    rows: { terminal_id: string; name: string; hub: string; rank: number | null; break_even_eur_mwh: number | null }[];
+  };
+}
+
+/** One end of a range: the figure, and the terminal and gas day that give it. */
+export interface CargoRangeEndDTO {
+  value: number;
+  terminal_id: string;
+  name: string;
+  hub: string;
+  gas_day: string;
+  simulated: boolean;
+}
+
+export interface CargoRangeEndsDTO {
+  min: CargoRangeEndDTO;
+  max: CargoRangeEndDTO;
+}
+
+/** The server's range over the priced terminals and arrival days. */
+export interface CargoRangeDTO {
+  unit: string;
+  days: string[];
+  terminals: number;
+  /** Terminals the question reached (priced or not), and how many were not priced, by the server's reason. */
+  considered: number;
+  not_priced: Record<string, number>;
+  /** The best terminal's own ends over the priced days, and the other terminals' ends. */
+  best: { terminal_id: string | null; name: string | null; hub: string | null; ends: CargoRangeEndsDTO | null } | null;
+  others: CargoRangeEndsDTO | null;
+  /** How many terminals the others' ends cover. */
+  others_terminals: number;
+  break_even: CargoRangeEndsDTO | null;
+  /** Margin ends per currency (a hub's own currency). */
+  margin: Record<string, CargoRangeEndsDTO | null>;
+  simulated: boolean;
+}
+
+export interface CargoWhereDTO {
+  state: string;
+  terminal_id: string | null;
+  name: string | null;
+  hub: string | null;
+  ranked: { rank: number; terminal_id: string; name: string; hub: string; break_even_eur_mwh: number | null; simulated: boolean }[];
+  considered: number;
+  priced: number;
+  no_winner: boolean;
+  text: string;
+}
+
 export interface CargoHypotheticalRequestDTO {
   delivery_term: "DES" | "FOB";
-  volume: number;
+  /** Omitted: the server's standard cargo, said in its assumptions. */
+  volume?: number;
   volume_multiplier?: CargoMultiplier;
-  volume_unit: CargoUnit;
-  arrival: string;
+  volume_unit?: CargoUnit;
+  /** Omitted: the server's default window from tomorrow, said in its assumptions. */
+  arrival?: string;
+  /** Gas days the arrival spans from `arrival`; the server prices the first, middle and last and caps the length. */
+  arrival_window_days?: number;
+  /** Where the cargo loads, as typed; the server matches it to the saved routes' load ports. */
+  origin?: string;
   region?: string;
   hub?: string;
   terminals?: string[];
@@ -130,7 +201,8 @@ export interface CargoHypotheticalDTO {
     energy_mwh: number;
     energy_mmbtu: number;
     conversion: { value: number; unit: string; assumed: boolean; source: string; override: string } | null;
-    arrival: { stated: string; gas_day: string; month: string; assumed: string | null };
+    arrival: { stated: string; gas_day: string; month: string; assumed: string | null; window?: CargoWindowDTO };
+    origin?: { stated: string; route_ids: string[]; load_ports: string[] };
     region: { code: string; countries: string[]; hubs: string[]; declared_in: string; assumed: boolean } | null;
     hub: string | null;
     terminals: string[];
@@ -152,6 +224,10 @@ export interface CargoHypotheticalDTO {
     no_winner?: boolean;
     reason?: string;
   };
+  /** Range, where-to-regas answer and the window, as the server built them (absent on an older server). */
+  range?: CargoRangeDTO;
+  where?: CargoWhereDTO;
+  window?: CargoWindowDTO;
   rows: CargoHypotheticalRowDTO[];
   excluded: { terminal_id: string; name: string; hub: string; reason: string; detail: string }[];
   assumptions: CargoAssumptionDTO[];
