@@ -34,8 +34,10 @@ export interface DayRange<T> {
   last: string;
   /** Rows merged into this range (each one gas day or a span the server gave). */
   rows: number;
-  /** The first row: every row in the range shows the same figures. */
+  /** The first row: every row in the range shows the same figures (those `same` compares). */
   row: T;
+  /** The last row merged: a figure that is a state after a day (a tank) is read from it. */
+  end: T;
 }
 
 /**
@@ -57,8 +59,9 @@ export function mergeDays<T>(
     if (prev && prev.key === key && nextGasDay(prev.last) === pick.first(row) && pick.same(prev.row) === pick.same(row)) {
       prev.last = last(row);
       prev.rows += 1;
+      prev.end = row;
     } else {
-      out.push({ key, first: pick.first(row), last: last(row), rows: 1, row });
+      out.push({ key, first: pick.first(row), last: last(row), rows: 1, row, end: row });
     }
   }
   return out
@@ -84,36 +87,37 @@ export function cashOutRanges(rows: readonly WholeBookImbalanceDTO[] | undefined
 export interface CargoDay {
   day: string;
   sendOutMwh: number;
+  /** What its tank holds after the gas day. */
   tankMwh: number;
+  /** The server's cash-out row at the cargo's hub covering this gas day (one day or a span), if any. */
   cashOut: WholeBookImbalanceDTO | null;
 }
 
 /**
  * An added cargo's gas days: where the best plan sends it and what its tank holds after, with
- * the gas left to cash-out at its hub on that gas day beside it (a one-day row of the server's
- * only, never a share of a longer span). Identical consecutive days are one range. `rest` is
- * what is left to cash-out that is not beside a cargo day: it is listed on its own.
+ * the gas left to cash-out at its hub beside the days it covers (the server's row as it is,
+ * never a share of it). Consecutive days with the same send-out and the same cash-out row, or
+ * single-day rows showing the same figures, are one range; the range's tank is its last day's.
+ * `rest` is what is left to cash-out on no day of the cargo (another hub, another day): it is
+ * listed on its own.
  */
 export function cargoDays(
   change: Pick<WholeBookAppliedChangeDTO, "planned" | "hub">,
   imbalances: readonly WholeBookImbalanceDTO[] | undefined,
 ): { ranges: DayRange<CargoDay>[]; rest: WholeBookImbalanceDTO[] } {
   const planned = change.planned ?? [];
-  const days = new Set(planned.map((row) => row.day));
-  const beside = new Map<string, WholeBookImbalanceDTO>();
-  const rest: WholeBookImbalanceDTO[] = [];
-  for (const row of imbalances ?? []) {
-    const fits = change.hub !== undefined && row.node === change.hub && row.first_day === row.last_day && days.has(row.first_day) && !beside.has(row.first_day);
-    if (fits) beside.set(row.first_day, row);
-    else rest.push(row);
-  }
-  const rows: CargoDay[] = planned.map((row) => ({ day: row.day, sendOutMwh: row.send_out_mwh, tankMwh: row.tank_mwh, cashOut: beside.get(row.day) ?? null }));
-  const ranges = mergeDays(rows, {
-    first: (row) => row.day,
-    same: (row) =>
-      [whole(row.sendOutMwh), whole(row.tankMwh), row.cashOut ? `${row.cashOut.side}|${whole(row.cashOut.mwh_per_day)}|${price(row.cashOut.price_per_mwh)}|${whole(row.cashOut.amount)}` : "-"].join("|"),
+  const atHub = (imbalances ?? []).filter((row) => change.hub !== undefined && row.node === change.hub);
+  const covering = (day: string) => atHub.find((row) => row.first_day <= day && day <= row.last_day) ?? null;
+  const used = new Set<WholeBookImbalanceDTO>();
+  const rows: CargoDay[] = planned.map((row) => {
+    const cashOut = covering(row.day);
+    if (cashOut) used.add(cashOut);
+    return { day: row.day, sendOutMwh: row.send_out_mwh, tankMwh: row.tank_mwh, cashOut };
   });
-  return { ranges, rest };
+  const cashKey = (row: WholeBookImbalanceDTO | null) =>
+    row === null ? "-" : row.first_day === row.last_day ? `day|${row.side}|${whole(row.mwh_per_day)}|${price(row.price_per_mwh)}|${whole(row.amount)}` : `span|${row.side}|${row.first_day}`;
+  const ranges = mergeDays(rows, { first: (row) => row.day, same: (row) => `${whole(row.sendOutMwh)}|${cashKey(row.cashOut)}` });
+  return { ranges, rest: (imbalances ?? []).filter((row) => !used.has(row)) };
 }
 
 // ---------------------------------------------------------------- steps to take

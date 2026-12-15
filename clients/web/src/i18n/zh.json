@@ -9387,6 +9387,7 @@
   "wholebook.side.long": "多头",
   "wholebook.side.short": "空头",
   "wholebook.each_day": "每日 {{value}}",
+  "wholebook.over_days": "{{days}} 合计 {{amount}}",
   "wholebook.cash_out.head": "留待不平衡结算：",
   "wholebook.cash_out.total": "留待不平衡结算：{{quantity}}",
   "wholebook.cash_out.long_total": "多头 {{quantity}}，收入 {{amount}}",

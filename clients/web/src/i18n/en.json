@@ -9387,6 +9387,7 @@
   "wholebook.side.long": "long",
   "wholebook.side.short": "short",
   "wholebook.each_day": "{{value}} a day",
+  "wholebook.over_days": "{{amount}} over {{days}}",
   "wholebook.cash_out.head": "Left to cash-out:",
   "wholebook.cash_out.total": "Left to cash-out: {{quantity}}",
   "wholebook.cash_out.long_total": "long {{quantity}}, {{amount}} received",

@@ -494,6 +494,8 @@ export function CargoDays({ change, imbalances, currency, t, language }: { chang
   const { ranges } = cargoDays(change, imbalances);
   if (ranges.length === 0) return null;
   const anyCash = ranges.some((range) => range.row.cashOut !== null);
+  // A span the server gave is said once, on the first range beside it: one number, one place.
+  const said = new Set<WholeBookImbalanceDTO>();
   return (
     <div className="wb-section" data-whole-book="added-cargo-planned">
       <Head>{t("wholebook.whatif.cargo.planned_title", { name: change.label })}</Head>
@@ -511,20 +513,31 @@ export function CargoDays({ change, imbalances, currency, t, language }: { chang
             </tr>
           </thead>
           <tbody>
-            {ranges.map(({ first, last, rows, row }) => (
-              <tr key={first} data-days={rows}>
-                <td>{daySpan(first, last, language)}</td>
-                <td className="wb-num">{quantityText(row.sendOutMwh, first, last)}</td>
-                <td className="wb-num wb-p2">{stockText(row.tankMwh)}</td>
-                {anyCash && <td className="wb-num">{row.cashOut ? `${t(`wholebook.side.${row.cashOut.side}`)} ${quantityText(row.cashOut.mwh_per_day, first, last)}` : "–"}</td>}
-                {anyCash && <td className="wb-num wb-p3">{row.cashOut ? priceText(row.cashOut.price_per_mwh) : ""}</td>}
-                {anyCash && (
-                  <td className="wb-num">
-                    {row.cashOut ? (rows > 1 ? t("wholebook.each_day", { value: signedMoney(row.cashOut.amount, currency) }) : signedMoney(row.cashOut.amount, currency)) : ""}
-                  </td>
-                )}
-              </tr>
-            ))}
+            {ranges.map(({ first, last, rows, row, end }) => {
+              const cash = row.cashOut;
+              // A span the server gave keeps its own amount: over this range exactly, else said with its own days.
+              const repeat = cash !== null && said.has(cash);
+              if (cash) said.add(cash);
+              const amount = !cash || repeat
+                ? ""
+                : cash.first_day !== cash.last_day
+                  ? cash.first_day === first && cash.last_day === last
+                    ? signedMoney(cash.amount, currency)
+                    : t("wholebook.over_days", { amount: signedMoney(cash.amount, currency), days: daySpan(cash.first_day, cash.last_day, language) })
+                  : rows > 1
+                    ? t("wholebook.each_day", { value: signedMoney(cash.amount, currency) })
+                    : signedMoney(cash.amount, currency);
+              return (
+                <tr key={first} data-days={rows}>
+                  <td>{daySpan(first, last, language)}</td>
+                  <td className="wb-num">{quantityText(row.sendOutMwh, first, last)}</td>
+                  <td className="wb-num wb-p2">{stockText(end.tankMwh)}</td>
+                  {anyCash && <td className="wb-num">{cash ? `${t(`wholebook.side.${cash.side}`)} ${quantityText(cash.mwh_per_day, first, last)}` : "–"}</td>}
+                  {anyCash && <td className="wb-num wb-p3">{cash ? priceText(cash.price_per_mwh) : ""}</td>}
+                  {anyCash && <td className="wb-num">{amount}</td>}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
