@@ -173,3 +173,71 @@ def test_counterparty_names_are_aliased_out_and_restored_in_the_reply():
     assert text.startswith("Counterparty A credit breach; Counterparty B at 85%.")
     assert "Acme Energyx" in text  # only whole names are replaced
     assert reply == "Northwind Gas Trading is in breach; Acme Energy is on watch."
+
+
+def test_the_fallback_endpoint_is_served_by_the_same_adapter(monkeypatch):
+    """A second OpenAI-format endpoint: its own URL, key and model; the primary untouched."""
+
+    import httpx
+
+    from eurogas_nexus.core.config import get_settings
+    from eurogas_nexus.llm import invoke_deepseek
+
+    monkeypatch.setenv("EUROGAS_NEXUS_ENV", "development")
+    monkeypatch.setenv("EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED", "true")
+    monkeypatch.setenv("EUROGAS_NEXUS_LLM_BASE_URL", "https://primary.example.test/v1")
+    monkeypatch.setenv("EUROGAS_NEXUS_LLM_FALLBACK_BASE_URL", "https://fallback.example.test/v1/")
+    monkeypatch.setenv("EUROGAS_NEXUS_LLM_FALLBACK_MODEL", "fallback-model-id")
+    get_settings.cache_clear()
+    seen = []
+
+    def post(url, headers, json, timeout):
+        seen.append((url, headers.get("Authorization"), json["model"]))
+        return httpx.Response(
+            200, request=httpx.Request("POST", url),
+            json={"choices": [{"message": {"content": "ok"}}]})
+
+    monkeypatch.setattr(httpx, "post", post)
+    messages = [{"role": "user", "content": "x"}]
+    assert invoke_deepseek(api_key="fallback-key", messages=messages,
+                           endpoint="fallback").status == "success"
+    assert seen == [("https://fallback.example.test/v1/chat/completions",
+                     "Bearer fallback-key", "fallback-model-id")]
+    # A hosted fallback without a key sends nothing.
+    assert invoke_deepseek(api_key=None, messages=messages,
+                           endpoint="fallback").status == "credential_missing"
+    assert len(seen) == 1
+    get_settings.cache_clear()
+
+
+def test_the_endpoint_settings_table_and_the_written_out_names_agree():
+    from eurogas_nexus.llm.provider import ENDPOINT_ENV_VARS, ENDPOINT_SPECS
+
+    assert set(ENDPOINT_ENV_VARS) == {
+        name for spec in ENDPOINT_SPECS.values()
+        for name in (spec.base_url_env, spec.model_env, spec.provider_name_env, spec.api_key_env)
+    }
+    assert len(ENDPOINT_ENV_VARS) == 4 * len(ENDPOINT_SPECS)
+
+
+def test_preflight_lists_the_endpoints_in_order_without_showing_a_key():
+    from eurogas_nexus.core.preflight import _check_ai_providers
+
+    environ = {
+        "EUROGAS_NEXUS_LLM_BASE_URL": "https://primary.example.test/v1",
+        "EUROGAS_NEXUS_LLM_MODEL": "primary-model-id",
+        "EUROGAS_NEXUS_LLM_FALLBACK_BASE_URL": "https://fallback.example.test/v1",
+        "EUROGAS_NEXUS_LLM_FALLBACK_MODEL": "fallback-model-id",
+        "EUROGAS_NEXUS_LLM_FALLBACK_API_KEY": "secret-value-never-shown",
+        "EUROGAS_NEXUS_AI_PROVIDER_ORDER": "primary,fallback",
+    }
+    findings = _check_ai_providers(environ)
+    info = findings[0].message
+    assert info.index("primary=") < info.index("fallback=")
+    assert "fallback-model-id" in info and "secret-value-never-shown" not in info
+    assert [item.code for item in findings[1:]] == ["ai_provider_receives_nothing"]
+    environ["EUROGAS_NEXUS_AI_PROVIDER_DATA"] = "fallback=public"
+    assert len(_check_ai_providers(environ)) == 1
+    del environ["EUROGAS_NEXUS_LLM_FALLBACK_BASE_URL"]
+    assert "fallback=not configured" in _check_ai_providers(environ)[0].message
+    assert _check_ai_providers({}) == []

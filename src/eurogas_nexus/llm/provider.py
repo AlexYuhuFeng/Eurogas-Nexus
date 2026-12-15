@@ -78,11 +78,13 @@ class LlmEndpoint:
 
 @dataclass(frozen=True)
 class EndpointSpec:
-    """Where one endpoint's settings live: a third endpoint is one more row here."""
+    """The settings of one endpoint: a third endpoint is one more row of ``ENDPOINT_SPECS``."""
 
     slot: str
-    #: ``<prefix>BASE_URL``, ``MODEL``, ``PROVIDER_NAME`` and ``API_KEY`` are its settings.
-    env_prefix: str
+    base_url_env: str
+    model_env: str
+    provider_name_env: str
+    api_key_env: str
     #: The model when the installation names none; ``None``: it must name one.
     default_model: str | None
 
@@ -91,9 +93,38 @@ PRIMARY = "primary"
 FALLBACK = "fallback"
 #: The endpoints an installation may configure, in the names the order setting uses.
 ENDPOINT_SPECS: dict[str, EndpointSpec] = {
-    PRIMARY: EndpointSpec(PRIMARY, "EUROGAS_NEXUS_LLM_", DEFAULT_MODEL),
-    FALLBACK: EndpointSpec(FALLBACK, "EUROGAS_NEXUS_LLM_FALLBACK_", None),
+    PRIMARY: EndpointSpec(
+        PRIMARY, "EUROGAS_NEXUS_LLM_BASE_URL", "EUROGAS_NEXUS_LLM_MODEL",
+        "EUROGAS_NEXUS_LLM_PROVIDER_NAME", "EUROGAS_NEXUS_LLM_API_KEY", DEFAULT_MODEL),
+    FALLBACK: EndpointSpec(
+        FALLBACK, "EUROGAS_NEXUS_LLM_FALLBACK_BASE_URL", "EUROGAS_NEXUS_LLM_FALLBACK_MODEL",
+        "EUROGAS_NEXUS_LLM_FALLBACK_PROVIDER_NAME", "EUROGAS_NEXUS_LLM_FALLBACK_API_KEY", None),
 }
+
+#: Every setting of every endpoint, by name, written out so the configuration contract check
+#: finds the reads (a test keeps it equal to ``ENDPOINT_SPECS``).
+ENDPOINT_ENV_VARS = (
+    "EUROGAS_NEXUS_LLM_BASE_URL",
+    "EUROGAS_NEXUS_LLM_MODEL",
+    "EUROGAS_NEXUS_LLM_PROVIDER_NAME",
+    "EUROGAS_NEXUS_LLM_API_KEY",
+    "EUROGAS_NEXUS_LLM_FALLBACK_BASE_URL",
+    "EUROGAS_NEXUS_LLM_FALLBACK_MODEL",
+    "EUROGAS_NEXUS_LLM_FALLBACK_PROVIDER_NAME",
+    "EUROGAS_NEXUS_LLM_FALLBACK_API_KEY",
+)
+
+
+def _settings(environ: Mapping[str, str] | None) -> dict[str, str]:
+    """The endpoint settings that are set, stripped."""
+
+    env = os.environ if environ is None else environ
+    found: dict[str, str] = {}
+    for variable in ENDPOINT_ENV_VARS:
+        value = str(env.get(variable) or "").strip()
+        if value:
+            found[variable] = value
+    return found
 
 
 def _private_host(host: str) -> bool:
@@ -148,9 +179,7 @@ def endpoint_api_key(slot: str, environ: Mapping[str, str] | None = None) -> str
     (``application/ai_controls.provider_key``).
     """
 
-    env = os.environ if environ is None else environ
-    value = str(env.get(f"{ENDPOINT_SPECS[slot].env_prefix}API_KEY") or "").strip()
-    return value or None
+    return _settings(environ).get(ENDPOINT_SPECS[slot].api_key_env)
 
 
 def configured_endpoint(
@@ -165,18 +194,17 @@ def configured_endpoint(
     """
 
     spec = ENDPOINT_SPECS[slot]
-    env = os.environ if environ is None else environ
-    base_url = str(env.get(f"{spec.env_prefix}BASE_URL") or "").strip()
+    settings = _settings(environ)
+    base_url = settings.get(spec.base_url_env, "")
     if not base_url:
         raise LlmEndpointError(
             "no model provider is configured: set "
-            f"{spec.env_prefix}BASE_URL to the endpoint this installation has chosen"
+            f"{spec.base_url_env} to the endpoint this installation has chosen"
         )
-    model = str(env.get(f"{spec.env_prefix}MODEL") or "").strip() or spec.default_model
+    model = settings.get(spec.model_env) or spec.default_model
     if not model:
-        raise LlmEndpointError(f"set {spec.env_prefix}MODEL: this endpoint has no default model")
-    name = (str(env.get(f"{spec.env_prefix}PROVIDER_NAME") or "").strip()
-            or DEFAULT_PROVIDER_NAME)
+        raise LlmEndpointError(f"set {spec.model_env}: this endpoint has no default model")
+    name = settings.get(spec.provider_name_env) or DEFAULT_PROVIDER_NAME
     return LlmEndpoint(
         provider_name=name.upper()[:32],
         base_url=validate_base_url(base_url),

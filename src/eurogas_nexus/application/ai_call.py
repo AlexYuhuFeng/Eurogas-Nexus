@@ -324,6 +324,8 @@ def _plan(feature: str, *, session: Any | None,
         if not providers.may_receive(name, classes):
             withheld = True
             continue
+        if name != providers.PRIMARY and not providers.provider_configured(name):
+            continue  # a second endpoint the installation did not set up: one provider
         key = _slot_key(name, key_loader)
         if key is None:
             continue

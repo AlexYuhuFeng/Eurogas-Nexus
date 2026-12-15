@@ -1672,7 +1672,8 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
         scope="OPERATOR",
         purpose=(
             "Model providers to try, first is the first choice, comma separated: primary (the "
-            "endpoint of EUROGAS_NEXUS_LLM_BASE_URL) and fallback (EUROGAS_NEXUS_LLM_FALLBACK_*)."
+            "endpoint of EUROGAS_NEXUS_LLM_BASE_URL) and fallback (the endpoint of "
+            "EUROGAS_NEXUS_LLM_FALLBACK_BASE_URL)."
         ),
         default="primary",
         example="primary,fallback",

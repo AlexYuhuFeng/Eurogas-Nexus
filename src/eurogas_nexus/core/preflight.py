@@ -422,7 +422,7 @@ def _check_ai_providers(environ: Mapping[str, str]) -> list[Finding]:
         key_required,
     )
 
-    if not any(_value(environ, f"{spec.env_prefix}BASE_URL") for spec in ENDPOINT_SPECS.values()):
+    if not any(_value(environ, spec.base_url_env) for spec in ENDPOINT_SPECS.values()):
         return []
     order = [
         part.strip().lower()
@@ -442,17 +442,17 @@ def _check_ai_providers(environ: Mapping[str, str]) -> list[Finding]:
             endpoint = configured_endpoint(environ, name)
         except LlmEndpointError as exc:
             states.append(f"{name}=not configured")
-            if _value(environ, f"{spec.env_prefix}BASE_URL"):
+            if _value(environ, spec.base_url_env):
                 findings.append(Finding(
                     severity="warning",
                     code="ai_provider_endpoint_invalid",
-                    variable=f"{spec.env_prefix}BASE_URL",
+                    variable=spec.base_url_env,
                     message=f"{name} endpoint is not usable: {exc}",
                     remedy="use an https URL (http only for a model on the firm's own network) "
-                           f"and set {spec.env_prefix}MODEL",
+                           f"and set {spec.model_env}",
                 ))
             continue
-        keyed = bool(_value(environ, f"{spec.env_prefix}API_KEY")) or name == "primary"
+        keyed = bool(_value(environ, spec.api_key_env)) or name == "primary"
         needs_key = key_required(environ, name)
         states.append(
             f"{name}={endpoint.provider_name} {endpoint.model} at {endpoint.base_url}"

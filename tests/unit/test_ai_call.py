@@ -58,14 +58,14 @@ def _ask(fake, **kwargs):
     kwargs.setdefault("aliases", None)
     kwargs.setdefault("check", lambda text: None)
     return ask_model("explain", MESSAGES, call={"max_tokens": 300, "temperature": 0.1},
-                     calls={"openai_compatible": fake}, **kwargs)
+                     calls={"primary": fake}, **kwargs)
 
 
 def test_an_answer_carries_text_provider_usage_and_provenance():
     fake = Fake(OK)
     result = _ask(fake, check=lambda text: None)
     assert result.outcome == "answered" and result.text == OK.content
-    assert (result.provider_name, result.attempts, result.fallback) == ("openai_compatible", 1,
+    assert (result.provider_name, result.attempts, result.fallback) == ("primary", 1,
                                                                         False)
     assert (result.input_tokens, result.output_tokens) == (120, 12)
     assert result.provenance["use"] == "explain" and result.provenance["status"] == "success"
@@ -76,7 +76,7 @@ def test_an_answer_carries_text_provider_usage_and_provenance():
 
 def test_an_unregistered_feature_is_refused_before_anything_else():
     fake = Fake(OK)
-    result = ask_model("free_text", MESSAGES, calls={"openai_compatible": fake},
+    result = ask_model("free_text", MESSAGES, calls={"primary": fake},
                        key_loader=lambda _p: "k", aliases=None)
     assert (result.outcome, result.reason) == ("refused", "unregistered_feature")
     assert fake.requests == []
@@ -131,7 +131,7 @@ def test_the_controls_run_in_order(monkeypatch):
     monkeypatch.setattr(ai_controls, "ai_use_enabled", enabled)
     monkeypatch.setattr(ai_controls, "counterparty_aliases", aliases)
     monkeypatch.setattr(ai_call, "_budget_spent", spent)
-    result = ask_model("explain", MESSAGES, calls={"openai_compatible": provider},
+    result = ask_model("explain", MESSAGES, calls={"primary": provider},
                        key_loader=lambda _p: "k",
                        check=lambda text: seen.append("check"))
     assert result.answered
@@ -147,7 +147,7 @@ def test_names_are_hidden_on_the_way_out_and_restored_before_the_check():
     result = ask_model(
         "explain",
         [{"role": "user", "content": "Northwind Gas Trading is at 85% of its line."}],
-        calls={"openai_compatible": fake}, key_loader=lambda _p: "k",
+        calls={"primary": fake}, key_loader=lambda _p: "k",
         aliases=CounterpartyAliases(("Northwind Gas Trading",)),
         check=lambda text: checked.append(text),
     )
@@ -205,7 +205,7 @@ def test_the_circuit_opens_after_repeated_failures_and_skips_the_provider():
     down = Fake(ModelCallResult(status="provider_http_error", error_code="http_503"))
     for _ in range(3):
         _ask(down)
-    assert CIRCUIT.is_open("openai_compatible")
+    assert CIRCUIT.is_open("primary")
     before = len(down.requests)
     result = _ask(down)
     assert len(down.requests) == before
@@ -241,7 +241,7 @@ def test_the_deadline_bounds_every_attempt(monkeypatch):
         now[0] += kwargs["timeout_seconds"]
         return ModelCallResult(status="timeout", error_code="ai_deadline_exceeded")
 
-    result = ask_model("explain", MESSAGES, calls={"openai_compatible": slow},
+    result = ask_model("explain", MESSAGES, calls={"primary": slow},
                        key_loader=lambda _p: "k", aliases=None)
     assert result.outcome == "failed" and result.status == "timeout"
     assert now[0] - 100.0 <= 3.0 + 1e-9
@@ -261,7 +261,7 @@ def test_licensed_closes_never_go_to_a_hosted_provider_without_a_licence_that_al
 def test_a_vendor_named_in_the_text_is_checked_even_when_not_declared():
     fake = Fake(OK)
     result = ask_model("explain", [{"role": "user", "content": "TTF close 31.2 (Trayport)."}],
-                       calls={"openai_compatible": fake}, key_loader=lambda _p: "k",
+                       calls={"primary": fake}, key_loader=lambda _p: "k",
                        aliases=None)
     assert (result.outcome, result.reason) == ("refused", "licence:Trayport")
     assert fake.requests == []
@@ -350,29 +350,32 @@ def test_cost_comes_from_the_declared_price_table_and_is_never_guessed(rows, mon
     _ask(Fake(OK), principal_id="trader-1", correlation_id="req-1")
     assert (rows[0]["cost"], rows[0]["cost_currency"]) == (None, None)
     monkeypatch.setenv("EUROGAS_NEXUS_AI_PRICES",
-                       "openai_compatible:deepseek-v4-flash=0.27/1.10;"
-                       "anthropic:claude-haiku-5-5=0.10/0.50 USD")
+                       "primary:deepseek-v4-flash=0.27/1.10;"
+                       "fallback:other-model-id=0.10/0.50 USD")
     _ask(Fake(OK))
     assert rows[1]["cost"] == Decimal("0.000046")  # 120 * 0.27 + 12 * 1.10, per million
     assert rows[1]["cost_currency"] == "USD"
     assert (rows[0]["principal_id"], rows[0]["correlation_id"]) == ("trader-1", "req-1")
 
 
-# ------------------------------------------------------------- second provider, fallback
+# ------------------------------------------------- second endpoint (fallback), same adapter
 
 
 @pytest.fixture
 def two_providers(monkeypatch):
-    monkeypatch.setenv("EUROGAS_NEXUS_AI_PROVIDER_ORDER", "openai_compatible,anthropic")
-    monkeypatch.setenv("EUROGAS_NEXUS_ANTHROPIC_API_KEY", "test-only-key")
-    monkeypatch.setenv("EUROGAS_NEXUS_AI_PROVIDER_DATA", "anthropic=market,book")
+    monkeypatch.setenv("EUROGAS_NEXUS_AI_PROVIDER_ORDER", "primary,fallback")
+    monkeypatch.setenv("EUROGAS_NEXUS_LLM_FALLBACK_BASE_URL", "https://fallback.example.test/v1")
+    monkeypatch.setenv("EUROGAS_NEXUS_LLM_FALLBACK_MODEL", "fallback-model-id")
+    monkeypatch.setenv("EUROGAS_NEXUS_LLM_FALLBACK_PROVIDER_NAME", "fallbackco")
+    monkeypatch.setenv("EUROGAS_NEXUS_LLM_FALLBACK_API_KEY", "test-only-key")
+    monkeypatch.setenv("EUROGAS_NEXUS_AI_PROVIDER_DATA", "fallback=market,book")
 
 
 def _ask_two(primary, second, **kwargs):
     kwargs.setdefault("key_loader", lambda _provider: "test-key")
     kwargs.setdefault("aliases", None)
     return ask_model("explain", MESSAGES, call={"max_tokens": 300},
-                     calls={"openai_compatible": primary, "anthropic": second}, **kwargs)
+                     calls={"primary": primary, "fallback": second}, **kwargs)
 
 
 def test_a_transient_failure_falls_back_with_the_same_payload(two_providers):
@@ -381,10 +384,10 @@ def test_a_transient_failure_falls_back_with_the_same_payload(two_providers):
     result = _ask_two(down, second)
     assert result.answered and result.fallback
     assert (result.provider, result.provider_name, result.model) == (
-        "ANTHROPIC", "anthropic", "claude-haiku-5-5")
+        "FALLBACKCO", "fallback", "fallback-model-id")
     assert len(down.requests) == 2  # the first call and one retry
     assert second.requests[0]["messages"] == down.requests[0]["messages"]
-    assert second.requests[0]["model"] == "claude-haiku-5-5"
+    assert second.requests[0]["api_key"] == "test-only-key"
 
 
 @pytest.mark.parametrize("reply", [
@@ -409,34 +412,87 @@ def test_an_open_circuit_goes_straight_to_the_next_provider(two_providers):
     down = Fake(ModelCallResult(status="timeout", error_code="ai_deadline_exceeded"))
     for _ in range(3):
         _ask_two(down, Fake(OK))
-    assert CIRCUIT.is_open("openai_compatible")
+    assert CIRCUIT.is_open("primary")
     calls_before = len(down.requests)
     result = _ask_two(down, Fake(OK))
-    assert result.answered and result.provider_name == "anthropic"
+    assert result.answered and result.provider_name == "fallback"
     assert len(down.requests) == calls_before
 
 
-def test_the_second_provider_receives_nothing_until_configured(monkeypatch):
-    monkeypatch.setenv("EUROGAS_NEXUS_AI_PROVIDER_ORDER", "anthropic")
-    monkeypatch.setenv("EUROGAS_NEXUS_ANTHROPIC_API_KEY", "test-only-key")
+def test_the_fallback_receives_nothing_until_its_data_is_named(monkeypatch, two_providers):
+    monkeypatch.delenv("EUROGAS_NEXUS_AI_PROVIDER_DATA")
+    monkeypatch.setenv("EUROGAS_NEXUS_AI_PROVIDER_ORDER", "fallback")
     second = Fake(OK)
-    result = ask_model("explain", MESSAGES, calls={"anthropic": second},
-                       key_loader=lambda _p: None, aliases=None)
+
+    def ask():
+        return ask_model("explain", MESSAGES, calls={"fallback": second},
+                         key_loader=lambda _p: None, aliases=None)
+
+    result = ask()
     assert (result.outcome, result.status) == ("skipped", "data_not_allowed")
     assert second.requests == []
     # A data class it is not given keeps a use away from it too.
-    monkeypatch.setenv("EUROGAS_NEXUS_AI_PROVIDER_DATA", "anthropic=public")
-    assert ask_model("explain", MESSAGES, calls={"anthropic": second},
-                     key_loader=lambda _p: None, aliases=None).status == "data_not_allowed"
-    monkeypatch.setenv("EUROGAS_NEXUS_AI_PROVIDER_DATA", "anthropic=market,book")
-    assert ask_model("explain", MESSAGES, calls={"anthropic": second},
-                     key_loader=lambda _p: None, aliases=None).answered
+    monkeypatch.setenv("EUROGAS_NEXUS_AI_PROVIDER_DATA", "fallback=public")
+    assert ask().status == "data_not_allowed"
+    monkeypatch.setenv("EUROGAS_NEXUS_AI_PROVIDER_DATA", "fallback=market,book")
+    assert ask().answered
+
+
+def test_each_provider_runs_the_model_the_feature_settings_name_for_it(monkeypatch, two_providers):
+    monkeypatch.setenv("EUROGAS_NEXUS_AI_FEATURE_SETTINGS",
+                       "explain.model.primary=model-one;explain.model.fallback=model-two")
+    down = Fake(ModelCallResult(status="provider_http_error", error_code="http_503"))
+    second = Fake(OK)
+    result = _ask_two(down, second)
+    assert down.requests[0]["model"] == "model-one"
+    assert second.requests[0]["model"] == "model-two"
+    assert result.model == "model-two"
+    # Without a per-use choice each endpoint runs its own configured model.
+    monkeypatch.delenv("EUROGAS_NEXUS_AI_FEATURE_SETTINGS")
+    CIRCUIT.reset()
+    other = Fake(OK)
+    assert _ask_two(Fake(ModelCallResult(status="provider_http_error", error_code="http_503")),
+                    other).model == "fallback-model-id"
+    assert "model" not in other.requests[0]
+
+
+def test_a_private_fallback_needs_no_key_and_a_hosted_one_without_it_is_unavailable(
+        monkeypatch, two_providers):
+    monkeypatch.delenv("EUROGAS_NEXUS_LLM_FALLBACK_API_KEY")
+    monkeypatch.setenv("EUROGAS_NEXUS_AI_PROVIDER_ORDER", "fallback")
+    second = Fake(OK)
+    result = ask_model("explain", MESSAGES, calls={"fallback": second},
+                       key_loader=lambda _p: None, aliases=None)
+    assert (result.outcome, result.status) == ("skipped", "credential_missing")
+    assert second.requests == []
+    monkeypatch.setenv("EUROGAS_NEXUS_LLM_FALLBACK_BASE_URL", "http://10.20.0.6:8000/v1")
+    result = ask_model("explain", MESSAGES, calls={"fallback": second},
+                       key_loader=lambda _p: None, aliases=None)
+    assert result.answered and second.requests[0]["api_key"] == ""
+
+
+def test_an_unsafe_or_incomplete_fallback_endpoint_is_unavailable_not_an_error(
+        monkeypatch, two_providers):
+    monkeypatch.setenv("EUROGAS_NEXUS_LLM_FALLBACK_BASE_URL", "http://hosted.example.test/v1")
+    assert _ask_two(Fake(OK), Fake(OK)).provider_name == "primary"
+    monkeypatch.setenv("EUROGAS_NEXUS_LLM_FALLBACK_BASE_URL", "https://fallback.example.test/v1")
+    monkeypatch.delenv("EUROGAS_NEXUS_LLM_FALLBACK_MODEL")
+    down = Fake(ModelCallResult(status="provider_http_error", error_code="http_503"))
+    second = Fake(OK)
+    assert not _ask_two(down, second).answered and second.requests == []
+
+
+def test_a_provider_name_not_in_the_endpoint_table_is_ignored(monkeypatch):
+    from eurogas_nexus.llm import providers
+
+    monkeypatch.setenv("EUROGAS_NEXUS_AI_PROVIDER_ORDER", "primary,somevendor,fallback,primary")
+    assert providers.provider_order() == ("primary", "fallback")
 
 
 def test_the_runtime_works_with_zero_one_or_two_providers(monkeypatch, two_providers):
     assert _ask_two(Fake(OK), Fake(OK)).answered
-    monkeypatch.delenv("EUROGAS_NEXUS_ANTHROPIC_API_KEY")
-    assert _ask_two(Fake(OK), Fake(OK)).provider_name == "openai_compatible"
+    monkeypatch.delenv("EUROGAS_NEXUS_LLM_FALLBACK_BASE_URL")
+    assert _ask_two(Fake(OK), Fake(OK)).provider_name == "primary"
     result = _ask_two(Fake(OK), Fake(OK), key_loader=lambda _p: None)
     assert (result.outcome, result.status) == ("skipped", "credential_missing")
 
@@ -508,7 +564,7 @@ def test_the_key_changes_with_what_shaped_the_text(monkeypatch, change):
         messages = [MESSAGES[0], {"role": "user", "content": "TTF 31.25 EUR/MWh."}]
     elif change == "model":
         monkeypatch.setenv("EUROGAS_NEXUS_AI_FEATURE_SETTINGS",
-                           "explain.model.openai_compatible=other-model")
+                           "explain.model.primary=other-model")
     elif change == "sharing":
         monkeypatch.setattr(ai_controls, "ai_sharing",
                             lambda session=None: {"counterparty_names": True, "deal_level": True})
@@ -517,7 +573,7 @@ def test_the_key_changes_with_what_shaped_the_text(monkeypatch, change):
     elif change == "prompt":
         monkeypatch.setattr(ai_call, "_fingerprint", lambda use: "changed")
     result = ask_model("explain", messages, call={"max_tokens": 300, "temperature": 0.1},
-                       calls={"openai_compatible": fake}, key_loader=lambda _p: "k",
+                       calls={"primary": fake}, key_loader=lambda _p: "k",
                        aliases=None, principal_id="trader-1", check=lambda text: None)
     assert result.cache == "miss" and len(fake.requests) == 2
 
@@ -532,7 +588,7 @@ def test_failures_are_never_kept():
 def test_a_use_with_no_time_to_live_is_never_cached():
     fake = Fake(OK)
     for _ in range(2):
-        ask_model("contract_terms_draft", MESSAGES, calls={"openai_compatible": fake},
+        ask_model("contract_terms_draft", MESSAGES, calls={"primary": fake},
                   key_loader=lambda _p: "k", aliases=None, principal_id="trader-1",
                   check=lambda text: None)
     assert len(fake.requests) == 2
@@ -550,7 +606,7 @@ def test_the_local_cache_is_bounded(monkeypatch):
 def test_a_call_without_a_check_is_never_kept():
     fake = Fake(OK)
     for _ in range(2):
-        ask_model("explain", MESSAGES, calls={"openai_compatible": fake},
+        ask_model("explain", MESSAGES, calls={"primary": fake},
                   key_loader=lambda _p: "k", aliases=None, principal_id="trader-1")
     assert len(fake.requests) == 2
 

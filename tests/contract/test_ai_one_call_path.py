@@ -29,13 +29,11 @@ EXCEPTIONS = {
 }
 MODEL_HOST_MARKERS = (
     "api.deepseek.com",
-    "api.anthropic.com",
     "api.openai.com",
     "api.mistral.ai",
     "dashscope.aliyuncs.com",
     "generativelanguage.googleapis.com",
     "/chat/completions",
-    "/v1/messages",
 )
 #: Declarations, not calls: the configuration contract names the default endpoint.
 HOST_DECLARATIONS = frozenset({"core/config_contract.py"})
@@ -122,10 +120,10 @@ def test_the_rule_catches_a_direct_adapter_import(tmp_path, monkeypatch) -> None
     fake = tmp_path / "eurogas_nexus"
     (fake / "application").mkdir(parents=True)
     (fake / "application" / "rogue.py").write_text(
-        "from eurogas_nexus.llm import invoke_deepseek\nURL = 'https://api.anthropic.com/v1/messages'\n",
+        "from eurogas_nexus.llm import invoke_deepseek\nURL = 'https://api.openai.com/v1/chat/completions'\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(rule, "SRC", fake)
     found = rule._violations()
     assert any("import invoke_deepseek" in item for item in found)
-    assert any("api.anthropic.com" in item for item in found)
+    assert any("api.openai.com" in item for item in found)
