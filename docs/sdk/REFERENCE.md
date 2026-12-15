@@ -321,7 +321,7 @@ Models:
 
 - `LngTerminal` (13 fields). An LNG terminal returned by ``GET /api/lng/terminals``.
 - `LngObservation` (17 fields). One ALSI observation returned by ``GET /api/lng/observations``.
-- `LngMilpAssignmentDTO` (16 fields). One optimal multi-cargo berth/speed assignment with boil-off mass conservation.
+- `LngMilpAssignmentDTO` (17 fields). One optimal multi-cargo berth/speed assignment with boil-off mass conservation.
 - `LngSwitchingPriceDTO` (14 fields). Break-even hub price & spread triggering cargo diversion to an alternative terminal.
 - `LngTerminalScheduleDTO` (6 fields). Daily mass-conserved unload, send-out, and ending tank inventory schedule.
 - `LngMilpResultDTO` (13 fields). HiGHS MILP LNG multi-cargo optimization and Switching Price frontier result.

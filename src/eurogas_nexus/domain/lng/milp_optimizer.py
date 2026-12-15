@@ -115,6 +115,7 @@ class VoyageSpeedOption:
     voyage_cost_eur: float
     speed_knots: float | None = None
     extra_boil_off_rate_per_day: float = 0.0
+    carbon_cost_eur: float = 0.0
 
     def __post_init__(self) -> None:
         if self.voyage_days < 0:
@@ -123,6 +124,35 @@ class VoyageSpeedOption:
             raise ValueError("voyage_cost_eur must be non-negative")
         if self.extra_boil_off_rate_per_day < 0.0:
             raise ValueError("extra_boil_off_rate_per_day must be non-negative")
+        if self.carbon_cost_eur < 0.0:
+            raise ValueError("carbon_cost_eur must be non-negative")
+
+
+def compute_maritime_carbon_cost_eur(
+    *,
+    fuel_burned_mwh: float,
+    eua_price_eur_per_tco2: float,
+    emission_factor_tco2_per_mwh: float = 0.202,
+    eu_ets_scope_share: float = 0.5,
+    eu_ets_phase_in: float = 1.0,
+    fueleu_penalty_eur: float = 0.0,
+) -> float:
+    """Compute EU ETS Maritime + FuelEU Maritime compliance cost for one LNG voyage.
+
+    EU ETS Maritime covers 50% of emissions on extra-EU legs (``eu_ets_scope_share=0.5``)
+    and 100% on intra-EU legs (``1.0``), at 100% phase-in from 2026 onward. Default LNG
+    tank-to-wake emission factor is 0.202 tCO2/MWh (natural gas / BOG combustion).
+    """
+
+    if fuel_burned_mwh < 0.0 or eua_price_eur_per_tco2 < 0.0 or emission_factor_tco2_per_mwh < 0.0:
+        raise ValueError("fuel, carbon price, and emission factor must be non-negative")
+    if not (0.0 <= eu_ets_scope_share <= 1.0) or not (0.0 <= eu_ets_phase_in <= 1.0):
+        raise ValueError("eu_ets_scope_share and eu_ets_phase_in must lie in [0, 1]")
+    if fueleu_penalty_eur < 0.0:
+        raise ValueError("fueleu_penalty_eur must be non-negative")
+    co2_tonnes = fuel_burned_mwh * emission_factor_tco2_per_mwh
+    ets_cost = co2_tonnes * eu_ets_scope_share * eu_ets_phase_in * eua_price_eur_per_tco2
+    return round(ets_cost + fueleu_penalty_eur, 2)
 
 
 def build_speed_voyage_options(
@@ -139,11 +169,17 @@ def build_speed_voyage_options(
         ("normal", 17.0, 0.0),
         ("fast", 19.5, 0.0002),
     ),
+    base_fuel_mwh_per_day: float = 0.0,
+    eua_price_eur_per_tco2: float = 0.0,
+    eu_ets_scope_share: float = 0.5,
+    fueleu_penalty_eur: float = 0.0,
 ) -> tuple[VoyageSpeedOption, ...]:
     """Generate eco/normal/fast voyage options using cubic propulsion fuel physics.
 
     Propulsion fuel burn per day scales with the cube of speed :math:`(v / v_0)^3`,
-    while transit duration scales inversely :math:`d / (24 v)`.
+    while transit duration scales inversely :math:`d / (24 v)`. When ``base_fuel_mwh_per_day``
+    and ``eua_price_eur_per_tco2`` are provided, EU ETS / FuelEU Maritime carbon cost scales
+    with cubic voyage fuel burn too.
     """
 
     if distance_nm < 0.0 or base_speed_knots <= 0.0:
@@ -156,6 +192,17 @@ def build_speed_voyage_options(
         speed_ratio = knots / base_speed_knots
         bunker_per_day = base_bunker_eur_per_day * (speed_ratio**3)
         voyage_cost = canal_and_port_eur + days * (charter_eur_per_day + bunker_per_day)
+        carbon_cost = 0.0
+        if (base_fuel_mwh_per_day > 0.0 and eua_price_eur_per_tco2 > 0.0) or (
+            fueleu_penalty_eur > 0.0
+        ):
+            fuel_burned = days * base_fuel_mwh_per_day * (speed_ratio**3)
+            carbon_cost = compute_maritime_carbon_cost_eur(
+                fuel_burned_mwh=fuel_burned,
+                eua_price_eur_per_tco2=eua_price_eur_per_tco2,
+                eu_ets_scope_share=eu_ets_scope_share,
+                fueleu_penalty_eur=fueleu_penalty_eur,
+            )
         out.append(
             VoyageSpeedOption(
                 cargo_id=cargo_id,
@@ -165,6 +212,7 @@ def build_speed_voyage_options(
                 voyage_cost_eur=round(voyage_cost, 2),
                 speed_knots=knots,
                 extra_boil_off_rate_per_day=extra_bor,
+                carbon_cost_eur=carbon_cost,
             )
         )
     return tuple(out)
@@ -207,6 +255,7 @@ class CargoAssignment:
     gross_revenue_eur: float
     net_margin_eur: float
     netback_eur_mwh: float
+    carbon_cost_eur: float = 0.0
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -226,6 +275,7 @@ class CargoAssignment:
             "gross_revenue_eur": round(self.gross_revenue_eur, 2),
             "net_margin_eur": round(self.net_margin_eur, 2),
             "netback_eur_mwh": round(self.netback_eur_mwh, 4),
+            "carbon_cost_eur": round(self.carbon_cost_eur, 2),
         }
 
 
@@ -360,6 +410,7 @@ def compute_switching_prices(
             - asgn.regas_cost_eur
             - asgn.voyage_cost_eur
             - asgn.demurrage_cost_eur
+            - asgn.carbon_cost_eur
         )
 
         alt_ids = sorted(
@@ -383,7 +434,7 @@ def compute_switching_prices(
                 if deliv_alt <= 1e-6:
                     continue
                 p_switch = alt_term.regas_tariff_eur_mwh + (
-                    base_net_before_fob + opt.voyage_cost_eur
+                    base_net_before_fob + opt.voyage_cost_eur + opt.carbon_cost_eur
                 ) / deliv_alt
                 if best_switch is None or p_switch < best_switch[0]:
                     best_switch = (p_switch, opt, deliv_alt, lost_alt)
@@ -512,7 +563,7 @@ def optimize_lng_fleet_milp(
             demurrage = billable_wait * cargo.demurrage_eur_per_day
             regas = deliv * term.regas_tariff_eur_mwh
             fob = cargo.loaded_energy_mwh * cargo.fob_cost_eur_mwh
-            direct_cost = opt.voyage_cost_eur + demurrage + regas + fob
+            direct_cost = opt.voyage_cost_eur + opt.carbon_cost_eur + demurrage + regas + fob
             dom_key = (cargo.cargo_id, term.terminal_id, berth_day, round(deliv * 1000.0))
             cand = (cargo, opt, berth_day, wait, deliv, lost, demurrage, direct_cost)
             prev = raw_best_by_key.get(dom_key)
@@ -729,10 +780,12 @@ def optimize_lng_fleet_milp(
             gross_rev = deliv * term.hub_price_eur_mwh
             regas = deliv * term.regas_tariff_eur_mwh
             fob = cargo.loaded_energy_mwh * cargo.fob_cost_eur_mwh
-            net_margin = gross_rev - regas - opt.voyage_cost_eur - demurrage - fob
-            netback = (
-                (gross_rev - regas - opt.voyage_cost_eur - demurrage) / cargo.loaded_energy_mwh
+            net_margin = (
+                gross_rev - regas - opt.voyage_cost_eur - opt.carbon_cost_eur - demurrage - fob
             )
+            netback = (
+                gross_rev - regas - opt.voyage_cost_eur - opt.carbon_cost_eur - demurrage
+            ) / cargo.loaded_energy_mwh
             assignments.append(
                 CargoAssignment(
                     cargo_id=cargo.cargo_id,
@@ -751,6 +804,7 @@ def optimize_lng_fleet_milp(
                     gross_revenue_eur=gross_rev,
                     net_margin_eur=net_margin,
                     netback_eur_mwh=netback,
+                    carbon_cost_eur=opt.carbon_cost_eur,
                 )
             )
 

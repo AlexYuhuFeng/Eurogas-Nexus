@@ -173,6 +173,7 @@ class LngMilpAssignmentDTO(BaseModel):
     gross_revenue_eur: float
     net_margin_eur: float
     netback_eur_mwh: float
+    carbon_cost_eur: float = 0.0
 
 
 class LngSwitchingPriceDTO(BaseModel):

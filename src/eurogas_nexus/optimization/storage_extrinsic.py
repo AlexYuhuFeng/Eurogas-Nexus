@@ -1278,3 +1278,364 @@ def compute_storage_extrinsic_greeks(
             }
         )
     return greeks
+
+
+@dataclass(frozen=True)
+class StorageExtrinsicFullGreeks:
+    """Complete stochastic storage Greeks: Delta, Gamma, Vega (per +1% vol), and Theta."""
+
+    base_rolling_intrinsic_value_gbp: float
+    delta_gamma_by_period: tuple[dict[str, Any], ...]
+    vega_per_1pct_vol_gbp: float
+    theta_1_period_gbp: float
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "base_rolling_intrinsic_value_gbp": round(self.base_rolling_intrinsic_value_gbp, 2),
+            "delta_gamma_by_period": list(self.delta_gamma_by_period),
+            "vega_per_1pct_vol_gbp": round(self.vega_per_1pct_vol_gbp, 2),
+            "theta_1_period_gbp": round(self.theta_1_period_gbp, 2),
+        }
+
+
+def compute_storage_extrinsic_full_greeks(
+    facility: StorageFacility,
+    periods: Sequence[StoragePeriod],
+    *,
+    curve_params: TwoFactorCurveParams | None = None,
+    rolling_intrinsic_paths: int = 32,
+    bump_size: float = 0.5,
+    vol_bump: float = 0.01,
+    seed: int = 42,
+    rebalance_bid_ask_per_mwh: float = 0.0,
+) -> StorageExtrinsicFullGreeks:
+    """Compute Delta/Gamma per period plus parallel Vega (+1% vol) and 1-period Theta."""
+
+    if vol_bump <= 0.0:
+        raise ValueError("vol_bump must be positive")
+    params = curve_params or TwoFactorCurveParams()
+    base_curve = [float(p.market_price_gbp_mwh) for p in periods]
+    n_steps = len(periods)
+    delta_gamma = compute_storage_extrinsic_greeks(
+        facility,
+        periods,
+        curve_params=params,
+        rolling_intrinsic_paths=rolling_intrinsic_paths,
+        bump_size=bump_size,
+        seed=seed,
+        rebalance_bid_ask_per_mwh=rebalance_bid_ask_per_mwh,
+    )
+    use_warm = optimize_storage_dispatch is _DEFAULT_OPTIMIZE_STORAGE_DISPATCH and n_steps > 1
+    shared_solver = _WarmRollingHighs(facility, n_steps) if use_warm else None
+
+    def _eval_params(p_cfg: TwoFactorCurveParams) -> float:
+        curves = simulate_two_factor_forward_curves(
+            base_curve, p_cfg, n_paths=rolling_intrinsic_paths, seed=seed
+        )
+        val, _ = _run_rolling_intrinsic(
+            facility,
+            periods,
+            curves,
+            dt_years=p_cfg.dt_years,
+            discount_rate=p_cfg.discount_rate,
+            rebalance_bid_ask_per_mwh=rebalance_bid_ask_per_mwh,
+            warm_solver=shared_solver,
+        )
+        return val
+
+    v0 = _eval_params(params)
+    up_params = TwoFactorCurveParams(
+        short_vol=params.short_vol + vol_bump,
+        long_vol=params.long_vol + vol_bump,
+        mean_reversion=params.mean_reversion,
+        correlation=params.correlation,
+        dt_years=params.dt_years,
+        discount_rate=params.discount_rate,
+    )
+    dn_params = TwoFactorCurveParams(
+        short_vol=max(0.0, params.short_vol - vol_bump),
+        long_vol=max(0.0, params.long_vol - vol_bump),
+        mean_reversion=params.mean_reversion,
+        correlation=params.correlation,
+        dt_years=params.dt_years,
+        discount_rate=params.discount_rate,
+    )
+    v_vol_up = _eval_params(up_params)
+    v_vol_dn = _eval_params(dn_params)
+    vol_span = (up_params.short_vol - dn_params.short_vol) or (2.0 * vol_bump)
+    vega_per_1pct = ((v_vol_up - v_vol_dn) / vol_span) * 0.01
+
+    # 1-period Theta: value after rolling forward 1 period at unchanged initial inventory.
+    if n_steps >= 2:
+        rem_periods = list(periods[1:])
+        rem_curves = simulate_two_factor_forward_curves(
+            base_curve[1:], params, n_paths=rolling_intrinsic_paths, seed=seed
+        )
+        v_next, _ = _run_rolling_intrinsic(
+            facility,
+            rem_periods,
+            rem_curves,
+            dt_years=params.dt_years,
+            discount_rate=params.discount_rate,
+            rebalance_bid_ask_per_mwh=rebalance_bid_ask_per_mwh,
+        )
+        theta_1p = v_next - v0
+    else:
+        theta_1p = -v0
+
+    return StorageExtrinsicFullGreeks(
+        base_rolling_intrinsic_value_gbp=v0,
+        delta_gamma_by_period=tuple(delta_gamma),
+        vega_per_1pct_vol_gbp=vega_per_1pct,
+        theta_1_period_gbp=theta_1p,
+    )
+
+
+@dataclass(frozen=True)
+class ExerciseBoundaryPoint:
+    """Spot price thresholds for injecting or withdrawing in one period."""
+
+    period_id: str
+    forward_price_gbp_mwh: float
+    marginal_continuation_value_gbp_mwh: float
+    inject_below_price_gbp_mwh: float
+    withdraw_above_price_gbp_mwh: float
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "period_id": self.period_id,
+            "forward_price_gbp_mwh": round(self.forward_price_gbp_mwh, 4),
+            "marginal_continuation_value_gbp_mwh": round(
+                self.marginal_continuation_value_gbp_mwh, 4
+            ),
+            "inject_below_price_gbp_mwh": round(self.inject_below_price_gbp_mwh, 4),
+            "withdraw_above_price_gbp_mwh": round(self.withdraw_above_price_gbp_mwh, 4),
+        }
+
+
+def compute_storage_exercise_boundaries(
+    facility: StorageFacility,
+    periods: Sequence[StoragePeriod],
+    *,
+    inventory_mwh: float | None = None,
+) -> tuple[ExerciseBoundaryPoint, ...]:
+    """Compute per-period spot exercise thresholds from HiGHS LP continuation shadow prices.
+
+    In period ``t``, injecting is profitable when ``P_t + c_inj < eta_inj * lambda_t``, and
+    withdrawing is profitable when ``P_t - c_wd > lambda_t / eta_wd``, where ``lambda_t`` is
+    the marginal continuation value of storage inventory after period ``t``.
+    """
+
+    if not periods:
+        return ()
+    inv0 = facility.initial_inventory_mwh if inventory_mwh is None else float(inventory_mwh)
+    fac = StorageFacility(
+        initial_inventory_mwh=inv0,
+        minimum_inventory_mwh=facility.minimum_inventory_mwh,
+        maximum_inventory_mwh=facility.maximum_inventory_mwh,
+        maximum_injection_mwh=facility.maximum_injection_mwh,
+        maximum_withdrawal_mwh=facility.maximum_withdrawal_mwh,
+        injection_efficiency=facility.injection_efficiency,
+        withdrawal_efficiency=facility.withdrawal_efficiency,
+        injection_cost_gbp_mwh=facility.injection_cost_gbp_mwh,
+        withdrawal_cost_gbp_mwh=facility.withdrawal_cost_gbp_mwh,
+        terminal_inventory_mwh=facility.terminal_inventory_mwh,
+        ratchet_segments=facility.ratchet_segments,
+    )
+    res = optimize_storage_dispatch(fac, list(periods), solver="highs")
+    if res.status != "optimal" or len(res.shadow_prices_gbp_mwh) != len(periods):
+        raise StorageSolveNotOptimal(res.status, stage="exercise_boundaries")
+
+    out: list[ExerciseBoundaryPoint] = []
+    for idx, period in enumerate(periods):
+        # Marginal continuation value of 1 MWh held into period t+1 (or period t dual at horizon).
+        lam = (
+            float(res.shadow_prices_gbp_mwh[idx + 1])
+            if idx + 1 < len(periods)
+            else float(res.shadow_prices_gbp_mwh[idx])
+        )
+        inject_below = facility.injection_efficiency * lam - facility.injection_cost_gbp_mwh
+        withdraw_above = (lam / facility.withdrawal_efficiency) + facility.withdrawal_cost_gbp_mwh
+        out.append(
+            ExerciseBoundaryPoint(
+                period_id=period.period_id,
+                forward_price_gbp_mwh=float(period.market_price_gbp_mwh),
+                marginal_continuation_value_gbp_mwh=lam,
+                inject_below_price_gbp_mwh=inject_below,
+                withdraw_above_price_gbp_mwh=withdraw_above,
+            )
+        )
+    return tuple(out)
+
+
+def optimize_storage_with_cycle_limit(
+    facility: StorageFacility,
+    periods: Sequence[StoragePeriod],
+    *,
+    max_cycles: float,
+) -> dict[str, Any]:
+    """Solve continuous HiGHS storage LP with a contractual annual working-gas cycle cap.
+
+    Enforces ``sum_t (eta_inj * u_t) <= max_cycles * (max_inv - min_inv)`` in addition to
+    mass balance, inventory bounds, and optional ratchet curves.
+    """
+
+    import highspy
+
+    from eurogas_nexus.core.numeric_threads import highs_threads
+
+    if not periods:
+        raise ValueError("periods must be non-empty")
+    if not math.isfinite(max_cycles) or max_cycles < 0.0:
+        raise ValueError("max_cycles must be finite and non-negative")
+
+    n = len(periods)
+    working_gas = max(0.0, facility.maximum_inventory_mwh - facility.minimum_inventory_mwh)
+    max_injected_stock = max_cycles * working_gas
+
+    warm = _WarmRollingHighs(facility, n)
+    h = warm._h
+    h.setOptionValue("threads", highs_threads())
+    # Unlock period 0 (which _WarmRollingHighs locks for rolling m>=1).
+    h.changeColBounds(0, 0.0, facility.maximum_injection_mwh)
+    h.changeColBounds(n, 0.0, facility.maximum_withdrawal_mwh)
+
+    prices = np.asarray([float(p.market_price_gbp_mwh) for p in periods], dtype=np.float64)
+    all_uw = np.arange(2 * n, dtype=np.int32)
+    costs = np.concatenate(
+        [-(prices + facility.injection_cost_gbp_mwh), prices - facility.withdrawal_cost_gbp_mwh]
+    )
+    h.changeColsCost(2 * n, all_uw, costs)
+
+    # Add cycle-count cap row: sum_{t=0}^{n-1} eta_inj * u_t <= max_injected_stock
+    h.addRow(
+        -highspy.kHighsInf,
+        max_injected_stock,
+        n,
+        list(range(n)),
+        [facility.injection_efficiency] * n,
+    )
+    h.run()
+    status = h.getModelStatus()
+    if status != highspy.HighsModelStatus.kOptimal:
+        return {
+            "status": "infeasible",
+            "objective_value_gbp": None,
+            "cycles_used": 0.0,
+            "max_cycles": max_cycles,
+            "decisions": [],
+        }
+    sol = list(h.getSolution().col_value)
+    injected_stock = sum(max(0.0, sol[t]) * facility.injection_efficiency for t in range(n))
+    cycles_used = injected_stock / working_gas if working_gas > 1e-9 else 0.0
+    decisions = [
+        {
+            "period_id": periods[t].period_id,
+            "injection_mwh": round(max(0.0, sol[t]), 3),
+            "withdrawal_mwh": round(max(0.0, sol[n + t]), 3),
+            "ending_inventory_mwh": round(float(sol[2 * n + t]), 3),
+        }
+        for t in range(n)
+    ]
+    return {
+        "status": "optimal",
+        "objective_value_gbp": round(float(h.getObjectiveValue()), 2),
+        "cycles_used": round(cycles_used, 4),
+        "max_cycles": max_cycles,
+        "decisions": decisions,
+    }
+
+
+@dataclass(frozen=True)
+class StorageBacktestResult:
+    """Realized historical Rolling-Intrinsic backtest vs. Day-0 Intrinsic lock-in."""
+
+    periods: int
+    day0_intrinsic_value_gbp: float
+    realized_rolling_intrinsic_gbp: float
+    realized_extrinsic_gain_gbp: float
+    total_rehedge_turnover_mwh: float
+    transaction_costs_paid_gbp: float
+    ending_inventory_mwh: float
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "periods": self.periods,
+            "day0_intrinsic_value_gbp": round(self.day0_intrinsic_value_gbp, 2),
+            "realized_rolling_intrinsic_gbp": round(self.realized_rolling_intrinsic_gbp, 2),
+            "realized_extrinsic_gain_gbp": round(self.realized_extrinsic_gain_gbp, 2),
+            "total_rehedge_turnover_mwh": round(self.total_rehedge_turnover_mwh, 2),
+            "transaction_costs_paid_gbp": round(self.transaction_costs_paid_gbp, 2),
+            "ending_inventory_mwh": round(self.ending_inventory_mwh, 2),
+        }
+
+
+def backtest_storage_strategy(
+    facility: StorageFacility,
+    period_ids: Sequence[str],
+    realized_forward_curves: np.ndarray,
+    *,
+    dt_years: float = 1.0 / 12.0,
+    discount_rate: float = 0.0,
+    rebalance_bid_ask_per_mwh: float = 0.0,
+) -> StorageBacktestResult:
+    """Replay historical forward curve evolution ``(N, N)`` under Rolling-Intrinsic hedging.
+
+    ``realized_forward_curves[m, k]`` is the observed market forward price on decision date
+    ``m`` for delivery period ``k >= m`` (with ``realized_forward_curves[0, :]`` the Day-0 curve).
+    """
+
+    arr = np.asarray(realized_forward_curves, dtype=np.float64)
+    n = len(period_ids)
+    if arr.ndim != 2 or arr.shape != (n, n):
+        raise ValueError(f"realized_forward_curves must have shape ({n}, {n}), got {arr.shape}")
+    if n == 0:
+        raise ValueError("period_ids must be non-empty")
+
+    day0_periods = [
+        StoragePeriod(period_id=period_ids[t], market_price_gbp_mwh=float(arr[0, t]))
+        for t in range(n)
+    ]
+    base_res = optimize_storage_dispatch(facility, day0_periods, solver="highs")
+    if base_res.status != "optimal":
+        raise StorageSolveNotOptimal(base_res.status, stage="backtest_intrinsic")
+    dfs = np.array([math.exp(-discount_rate * t * dt_years) for t in range(n)])
+    day0_pv = float(sum(dfs[t] * base_res.decisions[t].cashflow_gbp for t in range(n)))
+
+    # Replay the single realized path through _run_rolling_intrinsic and track turnover.
+    ri_val, _ = _run_rolling_intrinsic(
+        facility,
+        day0_periods,
+        arr[None, :, :],
+        dt_years=dt_years,
+        discount_rate=discount_rate,
+        rebalance_bid_ask_per_mwh=rebalance_bid_ask_per_mwh,
+    )
+    # Track turnover & ending inventory along the realized trajectory.
+    hedge = np.array(
+        [s.withdrawal_mwh - s.injection_mwh for s in base_res.decisions], dtype=np.float64
+    )
+    inv = base_res.decisions[0].ending_inventory_mwh
+    turnover = 0.0
+    half_spread = 0.5 * max(0.0, float(rebalance_bid_ask_per_mwh))
+    tx_costs = 0.0
+    warm = _WarmRollingHighs(facility, n) if n > 1 else None
+    for m in range(1, n):
+        assert warm is not None
+        status, new_hedge, _u, _w, inv = warm.solve_remaining(m, inv, arr[m, m:])
+        if status != "optimal":
+            raise StorageSolveNotOptimal(status, stage="backtest_rolling", step=m)
+        delta_h = np.abs(new_hedge - hedge[m:])
+        turnover += float(np.sum(delta_h))
+        tx_costs += float(np.sum(dfs[m:] * delta_h * half_spread))
+        hedge[m:] = new_hedge
+
+    return StorageBacktestResult(
+        periods=n,
+        day0_intrinsic_value_gbp=day0_pv,
+        realized_rolling_intrinsic_gbp=ri_val,
+        realized_extrinsic_gain_gbp=ri_val - day0_pv,
+        total_rehedge_turnover_mwh=turnover,
+        transaction_costs_paid_gbp=tx_costs,
+        ending_inventory_mwh=inv,
+    )
