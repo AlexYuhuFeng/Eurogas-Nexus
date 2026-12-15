@@ -38,7 +38,7 @@ import type { MarketQuoteDTO } from "@/api/types/market";
 /** Deltas the journal keeps while snapshots are in flight; past it, a resync is asked for. */
 export const QUOTE_JOURNAL_CAPACITY = 5_000;
 /** The least time between two soft resync reads (a bare notice, an unseen series). */
-export const QUOTE_SOFT_RESYNC_MS = 2_000;
+export const QUOTE_SOFT_RESYNC_MS = 10_000;
 /** Series remembered as not on this board at most. */
 export const QUOTE_ABSENT_CAPACITY = 500;
 /** Resync requests within this long of the last one fired are covered by it. */
