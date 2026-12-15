@@ -28,15 +28,15 @@ export interface CorridorHoverCard {
 const isSimulated = (name: string | undefined) => /simulat/i.test(name ?? "");
 
 export function corridorHoverCard(corridor: SupplyCorridorDTO, t: Translate): CorridorHoverCard {
-  const landing = corridor.landing_points[0]?.name ?? "–";
-  const areas = corridor.into_market_areas.length > 0 ? ` (${corridor.into_market_areas.join(", ")})` : "";
+  const landing = corridor.landing_points?.[0]?.name ?? "–";
+  const areas = (corridor.into_market_areas ?? []).length > 0 ? ` (${corridor.into_market_areas.join(", ")})` : "";
   const day = corridorFlowDay(corridor);
   const flowText = corridorFlowText(corridor, t);
-  const stored = corridor.flow_series.find((item) => item.latest_flow)?.latest_flow;
+  const stored = (corridor.flow_series ?? []).find((item) => item.latest_flow)?.latest_flow;
   const capacityKwh = corridor.capacity?.firm_technical_kwh_d;
   return {
     title: corridor.name,
-    route: t("map.corridor.hover.route", { from: corridor.source.place, to: `${landing}${areas}` }),
+    route: t("map.corridor.hover.route", { from: corridor.source?.place ?? "–", to: `${landing}${areas}` }),
     flow:
       corridor.latest_flow_gwh_d !== null && day
         ? t("map.corridor.hover.flow", { flow: flowText, day })

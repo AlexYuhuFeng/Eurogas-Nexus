@@ -149,7 +149,7 @@ export function drawCorridorArrow(colour: string, halo: string): ImageData | nul
     context.lineTo(2 - grow, size / 2 + 5.5 + grow);
     context.closePath();
   };
-  head(1.2);
+  head(0.7);
   context.fillStyle = halo;
   context.fill();
   head(0);

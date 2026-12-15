@@ -1,11 +1,12 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { CORRIDOR_LINE_LABEL, type CorridorLine } from "@/app/mapCorridors";
+import type { CorridorLine } from "@/app/mapCorridors";
 import { arrowRotation, labelStops } from "@/app/mapCorridors";
 import { corridorArrowId, drawCorridorArrow } from "@/app/mapIcons";
 import { SITUATION_COLOURS } from "@/app/mapSituation";
 import { attachOpportunityHover, type OpportunityHoverHtml } from "./opportunityHover";
 import { upsertSource } from "./mapGeoJsonSource";
+import { supplyCorridorLayerSpecs } from "./supplyCorridorLayerSpecs";
 import { labelColours } from "@/app/mapPalette";
 
 interface SupplyCorridorLayersOptions {
@@ -83,92 +84,9 @@ export function useSupplyCorridorLayers({
     }
     const before = map.getLayer("node-clusters") ? "node-clusters" : undefined;
     if (upsertSource(map, "supply-corridors", { type: "FeatureCollection", features })) {
-      for (const [id, schematic] of [["supply-corridors", false], ["supply-corridors-schematic", true]] as const) {
-        map.addLayer(
-          {
-            id,
-            type: "line",
-            source: "supply-corridors",
-            filter: ["all", ["==", ["get", "schematic"], schematic], ["==", ["get", "part"], "line"]],
-            layout: { "line-cap": "butt", "line-join": "round" },
-            paint: {
-              "line-color": colour as never,
-              "line-width": ["get", "width"],
-              "line-opacity": ["case", ["get", "in_service"], 0.85, 0.6],
-              ...(schematic ? { "line-dasharray": [2.5, 2] } : {}),
-            },
-          },
-          before,
-        );
+      for (const spec of supplyCorridorLayerSpecs({ arrowImage: corridorArrowId(effectiveTheme), labelFont, colour, strong, halo })) {
+        map.addLayer(spec, spec.id === "supply-corridor-hit" ? undefined : before);
       }
-      // Direction: a filled arrowhead at the landing, and chevrons repeated along long lines.
-      const arrow = corridorArrowId(effectiveTheme);
-      map.addLayer(
-        {
-          id: "supply-corridor-arrows",
-          type: "symbol",
-          source: "supply-corridors",
-          filter: ["==", ["get", "part"], "landing"],
-          layout: {
-            "icon-image": arrow,
-            "icon-rotate": ["get", "turn"],
-            "icon-rotation-alignment": "map",
-            "icon-allow-overlap": true,
-            "icon-ignore-placement": true,
-            "icon-size": 0.9,
-          },
-        },
-        before,
-      );
-      map.addLayer(
-        {
-          id: "supply-corridor-chevrons",
-          type: "symbol",
-          source: "supply-corridors",
-          filter: ["all", ["==", ["get", "part"], "line"], ["==", ["get", "in_service"], true]],
-          layout: {
-            "symbol-placement": "line",
-            "symbol-spacing": 240,
-            "icon-image": arrow,
-            "icon-rotation-alignment": "map",
-            "icon-allow-overlap": true,
-            "icon-ignore-placement": true,
-            "icon-size": 0.7,
-          },
-        },
-        before,
-      );
-      // The name and flow written along the line at a few points on it (point symbols turned to
-      // the line's angle: the same mechanism as the map's own labels, so it draws wherever they do).
-      map.addLayer(
-        {
-          id: "supply-corridor-labels",
-          type: "symbol",
-          source: "supply-corridors",
-          minzoom: CORRIDOR_LINE_LABEL.minZoom,
-          filter: ["==", ["get", "part"], "label"],
-          layout: {
-            "text-field": ["get", "label"],
-            "text-font": labelFont,
-            "text-size": CORRIDOR_LINE_LABEL.size,
-            "text-rotate": ["get", "turn"],
-            "text-rotation-alignment": "map",
-            "text-pitch-alignment": "map",
-            "text-padding": 6,
-            "text-allow-overlap": false,
-            "symbol-sort-key": ["get", "rank"],
-          },
-          paint: { "text-color": strong, "text-halo-color": halo, "text-halo-width": CORRIDOR_LINE_LABEL.haloWidth },
-        },
-        before,
-      );
-      map.addLayer({
-        id: "supply-corridor-hit",
-        type: "line",
-        source: "supply-corridors",
-        filter: ["==", ["get", "part"], "line"],
-        paint: { "line-color": "rgba(0,0,0,0)", "line-width": 12 },
-      });
       map.on("click", "supply-corridor-hit", (event) => {
         const id = event.features?.[0]?.properties?.id;
         if (id) corridorSelectRef.current?.(String(id));

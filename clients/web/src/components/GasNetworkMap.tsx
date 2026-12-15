@@ -1081,7 +1081,13 @@ export function GasNetworkMap({
   const corridorHoverRef = useRef<OpportunityHoverHtml | undefined>(undefined);
   corridorHoverRef.current = (id) => {
     const corridor = corridors.find((item) => item.id === id);
-    return corridor ? corridorHoverHtml(corridorHoverCard(corridor, t), escapeHtml) : null;
+    if (!corridor) return null;
+    try {
+      return corridorHoverHtml(corridorHoverCard(corridor, t), escapeHtml);
+    } catch {
+      // A payload missing a field still gets its name, never a silent card.
+      return `<div class="node-popup situation-card map-corridor-hover" data-corridor-hover><strong>${escapeHtml(corridor.name)}</strong></div>`;
+    }
   };
   const corridorDrawn = useMemo(() => corridorLines(corridors, t), [corridors, t]);
   useSupplyCorridorLayers({
