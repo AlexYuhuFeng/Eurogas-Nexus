@@ -119,6 +119,9 @@ export const DESK_TODAY_LIVE_MS = 5_000;
 export function reloadDeskTodayOnChange(key: string): Promise<void> {
   const entry = entries.get(key);
   if (entry?.inFlight) return entry.inFlight;
+  // Today is mounted by the page and by the strip, each with its own throttle: a read that landed
+  // inside the window already answers this notice (the other reader's trailing read follows it).
+  if (entry?.snapshot.today && Date.now() - entry.fetchedAt < DESK_TODAY_LIVE_MS) return Promise.resolve();
   return loadDeskToday(key, true);
 }
 
