@@ -323,11 +323,14 @@
     cursor: pointer;
   }
 
+  /* Bottom-left, above the bottom-left controls and the attribution band: never over the
+     middle of the map, the search box (top-left) or the zoom column (top-right). */
   .gas-map .map-key-toggle:not(.is-open) {
     position: absolute;
     z-index: 4;
-    top: calc(var(--ds-space-2) + 3 * var(--ds-control-sm) + var(--ds-space-4));
-    right: calc(var(--ds-space-2) + var(--ds-space-2) + var(--ds-space-05) + var(--ds-control-sm) + var(--ds-space-2));
+    left: var(--ds-space-2);
+    bottom: calc(var(--ds-space-2) + var(--ds-control-sm) + var(--ds-space-2));
+    font-size: var(--ds-text-xs);
   }
 
   .gas-map .map-key-toggle.is-open {
@@ -345,22 +348,40 @@
     outline: var(--ds-space-05) solid var(--ds-focus-ring);
   }
 
-  /* The key opens to the left of the stack, never under it or over the zoom. */
+  /* The open key: a compact caption-size card in the map's bottom-left corner, scrolling on
+     its own, at most 260 px wide and 45% of the map high. */
   .gas-map .map-scene-key {
     position: absolute;
     z-index: 4;
-    top: calc(var(--ds-space-2) + 3 * var(--ds-control-sm) + var(--ds-space-4));
-    right: calc(var(--ds-space-2) + var(--ds-space-2) + var(--ds-space-05) + var(--ds-control-sm) + var(--ds-space-2));
-    bottom: auto;
-    left: auto;
-    width: min(calc(var(--ds-space-8) * 10), calc(100% - var(--ds-control-sm) - 6 * var(--ds-space-2)));
-    max-height: calc(100% - 3 * var(--ds-control-sm) - 6 * var(--ds-space-2));
+    top: auto;
+    right: auto;
+    bottom: calc(var(--ds-space-2) + var(--ds-control-sm) + var(--ds-space-2));
+    left: var(--ds-space-2);
+    width: min(calc(var(--ds-space-8) * 8 + var(--ds-space-1)), calc(100% - 2 * var(--ds-space-2)));
+    max-height: 45%;
     overflow-y: auto;
-    padding: var(--ds-space-3);
-    border: 0;
+    padding: var(--ds-space-2);
+    border: 1px solid var(--ds-border);
     border-radius: var(--ds-radius-md);
     background: var(--ds-surface);
     box-shadow: var(--ds-shadow-pop);
+    font-size: var(--ds-text-xs);
+    line-height: 1.25;
+  }
+
+  .gas-map .map-scene-key .map-visual-legend span {
+    align-items: flex-start;
+    font-size: var(--ds-text-xs);
+  }
+
+  /* A line row's words: at most two lines; the full explanation is in the row's tooltip. */
+  .map-visual-legend .map-key-label {
+    min-width: 0;
+    flex: 1 1 auto;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
   }
 
   /* The key's last block draws no rule under itself. */
@@ -537,12 +558,13 @@
     opacity: 0.85;
   }
 
-  /* The same line where its path is a schematic straight line: dashed, as drawn. */
+  /* The same line where its path is a schematic straight line: dashes, as drawn (a gradient,
+     because a dashed 4 px border reads as solid at this length). */
   .line-swatch.corridor-schematic {
-    border-top-width: var(--ds-space-1);
-    border-top-style: dashed;
-    border-top-color: var(--ds-series-2);
+    height: var(--ds-space-1);
+    border: 0;
     border-radius: 0;
+    background: repeating-linear-gradient(90deg, var(--ds-series-2) 0 6px, transparent 6px 9px);
     opacity: 0.85;
   }
 

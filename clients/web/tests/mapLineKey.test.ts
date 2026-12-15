@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import type { BookOpportunityPathDTO } from "../src/api/types/portfolio.ts";
-import { bookLineKeyRows, type BookLineKeyInput } from "../src/app/mapLineKey.ts";
+import { bookLineKeyRows, lineKeyRows, networkLineKeyRows, type BookLineKeyInput } from "../src/app/mapLineKey.ts";
 import { opportunityHoverCard, opportunityHoverFor, opportunityHoverHtml } from "../src/app/mapOpportunityHover.ts";
 import { opportunityLabel } from "../src/app/mapBookRelevance.ts";
 
@@ -108,4 +108,37 @@ test("the hover markup escapes the server's text and ends with the action", () =
   assert.ok(html.includes("<strong>A &lt;b&gt;&amp;&lt;/b&gt; B</strong>"));
   assert.ok(html.includes("<small>Actionable · THE → CEGH</small>"));
   assert.ok(html.endsWith("<small>Click to open</small></div>"));
+});
+
+test("every key swatch has a fixed width and the dashed kinds are drawn dashed", () => {
+  const css = ["../src/components/map-calm.css", "../src/styles/app/network-cockpit.css", "../src/styles/design-system.css"]
+    .map((file) => readFileSync(new URL(file, import.meta.url), "utf8")).join("\n");
+  const base = css.match(/\.line-swatch \{([^}]*)\}/)?.[1] ?? "";
+  assert.match(base, /\bwidth:\s*\d+px/, "base swatch has a fixed width");
+  assert.match(base, /flex:\s*0 0 \d+px/, "and never shrinks in the row");
+  const rule = (swatch: string) => css.match(new RegExp(`\\.line-swatch\\.${swatch} \\{([^}]*)\\}`))?.[1] ?? "";
+  const rows = lineKeyRows(
+    { view: "book", layers: ["corridors", "flows", "cargoes", "routes"], corridors: { inService: 2, inServiceSchematic: 1, notInService: 1 }, ownCargo: true, livePipelineFlows: 1, surveyedPipelines: 1, connections: 1, indicativeRoutes: 1 },
+    { view: "book", positionsOn: true, bookFlows: [{ period: period(5) }], reachableCount: 1, opportunities: [{ emphasis: "pop" }, { emphasis: "outline" }], proposalCount: 1 },
+  );
+  for (const row of rows) {
+    if (row.swatch === "flow") continue;
+    assert.ok(rule(row.swatch), `${row.swatch} swatch styled`);
+    const width = rule(row.swatch).match(/(?:^|[;\s])width:\s*(\d+)px/)?.[1];
+    if (width) assert.ok(Number(width) > 0);
+  }
+  for (const dashed of ["corridor-schematic", "ahead", "indicative", "link", "flow-ahead", "reachable", "pipeline-flow"]) {
+    assert.match(rule(dashed), /dashed|repeating-linear-gradient/, `${dashed} is dashed`);
+  }
+  assert.doesNotMatch(rule("corridor"), /dashed/, "the in-service corridor is solid");
+});
+
+test("a row with a tooltip names a longer explanation in both languages", () => {
+  const en = JSON.parse(readFileSync(new URL("../src/i18n/en.json", import.meta.url), "utf8"));
+  const zh = JSON.parse(readFileSync(new URL("../src/i18n/zh.json", import.meta.url), "utf8"));
+  const [row] = networkLineKeyRows({ view: "network", layers: ["corridors"], corridors: { inService: 1, inServiceSchematic: 0, notInService: 0 }, ownCargo: false, livePipelineFlows: 0, surveyedPipelines: 0, connections: 0, indicativeRoutes: 0 });
+  assert.equal(row.id, "corridor");
+  assert.ok(en[row.titleKey!] && zh[row.titleKey!]);
+  assert.ok(en[row.labelKey].length < en[row.titleKey!].length, "the label is the short one");
+  assert.ok(en[row.labelKey].length <= 60);
 });

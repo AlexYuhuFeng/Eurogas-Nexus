@@ -34,6 +34,8 @@ export interface BookLineKeyRow {
   swatch: string;
   /** The i18n key of the row's label. */
   labelKey: string;
+  /** The i18n key of the longer explanation shown as the row's tooltip, when it has one. */
+  titleKey?: string;
 }
 
 export interface BookLineKeyInput {
@@ -93,7 +95,7 @@ export interface NetworkLineKeyInput {
 }
 
 const NETWORK_ROWS: Record<NetworkLineKeyId, Omit<BookLineKeyRow, "id">> = {
-  corridor: { swatch: "corridor", labelKey: "map.key.corridor" },
+  corridor: { swatch: "corridor", labelKey: "map.key.corridor", titleKey: "map.key.corridor_detail" },
   corridor_schematic: { swatch: "corridor-schematic", labelKey: "map.key.corridor_schematic" },
   corridor_out: { swatch: "corridor-out", labelKey: "map.key.corridor_out" },
   pipeline_flow: { swatch: "pipeline-flow", labelKey: "map.key.pipeline_flow" },

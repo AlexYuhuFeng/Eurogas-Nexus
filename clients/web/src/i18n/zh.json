@@ -7519,7 +7519,7 @@
   "map.intensity.card.source": "来源 {{source}}",
   "map.layer.corridors": "供气走廊",
   "map.layer.corridors_hint": "来自挪威、北非、里海和俄罗斯的欧洲进口管道，及其登陆点的最新流量",
-  "map.key.corridor": "进口管道（供气走廊）：自挪威等来源向西北欧输气。越宽 = 今日流量越大；箭头为流向",
+  "map.key.corridor": "进口管道。越宽 = 今日气量越大；箭头 = 流向",
   "map.corridor.out_of_service": "停运",
   "map.corridor.out_since": "自 {{year}} 年停运",
   "map.corridor.out_since_date": "自 {{date}} 起停运",
@@ -9756,5 +9756,6 @@
   "map.corridor.hover.in_service": "运行中",
   "map.corridor.hover.source": "来源：{{source}}",
   "map.corridor.hover.simulated": "模拟数据，非市场数字",
-  "map.corridor.hover.open": "点击查看该走廊的卡片"
+  "map.corridor.hover.open": "点击查看该走廊的卡片",
+  "map.key.corridor_detail": "进口管道（供气走廊）：自挪威等来源向西北欧输气。线越宽，今日（最新公布）流量越大；箭头为流向。"
 }

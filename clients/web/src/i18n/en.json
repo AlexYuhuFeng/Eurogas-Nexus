@@ -7519,7 +7519,7 @@
   "map.intensity.card.source": "Source {{source}}",
   "map.layer.corridors": "Supply corridors",
   "map.layer.corridors_hint": "Europe's import pipelines from Norway, North Africa, the Caspian and Russia, with the latest flow at their landing",
-  "map.key.corridor": "Import pipeline (supply corridor): gas into NW Europe from Norway and other sources. Wider = more gas flowing today; the arrow shows the direction",
+  "map.key.corridor": "Import pipeline. Wider = more gas today; arrow = direction",
   "map.corridor.out_of_service": "out of service",
   "map.corridor.out_since": "out of service since {{year}}",
   "map.corridor.out_since_date": "Out of service since {{date}}",
@@ -9756,5 +9756,6 @@
   "map.corridor.hover.in_service": "In service",
   "map.corridor.hover.source": "Source: {{source}}",
   "map.corridor.hover.simulated": "Simulated data, not a market figure",
-  "map.corridor.hover.open": "Click for the corridor's card"
+  "map.corridor.hover.open": "Click for the corridor's card",
+  "map.key.corridor_detail": "Import pipeline (supply corridor): gas into NW Europe from Norway and other sources. The wider the line, the more gas is flowing today (latest published flow); the arrow shows the direction."
 }

@@ -1050,7 +1050,10 @@ export function NetworkWorkspace({
           <span><i className="situation-dot outage-scheduled" />{t("map.key.outage_scheduled")}</span>
         )}
         {lineRows.map((row) => (
-          <span key={row.id} data-line-key={row.id}><i className={`line-swatch ${row.swatch}`} />{t(row.labelKey)}</span>
+          <span key={row.id} data-line-key={row.id} title={t(row.titleKey ?? row.labelKey)}>
+            <i className={`line-swatch ${row.swatch}`} />
+            <span className="map-key-label">{t(row.labelKey)}</span>
+          </span>
         ))}
         {mapLayers.includes("vessels") && situation?.vessel_feed?.entitled === false && (
           // A licensed feed the caller does not hold: said where the vessels would be drawn.
