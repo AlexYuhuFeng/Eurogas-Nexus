@@ -166,7 +166,16 @@ def _boil_off(
 
 def _cargo_rows(session, cargo_id: str):
     from eurogas_nexus.db.models import LngCargoHedgeRecord, LngCargoRecord, RegasSlotRecord
+    from eurogas_nexus.db.read_once import once, reading_once
 
+    if reading_once():
+        # Inside one composed read every cargo on a slot asks: read for all of them at once.
+        held = once(session, "lng_slotted_cargo_rows", (), lambda: _slotted_cargo_rows(session))
+        if cargo_id in held:
+            row, slot, hedges = held[cargo_id]
+            if row.book_id is None:
+                raise CargoPlanError("cargo_not_found", "No cargo of the firm has this id.", 404)
+            return row, slot, list(hedges)
     row = session.get(LngCargoRecord, cargo_id)
     if row is None or row.book_id is None:
         # A market cargo from a vessel feed is context, not the firm's position.
@@ -187,6 +196,48 @@ def _cargo_rows(session, cargo_id: str):
         .all()
     )
     return row, slot, hedges
+
+
+def _slotted_cargo_rows(session) -> dict[str, tuple[Any, Any, list]]:
+    """``_cargo_rows`` of every cargo a regas slot holds, in three queries: the cargo, its
+    first slot and its hedges in force, each ordered as ``_cargo_rows`` orders them. A cargo
+    whose first slot is not one slot (two start at once) is left to ``_cargo_rows``."""
+
+    from eurogas_nexus.db.models import LngCargoHedgeRecord, LngCargoRecord, RegasSlotRecord
+
+    slotted = (
+        session.query(RegasSlotRecord.cargo_id)
+        .filter(RegasSlotRecord.cargo_id.is_not(None))
+        .distinct()
+    )
+    cargoes = {
+        row.cargo_id: row
+        for row in session.query(LngCargoRecord).filter(LngCargoRecord.cargo_id.in_(slotted))
+    }
+    slots: dict[str, list[Any]] = {}
+    for slot in (
+        session.query(RegasSlotRecord)
+        .filter(RegasSlotRecord.cargo_id.in_(slotted))
+        .order_by(RegasSlotRecord.window_start_utc)
+    ):
+        slots.setdefault(slot.cargo_id, []).append(slot)
+    hedges: dict[str, list[Any]] = {}
+    for hedge in (
+        session.query(LngCargoHedgeRecord)
+        .filter(
+            LngCargoHedgeRecord.cargo_id.in_(slotted),
+            LngCargoHedgeRecord.retired_at_utc.is_(None),
+        )
+        .order_by(LngCargoHedgeRecord.delivery_month, LngCargoHedgeRecord.link_id)
+    ):
+        hedges.setdefault(hedge.cargo_id, []).append(hedge)
+    out: dict[str, tuple[Any, Any, list]] = {}
+    for cargo_id, row in cargoes.items():
+        own = slots.get(cargo_id) or []
+        if not own or (len(own) > 1 and own[1].window_start_utc == own[0].window_start_utc):
+            continue
+        out[cargo_id] = (row, own[0], hedges.get(cargo_id, []))
+    return out
 
 
 def _cargo_contract(session, cargo_id: str):
