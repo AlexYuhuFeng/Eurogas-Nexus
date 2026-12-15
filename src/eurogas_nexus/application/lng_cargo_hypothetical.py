@@ -1311,10 +1311,31 @@ def price_range(priced: list[tuple[date, dict[str, Any]]]) -> dict[str, Any]:
         return {"min": min(items, key=lambda c: c["value"]),
                 "max": max(items, key=lambda c: c["value"])}
 
+    first = priced[0][1]
+    best_id = first["best_terminal_id"]
+    best_cells = [c for c in cells if c["terminal_id"] == best_id]
+    other_cells = [c for c in cells if c["terminal_id"] != best_id]
+    # Why the terminals not in the range are not: the first day's own reasons, counted.
+    not_priced: dict[str, int] = {}
+    for row in first["rows"]:
+        if row["rank"] is None:
+            reason = row.get("reason") or "not_priced"
+            not_priced[reason] = not_priced.get(reason, 0) + 1
+    for item in first["excluded"]:
+        not_priced[item["reason"]] = not_priced.get(item["reason"], 0) + 1
     return {
         "unit": "EUR/MWh",
         "days": [day.isoformat() for day, _ in priced],
         "terminals": len({c["terminal_id"] for c in cells}),
+        "considered": len(first["rows"]) + len(first["excluded"]),
+        "not_priced": not_priced,
+        "best": {
+            "terminal_id": best_id,
+            "name": best_cells[0]["name"] if best_cells else None,
+            "hub": best_cells[0]["hub"] if best_cells else None,
+            "ends": ends(best_cells),
+        },
+        "others": ends(other_cells),
         "break_even": ends(cells),
         "margin": {currency: ends(items) for currency, items in margins.items()},
         "simulated": any(c["simulated"] for c in cells),

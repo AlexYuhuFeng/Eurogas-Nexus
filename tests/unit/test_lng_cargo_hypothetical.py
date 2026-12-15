@@ -572,3 +572,29 @@ def test_naming_a_terminal_and_a_day_collapses_the_range_to_a_point(session):
     assert point["range"]["terminals"] == 1 and point["range"]["days"] == ["2026-12-14"]
     assert ends["min"]["value"] == ends["max"]["value"]
     assert wide["range"]["terminals"] >= 1
+
+
+def test_the_range_leads_with_the_best_terminal_then_the_others_and_counts_why_not(session):
+    answer = _answer(session, {"arrival": "2026-12-14", "arrival_window_days": 3})
+    summary = answer["range"]
+    best_id = answer["best_terminal_id"]
+    assert summary["best"]["terminal_id"] == best_id
+    best = summary["best"]["ends"]
+    assert best["min"]["terminal_id"] == best["max"]["terminal_id"] == best_id
+    assert best["min"]["value"] <= best["max"]["value"]
+    assert best["min"]["gas_day"] in summary["days"]
+    # Against the answer's own first-day row for that terminal.
+    row = next(r for r in answer["rows"] if r["terminal_id"] == best_id)
+    assert best["min"]["value"] <= row["break_even"]["eur_mwh"]["value"] <= best["max"]["value"]
+    # The whole range is the best's and the others' ends together.
+    ends = [summary["break_even"]["min"]["value"], summary["break_even"]["max"]["value"]]
+    pool = [best["min"]["value"], best["max"]["value"]]
+    if summary["others"]:
+        pool += [summary["others"]["min"]["value"], summary["others"]["max"]["value"]]
+        assert all(o["terminal_id"] != best_id for o in summary["others"].values())
+    assert min(pool) == ends[0] and max(pool) == ends[1]
+    # Counts: considered = priced + not priced by reason (each reason from the server).
+    unpriced = [r for r in answer["rows"] if r["rank"] is None]
+    assert summary["considered"] == len(answer["rows"]) + len(answer["excluded"])
+    assert sum(summary["not_priced"].values()) == len(unpriced) + len(answer["excluded"])
+    assert summary["considered"] - sum(summary["not_priced"].values()) == summary["terminals"]
