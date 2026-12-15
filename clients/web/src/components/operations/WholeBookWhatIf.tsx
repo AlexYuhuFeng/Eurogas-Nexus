@@ -10,7 +10,8 @@ import { useCallback, useState } from "react";
 
 import { ApiError, api } from "@/api/client";
 import type { WholeBookAddCargoBody, WholeBookAppliedChangeDTO, WholeBookCargoChoicesDTO, WholeBookChangeBody, WholeBookChoicesDTO, WholeBookFixed, WholeBookWhatIfDTO } from "@/api/wholeBook";
-import { daySpan, moneyText, nowStepKey, priceText, quantityText, signedMoney, splitPlans, stockText } from "@/app/model/wholeBookModel";
+import { daySpan, moneyText, priceText, signedMoney, splitPlans, stockText } from "@/app/model/wholeBookModel";
+import { blockers, cargoDays, whatIfVerdict } from "@/app/model/wholeBookPresentation";
 import {
   MAX_CHANGES,
   appliedKey,
@@ -19,9 +20,7 @@ import {
   changeBody,
   emptyCargo,
   emptyDraft,
-  impactKind,
   limitsAsk,
-  movedMwh,
   openLimits,
   question,
   targetOptions,
@@ -35,8 +34,9 @@ import {
 } from "@/app/model/wholeBookWhatIfModel";
 import { formatGasDay } from "@/app/time/timeFormat";
 import { useInstantFormatter } from "@/app/time/useInstant";
-import { Exceptions, Hedges, Now } from "@/components/operations/WholeBookSteps";
-import { Button, EmptyState, Field, Select, Skeleton, StatusBadge, Toolbar } from "@/components/ui";
+import { warningLabel } from "@/app/warningLabel";
+import { Assumptions, Blockers, CargoDays, ChangedSteps, Exceptions, Hedges, ResultBox, VerdictBlock } from "@/components/operations/WholeBookSteps";
+import { Button, EmptyState, Field, Select, Skeleton, Toolbar } from "@/components/ui";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -91,15 +91,6 @@ function AddedCargo({ change, currency, t, language }: { change: WholeBookApplie
         </span>
       ) : (
         <span className="wb-meta muted"> {t(price ? "wholebook.whatif.cargo.price_unread" : "wholebook.whatif.cargo.no_price")}</span>
-      )}
-      {change.planned && change.planned.length > 0 && (
-        <span className="wb-meta" data-whole-book="added-cargo-planned">
-          {" "}
-          {t("wholebook.whatif.cargo.planned")}{" "}
-          {change.planned
-            .map((row) => t("wholebook.whatif.cargo.planned_day", { day: formatGasDay(row.day, language), sent: mwhText(row.send_out_mwh), tank: mwhText(row.tank_mwh) }))
-            .join("; ")}
-        </span>
       )}
     </span>
   );
@@ -178,60 +169,71 @@ function CargoForm({ cargo, draft, setDraft, books, t, language }: { cargo: Whol
   );
 }
 
-/** The answer: what the change costs with the best plan, then the steps that answer it. */
+/**
+ * The answer, in the plan's reading order: the verdict before and after (what the change costs
+ * the best plan, and what it leaves short, without a place or to cash-out), what was asked, what
+ * caps the plan, the steps it adds or changes (the rest one line away), an added cargo's gas days
+ * as a table, what the plan leaves open and the open position, and what was assumed. Shown in
+ * the Gas days panel and in the search dialog's cargo answer: it fits either box.
+ */
 export function WhatIfAnswer({ found, t, language, nowMs }: { found: WholeBookWhatIfDTO; t: Translate; language: string; nowMs: number }) {
   const formatInstant = useInstantFormatter();
-  const { plan, impact, asked } = found;
+  const { plan, asked } = found;
   const { best } = splitPlans(plan);
-  const kind = impactKind(impact);
-  const only = asked.changes.length === 0 ? "limits" : "impact";
-  const short = movedMwh(impact.short_mwh);
-  const unplaced = movedMwh(impact.unplaced_mwh);
-  const cashed = movedMwh(impact.imbalance_mwh ?? 0);
+  const verdict = whatIfVerdict(found);
   const limits = found.limits_cost;
-  // The answer to a what-if is what to do differently: the steps it adds or changes.
-  const moved = plan.now ? plan.now.steps.filter((step) => step.status === "new" || step.status === "changed") : [];
-  const stand = plan.now ? plan.now.steps.length - moved.length : 0;
+  const currency = plan.currency;
+  // An added cargo's gas days are told beside what is left to cash-out at its hub those days;
+  // what is left elsewhere is listed with what the plan leaves open.
+  const cargoes = asked.changes.filter((change) => change.kind === "add_cargo" && (change.planned ?? []).length > 0);
+  let rest = best?.imbalances ?? [];
+  for (const change of cargoes) rest = cargoDays(change, rest).rest;
+  const read = formatInstant(found.as_of_utc, { nowMs })?.text ?? "";
+  const meta = [t("wholebook.whatif.as_of", { time: read }), plan.simulated ? t("wholebook.simulated") : null].filter(Boolean).join(" · ");
+  const facts = [
+    t("wholebook.whatif.before_after", { before: signedMoney(verdict.before, currency), after: signedMoney(verdict.after, currency) }),
+    ...(verdict.shortMwh !== 0 ? [t(verdict.shortMwh > 0 ? "wholebook.whatif.short_more" : "wholebook.whatif.short_less", { quantity: mwhText(verdict.shortMwh) })] : []),
+    ...(verdict.unplacedMwh !== 0 ? [t(verdict.unplacedMwh > 0 ? "wholebook.whatif.unplaced_more" : "wholebook.whatif.unplaced_less", { quantity: mwhText(verdict.unplacedMwh) })] : []),
+    ...(verdict.cashOutMwh !== 0 ? [t(verdict.cashOutMwh > 0 ? "wholebook.whatif.cash_out_more" : "wholebook.whatif.cash_out_less", { quantity: mwhText(verdict.cashOutMwh) })] : []),
+    ...(plan.now ? [verdict.changed > 0 ? t("wholebook.whatif.changed_count", { count: verdict.changed }) : t("wholebook.whatif.no_step")] : []),
+  ];
   return (
-    <div data-whole-book="what-if-answer" aria-live="polite">
-      <p className="wb-text">
-        <StatusBadge tone={kind === "worse" || short > 0 || unplaced > 0 || cashed > 0 ? "watch" : "ok"}>{t(`wholebook.whatif.${kind}`)}</StatusBadge>{" "}
-        {t(`wholebook.whatif.${only}.${kind}`, { amount: moneyText(impact.amount, plan.currency) })}
-        {short !== 0 && ` ${t(short > 0 ? "wholebook.whatif.short_more" : "wholebook.whatif.short_less", { quantity: mwhText(short) })}`}
-        {unplaced !== 0 && ` ${t(unplaced > 0 ? "wholebook.whatif.unplaced_more" : "wholebook.whatif.unplaced_less", { quantity: mwhText(unplaced) })}`}
-        {cashed !== 0 && ` ${t(cashed > 0 ? "wholebook.whatif.cash_out_more" : "wholebook.whatif.cash_out_less", { quantity: mwhText(cashed) })}`}
-      </p>
+    <ResultBox hook="what-if-answer" live>
+      <VerdictBlock
+        tone={verdict.tone}
+        badge={t(`wholebook.whatif.${verdict.impact}`)}
+        line={t(`wholebook.whatif.${verdict.asked}.${verdict.impact}`, { amount: moneyText(verdict.amount, currency) })}
+        facts={facts}
+        meta={meta}
+      />
       {asked.changes.length > 0 && (
-        <ul className="wb-list">
-          {asked.changes.map((change, index) => (
-            <Applied key={`${change.kind}|${change.target}|${index}`} change={change} currency={plan.currency} t={t} language={language} />
-          ))}
-        </ul>
+        <div className="wb-section">
+          <p className="wb-h">{t("wholebook.whatif.asked")}</p>
+          <ul className="wb-list">
+            {asked.changes.map((change, index) => (
+              <Applied key={`${change.kind}|${change.target}|${index}`} change={change} currency={currency} t={t} language={language} />
+            ))}
+          </ul>
+        </div>
       )}
       {limits && limitsAsk(asked.limits) && (
         <p className="wb-note muted" data-whole-book="limits-cost">
-          {Math.round(Math.abs(limits.amount)) === 0 ? t("wholebook.whatif.limits_free") : t("wholebook.whatif.limits_cost", { amount: signedMoney(limits.amount, plan.currency) })}
+          {Math.round(Math.abs(limits.amount)) === 0 ? t("wholebook.whatif.limits_free") : t("wholebook.whatif.limits_cost", { amount: signedMoney(limits.amount, currency) })}
         </p>
       )}
-      {plan.now && moved.length > 0 && <Now now={{ days: plan.now.days, steps: moved, later: 0 }} currency={plan.currency} t={t} language={language} nowMs={nowMs} />}
-      {plan.now && (moved.length === 0 || stand > 0) && (
-        <p className="wb-note muted" data-whole-book="what-if-stand">
-          {[moved.length === 0 ? t("wholebook.whatif.no_step") : null, stand > 0 ? t("wholebook.whatif.stand", { count: stand }) : null].filter(Boolean).join(" ")}
-        </p>
-      )}
-      {found.gone.length > 0 && (
-        <p className="wb-note muted" data-whole-book="gone">
-          {t("wholebook.whatif.gone")}{" "}
-          {found.gone.map((step) => `${t(nowStepKey(step))} ${step.label} ${quantityText(step.mwh, step.day, step.last_day)}, ${daySpan(step.day, step.last_day, language)}`).join("; ")}
-        </p>
-      )}
-      {best && (short !== 0 || unplaced !== 0 || cashed !== 0) && <Exceptions plan={plan} best={best} t={t} language={language} />}
-      <Hedges hedges={plan.hedges} currency={plan.currency} t={t} language={language} />
-      <p className="wb-note muted">
-        {t("wholebook.whatif.as_of", { time: formatInstant(found.as_of_utc, { nowMs })?.text ?? "" })}
-        {plan.simulated ? ` · ${t("wholebook.simulated")}` : ""}
-      </p>
-    </div>
+      <Blockers items={blockers({ steps: plan.now?.steps ?? [], restrictions: plan.restrictions, notPriced: plan.not_priced }, nowMs)} currency={currency} t={t} />
+      {plan.now && <ChangedSteps now={plan.now} gone={found.gone} currency={currency} t={t} language={language} nowMs={nowMs} />}
+      {cargoes.map((change, index) => (
+        <CargoDays key={`${change.target}|${index}`} change={change} imbalances={best?.imbalances} currency={currency} t={t} language={language} />
+      ))}
+      {best && <Exceptions best={best} cashOut={rest} currency={currency} t={t} language={language} />}
+      <Hedges hedges={plan.hedges} currency={currency} t={t} language={language} />
+      <Assumptions
+        t={t}
+        notes={[meta, ...(plan.not_priced > 0 ? [t("wholebook.not_priced", { count: plan.not_priced, currency })] : []), ...plan.warnings.map((code) => warningLabel(code, t))]}
+        lines={[...plan.assumptions, ...plan.left_out]}
+      />
+    </ResultBox>
   );
 }
 

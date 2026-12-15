@@ -44,6 +44,7 @@ import { contractKindsInteraction } from "./contractKindsInteraction.mjs";
 import { operationsRowClippingCheck } from "./operationsRowClipping.mjs";
 import { chartFitCheck } from "./chartFit.mjs";
 import { boardFigureFitCheck } from "./boardFigureFit.mjs";
+import { wholeBookFitCheck } from "./wholeBookFit.mjs";
 import { checkPageContract, ENUM_RULE_EXEMPT_ROUTES, findIdInputs, findVisibleEnums, ID_INPUT_EXEMPT_ROUTES, JSON_UPLOAD_PENDING_REMOVAL, measurePhoneOverflow, PHONE_ROUTES, PURPOSE_ROUTES } from "./phoneOverflow.mjs";
 
 const require = createRequire(import.meta.url);
@@ -2739,6 +2740,12 @@ export async function runWorkflowSmoke() {
       await recoverPage("en");
       await setLanguage(page, "en");
       await boardFigureFitCheck(page, { base: BASE, recordFailure, failures });
+
+      // The whole-book plan and its what-if never run off their panel or the search dialog.
+      currentScope = "market/whole-book-fit";
+      await recoverPage("en");
+      await setLanguage(page, "en");
+      await wholeBookFitCheck(page, { base: BASE, recordFailure, failures });
     }
 
     if (shard.stages.includes("phone-overflow")) {

@@ -264,6 +264,12 @@ export interface WholeBookOptionDTO {
   /** Gas left to cash-out, nearest gas day first, and the MWh of it over the plan's gas days. */
   imbalances?: WholeBookImbalanceDTO[];
   imbalance_mwh?: number;
+  /**
+   * What is left to cash-out by side, as the run valued the plan: MWh long and short over the
+   * plan's gas days, money received for the long and paid for the short (both positive). Null
+   * when nothing is; absent from an older server.
+   */
+  cash_out?: { long_mwh: number; short_mwh: number; received: number; paid: number } | null;
   flows: WholeBookFlowDTO[];
   storage: WholeBookStorageMoveDTO[];
   send_out: WholeBookSendOutDTO[];

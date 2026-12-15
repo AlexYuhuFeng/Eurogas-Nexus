@@ -236,6 +236,17 @@ def test_an_imbalance_the_best_plan_leaves_is_told_with_its_price(engine, monkey
     assert option["imbalance_mwh"] == pytest.approx(
         best["imbalance_long_mwh"] + best["imbalance_short_mwh"], abs=1e-3
     )
+    # The totals by side are the run's own figures, passed on as stored: the screen states
+    # them without adding the rows up.
+    assert option["cash_out"] == {
+        "long_mwh": best["imbalance_long_mwh"],
+        "short_mwh": best["imbalance_short_mwh"],
+        "received": best["money"]["cash_out_received"],
+        "paid": best["money"]["cash_out_paid"],
+    }
+    assert option["cash_out"]["received"] == pytest.approx(
+        sum(row["amount"] for row in option["imbalances"] if row["side"] == "long"), abs=0.05
+    )
     # No step of the plan is an imbalance: it is what is left when the steps are taken.
     assert not any("cash" in row["kind"] for row in view["now"]["steps"])
 
@@ -276,6 +287,18 @@ def test_a_what_if_says_the_gas_it_leaves_to_cash_out(engine) -> None:
         ("TTF", "short"),
     }
     assert all(row["amount"] > 0 for row in best["imbalances"] if row["side"] == "long")
+    # The what-if's plan carries the same totals by side as a stored plan does.
+    assert best["cash_out"]["long_mwh"] + best["cash_out"]["short_mwh"] == pytest.approx(
+        best["imbalance_mwh"], abs=1e-3
+    )
+    assert best["cash_out"]["received"] > 0
+
+
+def test_a_plan_with_nothing_left_to_cash_out_carries_no_totals() -> None:
+    plan = {"key": "held", "rank": 1, "value": 10.0, "value_vs_best": 0.0, "days": []}
+    view = whole_book_view.plan_document({}, {"plans": [plan]})
+    assert view["plans"][0]["cash_out"] is None
+    assert view["plans"][0]["imbalance_mwh"] == 0
 
 
 def test_gas_left_to_cash_out_is_exposure_at_the_hub_like_a_trade(engine) -> None:
