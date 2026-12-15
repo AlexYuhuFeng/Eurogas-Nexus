@@ -2324,27 +2324,47 @@ def _cash_out_planned(
         if item.max_sell_mwh > 0:
             dearest[item.day] = max(dearest.get(item.day, item.sell_value), item.sell_value)
     planned: dict[tuple[date, str], tuple[float, float]] = {}
-    # Every hub's price of a gas day moves by one amount, so they keep their order: where two
-    # hubs could take an imbalance, the one that settles better for the book is planned
-    # better (2026-12-14: lifted each to the same figure, two hubs' shorts were planned alike
-    # and the plan could go short at the dearer one).
-    highest_long: dict[date, float] = {}
-    lowest_short: dict[date, float] = {}
-    for (day, _node), (long_price, short_price) in settled.items():
-        if long_price is not None:
-            highest_long[day] = max(highest_long.get(day, long_price), long_price)
-        if short_price is not None:
-            lowest_short[day] = min(lowest_short.get(day, short_price), short_price)
-    for (day, node), (long_price, short_price) in settled.items():
-        long_planned = long_price or 0.0
-        if day in cheapest and day in highest_long:
-            drop = max(highest_long[day] - (cheapest[day] - _CASH_OUT_STEP), 0.0)
-            long_planned = max(long_planned - drop, 0.0)
-        short_planned = short_price or 0.0
-        if day in dearest and day in lowest_short:
-            short_planned += max(dearest[day] + _CASH_OUT_STEP - lowest_short[day], 0.0)
-        planned[(day, node)] = (long_planned, short_planned)
+    # A price that has to move is moved to within half a step past the figure it must clear,
+    # in the order the prices settle in, and no further: between two hubs the plan leaves an
+    # imbalance where it settles better (2026-12-14: moved each to the same figure, two
+    # hubs' shorts were planned alike and the plan could go short at the dearer one), and a
+    # price that need not move is weighed against storage and routes as it settles.
+    by_day: dict[date, dict[str, tuple[float | None, float | None]]] = {}
+    for (day, node), prices in settled.items():
+        by_day.setdefault(day, {})[node] = prices
+    for day, nodes in by_day.items():
+        longs = {node: lp for node, (lp, _sp) in nodes.items() if lp is not None}
+        shorts = {node: sp for node, (_lp, sp) in nodes.items() if sp is not None}
+        if day in cheapest:
+            longs = {
+                node: max(-price, 0.0)
+                for node, price in _past(
+                    {node: -price for node, price in longs.items()},
+                    -(cheapest[day] - _CASH_OUT_STEP),
+                ).items()
+            }
+        if day in dearest:
+            shorts = _past(shorts, dearest[day] + _CASH_OUT_STEP)
+        for node in nodes:
+            planned[(day, node)] = (longs.get(node, 0.0), shorts.get(node, 0.0))
     return planned
+
+
+def _past(prices: Mapping[str, float], least: float) -> dict[str, float]:
+    """``prices`` with every one below ``least`` raised to within half a cash-out step past
+    it, in their own order, and below any price that was at ``least`` or above already."""
+
+    low = {node: price for node, price in prices.items() if price < least}
+    if not low:
+        return dict(prices)
+    above = min((price for price in prices.values() if price >= least), default=math.inf)
+    room = (min(above, least + _CASH_OUT_STEP) - least) / 2.0
+    lowest = min(low.values())
+    span = least - lowest
+    out = dict(prices)
+    for node, price in low.items():
+        out[node] = least + room * (price - lowest) / span
+    return out
 
 
 def _unplaced(rows: Sequence[tuple[str, date, float]]) -> tuple[Unplaced, ...]:

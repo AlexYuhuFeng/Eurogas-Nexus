@@ -2511,11 +2511,46 @@ def test_between_two_hubs_firm_gas_is_left_short_where_it_settles_cheaper() -> N
     assert [(i.node, i.side, i.mwh_per_day) for i in plan.imbalances] == [("TTF", "short", 100.0)]
     assert plan.days[0].flows == (("route", 100.0),) and plan.value == -4196.0
     # Which of two equal planned prices a solve returns is not fixed, so the order itself is
-    # pinned: both above the bid of 50, 0.96 apart as they settle.
+    # pinned: both past the bid of 50 (by half a step at most), in the order they settle.
     book = _book(
         cash_out=(CashOut("TTF", D1, None, 41.96), CashOut("NBP", D1, None, 42.92)),
         markets=(Market("X", D1, bid=50.0, ask=51.0, max_buy_mwh=0.0, max_sell_mwh=10.0),),
     )
     planned = wb._cash_out_planned(book, wb._cash_out_prices(book))
     assert planned[(D1, "TTF")][1] == pytest.approx(50.01)
-    assert planned[(D1, "NBP")][1] == pytest.approx(50.01 + 0.96)
+    assert 50.01 < planned[(D1, "NBP")][1] < 50.015
+
+
+def test_a_short_price_already_above_the_bids_is_weighed_against_stock_as_it_settles() -> None:
+    # Firm 100 MWh at CEGH and at TTF with no penalty and no gas; stock at CEGH worth 42.22
+    # with a fee of 0.47 to draw (42.69 a MWh); CEGH short 42.67, TTF short 39.935; a bid of
+    # 41 elsewhere. TTF's short is planned past 41; CEGH's already is, and stays at 42.67, so
+    # the delivery is left short at CEGH rather than drawn from stock at 42.69 (the demo's
+    # 17 Nov, 2026-12-14: moving CEGH's price with TTF's drew the stock and lost 184.88).
+    days = (D1,)
+    store = Store(
+        "cavern",
+        "CEGH",
+        opening_mwh=500.0,
+        maximum_mwh=1000.0,
+        injection_limit_mwh=500.0,
+        withdrawal_limit_mwh=500.0,
+        withdrawal_cost_per_mwh=0.47,
+        closing_value_per_mwh=42.22,
+    )
+    book = _book(
+        days,
+        outflows=tuple(
+            Outflow(f"firm-{hub}", "obligation", hub, D1, 100.0, firm_mwh=100.0)
+            for hub in ("CEGH", "TTF")
+        ),
+        stores=(store,),
+        markets=(Market("X", D1, bid=41.0, ask=42.0, max_buy_mwh=0.0, max_sell_mwh=10.0),),
+        cash_out=(CashOut("CEGH", D1, None, 42.67), CashOut("TTF", D1, None, 39.935)),
+    )
+    planned = wb._cash_out_planned(book, wb._cash_out_prices(book))
+    assert planned[(D1, "CEGH")][1] == 42.67 and planned[(D1, "TTF")][1] == pytest.approx(41.01)
+
+    plan = optimise(book).best
+    assert plan.days[0].withdrawals == ()
+    assert [(i.node, i.mwh_per_day) for i in plan.imbalances] == [("CEGH", 100.0), ("TTF", 100.0)]
