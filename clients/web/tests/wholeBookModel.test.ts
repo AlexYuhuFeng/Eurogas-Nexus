@@ -194,6 +194,8 @@ test("what leaving a step out does is the run's costing, in the words that fit i
   // Beyond the steps the run costs one by one, nothing is claimed.
   assert.deepEqual(leftOut(nowStep("sell", { costed: false, worth: null })), { kind: "not_costed" });
   assert.deepEqual(leftOut(nowStep("sell", { costed: true, worth: null })), { kind: "not_costed" });
+  // The run's time budget ran out first: unknown, said so, not "not costed" and never nothing.
+  assert.deepEqual(leftOut(nowStep("sell", { costed: false, worth: null, not_in_time: true })), { kind: "not_in_time" });
 });
 
 test("paper hedges are said only where one has no gas behind it or gas stays open", () => {

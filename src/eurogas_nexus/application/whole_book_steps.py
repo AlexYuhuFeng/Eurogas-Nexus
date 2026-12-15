@@ -21,6 +21,7 @@ from typing import Any
 from eurogas_nexus.application.whole_book_limits import binding
 from eurogas_nexus.optimization.whole_book import (
     CAPACITY,
+    BudgetSpent,
     Hold,
     NotSolved,
     Plan,
@@ -558,7 +559,8 @@ def steps_now(composed: Any, result: Result, *, cost: bool = True) -> dict[str, 
         undone on its own), ``worth`` (what the plan loses with the step left out and
         everything else planned again; ``None`` when not costed or no plan holds without
         it), ``short_mwh`` (the firm gas that goes undelivered on top) and ``needed`` (no
-        plan holds without it).
+        plan holds without it). Under a time budget (``optimization.whole_book.deadline``)
+        a step whose cost was not worked out in time also carries ``not_in_time`` true.
     """
 
     best = result.best
@@ -571,10 +573,20 @@ def steps_now(composed: Any, result: Result, *, cost: bool = True) -> dict[str, 
         row |= {"costed": False, "worth": None, "short_mwh": 0.0, "needed": False}
         if cost and len(undone) < MAX_COSTED and (holds := _holds(composed, row)) is not None:
             undone.append((index, holds))
+    late = False
     try:
         costs = hold_costs(composed.book, best.key, [holds for _index, holds in undone])
+        # ``hold_costs`` gives fewer costs than sets only when the time budget ran out.
+        late = len(costs) < len(undone)
+    except BudgetSpent:
+        costs, late = (), True
     except (ValueError, NotSolved):
         costs = ()
+    # Under a time budget the steps not costed in time are said so, never left to read as
+    # costing nothing.
+    if late:
+        for index, _undo in undone[len(costs):]:
+            rows[index] |= {"not_in_time": True}
     for (index, _undo), found in zip(undone, costs, strict=False):
         row = rows[index]
         if not found.possible:

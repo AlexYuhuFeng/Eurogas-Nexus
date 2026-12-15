@@ -136,6 +136,7 @@ from uuid import uuid4
 from eurogas_nexus.optimization.whole_book import (
     Book,
     Bound,
+    BudgetSpent,
     CashOut,
     Inflow,
     Link,
@@ -148,6 +149,7 @@ from eurogas_nexus.optimization.whole_book import (
     Store,
     TakeFloor,
     Worth,
+    deadline,
     floor_owed,
     optimise,
     result_dict,
@@ -3796,12 +3798,15 @@ def take_changes(inflows: Iterable[Any], days: Iterable[Any]) -> list[dict[str, 
     return sorted(rows, key=lambda row: (row["day"], row["inflow"]))
 
 
-def _takes_worth(composed: Composed, result: Result) -> dict[str, float] | None:
+def _takes_worth(
+    composed: Composed, result: Result, late: dict[str, Any] | None = None
+) -> dict[str, float] | None:
     """What the best plan gains by moving takes off their schedule.
 
     The same book is planned once more with every take left as scheduled; ``amount`` is the
     best plan's value less that plan's, ``more_delivered_mwh`` the firm gas it delivers on
-    top. ``None`` when the best plan moves no take, or that second plan cannot be solved.
+    top. ``None`` when the best plan moves no take, or that second plan cannot be solved;
+    one not solved within the run's time budget is noted in ``late`` (``takes_worth``).
     """
 
     best = result.best
@@ -3815,6 +3820,10 @@ def _takes_worth(composed: Composed, result: Result) -> dict[str, float] | None:
         inflows.append(item)
     try:
         as_scheduled = optimise(replace(composed.book, inflows=tuple(inflows))).best
+    except BudgetSpent:
+        if late is not None:
+            late["takes_worth"] = True
+        return None
     except (ValueError, NotSolved):
         return None
     return {
@@ -3823,14 +3832,18 @@ def _takes_worth(composed: Composed, result: Result) -> dict[str, float] | None:
     }
 
 
-def endings(composed: Composed, result: Result) -> list[dict[str, Any]]:
+def endings(
+    composed: Composed, result: Result, late: dict[str, Any] | None = None
+) -> list[dict[str, Any]]:
     """What ending each contract that can be ended is worth against the best plan.
 
     The book is planned once more without the contract from the gas day its notice runs
     out. ``within_plan`` is that plan's value less the best plan's; ``after_plan`` what the
     rest of the term is worth ended, after the plan's last gas day; ``worth`` the two less
     the fee. ``pays`` only when the worth is positive and no more firm gas with no recorded
-    penalty is left short. A contract whose plan cannot be solved is left out.
+    penalty is left short. A contract whose plan cannot be solved is left out; one not
+    solved within the run's time budget is named in ``late`` (``endings``: ``{"contract",
+    "label"}``), so it reads as not worked out, never as not paying.
     """
 
     best = result.best
@@ -3871,6 +3884,12 @@ def endings(composed: Composed, result: Result) -> list[dict[str, Any]]:
             )
             try:
                 ended = optimise(book).best
+            except BudgetSpent:
+                if late is not None:
+                    late.setdefault("endings", []).append(
+                        {"contract": item.contract_id, "label": item.label}
+                    )
+                continue
             except (ValueError, NotSolved):
                 continue
             within = ended.value - best.value
@@ -4391,32 +4410,57 @@ def message(
 
 
 def _runs(session, limit: int = 20) -> list:
+    """The newest stored plans (a failed re-plan's row is not a plan)."""
+
     from eurogas_nexus.db.models import OptimizationRunRecord
 
     return (
         session.query(OptimizationRunRecord)
         .filter(OptimizationRunRecord.optimization_type == OPTIMIZATION_TYPE)
+        .filter(OptimizationRunRecord.status != "FAILED")
         .order_by(OptimizationRunRecord.created_at_utc.desc())
         .limit(limit)
         .all()
     )
 
 
-def _take_over(session, row, given, out, source_refs, warnings, moment) -> None:
-    """Replace a refresh row's content with this run's, keeping its run id.
+def _take_over(session, row, given, out, source_refs, warnings, moment) -> bool:
+    """Replace a refresh row's content with this run's, keeping its run id; False (nothing
+    written) when the row changed since this run read it.
 
-    Its own valuation snapshot (nothing else refers to it: the run was never told) goes with
-    it, so a refresh does not leave a snapshot behind either.
+    A compare-and-set on the row's ``created_at_utc``, which every take-over moves: two
+    writers that read the same refresh row cannot both write it, so neither update is lost
+    (the second waits for the first's commit on PostgreSQL, then finds the row moved). Its
+    own valuation snapshot (nothing else refers to it: the run was never told) goes with it,
+    so a refresh does not leave a snapshot behind either.
     """
 
-    from eurogas_nexus.db.models import ValuationSnapshotInputRecord, ValuationSnapshotRecord
+    from eurogas_nexus.db.models import (
+        OptimizationRunRecord,
+        ValuationSnapshotInputRecord,
+        ValuationSnapshotRecord,
+    )
 
     old = (row.input_snapshot or {}).get("snapshot_id")
-    row.input_snapshot = given
-    row.output_snapshot = out
-    row.source_refs = source_refs
-    row.warnings = warnings
-    row.created_at_utc = moment
+    read_at = row.created_at_utc
+    taken = (
+        session.query(OptimizationRunRecord)
+        .filter(OptimizationRunRecord.run_id == row.run_id)
+        .filter(OptimizationRunRecord.created_at_utc == read_at)
+        .update(
+            {
+                OptimizationRunRecord.input_snapshot: given,
+                OptimizationRunRecord.output_snapshot: out,
+                OptimizationRunRecord.source_refs: source_refs,
+                OptimizationRunRecord.warnings: warnings,
+                OptimizationRunRecord.created_at_utc: moment,
+            },
+            synchronize_session=False,
+        )
+    )
+    session.expire(row)
+    if not taken:
+        return False
     session.flush()
     if old and old != given.get("snapshot_id"):
         session.query(ValuationSnapshotInputRecord).filter(
@@ -4425,6 +4469,7 @@ def _take_over(session, row, given, out, source_refs, warnings, moment) -> None:
         session.query(ValuationSnapshotRecord).filter(
             ValuationSnapshotRecord.snapshot_id == old
         ).delete(synchronize_session=False)
+    return True
 
 
 def _unmarked(now: Mapping[str, Any]) -> dict[str, Any]:
@@ -4453,32 +4498,142 @@ def rerun(
     now: datetime,
     price_only: bool = False,
     demo_desk: bool | None = None,
+    budget: float | None = None,
 ) -> dict[str, Any]:
-    """Plan the whole book now; keep a run row and tell the trader when the plan changed."""
+    """Plan the whole book now; keep a run row and tell the trader when the plan changed.
 
-    from eurogas_nexus.application.alert_routing import addressed_line, route_for
-    from eurogas_nexus.application.notifications import queue_notification
-    from eurogas_nexus.application.valuation_snapshot import freeze_snapshot
-    from eurogas_nexus.application.whole_book_hedges import hedge_digest, hedge_rows
-    from eurogas_nexus.application.whole_book_steps import marked, steps_now
-    from eurogas_nexus.db.repositories.optimization import persist_optimization_run
+    Reads, solves and stores in the caller's session (``whole_book_live.drain`` runs the same
+    three parts in three transactions of their own). ``budget``: the seconds the re-plan may
+    take in all (``solve``).
+    """
+
+    from eurogas_nexus.application import whole_book_live as live
 
     moment = _aware(now)
     started = _time.perf_counter()
+    composed = None
     try:
         composed = compose(session, now=moment, demo_desk=demo_desk)
         read_ms = (_time.perf_counter() - started) * 1000.0
         if composed.empty:
+            live.resolve_failures(session, now=moment)
             return {"status": "empty"}
+        solved = solve(composed, read_ms=read_ms, started=started, budget=budget)
+    except (ValueError, NotSolved) as exc:
+        # Kept as a failed attempt; the plan in force stays the last good one.
+        return live.failed(session, exc, composed=composed, trigger=trigger, now=moment)
+    outcome = store(session, solved, trigger=trigger, now=moment, price_only=price_only)
+    live.resolve_failures(session, now=moment)
+    return outcome
+
+
+def _with_late(body: str, late: Mapping[str, Any]) -> str:
+    """A notification's body with what the time budget left unworked said before its close."""
+
+    parts = []
+    if late.get("steps"):
+        parts.append(f"the worth of {late['steps']} steps")
+    if late.get("endings"):
+        parts.append(
+            "ending " + ", ".join(str(item.get("label") or item.get("contract"))
+                                  for item in late["endings"])
+        )
+    if late.get("takes_worth"):
+        parts.append("what moving takes gains")
+    if not parts:
+        return body
+    line = f"Not worked out in time: {'; '.join(parts)}."
+    head, sep, close = body.rpartition("\n")
+    return f"{head}\n{line}\n{close}" if sep else f"{line}\n{body}"
+
+
+def inputs_digest(composed: Composed) -> str:
+    """The identity of what a run read (its stored input, apart from when and why it ran)."""
+
+    return _digest(given_document(composed))
+
+
+@dataclass
+class Solved:
+    """One re-plan's figures, before anything is decided or stored (no session holds them)."""
+
+    composed: Composed
+    result: Result
+    worth: dict[str, float] | None
+    ended: list[dict[str, Any]]
+    steps: dict[str, Any]
+    hedges: list[dict[str, Any]]
+    timing: dict[str, float]
+    #: What was not worked out within the time budget: ``takes_worth`` (true), ``endings``
+    #: (``[{"contract", "label"}]``), ``steps`` (how many steps' worth). Empty when all was.
+    late: dict[str, Any] = field(default_factory=dict)
+
+
+def solve(
+    composed: Composed,
+    *,
+    read_ms: float = 0.0,
+    started: float | None = None,
+    budget: float | None = None,
+) -> Solved:
+    """Plan a composed book and everything kept beside the best plan. Reads nothing.
+
+    ``budget`` is the time in seconds the whole re-plan may take, counted from ``started``
+    (``time.perf_counter``; the read is in it): the best plan is solved first, then what is
+    kept beside it (what moving takes gains, the contract endings, the steps' worth) in what
+    is left. What was not worked out in time is named in ``Solved.late``; it is never given
+    as nothing. ``None``: no overall limit (each solve keeps its own).
+
+    Raises:
+        ValueError, NotSolved: The book could not be planned (``BudgetSpent``: not within
+            the budget).
+    """
+
+    from eurogas_nexus.application.whole_book_hedges import hedge_rows
+    from eurogas_nexus.application.whole_book_steps import steps_now
+
+    began = _time.perf_counter() if started is None else started
+    left = None if budget is None else budget - (_time.perf_counter() - began)
+    late: dict[str, Any] = {}
+    with deadline(left):
         result = optimise(composed.book)
-        worth = _takes_worth(composed, result)
-        ended = endings(composed, result)
+        worth = _takes_worth(composed, result, late)
+        ended = endings(composed, result, late)
         steps = steps_now(composed, result)
         hedges = hedge_rows(composed, result.best)
-    except (ValueError, NotSolved) as exc:
-        return {"status": "skipped", "reason": f"{type(exc).__name__}: {exc}"[:300]}
-    solve_ms = (_time.perf_counter() - started) * 1000.0 - read_ms
-    timing = {"read_ms": round(read_ms, 1), "solve_ms": round(solve_ms, 1)}
+    uncosted = sum(1 for row in steps.get("steps") or [] if row.get("not_in_time"))
+    if uncosted:
+        late["steps"] = uncosted
+    solve_ms = (_time.perf_counter() - began) * 1000.0 - read_ms
+    return Solved(
+        composed,
+        result,
+        worth,
+        ended,
+        steps,
+        hedges,
+        {"read_ms": round(read_ms, 1), "solve_ms": round(solve_ms, 1)},
+        late,
+    )
+
+
+def store(
+    session, solved: Solved, *, trigger: str, now: datetime, price_only: bool = False
+) -> dict[str, Any]:
+    """Decide what a solved re-plan changes against the runs kept, keep it and tell the trader
+    when the plan changed (commit is the caller's)."""
+
+    from eurogas_nexus.application.alert_routing import addressed_line, route_for
+    from eurogas_nexus.application.notifications import queue_notification
+    from eurogas_nexus.application.valuation_snapshot import freeze_snapshot
+    from eurogas_nexus.application.whole_book_hedges import hedge_digest
+    from eurogas_nexus.application.whole_book_steps import marked
+    from eurogas_nexus.db.repositories.optimization import persist_optimization_run
+
+    moment = _aware(now)
+    composed, result, worth = solved.composed, solved.result, solved.worth
+    ended, steps, hedges, timing = solved.ended, solved.steps, solved.hedges, solved.timing
+    late = solved.late
     digest = plan_digest(result, composed.book.inflows, ended, hedges)
     # What is open against the paper hedges, to the MWh: the plan the desk reads is kept
     # current on it, and the desk is told only when a hedge loses or regains its gas.
@@ -4605,6 +4760,8 @@ def rerun(
             now=marked(steps, told_now),
             hedges=hedges,
         )
+        if late:
+            body = _with_late(body, late)
         physical = bool(
             result.restrictions
             or result.best.shortfalls
@@ -4657,6 +4814,8 @@ def rerun(
             "timing": timing,
         }
         | ({"refresh": True} if kept else {})
+        # What the time budget left unworked (``Solved.late``): said, never read as nothing.
+        | ({"not_computed_in_time": late} if late else {})
     )
     source_refs = [manifest.snapshot_id] + sorted(
         {
@@ -4665,9 +4824,13 @@ def rerun(
             if item.get("reference")
         }
     )
-    if over is not None:
-        _take_over(session, over, input_snapshot, output_snapshot, source_refs, warnings, moment)
-    else:
+    if over is not None and not _take_over(
+        session, over, input_snapshot, output_snapshot, source_refs, warnings, moment
+    ):
+        # Another writer refreshed the row after this run read it: its content is kept and
+        # this run's is a row of its own (the read picks the newest), never written over it.
+        over, run_id = None, f"wb-{uuid4().hex[:24]}"
+    if over is None:
         persist_optimization_run(
             session,
             run_id=run_id,
@@ -4704,29 +4867,56 @@ class WholeBookConsumer:
         return record.event_type in ACCEPTED
 
     def handle(self, session, records, *, now_utc: datetime) -> dict[str, Any]:
-        from eurogas_nexus.application.pipeline_outages import link_outages
+        """Re-plan in the caller's transaction (``market_events.process``: tests, the ops
+        script's one-off ``drain``). The live drain plans out of the claim instead
+        (``whole_book_live.drain``). Either way one re-plan runs at a time: with the flight
+        held elsewhere this raises, and the outbox retries the batch after its backoff."""
 
-        # Link each REMIT message to the pipeline supplies it touches before the book is read
-        # (the same call the LNG consumer makes: a repeated or older version changes nothing).
-        outages = {
-            str((record.payload_json or {}).get("message_id")): record.event_id
-            for record in records
-            if record.event_type == "outage.published"
-            and (record.payload_json or {}).get("message_id")
-        }
-        if outages:
-            link_outages(session, message_ids=set(outages), event_ids=outages, now=now_utc)
-        first = min(records, key=lambda record: (record.priority, record.event_id))
-        trigger = f"{first.event_type} {first.subject_key}"
-        if len(records) > 1:
-            trigger += f" (+{len(records) - 1} more)"
+        from eurogas_nexus.application.whole_book_live import ReplanBusy, single_flight
+
+        with single_flight(session.get_bind()) as held:
+            if not held:
+                raise ReplanBusy("another whole-book re-plan is running")
+            return self._handle(session, records, now_utc=now_utc)
+
+    def _handle(self, session, records, *, now_utc: datetime) -> dict[str, Any]:
+        from eurogas_nexus.application.whole_book_live import replan_budget
+
+        trigger, price_only = prepare(session, records, now=now_utc)
         summary = rerun(
-            session,
-            trigger=trigger,
-            now=now_utc,
-            price_only=all(record.event_type in PRICE_EVENTS for record in records),
+            session, trigger=trigger, now=now_utc, price_only=price_only, budget=replan_budget()
         )
         return summary | {"events": len(records), "notified": bool(summary.get("notified"))}
+
+    def drain_detached(self, session_factory, **options: Any) -> list[dict[str, Any]]:
+        """The live drain: claim, solve and store in transactions of their own."""
+
+        from eurogas_nexus.application.whole_book_live import drain
+
+        return drain(session_factory, **options)
+
+
+def prepare(session, records: Sequence[Any], *, now: datetime) -> tuple[str, bool]:
+    """Link a batch's outages and name it: ``(trigger, price_only)`` (in the caller's
+    transaction, before the book is read)."""
+
+    from eurogas_nexus.application.pipeline_outages import link_outages
+
+    # Link each REMIT message to the pipeline supplies it touches before the book is read
+    # (the same call the LNG consumer makes: a repeated or older version changes nothing).
+    outages = {
+        str((record.payload_json or {}).get("message_id")): record.event_id
+        for record in records
+        if record.event_type == "outage.published"
+        and (record.payload_json or {}).get("message_id")
+    }
+    if outages:
+        link_outages(session, message_ids=set(outages), event_ids=outages, now=now)
+    first = min(records, key=lambda record: (record.priority, record.event_id))
+    trigger = f"{first.event_type} {first.subject_key}"
+    if len(records) > 1:
+        trigger += f" (+{len(records) - 1} more)"
+    return trigger, all(record.event_type in PRICE_EVENTS for record in records)
 
 
 def register() -> WholeBookConsumer:

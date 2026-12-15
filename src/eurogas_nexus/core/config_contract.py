@@ -1886,6 +1886,45 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
         ),
     ),
     ConfigVar(
+        name="EUROGAS_NEXUS_WHOLE_BOOK_REPLAN_BUDGET_SECONDS",
+        scope="OPERATOR",
+        purpose=(
+            "The wall-clock time one live whole-book re-plan may take in all: reading the "
+            "book, the best plan, then the contract endings and the steps' worth in what is "
+            "left."
+        ),
+        default="120",
+        notes=(
+            "Accepted from 10 to 1800 seconds. Each solve runs for at most what is left (and "
+            "never more than 10 s). What was not worked out in time is marked so in the stored "
+            "plan; a best plan not solved in time is a failed re-plan and the plan in force "
+            "stays the last good one.",
+        ),
+    ),
+    ConfigVar(
+        name="EUROGAS_NEXUS_WHOLE_BOOK_WHAT_IF_BUDGET_SECONDS",
+        scope="OPERATOR",
+        purpose="The time one whole-book what-if may spend solving, every plan of it together.",
+        default="60",
+        notes=(
+            "Accepted from 5 to 600 seconds. A what-if that finishes in time is unchanged; a "
+            "step not costed in time is marked so.",
+        ),
+    ),
+    ConfigVar(
+        name="EUROGAS_NEXUS_WHOLE_BOOK_STALE_ALERT_MINUTES",
+        scope="OPERATOR",
+        purpose=(
+            "How long the whole-book plan may go without a good re-plan (each attempt since "
+            "it failed) before the desk is alerted once."
+        ),
+        default="15",
+        notes=(
+            "Accepted from 1 to 1440 minutes. The plan in force stays the last good one and "
+            "the plan panel says when re-planning failed and why from the first failure.",
+        ),
+    ),
+    ConfigVar(
         name="EUROGAS_NEXUS_STREAM_POLL_SECONDS",
         scope="OPERATOR",
         purpose=(

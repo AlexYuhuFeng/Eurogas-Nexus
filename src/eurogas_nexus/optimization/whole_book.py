@@ -71,9 +71,12 @@ circulation kernel solves the same network, to its size limit. The run is determ
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from time import monotonic as _monotonic
 from typing import Any, Literal
 
 from .circulation import MAX_ARCS, MAX_NODES, Arc, solve_circulation
@@ -118,6 +121,10 @@ MAX_COSTED_RESTRICTIONS = 8
 MAX_LP_ARCS = 200_000
 TIME_LIMIT_SECONDS = 10.0
 LP_SOLVER = "highs-lp"
+#: The instant (``time.monotonic``) by which every solve of the caller's run must end, when the
+#: caller set one (:func:`deadline`): each linear programme then runs for at most what is left
+#: of it, never more than :data:`TIME_LIMIT_SECONDS`.
+_DEADLINE: ContextVar[float | None] = ContextVar("whole_book_deadline", default=None)
 
 Level = Literal["held", "capacity"]
 
@@ -774,7 +781,8 @@ def hold_costs(book: Book, key: str, holds: Sequence[Sequence[Hold]]) -> tuple[H
         holds: The sets, each costed on its own.
 
     Returns:
-        One ``HoldCost`` per set, in order.
+        One ``HoldCost`` per set, in order; under a :func:`deadline` that runs out, one per
+        set costed in time (the rest are not computed).
 
     Raises:
         ValueError: An input is invalid, ``key`` names no level or a hold names no target.
@@ -800,6 +808,10 @@ def hold_costs(book: Book, key: str, holds: Sequence[Sequence[Hold]]) -> tuple[H
         except ValueError:
             costs.append(HoldCost(False))
             continue
+        except BudgetSpent:
+            # The caller's time is spent: the sets not costed yet are left out of the answer
+            # (fewer costs than sets), never given as costing nothing.
+            break
         except NotSolved:
             costs.append(HoldCost(True))
             continue
@@ -1822,6 +1834,45 @@ class NotSolved(RuntimeError):
     which is not the same as there being no plan."""
 
 
+class BudgetSpent(NotSolved):
+    """The caller's time for the whole run (:func:`deadline`) was spent before this solve
+    ended: not computed in time, which is not the same as no answer."""
+
+
+@contextmanager
+def deadline(seconds: float | None, *, start: float | None = None) -> Iterator[float | None]:
+    """Every solve in the block ends by ``start + seconds`` (``time.monotonic``; ``start``
+    defaults to now), or raises :class:`BudgetSpent`. ``None``: no overall limit, each
+    linear programme keeps :data:`TIME_LIMIT_SECONDS`. A solve that ends in time is the
+    same solve: only the solver's time limit is lowered. Yields the deadline instant."""
+
+    at = None if seconds is None else (_monotonic() if start is None else start) + seconds
+    token = _DEADLINE.set(at)
+    try:
+        yield at
+    finally:
+        _DEADLINE.reset(token)
+
+
+def time_left() -> float | None:
+    """Seconds left of the caller's :func:`deadline` (``None``: none set)."""
+
+    at = _DEADLINE.get()
+    return None if at is None else at - _monotonic()
+
+
+def _time_limit() -> float:
+    """The time one linear programme may run: what is left of the deadline, at most the
+    per-programme limit. Raises :class:`BudgetSpent` when nothing is left."""
+
+    left = time_left()
+    if left is None:
+        return TIME_LIMIT_SECONDS
+    if left <= 0:
+        raise BudgetSpent("the time budget was spent before this solve")
+    return min(TIME_LIMIT_SECONDS, left)
+
+
 def _highs() -> Any | None:
     try:
         import highspy
@@ -2056,7 +2107,7 @@ def _model(
                 values.append(1.0)
     model = highspy.Highs()
     model.setOptionValue("output_flag", False)
-    model.setOptionValue("time_limit", TIME_LIMIT_SECONDS)
+    model.setOptionValue("time_limit", _time_limit())
     # The biases that order plans of the same value are far below a price step; the
     # solver's own tolerance has to be below them for the order to hold gas day by gas day.
     model.setOptionValue("dual_feasibility_tolerance", 1e-9)
@@ -2074,6 +2125,11 @@ def _run_model(model: Any, highspy: Any) -> None:
     ):
         raise ValueError(_STORE_BOUNDS)
     if status != highspy.HighsModelStatus.kOptimal:
+        left = time_left()
+        if left is not None and left <= 0:
+            raise BudgetSpent(
+                f"the time budget ran out in a solve ({status.name.removeprefix('k')})"
+            )
         raise NotSolved(f"whole-book run not solved: {status.name.removeprefix('k')}")
 
 

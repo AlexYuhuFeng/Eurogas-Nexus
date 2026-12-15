@@ -201,6 +201,8 @@ export interface WholeBookNowStepDTO {
   worth: number | null;
   short_mwh: number;
   needed: boolean;
+  /** True only when the run's time budget ran out before this step was costed. */
+  not_in_time?: boolean;
   status: "new" | "changed" | "same" | null;
 }
 
@@ -288,7 +290,20 @@ export interface WholeBookRestrictionDTO {
   version: number | null;
 }
 
-export interface WholeBookPlanDTO {
+/**
+ * Whether the plan shown is current: when re-planning has failed since the plan in force
+ * (`stale_since_utc`, null while re-plans succeed), and the last attempt's time, status and
+ * reason (`application/whole_book_live.attempt_state`). Absent on a server before 15 Dec 2026.
+ */
+export interface WholeBookAttemptDTO {
+  stale_since_utc?: string | null;
+  last_attempt_at_utc?: string | null;
+  last_attempt_status?: "completed" | "failed" | null;
+  last_attempt_reason?: string | null;
+  failed_attempts?: number;
+}
+
+export interface WholeBookPlanDTO extends WholeBookAttemptDTO {
   run_id: string;
   planned_at_utc: string | null;
   age_seconds: number | null;
@@ -313,11 +328,14 @@ export interface WholeBookPlanDTO {
   left_out: string[];
   replaced: Array<{ route: string; label: string; day: string; mwh: number }>;
   warnings: string[];
+  /** What the run's time budget left unworked; absent when everything was worked out. */
+  not_computed_in_time?: { steps?: number; endings?: Array<{ contract: string; label: string }>; takes_worth?: boolean };
 }
 
 export interface WholeBookReadDTO {
   plan: WholeBookPlanDTO | null;
-  empty: { code: "no_plan" | "not_in_scope" } | null;
+  /** With `no_plan`, a book that failed to plan says so (the attempt's fields). */
+  empty: ({ code: "no_plan" | "not_in_scope" } & WholeBookAttemptDTO) | null;
 }
 
 /**

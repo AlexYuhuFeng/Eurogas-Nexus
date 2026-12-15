@@ -8,6 +8,7 @@
  */
 import type {
   WholeBookAppliedChangeDTO,
+  WholeBookAttemptDTO,
   WholeBookCappedDTO,
   WholeBookHedgeDTO,
   WholeBookImbalanceDTO,
@@ -328,4 +329,35 @@ export function whatIfVerdict(found: Pick<WholeBookWhatIfDTO, "impact" | "asked"
 export function positionRows(hedges: readonly WholeBookHedgeDTO[] | undefined): WholeBookHedgeDTO[] {
   const order = { over: 0, open: 1, matched: 2 } as const;
   return [...(hedges ?? [])].sort((a, b) => order[a.state] - order[b.state] || a.hub.localeCompare(b.hub) || a.month.localeCompare(b.month));
+}
+
+// ---------------------------------------------------------------- a failed re-plan
+
+/** The plan shown is the last good one: re-planning failed (the server's times and reason). */
+export interface ReplanFailure {
+  /** When the plan shown was planned (null: no plan is kept). */
+  plannedAt: string | null;
+  /** When the last re-plan failed. */
+  failedAt: string;
+  reason: string;
+}
+
+/** A failed re-plan to say beside the verdict, or null while re-plans succeed. Picks fields; computes nothing. */
+export function replanFailure(read: WholeBookAttemptDTO & { planned_at_utc?: string | null }): ReplanFailure | null {
+  if (read.last_attempt_status !== "failed" || !read.stale_since_utc) return null;
+  return {
+    plannedAt: read.planned_at_utc ?? null,
+    failedAt: read.last_attempt_at_utc ?? read.stale_since_utc,
+    reason: read.last_attempt_reason ?? "",
+  };
+}
+
+/** What the run's time budget left unworked, as the server named it (null when nothing). */
+export function notInTime(plan: Pick<WholeBookPlanDTO, "not_computed_in_time">): { steps: number; endings: string[]; takesWorth: boolean } | null {
+  const late = plan.not_computed_in_time;
+  if (!late) return null;
+  const endings = (late.endings ?? []).map((item) => item.label || item.contract);
+  const steps = late.steps ?? 0;
+  if (steps === 0 && endings.length === 0 && !late.takes_worth) return null;
+  return { steps, endings, takesWorth: Boolean(late.takes_worth) };
 }

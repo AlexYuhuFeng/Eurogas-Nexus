@@ -2554,3 +2554,55 @@ def test_a_short_price_already_above_the_bids_is_weighed_against_stock_as_it_set
     plan = optimise(book).best
     assert plan.days[0].withdrawals == ()
     assert [(i.node, i.mwh_per_day) for i in plan.imbalances] == [("CEGH", 100.0), ("TTF", 100.0)]
+
+
+# ------------------------------------------------------------- an overall time budget
+
+
+def test_a_run_inside_its_time_budget_is_the_same_run() -> None:
+    desk = _desk()
+    outage = Restriction("umm-1", "link", "held-route", D1, D1, maximum_mwh=100.0)
+    free = optimise(_book(restrictions=(outage,), **desk))
+    with wb.deadline(600.0):
+        assert 0 < wb._time_limit() <= wb.TIME_LIMIT_SECONDS
+        timed = optimise(_book(restrictions=(outage,), **desk))
+    assert result_dict(timed) == result_dict(free)
+    assert wb.time_left() is None and wb._time_limit() == wb.TIME_LIMIT_SECONDS
+
+
+def test_each_solve_runs_for_at_most_what_is_left_of_the_budget(monkeypatch) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr(wb, "_monotonic", lambda: clock[0])
+    with wb.deadline(25.0):
+        assert wb._time_limit() == wb.TIME_LIMIT_SECONDS
+        clock[0] += 21.5
+        assert wb._time_limit() == pytest.approx(3.5)
+        clock[0] += 3.5
+        with pytest.raises(wb.BudgetSpent):
+            wb._time_limit()
+        # A spent budget is not solved, and says so: never a plan of nothing.
+        with pytest.raises(wb.BudgetSpent):
+            optimise(_book(**_desk()))
+
+
+def test_holds_not_costed_in_time_are_left_out_never_costed_at_nothing(monkeypatch) -> None:
+    book = _book(**_desk())
+    key = optimise(book).best.key
+    holds = [[Hold("sell", "NBP", D1, 0.0)], [Hold("buy", "TTF", D1, 0.0)]]
+    in_time = hold_costs(book, key, holds)
+    assert len(in_time) == 2
+    clock = [0.0]
+    solves = [0]
+    original = wb._run_model
+
+    def counted(model, highspy):
+        original(model, highspy)
+        solves[0] += 1
+        if solves[0] == 2:  # the base plan and the first hold, then the time is gone
+            clock[0] += 1e6
+
+    monkeypatch.setattr(wb, "_monotonic", lambda: clock[0])
+    monkeypatch.setattr(wb, "_run_model", counted)
+    with wb.deadline(60.0):
+        late = hold_costs(book, key, holds)
+    assert late == in_time[:1]
