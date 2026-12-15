@@ -10,7 +10,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { CargoHypotheticalDTO, CargoHypotheticalRowDTO, CargoWhatIfNoteDTO } from "@/api/client";
-import { parseArrival, parseVolume, type CargoQuestion } from "@/app/answer/cargoQuestion";
+import type { CargoRangeEndDTO } from "@/api/cargoHypothetical";
+import { parseArrival, parsePrice, parseVolume, type CargoQuestion } from "@/app/answer/cargoQuestion";
 import type { CargoController } from "@/app/hooks/useCargoAnswer";
 import {
   assumedParts,
@@ -31,8 +32,8 @@ export const CARGO_ROW_ID = "palette-cargo";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
-function understoodLine(question: CargoQuestion, t: Translate): string {
-  return understoodParts(question).map((part) => answerText(part.text, t)).join(" · ");
+function understoodLine(question: CargoQuestion, t: Translate, language: string): string {
+  return understoodParts(question, language).map((part) => answerText(part.text, t)).join(" · ");
 }
 
 interface CargoRowProps {
@@ -44,8 +45,7 @@ interface CargoRowProps {
 
 /** The leading row for a cargo question: what was understood, and Enter to price it. */
 export function CargoRow({ question, active, onHover, onChoose }: CargoRowProps) {
-  const { t } = useTranslation();
-  const missing = [question.term ? null : "term", question.volume ? null : "volume", question.arrival ? null : "arrival"].filter(Boolean) as string[];
+  const { t, i18n } = useTranslation();
   return (
     <li role="presentation">
       <div
@@ -59,11 +59,9 @@ export function CargoRow({ question, active, onHover, onChoose }: CargoRowProps)
       >
         <span className="command-palette-group">{t("answer.tag.cargo")}</span>
         <div className="answer-sentence-block">
-          <span className="answer-label">{t("answer.cargo.understood", { parts: understoodLine(question, t) || "–" })}</span>
+          <span className="answer-label">{t("answer.cargo.understood", { parts: understoodLine(question, t, i18n.language) || "–" })}</span>
           <small className="answer-detail">
-            {missing.length
-              ? t("answer.cargo.missing", { fields: missing.map((field) => t(`answer.cargo.field.${field}`)).join(", ") })
-              : t("answer.cargo.offer")}
+            {t("answer.cargo.offer")}
           </small>
         </div>
         <span className="answer-hint">{t("answer.hint.cargo")}</span>
@@ -85,11 +83,12 @@ function Mark({ simulated }: { simulated: boolean }) {
 }
 
 /** One understood field, editable in place: a typed value read by the same parser. */
-function FieldEdit({ label, value, placeholder, onCommit }: { label: string; value: string; placeholder: string; onCommit: (text: string) => void }) {
+function FieldEdit({ label, value, placeholder, assumed = false, onCommit }: { label: string; value: string; placeholder: string; assumed?: boolean; onCommit: (text: string) => void }) {
+  const { t } = useTranslation();
   const [text, setText] = useState(value);
   return (
-    <label className="cargo-answer-field">
-      <span>{label}</span>
+    <label className="cargo-answer-field" data-assumed={assumed ? "true" : undefined}>
+      <span>{label}{assumed && <em className="cargo-answer-assumed-tag">{t("answer.cargo.assumed_tag")}</em>}</span>
       <input
         type="text"
         value={text}
@@ -210,6 +209,80 @@ function WhatIfView({ controller, row }: { controller: CargoController; row: Car
   );
 }
 
+/** "73.41 – 73.55", or one figure when both ends are the same. */
+function figures(ends: { min: CargoRangeEndDTO; max: CargoRangeEndDTO }): string {
+  return ends.min.value === ends.max.value ? figure(ends.min.value) : `${figure(ends.min.value)} – ${figure(ends.max.value)}`;
+}
+
+function endText(end: CargoRangeEndDTO, language: string): string {
+  return `${figure(end.value)} ${end.name} (${end.hub}), ${formatGasDay(end.gas_day, language)}`;
+}
+
+/**
+ * The answer first, as a range under stated assumptions: the server's lowest and highest
+ * break-even over the terminals and arrival days it priced, where to regas (the best terminal and
+ * the next few, each with its own figure), the window it priced and the margin range. Every figure
+ * is the server's; this only arranges them.
+ */
+function RangeAnswer({ result, question, t, language }: { result: CargoHypotheticalDTO; question: CargoQuestion; t: Translate; language: string }) {
+  const range = result.range;
+  const where = result.where;
+  const window = result.window;
+  const ends = range?.break_even ?? null;
+  return (
+    <div className="cargo-answer-range" data-cargo-range={ends ? "true" : "none"}>
+      {ends && range && (
+        <p className="cargo-answer-headline" data-cargo-range-headline="true">
+          <strong>
+            {t("answer.cargo.range.best", {
+              terminal: range.best?.name ?? "",
+              hub: range.best?.hub ?? "",
+              figures: figures(range.best?.ends ?? ends),
+            })}
+            {window
+              ? t("answer.cargo.range.when_window", { from: formatGasDay(window.first_gas_day, language), to: formatGasDay(window.last_gas_day, language, true) })
+              : t("answer.cargo.range.when_day", { day: formatGasDay(result.request.arrival.gas_day, language, true) })}
+            <Mark simulated={range.simulated} />
+          </strong>
+          {range.others && (
+            <small className="answer-detail" data-cargo-range-others="true">
+              {t("answer.cargo.range.others", { figures: figures(range.others), count: range.others_terminals })} · {t("answer.cargo.range.low", { at: endText(range.others.min, language) })}
+            </small>
+          )}
+          <small className="answer-detail">{t("answer.cargo.range.meaning")}</small>
+          <small className="answer-detail" data-cargo-range-coverage="true">
+            {t("answer.cargo.range.coverage", { priced: range.terminals, considered: range.considered })}
+            {Object.keys(range.not_priced ?? {}).length > 0 && ` ${t("answer.cargo.range.not_priced", { reasons: Object.entries(range.not_priced).map(([reason, count]) => `${t(`answer.cargo.reason.${reason}`, { defaultValue: reason })} ×${count}`).join(", ") })}`}
+            {" · "}{t("answer.cargo.range.under_assumptions")}
+          </small>
+        </p>
+      )}
+      {range && Object.entries(range.margin).map(([currency, margin]) => margin && (
+        <p key={currency} className="answer-detail" data-cargo-range-margin={currency}>
+          {t("answer.cargo.range.margin", { price: question.priceTyped ?? "", min: figure(margin.min.value), max: figure(margin.max.value), currency })}
+        </p>
+      ))}
+      {question.intents.where && where?.name && (
+        <p className="cargo-answer-headline" data-cargo-where="true">
+          <strong>{t("answer.cargo.where.headline", { terminal: where.name, hub: where.hub })}</strong>
+          <small className="answer-detail">
+            {t("answer.cargo.where.ranked", { count: where.priced, considered: where.considered })}
+            {where.ranked.length > 1 ? ` · ${t("answer.cargo.where.then", { others: where.ranked.slice(1, 5).map((row) => `${row.name} (${row.hub}) ${figure(row.break_even_eur_mwh)}`).join(", ") })}` : ""}
+            {where.no_winner ? ` · ${t("answer.cargo.no_winner")}` : ""}
+          </small>
+        </p>
+      )}
+      {window && (
+        <p className="answer-detail" data-cargo-window="true">
+          {t("answer.cargo.window.read", { priced: window.priced_days.map((day) => formatGasDay(day, language)).join(", ") })}
+          {window.capped ? ` ${t("answer.cargo.window.capped", { requested: window.requested_days, max: window.max_days })}` : ""}
+          {window.best_changes ? ` ${t("answer.cargo.window.best_changes", { terminal: window.last_day.headline.name ?? "", day: formatGasDay(window.last_day.gas_day, language) })}` : ""}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** The cargo question's panel: edit what was understood, see the server's answer. */
 export function CargoPanel({ controller, onOpenStudy, onOpenReport }: CargoPanelProps) {
   const { t, i18n } = useTranslation();
@@ -225,53 +298,81 @@ export function CargoPanel({ controller, onOpenStudy, onOpenReport }: CargoPanel
   return (
     <section className="answer-ask-panel cargo-answer-panel" aria-labelledby="cargo-answer-title" aria-busy={state.status === "running"} data-cargo-panel={state.status}>
       <header className="answer-ask-head">
-        <h2 id="cargo-answer-title">{state.text}</h2>
+        <h2 id="cargo-answer-title">{t(question.intents.where ? (question.intents.price ? "answer.cargo.title.both" : "answer.cargo.title.where") : "answer.cargo.title.price")}</h2>
         <span className="answer-ask-basis">{t("answer.cargo.purpose")}</span>
+        <small className="answer-detail" data-cargo-question="true">{state.text.slice(0, 300)}</small>
       </header>
 
       <div className="cargo-answer-understood" data-cargo-understood="true">
         <span className="cargo-answer-caption">{t("answer.cargo.understood_label")}</span>
-        <div role="group" aria-label={t("answer.cargo.field.term")} className="cargo-answer-terms">
-          {(["DES", "FOB"] as const).map((term) => (
-            <button key={term} type="button" aria-pressed={question.term === term} className="answer-ask-link" onClick={() => controller.update({ term })}>
-              {term}
-            </button>
-          ))}
+        <div className="cargo-answer-field cargo-answer-term" data-assumed={question.termAssumed ? "true" : undefined}>
+          <span>{t("answer.cargo.field.term_short")}{question.termAssumed && <em className="cargo-answer-assumed-tag">{t("answer.cargo.assumed_tag")}</em>}</span>
+          <div role="group" aria-label={t("answer.cargo.field.term")} className="cargo-answer-terms">
+            {(["DES", "FOB"] as const).map((term) => (
+              <button key={term} type="button" aria-pressed={question.term === term} className="answer-ask-link" onClick={() => controller.update({ term, termAssumed: false })}>
+                {term}
+              </button>
+            ))}
+          </div>
+          {question.termAssumed && <small className="answer-detail" data-cargo-term-assumed="true">{t("answer.cargo.term_assumed", { term: question.term ?? "DES" })}</small>}
         </div>
         <FieldEdit
           key={`v-${question.volume?.typed ?? ""}`}
           label={t("answer.cargo.field.volume")}
+          assumed={!question.volume}
           value={question.volume?.typed ?? ""}
-          placeholder="140,000 m3"
+          placeholder={t("answer.cargo.volume_placeholder")}
           onCommit={(text) => controller.update({ volume: parseVolume(text) })}
         />
         <FieldEdit
           key={`a-${question.arrival?.typed ?? ""}`}
           label={t("answer.cargo.field.arrival")}
+          assumed={!question.arrival}
           value={question.arrival?.typed ?? ""}
           placeholder={t("answer.cargo.arrival_placeholder")}
-          onCommit={(text) => controller.update({ arrival: parseArrival(text) })}
+          onCommit={(text) => controller.update({ arrival: parseArrival(text, new Date(), true) })}
         />
         <FieldEdit
           key={`w-${question.terminals.join(",")}${question.region ?? ""}${question.hub ?? ""}`}
           label={t("answer.cargo.field.where")}
-          value={question.terminals.length ? question.terminals.join(", ") : question.hub ?? question.region ?? ""}
-          placeholder="NWE"
+          assumed={!question.region && !question.hub && !question.terminals.length}
+          value={question.terminals.length ? question.terminals.join(", ") : question.hub ?? question.region ?? t(question.intents.where ? "answer.cargo.where_all" : "answer.cargo.where_default")}
+          placeholder={t("answer.cargo.where_all")}
           onCommit={(text) => {
             const words = text.split(",").map((word) => word.trim()).filter(Boolean);
-            const region = words.length === 1 && /^nwe$/i.test(words[0]) ? "NWE" : null;
+            const everything = words.length === 0 || (words.length === 1 && /^(?:all|every|any|europe|european|全部|所有|欧洲)/i.test(words[0]));
+            const region = words.length === 1 && /^nwe$/i.test(words[0]) ? "NWE" : everything ? (words.length ? "ALL" : null) : null;
             const hub = words.length === 1 && /^(TTF|NBP|THE|PEG|ZTP|ETF)$/.test(words[0]) ? words[0] : null;
-            controller.update({ region, hub, terminals: region || hub ? [] : words });
+            controller.update({ region, hub, terminals: region || hub || everything ? [] : words });
+          }}
+        />
+        <FieldEdit
+          key={`p-${question.priceTyped ?? ""}`}
+          label={t("answer.cargo.field.price")}
+          value={question.priceTyped ?? ""}
+          placeholder={t("answer.cargo.price_placeholder")}
+          onCommit={(text) => {
+            const offered = text.trim() ? parsePrice(/^(?:at|@|for|priced)\b/i.test(text.trim()) ? text : `at ${text}`) : null;
+            controller.update({ price: offered?.price ?? null, priceTyped: offered?.typed ?? null });
           }}
         />
         {result && (
           <p className="cargo-answer-server" data-cargo-server-read="true">
-            {t("answer.cargo.server_read", {
-              term: result.request.delivery_term,
-              mwh: figure(result.request.energy_mwh, 0),
-              day: formatGasDay(result.request.arrival.gas_day, i18n.language, true),
-              terminals: result.request.terminals.length,
-            })}
+            {result.window
+              ? t("answer.cargo.server_read_window", {
+                  term: result.request.delivery_term,
+                  mwh: figure(result.request.energy_mwh, 0),
+                  from: formatGasDay(result.window.first_gas_day, i18n.language),
+                  to: formatGasDay(result.window.last_gas_day, i18n.language, true),
+                  days: result.window.days,
+                  terminals: result.request.terminals.length,
+                })
+              : t("answer.cargo.server_read", {
+                  term: result.request.delivery_term,
+                  mwh: figure(result.request.energy_mwh, 0),
+                  day: formatGasDay(result.request.arrival.gas_day, i18n.language, true),
+                  terminals: result.request.terminals.length,
+                })}
             {result.request.unresolved_terminals.length > 0 && ` ${t("answer.cargo.unresolved", { names: result.request.unresolved_terminals.join(", ") })}`}
           </p>
         )}
@@ -299,17 +400,19 @@ export function CargoPanel({ controller, onOpenStudy, onOpenReport }: CargoPanel
       {result && headline && whatIfOpen && <WhatIfView controller={controller} row={result.rows.find((row) => row.terminal_id === (controller.whatIf.status === "idle" ? "" : controller.whatIf.terminalId)) ?? null} />}
       {result && headline && !whatIfOpen && (
         <>
+          <RangeAnswer result={result} question={question} t={t} language={i18n.language} />
           {headline.state === "priced" && headline.break_even ? (
             <p className="cargo-answer-headline" data-cargo-headline="true">
               <strong>
+                {t("answer.cargo.price_label")}{" "}
                 {t("answer.cargo.headline", {
                   terminal: headline.name,
                   hub: headline.hub,
                   eur: figure(headline.break_even.eur_mwh?.value ?? null),
                   usd: figure(headline.break_even.usd_mmbtu?.value ?? null),
                 })}
-              </strong>{" "}
-              <Mark simulated={Boolean(headline.simulated)} />
+                <Mark simulated={Boolean(headline.simulated)} />
+              </strong>
               <small className="answer-detail">
                 {t("answer.cargo.basis", { products: productsLine(rows?.priced[0] ?? null) })}
                 {headline.break_even.usd_mmbtu?.rate_source ? ` · ${t("answer.cargo.fx", { rate: headline.break_even.usd_mmbtu.rate, source: headline.break_even.usd_mmbtu.rate_source })}` : ""}
@@ -320,6 +423,7 @@ export function CargoPanel({ controller, onOpenStudy, onOpenReport }: CargoPanel
           ) : (
             <p className="answer-ask-note" role="status">{t("answer.cargo.none_priced", { reason: headline.reason ?? "" })}</p>
           )}
+          <p className="answer-ask-note" data-cargo-narrow="true">{t("answer.cargo.narrow")}</p>
           {rows && rows.priced.length > 0 && (
             <div className="cargo-answer-scroll" tabIndex={0} aria-label={t("answer.cargo.ranked")}>
               <table className="cargo-answer-table" data-cargo-ranked="true">

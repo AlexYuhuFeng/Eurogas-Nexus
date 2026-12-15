@@ -1,14 +1,16 @@
 /**
  * The answer bar's cargo panel: the question as read, edited field by field, priced by the
- * server (`POST /api/lng/cargo-hypothetical`) on Enter or after an edit. A missing minimum
- * (term, size, arrival) is asked for in the panel and nothing is sent until it is given.
+ * server (`POST /api/lng/cargo-hypothetical`) on Enter or after an edit, and only then: typing
+ * parses locally and sends nothing; a newer request aborts the one before it. A size, arrival,
+ * term, region or price the question leaves out is a default the server states, so the answer is
+ * a range under assumptions and the panel invites the details that narrow it.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, api, type CargoHypotheticalDTO } from "@/api/client";
 import type { WholeBookWhatIfDTO } from "@/api/wholeBook";
-import { missingFields, type CargoField, type CargoQuestion } from "@/app/answer/cargoQuestion";
+import type { CargoField, CargoQuestion } from "@/app/answer/cargoQuestion";
 import { requestFromQuestion, whatIfAction } from "@/app/model/cargoHypothetical";
 import { askWholeBook } from "@/app/model/cargoWhatIfRun";
 
@@ -62,12 +64,8 @@ export function useCargoAnswer({ open, permissions }: { open: boolean; permissio
   const price = useCallback((text: string, question: CargoQuestion) => {
     abort.current?.abort();
     closeWhatIf();
-    const missing = missingFields(question);
+    // Nothing blocks: what the question leaves out is a stated default on the server.
     const body = requestFromQuestion(question);
-    if (missing.length || !body) {
-      setState({ status: "editing", text, question, missing });
-      return;
-    }
     if (!allowed) {
       setState({ status: "error", text, question, reason: "forbidden" });
       return;

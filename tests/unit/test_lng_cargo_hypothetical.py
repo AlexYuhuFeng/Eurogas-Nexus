@@ -438,3 +438,165 @@ def test_a_terminal_only_the_registers_know_is_not_taken_when_the_book_does_not_
 def test_the_top_row_is_the_pick_when_the_book_can_take_it(session):
     _, pick = _changes(session, _offer([], ["PEG", "TTF"]))
     assert pick["terminal_id"] == "fos-cavaou" and pick["is_top"] is True
+
+
+# ---------------------------------------- arrival window, origin, where (owner, 2026-12-15)
+
+
+def test_an_arrival_window_is_priced_at_both_ends_and_says_so(session):
+    answer = _answer(session, {"arrival": "2026-12-21", "arrival_window_days": 7})
+    window = answer["request"]["arrival"]["window"]
+    assert answer["window"] == window
+    assert (window["first_gas_day"], window["last_gas_day"], window["days"]) == (
+        "2026-12-21", "2026-12-27", 7)
+    assert window["capped"] is False and window["priced_at"] == "first_mid_last"
+    assert answer["request"]["arrival"]["gas_day"] == "2026-12-21"
+    assert window["last_day"]["gas_day"] == "2026-12-27"
+    assert {row["terminal_id"] for row in window["last_day"]["rows"]} >= {"gate"}
+    assert answer["assumptions"][0]["key"] == "arrival_window"
+    assert "first, middle and last" in answer["assumptions"][0]["text"]
+
+
+def test_a_window_longer_than_the_maximum_is_cut_and_the_cut_is_stated(session):
+    answer = _answer(session, {"arrival": "2026-12-20", "arrival_window_days": 90})
+    window = answer["request"]["arrival"]["window"]
+    assert window["days"] == hypo.MAX_ARRIVAL_WINDOW_DAYS == 31
+    assert window["capped"] is True and window["requested_days"] == 90
+    assert window["last_gas_day"] == "2027-01-19"
+    assert "cut from 90" in answer["assumptions"][0]["text"]
+
+
+def test_a_single_day_has_no_window(session):
+    answer = _answer(session, {"arrival_window_days": 1})
+    assert "window" not in answer and "window" not in answer["request"]["arrival"]
+
+
+def test_the_where_answer_names_the_best_terminal_and_ranks_the_others(session):
+    where = _answer(session)["where"]
+    assert where["state"] == "priced" and where["terminal_id"] == "gate"
+    first = where["ranked"][0]
+    assert (first["rank"], first["terminal_id"], first["name"], first["hub"]) == (
+        1, "gate", "Gate", "TTF")
+    assert first["break_even_eur_mwh"] is not None
+    assert where["priced"] == len(where["ranked"]) <= where["considered"]
+    assert where["text"].startswith("Regas at Gate (TTF)")
+
+
+def test_region_all_considers_every_terminal_the_registers_offer(session):
+    nwe = _answer(session)["request"]["terminals"]
+    every = _answer(session, {"region": "ALL"})
+    assert every["request"]["region"]["code"] == "ALL"
+    assert every["request"]["region"]["assumed"] is False
+    assert set(nwe) <= set(every["request"]["terminals"])
+
+
+def test_an_origin_is_noted_for_des_and_never_priced_as_a_voyage(session):
+    answer = _answer(session, {"origin": "United States"})
+    assert answer["request"]["origin"]["stated"] == "United States"
+    note = next(a for a in answer["assumptions"] if a["key"] == "origin")
+    assert "not priced" in note["text"]
+
+
+def test_a_fob_origin_with_one_saved_route_uses_it_and_otherwise_says_what_it_used(session):
+    from eurogas_nexus.db.models import FreightRouteRecord
+
+    session.add(FreightRouteRecord(
+        row_id="r1", route_id="sabine-gate", version=1, load_port="Sabine Pass",
+        discharge_port="Rotterdam", discharge_terminal_id="gate", routing="direct",
+        distance_nm=4800.0, canal="none", source="chart (synthetic)", recorded_by="desk",
+        recorded_at_utc=NOW,
+    ))
+    session.commit()
+    fob = {"delivery_term": "FOB"}
+    hit = _answer(session, {**fob, "origin": "Sabine Pass"})
+    assert hit["request"]["origin"]["route_ids"] == ["sabine-gate"]
+    assert "saved route sabine-gate" in next(
+        a for a in hit["assumptions"] if a["key"] == "origin")["text"]
+    miss = _answer(session, {**fob, "origin": "Qatar"})
+    assert miss["request"]["origin"]["route_ids"] == []
+    assert "desk standard voyage" in next(
+        a for a in miss["assumptions"] if a["key"] == "origin")["text"]
+    assert hypo.choices(session)["origins"] == ["Sabine Pass"]
+
+
+def test_the_range_is_the_min_and_max_of_the_answers_own_rows(session):
+    answer = _answer(session, {"arrival": "2026-12-14", "arrival_window_days": 3})
+    summary = answer["range"]
+    assert summary["days"] == ["2026-12-14", "2026-12-15", "2026-12-16"]
+    priced_first = [row for row in answer["rows"] if row["rank"] is not None]
+    values = [row["break_even"]["eur_mwh"]["value"] for row in priced_first]
+    ends = summary["break_even"]
+    # Over every priced day the ends bracket the first day's own rows.
+    assert ends["min"]["value"] <= min(values) and ends["max"]["value"] >= max(values)
+    assert ends["min"]["value"] <= ends["max"]["value"]
+    assert {ends["min"]["terminal_id"], ends["max"]["terminal_id"]} <= {
+        row["terminal_id"] for row in priced_first}
+    assert ends["min"]["gas_day"] in summary["days"]
+    assert summary["terminals"] == len(priced_first)
+
+
+def test_a_single_day_range_is_exactly_the_rows_min_and_max(session):
+    answer = _answer(session)
+    values = {row["terminal_id"]: row["break_even"]["eur_mwh"]["value"]
+              for row in answer["rows"] if row["rank"] is not None}
+    ends = answer["range"]["break_even"]
+    assert ends["min"]["value"] == min(values.values())
+    assert ends["max"]["value"] == max(values.values())
+    assert answer["range"]["days"] == ["2026-12-14"]
+
+
+def test_an_offered_price_gives_a_margin_range(session):
+    answer = _answer(session, {"price": {"mode": "fixed", "value": 25.0}})
+    margin = answer["range"]["margin"]["EUR"]
+    assert margin["min"]["value"] <= margin["max"]["value"]
+
+
+def test_no_size_and_no_arrival_are_assumed_and_said_never_refused(session):
+    request = {k: v for k, v in QUESTION.items() if k not in {"volume", "volume_unit", "arrival"}}
+    answer = hypo.cargo_hypothetical(
+        session, {"delivery_term": "DES", **{k: v for k, v in request.items() if k == "region"}},
+        caller=Caller(None), now=NOW, reader=_reader(session, *ALL),
+    )
+    keys = [a["key"] for a in answer["assumptions"]]
+    assert "size" in keys and "arrival_default" in keys and "arrival_window" in keys
+    assert answer["request"]["volume"] == hypo.STANDARD_CARGO_M3
+    assert answer["window"]["days"] == hypo.DEFAULT_WINDOW_DAYS
+    ends = answer["range"]["break_even"]
+    assert ends["min"]["value"] <= ends["max"]["value"]
+
+
+def test_naming_a_terminal_and_a_day_collapses_the_range_to_a_point(session):
+    wide = _answer(session, {"arrival": "2026-12-14", "arrival_window_days": 3})
+    point = _answer(session, {"terminals": ["Gate"]})
+    ends = point["range"]["break_even"]
+    assert point["range"]["terminals"] == 1 and point["range"]["days"] == ["2026-12-14"]
+    assert ends["min"]["value"] == ends["max"]["value"]
+    assert wide["range"]["terminals"] >= 1
+
+
+def test_the_range_leads_with_the_best_terminal_then_the_others_and_counts_why_not(session):
+    answer = _answer(session, {"arrival": "2026-12-14", "arrival_window_days": 3})
+    summary = answer["range"]
+    best_id = answer["best_terminal_id"]
+    assert summary["best"]["terminal_id"] == best_id
+    best = summary["best"]["ends"]
+    assert best["min"]["terminal_id"] == best["max"]["terminal_id"] == best_id
+    assert best["min"]["value"] <= best["max"]["value"]
+    assert best["min"]["gas_day"] in summary["days"]
+    # Against the answer's own first-day row for that terminal.
+    row = next(r for r in answer["rows"] if r["terminal_id"] == best_id)
+    assert best["min"]["value"] <= row["break_even"]["eur_mwh"]["value"] <= best["max"]["value"]
+    # The whole range is the best's and the others' ends together.
+    ends = [summary["break_even"]["min"]["value"], summary["break_even"]["max"]["value"]]
+    pool = [best["min"]["value"], best["max"]["value"]]
+    if summary["others"]:
+        pool += [summary["others"]["min"]["value"], summary["others"]["max"]["value"]]
+        assert all(o["terminal_id"] != best_id for o in summary["others"].values())
+    assert min(pool) == ends[0] and max(pool) == ends[1]
+    assert summary["others_terminals"] == len(
+        {r["terminal_id"] for r in answer["rows"] if r["rank"] is not None} - {best_id})
+    # Counts: considered = priced + not priced by reason (each reason from the server).
+    unpriced = [r for r in answer["rows"] if r["rank"] is None]
+    assert summary["considered"] == len(answer["rows"]) + len(answer["excluded"])
+    assert sum(summary["not_priced"].values()) == len(unpriced) + len(answer["excluded"])
+    assert summary["considered"] - sum(summary["not_priced"].values()) == summary["terminals"]

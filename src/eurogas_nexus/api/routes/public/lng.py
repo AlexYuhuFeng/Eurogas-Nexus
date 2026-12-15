@@ -586,15 +586,25 @@ class CargoHypotheticalBody(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     delivery_term: str = Field(pattern="^(DES|FOB)$")
-    volume: float = Field(gt=0, le=1_000_000_000)
+    #: Omitted: a standard cargo is assumed and said.
+    volume: float | None = Field(default=None, gt=0, le=1_000_000_000)
     volume_multiplier: str = Field(default="", pattern="^(|thousand|ten_thousand|million)$")
-    volume_unit: str = Field(pattern="^(m3|sm3|MWh|GWh|TWh|MMBtu|TBtu|therm)$")
+    volume_unit: str | None = Field(default=None, pattern="^(m3|sm3|MWh|GWh|TWh|MMBtu|TBtu|therm)$")
     mwh_per_m3_lng: float | None = Field(default=None, ge=5.5, le=7.5)
     gcv_kwh_per_m3: float | None = Field(default=None, ge=8, le=13)
     #: today, tomorrow, +N (days), YYYY-MM-DD, --MM-DD, YYYY-MM or --MM.
-    arrival: str = Field(
+    #: Omitted: the next days from tomorrow (a window, said).
+    arrival: str | None = Field(
+        default=None,
         pattern=r"^(today|tomorrow|\+\d{1,3}|\d{4}-\d{2}-\d{2}|--\d{2}-\d{2}|\d{4}-\d{2}|--\d{2})$"
     )
+    #: Gas days the arrival may span from ``arrival`` (a range or a week); at most 31 are
+    #: priced (the answer says when it cuts).
+    arrival_window_days: int | None = Field(default=None, ge=1, le=366)
+    #: Where the cargo loads, as the question says it ("Sabine Pass", "Qatar"); matched to the
+    #: saved freight routes' load ports, never guessed.
+    origin: str | None = Field(default=None, max_length=48)
+    #: ``NWE`` (the default) or ``ALL`` (every terminal the registers offer).
     region: str | None = Field(default=None, max_length=16)
     hub: str | None = Field(default=None, max_length=16)
     #: Terminal ids or names (``Gate``, ``grain-lng``).
