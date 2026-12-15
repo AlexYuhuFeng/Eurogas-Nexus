@@ -58,19 +58,25 @@ const ROWS: Record<BookLineKeyId, Omit<BookLineKeyRow, "id">> = {
   proposal_proposed: { swatch: "proposal-proposed", labelKey: "map.key.proposal_proposed" },
 };
 
-/** The rows for the lines on the map now, in drawing order; none outside the book view. */
+/**
+ * The rows for the book's lines on the map now, in drawing order. Our contracts' priced routes
+ * are drawn in both views (whenever the "Our positions" layer is on); the dashed days still to
+ * deliver, the reachable areas, the opportunities and the re-routes are the book view's.
+ */
 export function bookLineKeyRows(input: BookLineKeyInput): BookLineKeyRow[] {
-  if (input.view !== "book") return [];
+  const book = input.view === "book";
   const ids: BookLineKeyId[] = [];
   if (input.bookFlows.length > 0 && input.positionsOn) {
     ids.push("book_flow");
-    // Only a flow part-way through its period is drawn dashed for the days still to deliver.
-    const toGo = input.bookFlows.some((flow) => {
+    // Only a flow part-way through its period is drawn dashed for the days still to deliver, and
+    // only the book view splits a flow at the share delivered.
+    const toGo = book && input.bookFlows.some((flow) => {
       const fraction = periodFraction(flow.period);
       return fraction !== null && fraction < 1;
     });
     if (toGo) ids.push("book_flow_ahead");
   }
+  if (!book) return ids.map((id) => ({ id, ...ROWS[id] }));
   if (input.reachableCount > 0) ids.push("reachable");
   if (input.opportunities.some((line) => line.emphasis === "pop")) ids.push("opportunity_act");
   if (input.opportunities.some((line) => line.emphasis !== "pop")) ids.push("opportunity_watch");

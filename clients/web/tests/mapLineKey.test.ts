@@ -20,6 +20,12 @@ test("no book line rows outside the book view or with nothing drawn", () => {
   assert.deepEqual(ids({ view: "network", reachableCount: 3, opportunities: [{ emphasis: "pop" }], proposalCount: 1 }), []);
 });
 
+test("our contracts' route (the thin blue line to a terminal) has its row in the default network view too", () => {
+  const flows = [{ period: period(10) }];
+  assert.deepEqual(ids({ view: "network", bookFlows: flows }), ["book_flow"]);
+  assert.deepEqual(ids({ view: "network", bookFlows: flows, positionsOn: false }), []);
+});
+
 test("a row shows only when that line is on the map", () => {
   assert.deepEqual(ids({ reachableCount: 2 }), ["reachable"]);
   assert.deepEqual(ids({ opportunities: [{ emphasis: "pop" }] }), ["opportunity_act"]);
@@ -158,4 +164,17 @@ test("corridor rows follow the corridor data: dashed only when a line is schemat
   assert.deepEqual(rows({ inService: 3, inServiceSchematic: 1, notInService: 2 }), ["corridor", "corridor_schematic", "corridor_out"]);
   assert.deepEqual(rows({ inService: 1, inServiceSchematic: 1, notInService: 0 }), ["corridor_schematic"]);
   assert.deepEqual(networkLineKeyRows({ ...base, layers: [], corridors: { inService: 3, inServiceSchematic: 1, notInService: 2 } }), []);
+});
+
+test("the demo's own laden cargo with a drawn track has both cargo rows next to the contract route", () => {
+  const cargo = {
+    own: true, status: "laden", track: [[-3, 51], [0, 53], [3, 52]], position: { lon: 3, lat: 52 },
+    origin: { lon: -80, lat: 29 }, destination: { lon: 4.1, lat: 51.95 },
+  };
+  const lines = ownCargoLines([cargo]);
+  const rows = lineKeyRows(
+    { view: "network", layers: ["corridors", "cargoes", "positions"], corridors: { inService: 4, inServiceSchematic: 0, notInService: 0 }, ownCargoSailed: lines.sailed, ownCargoAhead: lines.ahead, livePipelineFlows: 0, surveyedPipelines: 0, connections: 0, indicativeRoutes: 0 },
+    { ...none, view: "network", bookFlows: [{ period: period(10) }] },
+  ).map((row) => row.id);
+  assert.deepEqual(rows, ["corridor", "cargo_sailed", "cargo_ahead", "book_flow"]);
 });
