@@ -350,18 +350,69 @@ export function authHeaders(): Record<string, string> {
 
 /**
  * Reads in flight at once, across the whole client. A browser opens at most six connections to one
- * HTTP/1.1 origin (the dev server, a preview, a plain reverse proxy); beyond that its requests wait
- * unseen while their callers' timers run, so a page that issues its own reads beside the workspace
- * batch used to time the batch's reads out before they had started. Reads wait here instead, in
- * order, and are told when they leave (`onDispatch`). One connection stays free for the live
- * stream and the writes, which do not wait.
+ * HTTP/1.1 origin (the dev server, a preview, a plain reverse proxy), and the API runs one worker
+ * with a small thread pool; beyond that requests wait unseen while their callers' timers run, so a
+ * page that issues its own reads beside the workspace batch used to time the batch's reads out
+ * before they had started. Reads wait here instead, and are told when they leave (`onDispatch`).
+ * One connection stays free for the live stream and the writes, which do not wait.
+ *
+ * Who goes first. A read the user just asked for (`"user"`: the what-if, a cargo question, a detail
+ * opened, a refresh pressed) never waits behind the page's own refreshes (`"background"`):
+ * - queued user reads leave before queued background reads, whatever their arrival order;
+ * - background reads may hold at most `BACKGROUND_LANES` of the lanes, so `MAX_READS_IN_FLIGHT -
+ *   BACKGROUND_LANES` lane is always free for a user read, however many refreshes are in flight;
+ * - a background read is not starved: one that has waited `BACKGROUND_PROMOTION_MS` is granted on
+ *   every second lane given back, ahead of user reads queued behind it (bounded wait, not unfair);
+ * - the total in flight stays `MAX_READS_IN_FLIGHT`: priorities order the wait, they add no
+ *   connection.
  */
 export const MAX_READS_IN_FLIGHT = 5;
+/** Lanes background reads may hold at once; the rest are kept for the user's own reads. */
+export const BACKGROUND_LANES = 4;
+/** A background read that waited this long is no longer overtaken by every user read. */
+export const BACKGROUND_PROMOTION_MS = 8_000;
 /** A read holds its lane at most this long; a read the server never answers cannot block the rest. */
 export const READ_LANE_LEASE_MS = 30_000;
 
+export type ReadPriority = "user" | "background";
+
+interface LaneWaiter {
+  priority: ReadPriority;
+  since: number;
+  grant: () => void;
+}
+
+/** The waiter behind each lane promise, so a user's join of a queued background read can promote it. */
+const waiterOfLane = new WeakMap<Promise<unknown>, LaneWaiter>();
+
 let readsInFlight = 0;
-const readLaneQueue: Array<() => void> = [];
+let backgroundInFlight = 0;
+let lastQueueGrantWasUser = false;
+const userQueue: LaneWaiter[] = [];
+const backgroundQueue: LaneWaiter[] = [];
+
+/** The next read's priority while a user action is being started (see `asUser`). */
+let intent: ReadPriority | null = null;
+
+/**
+ * Start a request the user just asked for: every read it sends before its first `await` is a user
+ * read (`api.wholeBookWhatIf(...)`, `api.positionLadder(...)`), so it leaves ahead of background
+ * refreshes. Reads sent later by other code are unaffected.
+ */
+export function asUser<T>(start: () => T): T {
+  const previous = intent;
+  intent = "user";
+  try {
+    return start();
+  } finally {
+    intent = previous;
+  }
+}
+
+/** The priority a read gets: what its caller said, else the user action being started, else background. */
+function priorityOf(options: { priority?: ReadPriority } | undefined, fallback: ReadPriority = "background"): ReadPriority {
+  return options?.priority ?? intent ?? fallback;
+}
 
 function abortError(): Error {
   return typeof DOMException === "function"
@@ -369,32 +420,68 @@ function abortError(): Error {
     : Object.assign(new Error("The read was aborted while it waited for a lane."), { name: "AbortError" });
 }
 
-/** Wait for a read lane; the returned function gives it back (once, however often it is called). */
-export function acquireReadLane(signal?: AbortSignal): Promise<() => void> {
-  return new Promise((resolve, reject) => {
-    const grant = () => {
+function laneNow(): number {
+  return Date.now();
+}
+
+function leave(waiter: LaneWaiter): void {
+  for (const queue of [userQueue, backgroundQueue]) {
+    const index = queue.indexOf(waiter);
+    if (index !== -1) queue.splice(index, 1);
+  }
+}
+
+/** Give the free lanes to waiters: user reads first, a long-waiting background read every other time. */
+function pumpLanes(): void {
+  while (readsInFlight < MAX_READS_IN_FLIGHT) {
+    const oldestBackground = backgroundInFlight < BACKGROUND_LANES ? backgroundQueue[0] : undefined;
+    const aged = oldestBackground !== undefined && laneNow() - oldestBackground.since >= BACKGROUND_PROMOTION_MS;
+    let next: LaneWaiter | undefined;
+    if (userQueue.length > 0 && !(aged && lastQueueGrantWasUser)) next = userQueue[0];
+    else next = oldestBackground;
+    if (!next) return;
+    lastQueueGrantWasUser = next.priority === "user";
+    leave(next);
+    next.grant();
+  }
+}
+
+/**
+ * Wait for a read lane; the returned function gives it back (once, however often it is called).
+ * A caller that names no priority is a direct request (`"user"`); the client's own GETs say
+ * which they are.
+ */
+export function acquireReadLane(signal?: AbortSignal, priority: ReadPriority = "user"): Promise<() => void> {
+  let waiterRef: LaneWaiter | undefined;
+  const lane = new Promise<() => void>((resolve, reject) => {
+    const waiter: LaneWaiter = { priority, since: laneNow(), grant: () => undefined };
+    waiterRef = waiter;
+    waiter.grant = () => {
       signal?.removeEventListener("abort", onAbort);
       readsInFlight += 1;
+      const held = waiter.priority;
+      if (held === "background") backgroundInFlight += 1;
       let released = false;
       const release = () => {
         if (released) return;
         released = true;
         if (lease !== undefined) clearTimeout(lease);
         readsInFlight -= 1;
-        readLaneQueue.shift()?.();
+        if (held === "background") backgroundInFlight -= 1;
+        pumpLanes();
       };
       // (A sandbox without timers, as some tests load this module, simply holds no lease.)
       const lease = typeof setTimeout === "function" ? setTimeout(release, READ_LANE_LEASE_MS) : undefined;
       resolve(release);
     };
     const onAbort = () => {
-      const index = readLaneQueue.indexOf(grant);
-      if (index !== -1) readLaneQueue.splice(index, 1);
+      leave(waiter);
       reject(abortError());
     };
+    const free = readsInFlight < MAX_READS_IN_FLIGHT && (priority === "user" || backgroundInFlight < BACKGROUND_LANES);
     // A free lane is granted even to an aborted read: fetch itself then answers the abort.
-    if (readsInFlight < MAX_READS_IN_FLIGHT) {
-      grant();
+    if (free && (priority === "user" ? userQueue.length === 0 : backgroundQueue.length === 0)) {
+      waiter.grant();
       return;
     }
     if (signal?.aborted) {
@@ -402,8 +489,21 @@ export function acquireReadLane(signal?: AbortSignal): Promise<() => void> {
       return;
     }
     signal?.addEventListener("abort", onAbort, { once: true });
-    readLaneQueue.push(grant);
+    (priority === "user" ? userQueue : backgroundQueue).push(waiter);
   });
+  if (waiterRef) waiterOfLane.set(lane, waiterRef);
+  return lane;
+}
+
+/** A read already waiting for a lane is now wanted by the user: it moves up (a no-op once granted). */
+export function promoteReadLane(lane: Promise<unknown>): void {
+  const waiter = waiterOfLane.get(lane);
+  if (!waiter || waiter.priority === "user") return;
+  const index = backgroundQueue.indexOf(waiter);
+  if (index === -1) return;
+  backgroundQueue.splice(index, 1);
+  waiter.priority = "user";
+  userQueue.push(waiter);
 }
 
 function requestInit(init: RequestInit = {}): RequestInit {
@@ -757,16 +857,89 @@ async function get<T, M = ApiMeta>(
   } else if (params) {
     Object.entries(params).forEach(([k, v]) => { if (v) url.searchParams.set(k, v); });
   }
-  const release = await acquireReadLane(options.signal);
-  try {
-    options.onDispatch?.();
-    const res = await trackedFetch(url.toString(), requestInit({ signal: options.signal }));
-    const parsed = await parseResponse<ApiResponse<T, M>>(res);
-    responseMetaObserver?.(path, (parsed as { meta?: unknown } | null)?.meta);
-    return parsed;
-  } finally {
-    release();
+  const key = url.toString();
+  const priority = priorityOf(options);
+  // The same read already queued or in flight is shared, not sent twice: two panels (or a refresh
+  // and a user) asking for one resource within one wait get one request. A user joining a read
+  // that still waits behind background reads moves it up.
+  const shared = inFlightReads.get(key) ?? startSharedRead<ApiResponse<T, M>>(key, path, priority);
+  if (priority === "user") promoteReadLane(shared.lane);
+  return followSharedRead(shared, options) as Promise<ApiResponse<T, M>>;
+}
+
+interface SharedRead<R = unknown> {
+  promise: Promise<R>;
+  lane: Promise<unknown>;
+  controller: AbortController;
+  followers: number;
+  dispatched: boolean;
+  onDispatch: Array<() => void>;
+}
+
+const inFlightReads = new Map<string, SharedRead>();
+
+function startSharedRead<R>(key: string, path: string, priority: ReadPriority): SharedRead<R> {
+  const controller = new AbortController();
+  const lane = acquireReadLane(controller.signal, priority);
+  const shared: SharedRead<R> = {
+    lane,
+    controller,
+    followers: 0,
+    dispatched: false,
+    onDispatch: [],
+    promise: undefined as unknown as Promise<R>,
+  };
+  shared.promise = (async () => {
+    const release = await lane;
+    try {
+      shared.dispatched = true;
+      for (const told of shared.onDispatch.splice(0)) told();
+      const res = await trackedFetch(key, requestInit({ signal: controller.signal }));
+      const parsed = await parseResponse<R>(res);
+      responseMetaObserver?.(path, (parsed as { meta?: unknown } | null)?.meta);
+      return parsed;
+    } finally {
+      release();
+      if (inFlightReads.get(key) === shared) inFlightReads.delete(key);
+    }
+  })();
+  // A read every follower gave up on ends in an abort nobody awaits.
+  shared.promise.catch(() => undefined);
+  // A read that was aborted while queued never reached `finally`.
+  lane.catch(() => { if (inFlightReads.get(key) === shared) inFlightReads.delete(key); });
+  inFlightReads.set(key, shared as SharedRead);
+  return shared;
+}
+
+/** One caller's view of a shared read: its own abort and its own dispatch notice. */
+function followSharedRead<R>(shared: SharedRead<R>, options: ApiRequestOptions): Promise<R> {
+  const { signal, onDispatch } = options;
+  if (signal?.aborted) return Promise.reject(abortError());
+  shared.followers += 1;
+  if (onDispatch) {
+    if (shared.dispatched) onDispatch();
+    else shared.onDispatch.push(onDispatch);
   }
+  return new Promise<R>((resolve, reject) => {
+    let over = false;
+    const finish = () => {
+      over = true;
+      signal?.removeEventListener("abort", onAbort);
+      shared.followers -= 1;
+    };
+    const onAbort = () => {
+      if (over) return;
+      finish();
+      // The last one to leave takes the request with it.
+      if (shared.followers === 0) shared.controller.abort();
+      reject(abortError());
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    shared.promise.then(
+      (value) => { if (!over) { finish(); resolve(value); } },
+      (error: unknown) => { if (!over) { finish(); reject(error); } },
+    );
+  });
 }
 
 let responseMetaObserver: ((path: string, meta: unknown) => void) | null = null;
@@ -977,7 +1150,9 @@ async function postFile<T, M = ApiMeta>(
 async function postRead<T, M = ApiMeta>(path: string, body: unknown, options: ApiRequestOptions = {}): Promise<ApiResponse<T, M>> {
   // A read waits for a lane like every GET: sent beside the page's own reads it would otherwise
   // queue unseen in the browser's connection pool, with no sign of it on the server.
-  const release = await acquireReadLane(options.signal);
+  // A read sent as POST is the user's own question (the what-if, the ask box, a conversion): it
+  // leaves ahead of the page's background refreshes unless its caller says otherwise.
+  const release = await acquireReadLane(options.signal, priorityOf(options, "user"));
   try {
     options.onDispatch?.();
     const res = await trackedFetch(apiUrl(path), requestInit({
