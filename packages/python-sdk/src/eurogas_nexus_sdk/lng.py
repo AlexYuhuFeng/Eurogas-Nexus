@@ -225,6 +225,8 @@ class LngMilpResultDTO(BaseModel):
     switching_prices: list[LngSwitchingPriceDTO] = Field(default_factory=list)
     solve_ms: float
     solver_backend: str = "highs_milp"
+    best_bound_eur: float | None = None
+    mip_gap: float | None = None
 
 
 def optimize_lng_fleet_milp(

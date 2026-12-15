@@ -745,6 +745,18 @@ def optimise(book: Book) -> Result:
                 )
             )
             continue
+        if not run._restriction_can_bind(restriction, best, best_levers):
+            costs.append(
+                RestrictionCost(
+                    restriction.restriction_id,
+                    restriction.label,
+                    restriction.kind,
+                    True,
+                    cost=0.0,
+                    short_mwh=0.0,
+                )
+            )
+            continue
         without = run.outcome(best_levers, skip=restriction.restriction_id)
         costs.append(
             RestrictionCost(
@@ -955,6 +967,7 @@ class _Run:
         self._solved: dict[
             tuple[int, frozenset[str], str | None, frozenset[Hold]], dict[str, float]
         ] = {}
+        self._warm_lps: dict[tuple[int, tuple], _WarmLp] = {}
         self.not_priced = tuple(
             sorted(
                 {
@@ -1039,6 +1052,96 @@ class _Run:
             for item in self.book.restrictions
         )
 
+    def _restriction_can_bind(
+        self, restriction: Restriction, outcome: _Outcome, levers: frozenset[str]
+    ) -> bool:
+        """Conservative LP slack check: False only if relaxing ``restriction`` cannot change it."""
+
+        tol = 1e-4
+        rid = restriction.restriction_id
+        if restriction.target == "link":
+            flows = {
+                (dp.day, link_id): qty
+                for dp in outcome.days
+                for link_id, qty in dp.flows
+            }
+            for item in self.book.links:
+                if item.link_id != restriction.target_id:
+                    continue
+                if not (restriction.first_day <= item.day <= restriction.last_day):
+                    continue
+                if item.level == "capacity" and CAPACITY not in levers:
+                    continue
+                cap_with = min(item.capacity_mwh, self._cap("link", item.link_id, item.day, None))
+                cap_without = min(item.capacity_mwh, self._cap("link", item.link_id, item.day, rid))
+                if cap_with >= cap_without - _QUANTITY:
+                    continue
+                floor = self.bounds.get(("link", item.link_id, item.day), (0.0, math.inf))[0]
+                if floor >= cap_with - tol:
+                    return True
+                if flows.get((item.day, item.link_id), 0.0) >= cap_with - tol:
+                    return True
+            return False
+
+        if restriction.target == "outflow":
+            deliveries = {
+                (dp.day, outflow_id): qty
+                for dp in outcome.days
+                for outflow_id, qty in dp.deliveries
+            }
+            for item in self.book.outflows:
+                if item.outflow_id != restriction.target_id:
+                    continue
+                if not (restriction.first_day <= item.day <= restriction.last_day):
+                    continue
+                cap_with = min(
+                    item.maximum_mwh, self._cap("outflow", item.outflow_id, item.day, None)
+                )
+                cap_without = min(
+                    item.maximum_mwh, self._cap("outflow", item.outflow_id, item.day, rid)
+                )
+                if cap_with >= cap_without - _QUANTITY:
+                    continue
+                if item.firm_mwh > cap_with + _QUANTITY:
+                    return True
+                if deliveries.get((item.day, item.outflow_id), 0.0) >= cap_with - tol:
+                    return True
+            return False
+
+        if restriction.target == "inflow":
+            takes = {
+                (dp.day, inflow_id): qty
+                for dp in outcome.days
+                for inflow_id, qty in dp.takes
+            }
+            for item in self.book.inflows:
+                if item.inflow_id != restriction.target_id:
+                    continue
+                if not (restriction.first_day <= item.day <= restriction.last_day):
+                    continue
+                cap_with = min(
+                    item.maximum_mwh, self._cap("inflow", item.inflow_id, item.day, None)
+                )
+                cap_without = min(
+                    item.maximum_mwh, self._cap("inflow", item.inflow_id, item.day, rid)
+                )
+                if cap_with >= cap_without - _QUANTITY:
+                    continue
+                under = self.floor_at.get((item.inflow_id, item.day))
+                if under is not None and self.book.floors[under].outage_relieves:
+                    return True
+                if not item.priced:
+                    return True
+                if item.minimum_mwh >= cap_with - tol:
+                    return True
+                if item.scheduled_mwh is not None and item.scheduled_mwh >= cap_with - tol:
+                    return True
+                if takes.get((item.day, item.inflow_id), 0.0) >= cap_with - tol:
+                    return True
+            return False
+
+        return True
+
     # ------------------------------------------------------------------------------- solve
 
     def _flows(
@@ -1054,7 +1157,13 @@ class _Run:
         key = (index, levers, skip if self._touches(skip, days) else None, within)
         if key not in self._solved:
             arcs = self._arcs(days, levers, key[2], within)
-            flows, self.solver = _solve(arcs, self.losses, self._labels(arcs, days))
+            flows, self.solver = _solve(
+                arcs,
+                self.losses,
+                self._labels(arcs, days),
+                warm_cache=self._warm_lps,
+                warm_group=index,
+            )
             self.solves += 1
             self._solved[key] = flows
         return self._solved[key]
@@ -1965,10 +2074,179 @@ class _Labels:
         return [(kind, self.arriving(kind, arc.target), arc.upper) for kind in leaving]
 
 
+class _WarmLp:
+    """Persistent HiGHS LP instance reusing simplex basis across bound/cost mutations."""
+
+    __slots__ = (
+        "model",
+        "highspy",
+        "owner",
+        "all_cols",
+        "together_arcs",
+        "together_rows",
+        "unplaced",
+        "lossy",
+        "lost_by_col",
+        "unplaced_row",
+        "rows",
+    )
+
+    def __init__(
+        self,
+        arcs: list[Arc],
+        lost: Mapping[str, float],
+        labels: _Labels | None,
+        highspy: Any,
+    ) -> None:
+        from eurogas_nexus.core.numeric_threads import highs_threads
+
+        model, owner, rows, together_pairs = _build_model(arcs, lost, labels, highspy)
+        model.setOptionValue("threads", highs_threads())
+        self.model = model
+        self.highspy = highspy
+        self.owner = owner
+        self.all_cols = list(range(len(owner)))
+        self.together_arcs = [arc_pos for arc_pos, _row_idx in together_pairs]
+        self.together_rows = [row_idx for _arc_pos, row_idx in together_pairs]
+        self.unplaced = [
+            col for col, pos in enumerate(owner) if arcs[pos].arc_id.startswith("unplaced:")
+        ]
+        self.lossy = [col for col, pos in enumerate(owner) if arcs[pos].arc_id in lost]
+        self.lost_by_col = [lost[arcs[owner[col]].arc_id] for col in self.lossy]
+        self.rows = rows
+        self.unplaced_row: int | None = None
+        if self.unplaced:
+            self.unplaced_row = len(rows)
+            model.addRow(
+                -highspy.kHighsInf,
+                highspy.kHighsInf,
+                len(self.unplaced),
+                self.unplaced,
+                [1.0] * len(self.unplaced),
+            )
+
+    def solve(
+        self,
+        arcs: list[Arc],
+        labels: _Labels | None,
+        *,
+        update_bounds: bool,
+    ) -> dict[str, float]:
+        model = self.model
+        highspy = self.highspy
+        if update_bounds:
+            costs: list[float] = []
+            lowers: list[float] = []
+            uppers: list[float] = []
+            for arc in arcs:
+                if labels is None:
+                    costs.append(arc.cost)
+                    lowers.append(arc.lower)
+                    uppers.append(arc.upper)
+                else:
+                    cols = [
+                        most
+                        for _leaving, _arriving, most in labels.columns(arc)
+                        if most > 0 or arc.upper <= 0
+                    ]
+                    multi = len(cols) > 1
+                    for most in cols:
+                        costs.append(arc.cost)
+                        if not multi:
+                            lowers.append(arc.lower)
+                            uppers.append(arc.upper)
+                        else:
+                            lowers.append(0.0)
+                            uppers.append(min(most, arc.upper))
+            model.changeColsCost(len(self.all_cols), self.all_cols, costs)
+            model.changeColsBounds(len(self.all_cols), self.all_cols, lowers, uppers)
+            if self.together_rows:
+                tog_lowers = [arcs[pos].lower for pos in self.together_arcs]
+                tog_uppers = [arcs[pos].upper for pos in self.together_arcs]
+                model.changeRowsBounds(
+                    len(self.together_rows), self.together_rows, tog_lowers, tog_uppers
+                )
+            if self.unplaced_row is not None:
+                model.changeRowBounds(self.unplaced_row, -highspy.kHighsInf, highspy.kHighsInf)
+
+        if self.unplaced and self.lossy:
+            weight = max(arcs[self.owner[col]].cost for col in self.unplaced)
+            model.changeColsCost(
+                len(self.lossy),
+                self.lossy,
+                [
+                    arcs[self.owner[col]].cost + _LOST * weight * share
+                    for col, share in zip(self.lossy, self.lost_by_col, strict=True)
+                ],
+            )
+        try:
+            _run_model(model, highspy)
+            if self.unplaced and self.unplaced_row is not None:
+                # Placing gas comes first: the least this level must leave unplaced is found with
+                # unplaced gas weighed above any price, then the plan is solved again for its value
+                # with no more left unplaced than that, each MWh of it weighed as a new commitment.
+                solution = model.getSolution().col_value
+                least = sum(solution[col] for col in self.unplaced)
+                if self.lossy:
+                    model.changeColsCost(
+                        len(self.lossy),
+                        self.lossy,
+                        [arcs[self.owner[col]].cost for col in self.lossy],
+                    )
+                model.changeColsCost(
+                    len(self.unplaced),
+                    self.unplaced,
+                    [_COMMITMENT_BIAS] * len(self.unplaced),
+                )
+                model.changeRowBounds(
+                    self.unplaced_row,
+                    -highspy.kHighsInf,
+                    least + 1e-7 + 1e-9 * least,
+                )
+                _run_model(model, highspy)
+        except Exception:
+            model.clearSolver()
+            raise
+
+        solution = model.getSolution().col_value
+        flows = {arc.arc_id: 0.0 for arc in arcs}
+        for col, pos in enumerate(self.owner):
+            flows[arcs[pos].arc_id] += float(solution[col])
+        return flows
+
+
+def _structure_key(
+    arcs: list[Arc], lost: Mapping[str, float], labels: _Labels | None
+) -> tuple:
+    """Canonical LP matrix topology key for safe basis reuse across bound/cost mutations."""
+
+    if labels is None:
+        return tuple(
+            (arc.arc_id, arc.source, arc.target, lost.get(arc.arc_id, 0.0)) for arc in arcs
+        )
+    return tuple(
+        (
+            arc.arc_id,
+            arc.source,
+            arc.target,
+            lost.get(arc.arc_id, 0.0),
+            tuple(
+                (leaving, arriving)
+                for leaving, arriving, most in labels.columns(arc)
+                if most > 0 or arc.upper <= 0
+            ),
+        )
+        for arc in arcs
+    )
+
+
 def _solve(
     arcs: list[Arc],
     losses: Mapping[str, float] | None = None,
     labels: _Labels | None = None,
+    *,
+    warm_cache: dict[tuple[int, tuple], _WarmLp] | None = None,
+    warm_group: int = 0,
 ) -> tuple[dict[str, float], str]:
     """The cheapest flow over ``arcs`` that keeps every node in balance, and the solver.
 
@@ -2002,63 +2280,24 @@ def _solve(
         raise ValueError(
             f"whole-book network has {len(arcs)} arcs; the solver takes at most {MAX_LP_ARCS}"
         )
-    from eurogas_nexus.core.numeric_threads import highs_threads
 
-    model, owner = _model(arcs, lost, labels, highspy)
-    model.setOptionValue("threads", highs_threads())
-    unplaced = [
-        column
-        for column, position in enumerate(owner)
-        if arcs[position].arc_id.startswith("unplaced:")
-    ]
-    # Gas lost in a store is not placed: while the least left unplaced is found, a MWh
-    # lost weighs a little more than one left unplaced, so no gas is cycled through a store
-    # to be lost instead.
-    lossy = [column for column, position in enumerate(owner) if arcs[position].arc_id in lost]
-    if unplaced and lossy:
-        weight = max(arcs[owner[column]].cost for column in unplaced)
-        model.changeColsCost(
-            len(lossy),
-            lossy,
-            [
-                arcs[owner[column]].cost + _LOST * weight * lost[arcs[owner[column]].arc_id]
-                for column in lossy
-            ],
-        )
-    _run_model(model, highspy)
-    if unplaced:
-        # Placing gas comes first: the least this level must leave unplaced is found with
-        # unplaced gas weighed above any price, then the plan is solved again for its value
-        # with no more left unplaced than that, each MWh of it weighed as a new commitment.
-        solution = model.getSolution().col_value
-        least = sum(solution[column] for column in unplaced)
-        if lossy:
-            model.changeColsCost(len(lossy), lossy, [arcs[owner[column]].cost for column in lossy])
-        model.changeColsCost(len(unplaced), unplaced, [_COMMITMENT_BIAS] * len(unplaced))
-        model.addRow(
-            -highspy.kHighsInf,
-            least + 1e-7 + 1e-9 * least,
-            len(unplaced),
-            unplaced,
-            [1.0] * len(unplaced),
-        )
-        _run_model(model, highspy)
-    solution = model.getSolution().col_value
-    flows = {arc.arc_id: 0.0 for arc in arcs}
-    for column, position in enumerate(owner):
-        flows[arcs[position].arc_id] += float(solution[column])
-    return flows, LP_SOLVER
+    if warm_cache is not None:
+        cache_key = (warm_group, _structure_key(arcs, lost, labels))
+        warm = warm_cache.get(cache_key)
+        if warm is None:
+            warm = _WarmLp(arcs, lost, labels, highspy)
+            warm_cache[cache_key] = warm
+            return warm.solve(arcs, labels, update_bounds=False), LP_SOLVER
+        return warm.solve(arcs, labels, update_bounds=True), LP_SOLVER
+
+    warm = _WarmLp(arcs, lost, labels, highspy)
+    return warm.solve(arcs, labels, update_bounds=False), LP_SOLVER
 
 
-def _model(
+def _build_model(
     arcs: list[Arc], lost: Mapping[str, float], labels: _Labels | None, highspy: Any
-) -> tuple[Any, list[int]]:
-    """``arcs`` as a HiGHS linear programme, and per column the arc it belongs to.
-
-    One column per arc, a row per node; with ``labels``, one column per kind of gas the arc
-    may carry, a row per node and kind, and a row holding the kinds together inside the
-    arc's bounds.
-    """
+) -> tuple[Any, list[int], dict[tuple[str, str | None], int], list[tuple[int, int]]]:
+    """``arcs`` as a HiGHS linear programme, with column owners, row map and together rows."""
 
     rows: dict[tuple[str, str | None], int] = {}
     row_lower: list[float] = []
@@ -2074,6 +2313,7 @@ def _model(
     starts, indices, values = [], [], []
     costs, lowers, uppers = [], [], []
     owner: list[int] = []
+    together_pairs: list[tuple[int, int]] = []
     for position, arc in enumerate(arcs):
         columns = (
             [(None, None, arc.upper)]
@@ -2085,6 +2325,8 @@ def _model(
             ]
         )
         together = row(("\0arc", arc.arc_id), arc.lower, arc.upper) if len(columns) > 1 else None
+        if together is not None:
+            together_pairs.append((position, together))
         share = lost.get(arc.arc_id, 0.0)
         for leaving, arriving, most in columns:
             starts.append(len(indices))
@@ -2113,10 +2355,20 @@ def _model(
     model.setOptionValue("dual_feasibility_tolerance", 1e-9)
     model.addRows(len(rows), row_lower, row_upper, 0, [], [], [])
     model.addCols(len(costs), costs, lowers, uppers, len(indices), starts, indices, values)
+    return model, owner, rows, together_pairs
+
+
+def _model(
+    arcs: list[Arc], lost: Mapping[str, float], labels: _Labels | None, highspy: Any
+) -> tuple[Any, list[int]]:
+    """``arcs`` as a HiGHS linear programme, and per column the arc it belongs to."""
+
+    model, owner, _rows, _together = _build_model(arcs, lost, labels, highspy)
     return model, owner
 
 
 def _run_model(model: Any, highspy: Any) -> None:
+    model.setOptionValue("time_limit", _time_limit())
     model.run()
     status = model.getModelStatus()
     if status in (

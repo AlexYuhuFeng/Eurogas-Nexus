@@ -833,6 +833,16 @@ class _WarmRollingHighs:
         self._full_upper[0] = 0.0
         self._full_upper[n_steps] = 0.0
         self._locked_up_to = 1
+        self._rem_cols: dict[int, np.ndarray] = {
+            m: np.concatenate(
+                [
+                    np.arange(m, n_steps, dtype=np.int32),
+                    np.arange(n_steps + m, 2 * n_steps, dtype=np.int32),
+                ]
+            )
+            for m in range(1, n_steps)
+        }
+        self._cost_buf = np.empty(2 * n_steps, dtype=np.float64)
 
     def solve_remaining(
         self, m: int, inv: float, rem_prices: np.ndarray
@@ -858,12 +868,10 @@ class _WarmRollingHighs:
         self._locked_up_to = m
 
         rem_len = n - m
-        cols = np.concatenate(
-            [np.arange(m, n, dtype=np.int32), np.arange(n + m, 2 * n, dtype=np.int32)]
-        )
-        costs = np.concatenate(
-            [-(rem_prices + fac.injection_cost_gbp_mwh), rem_prices - fac.withdrawal_cost_gbp_mwh]
-        )
+        cols = self._rem_cols[m]
+        costs = self._cost_buf[: 2 * rem_len]
+        costs[:rem_len] = -(rem_prices + fac.injection_cost_gbp_mwh)
+        costs[rem_len:] = rem_prices - fac.withdrawal_cost_gbp_mwh
         self._h.changeColsCost(2 * rem_len, cols, costs)
         self._h.run()
         status = self._h.getModelStatus()
@@ -891,6 +899,7 @@ def _run_rolling_intrinsic(
     discount_rate: float,
     rebalance_bid_ask_per_mwh: float = 0.0,
     checkpoint: Callable[[], None] | None = None,
+    warm_solver: _WarmRollingHighs | None = None,
 ) -> tuple[float, np.ndarray]:
     """Rolling Intrinsic valuation: re-optimize remaining horizon with warm-started HiGHS LP.
 
@@ -919,7 +928,10 @@ def _run_rolling_intrinsic(
         return base_locked_pv, vals
 
     use_warm = optimize_storage_dispatch is _DEFAULT_OPTIMIZE_STORAGE_DISPATCH
-    warm_solver = _WarmRollingHighs(facility, n_steps) if use_warm else None
+    if warm_solver is None and use_warm:
+        warm_solver = _WarmRollingHighs(facility, n_steps)
+    elif not use_warm:
+        warm_solver = None
     threshold = cycling_price_threshold(facility)
     half_spread = 0.5 * max(0.0, float(rebalance_bid_ask_per_mwh))
     base_pv0 = float(
@@ -1204,28 +1216,42 @@ def compute_storage_extrinsic_greeks(
 
     if bump_size <= 0.0:
         raise ValueError("bump_size must be positive")
+    if not periods:
+        return []
     params = curve_params or TwoFactorCurveParams()
+    n_steps = len(periods)
     base_curve = [float(p.market_price_gbp_mwh) for p in periods]
+    if any(p <= 0.0 for p in base_curve):
+        raise ValueError("two-factor log-normal curve simulation requires strictly positive prices")
 
-    def _ri_val(curve_prices: list[float]) -> float:
+    # Forward evolutions are strictly linear in F_0(k): simulate unit multipliers once and
+    # scale only the bumped delivery column in place across all 2N + 1 evaluations, sharing
+    # one warm-started HiGHS LP instance.
+    unit_factors = simulate_two_factor_forward_curves(
+        [1.0] * n_steps, params, n_paths=rolling_intrinsic_paths, seed=seed
+    )
+    base_curves = unit_factors * np.asarray(base_curve, dtype=np.float64)[None, None, :]
+    bumped_curves = base_curves.copy()
+    use_warm = optimize_storage_dispatch is _DEFAULT_OPTIMIZE_STORAGE_DISPATCH and n_steps > 1
+    shared_solver = _WarmRollingHighs(facility, n_steps) if use_warm else None
+
+    def _ri_val(curve_prices: Sequence[float], curves_arr: np.ndarray) -> float:
         bumped_periods = [
             StoragePeriod(period_id=periods[i].period_id, market_price_gbp_mwh=curve_prices[i])
-            for i in range(len(periods))
+            for i in range(n_steps)
         ]
-        curves = simulate_two_factor_forward_curves(
-            curve_prices, params, n_paths=rolling_intrinsic_paths, seed=seed
-        )
         val, _ = _run_rolling_intrinsic(
             facility,
             bumped_periods,
-            curves,
+            curves_arr,
             dt_years=params.dt_years,
             discount_rate=params.discount_rate,
             rebalance_bid_ask_per_mwh=rebalance_bid_ask_per_mwh,
+            warm_solver=shared_solver,
         )
         return val
 
-    v0 = _ri_val(base_curve)
+    v0 = _ri_val(base_curve, base_curves)
     greeks: list[dict[str, Any]] = []
     for idx, period in enumerate(periods):
         up = list(base_curve)
@@ -1234,8 +1260,14 @@ def compute_storage_extrinsic_greeks(
         dn[idx] = max(0.01, base_curve[idx] - bump_size)
         h_up = up[idx] - base_curve[idx]
         h_dn = base_curve[idx] - dn[idx]
-        v_up = _ri_val(up)
-        v_dn = _ri_val(dn)
+
+        bumped_curves[:, :, idx] = unit_factors[:, :, idx] * up[idx]
+        v_up = _ri_val(up, bumped_curves)
+
+        bumped_curves[:, :, idx] = unit_factors[:, :, idx] * dn[idx]
+        v_dn = _ri_val(dn, bumped_curves)
+
+        bumped_curves[:, :, idx] = base_curves[:, :, idx]
         delta = (v_up - v_dn) / max(1e-9, h_up + h_dn)
         gamma = (v_up - 2.0 * v0 + v_dn) / max(1e-9, h_up * h_dn)
         greeks.append(
