@@ -221,10 +221,11 @@ test("the market lane reads the projection instead of joining five endpoints", (
   // downstream model changes and the projection itself is kept for the strip.
   assert.match(store, /marketContext: projection,/);
   assert.match(store, /const usable = contextIsUsable\(projection\);/);
-  assert.match(store, /const marketQuotes = usable\s*\? contextQuotes\(projection\)/);
+  // (Rows a re-read repeats keep the held objects: structural sharing, app/data/sameValue.ts.)
+  assert.match(store, /const marketQuotes = usable\s*\? shareRows\(state\.marketQuotes, contextQuotes\(projection\)\)/);
   assert.match(
     store,
-    /const intradayOpportunities = usable\s*\? contextOpportunities\(projection\)/,
+    /const intradayOpportunities = usable\s*\? shareRows\(state\.intradayOpportunities, contextOpportunities\(projection\)\)/,
   );
   // The written rows are the projection's, with the deltas that arrived while it was in flight
   // replayed over them (app/data/quoteSequence.ts: newest wins per series).

@@ -232,3 +232,32 @@ test("the Today trace: the last hour raw, the last of each ten minutes before it
   assert.deepEqual(ticks.quoteTickSizes(), { series: 1, points: 1, longest: 1 });
   ticks.clearTicks();
 });
+
+test("a snapshot re-read that repeats what is held changes no reference; a tick replaces only its own row", async () => {
+  const harness = await loadApiStore();
+  const { store } = harness;
+  harness.answer("me", () => ({
+    data: { principal_id: "p-trader", role: "ANALYST", roles: ["ANALYST"], permissions: ["market.read", "portfolio.read"] },
+    meta: {},
+  }));
+  const at = "2026-12-15T10:00:00.000Z";
+  const rows = Array.from({ length: SERIES }, (_, index) => quoteRow(index, 0, at, 30));
+  // Every answer is a fresh parse (new objects), as from the network.
+  harness.answer("marketContext", () => ({ data: JSON.parse(JSON.stringify(projection(rows, at))), meta: {} }));
+  await store.getState().fetchMe();
+  store.setState({ authState: AUTHENTICATED_AUTH_STATE });
+  await store.getState().refreshMarketData();
+  const held = store.getState().marketQuotes as MarketQuoteDTO[];
+  assert.equal(held.length, SERIES);
+  await store.getState().refreshMarketData();
+  assert.equal(store.getState().marketQuotes, held, "the same snapshot again keeps the held quotes array");
+
+  // One series ticks: one row is new, the other 215 are the held objects.
+  const state = store.getState() as unknown as { applyLiveQuotePatch: (batch: ReadonlyMap<string, LiveQuoteDelta>) => unknown };
+  const next = quoteRow(7, 1, "2026-12-15T10:00:15.000Z", 30.5);
+  state.applyLiveQuotePatch(new Map([[next.quote_id, delta(next)]]));
+  const patched = store.getState().marketQuotes as MarketQuoteDTO[];
+  assert.notEqual(patched, held);
+  assert.equal(patched.filter((row, index) => row !== held[index]).length, 1, "a tick re-creates only its own row");
+  assert.equal(patched[7].bid_price, 30.5, "the tick is shown");
+});
