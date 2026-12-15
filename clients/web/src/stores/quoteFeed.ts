@@ -140,6 +140,17 @@ export function patchMarketQuotesInPlace(
   return reconcileQuotes(existing, batch.values());
 }
 
+/** Tests and the retention budget: how much this module holds. */
+export function quoteFeedSizes(): { latestById: number; latestByHubProduct: number; pending: number; quoteListenerKeys: number; flushListeners: number } {
+  return {
+    latestById: latestById.size,
+    latestByHubProduct: latestByHubProduct.size,
+    pending: pendingBatch.size,
+    quoteListenerKeys: quoteListeners.size,
+    flushListeners: flushListeners.size,
+  };
+}
+
 /** Clear cached deltas on sign-out, principal change, or tests. */
 export function clearQuoteFeed(): void {
   flushScheduled = false;

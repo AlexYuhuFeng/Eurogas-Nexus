@@ -42,6 +42,17 @@ export function heldTicks(key: string, gasDayStartIso: string): PricePoint[] {
   return (held.get(key) ?? []).filter((point) => point.at >= gasDayStartIso);
 }
 
+/** Tests and the retention budget: series held and points across them. */
+export function quoteTickSizes(): { series: number; points: number; longest: number } {
+  let points = 0;
+  let longest = 0;
+  for (const list of held.values()) {
+    points += list.length;
+    longest = Math.max(longest, list.length);
+  }
+  return { series: held.size, points, longest };
+}
+
 /** Forget everything (sign-out, another person, tests). */
 export function clearTicks(): void {
   held.clear();

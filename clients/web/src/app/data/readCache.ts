@@ -184,6 +184,13 @@ export function peekRead<T>(key: string): ReadSnapshot<T> {
   return (entries.get(scoped(key))?.snapshot ?? EMPTY) as ReadSnapshot<T>;
 }
 
+/** Tests and the retention budget: entries kept, keys with a listener set, listeners. */
+export function readCacheSizes(): { entries: number; listenerKeys: number; listeners: number } {
+  let count = 0;
+  for (const set of listeners.values()) count += set.size;
+  return { entries: entries.size, listenerKeys: listeners.size, listeners: count };
+}
+
 /** Forget everything (sign-out, tests). */
 export function clearReadCache(): void {
   const keys = [...entries.keys()];

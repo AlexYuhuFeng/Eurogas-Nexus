@@ -115,6 +115,11 @@ function shared<T>(key: string, read: () => Promise<T>): Promise<T> {
   return value;
 }
 
+/** Tests and the retention budget: how many shared reads the bar keeps. */
+export function answerBarReadCacheSize(): number {
+  return readCache.size;
+}
+
 /** Whether a shared read is held and answered (so a look-up on it needs no debounce). */
 function held(key: string): boolean {
   const hit = readCache.get(key);
