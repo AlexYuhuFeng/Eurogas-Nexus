@@ -118,22 +118,18 @@ test("identical reads queued or in flight share one request; a user join promote
   await Promise.all([first, second]);
 });
 
-test("one follower aborting does not abort the shared request; the last one does", async () => {
+test("a read with a caller signal is its own request: the signal reaches fetch by reference and nothing joins it", async () => {
   const c = loadClient();
   const a = new AbortController();
-  const b = new AbortController();
   const pa = c.api.fxRates!({ signal: a.signal });
-  const pb = c.api.fxRates!({ signal: b.signal });
+  const pb = c.api.fxRates!({ signal: a.signal });
+  const pc = c.api.fxRates!();
   await tick();
+  assert.equal(c.calls.length, 3);
+  assert.equal(c.calls[0]!.signal, a.signal);
   a.abort();
   await assert.rejects(pa, (e: unknown) => (e as { name?: string }).name === "AbortError");
-  assert.equal(c.calls[0]!.signal!.aborted, false);
-  c.calls[0]!.resolve();
-  await pb;
-  const x = new AbortController();
-  const px = c.api.fxRates!({ signal: x.signal });
-  await tick();
-  x.abort();
-  await assert.rejects(px);
-  assert.equal(c.calls[1]!.signal!.aborted, true);
+  await assert.rejects(pb);
+  c.calls[2]!.resolve();
+  await pc;
 });

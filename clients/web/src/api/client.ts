@@ -860,19 +860,32 @@ async function get<T, M = ApiMeta>(
   }
   const key = url.toString();
   const priority = priorityOf(options);
-  // The same read already queued or in flight is shared, not sent twice: two panels (or a refresh
-  // and a user) asking for one resource within one wait get one request. A user joining a read
-  // that still waits behind background reads moves it up.
+  if (options.signal) {
+    // A caller that can abort owns its request: its own signal goes to fetch as it is, and nothing
+    // joins it (a joiner would be answered by a request its owner may cancel).
+    const release = await acquireReadLane(options.signal, priority);
+    try {
+      options.onDispatch?.();
+      const res = await trackedFetch(key, requestInit({ signal: options.signal }));
+      const parsed = await parseResponse<ApiResponse<T, M>>(res);
+      responseMetaObserver?.(path, (parsed as { meta?: unknown } | null)?.meta);
+      return parsed;
+    } finally {
+      release();
+    }
+  }
+  // Reads nobody can abort (the page's own refreshes) share: the same read already queued or in
+  // flight answers a second asker, so two panels asking within one wait send one request. A user
+  // joining a read that still waits behind background reads moves it up.
   const shared = inFlightReads.get(key) ?? startSharedRead<ApiResponse<T, M>>(key, path, priority);
   if (priority === "user") promoteReadLane(shared.lane);
-  return followSharedRead(shared, options) as Promise<ApiResponse<T, M>>;
+  options.onDispatch && (shared.dispatched ? options.onDispatch() : shared.onDispatch.push(options.onDispatch));
+  return shared.promise as Promise<ApiResponse<T, M>>;
 }
 
 interface SharedRead<R = unknown> {
   promise: Promise<R>;
   lane: Promise<unknown>;
-  controller: AbortController;
-  followers: number;
   dispatched: boolean;
   onDispatch: Array<() => void>;
 }
@@ -880,22 +893,14 @@ interface SharedRead<R = unknown> {
 const inFlightReads = new Map<string, SharedRead>();
 
 function startSharedRead<R>(key: string, path: string, priority: ReadPriority): SharedRead<R> {
-  const controller = new AbortController();
-  const lane = acquireReadLane(controller.signal, priority);
-  const shared: SharedRead<R> = {
-    lane,
-    controller,
-    followers: 0,
-    dispatched: false,
-    onDispatch: [],
-    promise: undefined as unknown as Promise<R>,
-  };
+  const lane = acquireReadLane(undefined, priority);
+  const shared: SharedRead<R> = { lane, dispatched: false, onDispatch: [], promise: undefined as unknown as Promise<R> };
   shared.promise = (async () => {
     const release = await lane;
     try {
       shared.dispatched = true;
       for (const told of shared.onDispatch.splice(0)) told();
-      const res = await trackedFetch(key, requestInit({ signal: controller.signal }));
+      const res = await trackedFetch(key, requestInit());
       const parsed = await parseResponse<R>(res);
       responseMetaObserver?.(path, (parsed as { meta?: unknown } | null)?.meta);
       return parsed;
@@ -904,43 +909,8 @@ function startSharedRead<R>(key: string, path: string, priority: ReadPriority): 
       if (inFlightReads.get(key) === shared) inFlightReads.delete(key);
     }
   })();
-  // A read every follower gave up on ends in an abort nobody awaits.
-  shared.promise.catch(() => undefined);
-  // A read that was aborted while queued never reached `finally`.
-  lane.catch(() => { if (inFlightReads.get(key) === shared) inFlightReads.delete(key); });
   inFlightReads.set(key, shared as SharedRead);
   return shared;
-}
-
-/** One caller's view of a shared read: its own abort and its own dispatch notice. */
-function followSharedRead<R>(shared: SharedRead<R>, options: ApiRequestOptions): Promise<R> {
-  const { signal, onDispatch } = options;
-  if (signal?.aborted) return Promise.reject(abortError());
-  shared.followers += 1;
-  if (onDispatch) {
-    if (shared.dispatched) onDispatch();
-    else shared.onDispatch.push(onDispatch);
-  }
-  return new Promise<R>((resolve, reject) => {
-    let over = false;
-    const finish = () => {
-      over = true;
-      signal?.removeEventListener("abort", onAbort);
-      shared.followers -= 1;
-    };
-    const onAbort = () => {
-      if (over) return;
-      finish();
-      // The last one to leave takes the request with it.
-      if (shared.followers === 0) shared.controller.abort();
-      reject(abortError());
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    shared.promise.then(
-      (value) => { if (!over) { finish(); resolve(value); } },
-      (error: unknown) => { if (!over) { finish(); reject(error); } },
-    );
-  });
 }
 
 let responseMetaObserver: ((path: string, meta: unknown) => void) | null = null;
