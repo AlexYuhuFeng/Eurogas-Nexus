@@ -1077,7 +1077,7 @@ export function GasNetworkMap({
   // Motion rules (design system): nothing on the map loops continuously. Flows, voyages, and
   // disruption rings are drawn still so the desk map never burns idle GPU/CPU.
 
-  const corridorDrawn = useMemo(() => corridorLines(corridors), [corridors]);
+  const corridorDrawn = useMemo(() => corridorLines(corridors, t), [corridors, t]);
   useSupplyCorridorLayers({
     mapRef,
     mapReady,
@@ -1086,6 +1086,7 @@ export function GasNetworkMap({
     corridorDrawn,
     toMapCoordinates,
     onSelectCorridor,
+    labelFont: labelFont(mapTileProvider.id),
   });
   const extraLabels = useMemo<MapLabel[]>(() => {
     const base = { price: "", sim: "", action: "" };

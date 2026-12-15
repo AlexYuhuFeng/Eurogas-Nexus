@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import type { CorridorLine } from "@/app/mapCorridors";
+import { CORRIDOR_LINE_LABEL, type CorridorLine } from "@/app/mapCorridors";
 import { chevronAt } from "@/app/mapScene";
 import { SITUATION_COLOURS } from "@/app/mapSituation";
 import { upsertSource } from "./mapGeoJsonSource";
@@ -14,6 +14,8 @@ interface SupplyCorridorLayersOptions {
   corridorDrawn: CorridorLine[];
   toMapCoordinates: (lon: number, lat: number) => [number, number];
   onSelectCorridor?: (id: string) => void;
+  /** The map's own label font (its glyph server's name). */
+  labelFont: string[];
 }
 
 /**
@@ -28,6 +30,7 @@ export function useSupplyCorridorLayers({
   corridorDrawn,
   toMapCoordinates,
   onSelectCorridor,
+  labelFont,
 }: SupplyCorridorLayersOptions) {
   const corridorSelectRef = useRef(onSelectCorridor);
   corridorSelectRef.current = onSelectCorridor;
@@ -36,7 +39,7 @@ export function useSupplyCorridorLayers({
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const features = corridorDrawn.flatMap((line) => {
-      const props = { id: line.id, in_service: line.inService, schematic: line.schematic, width: line.width };
+      const props = { id: line.id, in_service: line.inService, schematic: line.schematic, width: line.width, label: line.label };
       const chevron = line.inService ? chevronAt(line.coordinates, 30) : null;
       return [
         {
@@ -54,7 +57,8 @@ export function useSupplyCorridorLayers({
       ];
     });
     const flowColour = SITUATION_COLOURS[effectiveTheme].flow;
-    const grey = labelColours(effectiveTheme).context;
+    const { context: grey, strong } = labelColours(effectiveTheme);
+    const halo = SITUATION_COLOURS[effectiveTheme].halo;
     const colour = ["case", ["get", "in_service"], flowColour, grey];
     const before = map.getLayer("node-clusters") ? "node-clusters" : undefined;
     if (upsertSource(map, "supply-corridors", { type: "FeatureCollection", features })) {
@@ -87,6 +91,29 @@ export function useSupplyCorridorLayers({
         },
         before,
       );
+      // The name and flow along the line, repeated, upright, hidden at Europe-wide zoom.
+      map.addLayer(
+        {
+          id: "supply-corridor-labels",
+          type: "symbol",
+          source: "supply-corridors",
+          minzoom: CORRIDOR_LINE_LABEL.minZoom,
+          filter: ["all", ["==", ["get", "part"], "line"], ["!=", ["get", "label"], ""]],
+          layout: {
+            "symbol-placement": "line",
+            "symbol-spacing": CORRIDOR_LINE_LABEL.spacing,
+            "text-field": ["get", "label"],
+            "text-font": labelFont,
+            "text-size": CORRIDOR_LINE_LABEL.size,
+            "text-keep-upright": true,
+            "text-pitch-alignment": "viewport",
+            "text-padding": 4,
+            "text-allow-overlap": false,
+          },
+          paint: { "text-color": strong, "text-halo-color": halo, "text-halo-width": CORRIDOR_LINE_LABEL.haloWidth },
+        },
+        before,
+      );
       map.addLayer({
         id: "supply-corridor-hit",
         type: "line",
@@ -106,10 +133,13 @@ export function useSupplyCorridorLayers({
       });
     }
     const visible = activeLayers.includes("corridors") ? "visible" : "none";
-    for (const id of ["supply-corridors", "supply-corridors-schematic", "supply-corridor-arrows", "supply-corridor-hit"]) {
+    for (const id of ["supply-corridors", "supply-corridors-schematic", "supply-corridor-arrows", "supply-corridor-labels", "supply-corridor-hit"]) {
       if (!map.getLayer(id)) continue;
       map.setLayoutProperty(id, "visibility", visible);
-      if (id !== "supply-corridor-hit") map.setPaintProperty(id, "line-color", colour as never);
+      if (id === "supply-corridor-labels") {
+        map.setPaintProperty(id, "text-color", strong);
+        map.setPaintProperty(id, "text-halo-color", halo);
+      } else if (id !== "supply-corridor-hit") map.setPaintProperty(id, "line-color", colour as never);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeLayers, corridorDrawn, effectiveTheme, mapReady]);

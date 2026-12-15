@@ -10,6 +10,7 @@ import {
   corridorFlowText,
   corridorLabel,
   corridorLines,
+  CORRIDOR_LINE_LABEL,
   corridorWidth,
 } from "../src/app/mapCorridors.ts";
 
@@ -61,4 +62,11 @@ test("lines: dashed when schematic, flow width in service, thin grey out of serv
   assert.equal(schematic.schematic, true);
   assert.equal(schematic.width, 3.3);
   assert.equal(corridorWidth(null, 100, true), 1.5);
+});
+
+test("line labels use the landing label's string and a placement that repeats upright above Europe zoom", () => {
+  const [line] = corridorLines([corridor({ name: "Zeepipe", latest_flow_gwh_d: 482.2 })], t);
+  assert.equal(line.label, "Zeepipe · 482 GWh/d");
+  assert.equal(corridorLines([corridor({})])[0].label, "");
+  assert.ok(CORRIDOR_LINE_LABEL.minZoom >= 4 && CORRIDOR_LINE_LABEL.spacing >= 250);
 });

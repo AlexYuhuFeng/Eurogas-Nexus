@@ -23,14 +23,24 @@ export interface CorridorLine {
   width: number;
   /** Where the label and the arrowhead sit: the first landing point (else the line's end). */
   landing: [number, number];
+  /** The name and flow, "Zeepipe · 482 GWh/d" (the landing label's own string); "" when not asked. */
+  label: string;
 }
+
+/**
+ * Where the name runs along the line: a symbol layer with `symbol-placement: "line"` repeats it
+ * every `spacing` px of line (so a long line names itself every so often, text kept upright),
+ * hidden below `minZoom` where Europe is too small to read it, and dropped where it would collide.
+ * The glyphs are the map's own (app/mapTileProviders.ts `labelFont`): no extra network call.
+ */
+export const CORRIDOR_LINE_LABEL = { minZoom: 4, spacing: 360, size: 11, haloWidth: 1.6 } as const;
 
 export function corridorWidth(flowGwhD: number | null, largest: number, inService: boolean): number {
   if (!inService || flowGwhD === null || !(largest > 0) || !(flowGwhD > 0)) return inService ? 1.5 : 1.2;
   return Math.round((1.5 + 3.5 * Math.sqrt(flowGwhD / largest)) * 10) / 10;
 }
 
-export function corridorLines(corridors: readonly SupplyCorridorDTO[]): CorridorLine[] {
+export function corridorLines(corridors: readonly SupplyCorridorDTO[], t?: Translate): CorridorLine[] {
   const largest = Math.max(0, ...corridors.map((item) => (item.status === "in_service" ? item.latest_flow_gwh_d ?? 0 : 0)));
   return corridors
     .filter((item) => (item.geometry?.coordinates?.length ?? 0) > 1)
@@ -45,6 +55,7 @@ export function corridorLines(corridors: readonly SupplyCorridorDTO[]): Corridor
         inService,
         width: corridorWidth(item.latest_flow_gwh_d, largest, inService),
         landing: first ? [first.lon, first.lat] : coordinates[coordinates.length - 1],
+        label: t ? corridorLabel(item, t) : "",
       };
     });
 }
