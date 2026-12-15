@@ -31,6 +31,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
 
+from eurogas_nexus.domain.ontology.provenance import is_simulated
+
 SIMULATED_LABELS = frozenset({"simulated", "simulated price"})
 
 
@@ -41,7 +43,7 @@ def family_of(source: str) -> str:
 
 
 def _simulated(label: str) -> bool:
-    return label.endswith("_Sim") or label.casefold() in SIMULATED_LABELS
+    return is_simulated(label) or label.casefold() in SIMULATED_LABELS
 
 
 def _public() -> frozenset[str]:
