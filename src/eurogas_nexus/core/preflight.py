@@ -410,19 +410,23 @@ def _check_llm_egress(
 def _check_ai_providers(environ: Mapping[str, str]) -> list[Finding]:
     """Say which model providers are configured, in the order the one AI call path tries them.
 
-    A provider with no endpoint or key is unavailable, not an error: the product runs with
-    zero, one or two (``application/ai_call.py``). A key's value is never shown. Said only
-    where a model is set up at all.
+    A provider with no endpoint, or a hosted one with no key, is unavailable, not an error:
+    the product runs with zero, one or two (``application/ai_call.py``). A key's value is
+    never shown. Said only where a model is set up at all.
     """
 
-    if not any(_value(environ, name) for name in (
-            "EUROGAS_NEXUS_LLM_BASE_URL", "EUROGAS_NEXUS_AI_PROVIDER_ORDER",
-            "EUROGAS_NEXUS_ANTHROPIC_API_KEY")):
+    from eurogas_nexus.core.llm_endpoint import (
+        ENDPOINT_SPECS,
+        LlmEndpointError,
+        configured_endpoint,
+        key_required,
+    )
+
+    if not any(_value(environ, spec.base_url_env) for spec in ENDPOINT_SPECS.values()):
         return []
     order = [
         part.strip().lower()
-        for part in (_value(environ, "EUROGAS_NEXUS_AI_PROVIDER_ORDER") or "openai_compatible")
-        .split(",")
+        for part in (_value(environ, "EUROGAS_NEXUS_AI_PROVIDER_ORDER") or "primary").split(",")
         if part.strip()
     ]
     data = _value(environ, "EUROGAS_NEXUS_AI_PROVIDER_DATA")
@@ -430,22 +434,39 @@ def _check_ai_providers(environ: Mapping[str, str]) -> list[Finding]:
     states = []
     findings: list[Finding] = []
     for name in order:
-        if name == "openai_compatible":
-            ready = bool(_value(environ, "EUROGAS_NEXUS_LLM_BASE_URL"))
-            states.append(f"{name}={'configured' if ready else 'no endpoint'}")
-        elif name == "anthropic":
-            ready = bool(_value(environ, "EUROGAS_NEXUS_ANTHROPIC_API_KEY"))
-            states.append(f"{name}={'configured' if ready else 'no key'}")
-            if ready and name not in named:
+        spec = ENDPOINT_SPECS.get(name)
+        if spec is None:
+            states.append(f"{name}=unknown provider (ignored)")
+            continue
+        try:
+            endpoint = configured_endpoint(environ, name)
+        except LlmEndpointError as exc:
+            states.append(f"{name}=not configured")
+            if _value(environ, spec.base_url_env):
                 findings.append(Finding(
                     severity="warning",
-                    code="ai_provider_receives_nothing",
-                    variable="EUROGAS_NEXUS_AI_PROVIDER_DATA",
-                    message="anthropic has a key but no data class: it receives nothing",
-                    remedy="name the classes it may receive, e.g. anthropic=public,market",
+                    code="ai_provider_endpoint_invalid",
+                    variable=spec.base_url_env,
+                    message=f"{name} endpoint is not usable: {exc}",
+                    remedy="use an https URL (http only for a model on the firm's own network) "
+                           f"and set {spec.model_env}",
                 ))
-        else:
-            states.append(f"{name}=unknown provider (ignored)")
+            continue
+        keyed = bool(_value(environ, spec.api_key_env)) or name == "primary"
+        needs_key = key_required(environ, name)
+        states.append(
+            f"{name}={endpoint.provider_name} {endpoint.model} at {endpoint.base_url}"
+            + (" (no key)" if needs_key and not keyed else "")
+        )
+        if name != "primary" and name not in named:
+            findings.append(Finding(
+                severity="warning",
+                code="ai_provider_receives_nothing",
+                variable="EUROGAS_NEXUS_AI_PROVIDER_DATA",
+                message=f"{name} is configured but no data class is named for it: "
+                        "it receives nothing",
+                remedy=f"name the classes it may receive, e.g. {name}=public,market",
+            ))
     findings.insert(0, Finding(
         severity="info",
         code="ai_providers",

@@ -221,9 +221,9 @@ def enrich_monitoring_alert(
         key_loader=key_loader,
         principal_id=principal.principal_id,
         sources=sources_in([alert.source_refs, alert.evidence_snapshot]),
-        calls={"openai_compatible": provider_call} if provider_call is not None else None,
+        calls={"primary": provider_call} if provider_call is not None else None,
     )
-    if asked.provider and asked.provider_name not in (None, "openai_compatible"):
+    if asked.provider and asked.provider_name not in (None, "primary"):
         # Answered (or failed) on another provider than the configured endpoint: say which.
         alert.llm_provider_id = asked.provider[:32]
     call_record = asked.provenance

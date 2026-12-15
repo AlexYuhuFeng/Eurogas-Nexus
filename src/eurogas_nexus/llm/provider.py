@@ -22,17 +22,28 @@ without the model's text.
 
 from __future__ import annotations
 
-import ipaddress
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
-from urllib.parse import urlsplit
 
-DEFAULT_PROVIDER_NAME = "CONFIGURED"
+from eurogas_nexus.core.llm_endpoint import (  # noqa: F401 - re-exported
+    DEFAULT_MODEL,
+    DEFAULT_PROVIDER_NAME,
+    ENDPOINT_ENV_VARS,
+    ENDPOINT_SPECS,
+    FALLBACK,
+    PRIMARY,
+    EndpointSpec,
+    LlmEndpoint,
+    LlmEndpointError,
+    configured_endpoint,
+    endpoint_api_key,
+    key_required,
+    private_endpoint,
+    validate_base_url,
+)
+
 #: Kept for the setup guidance that names DeepSeek as one choice; never used implicitly.
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
-DEFAULT_MODEL = "deepseek-v4-flash"
-
 
 #: Interactive calls: the reader is waiting on a page (small-desk plan section 5: 3 s).
 DEFAULT_INTERACTIVE_TIMEOUT_SECONDS = 3.0
@@ -64,82 +75,3 @@ def call_timeout_seconds(timing: str = "interactive",
         return default
     return value if low <= value <= high else default
 
-
-class LlmEndpointError(ValueError):
-    """An endpoint configuration the installation must not use."""
-
-
-@dataclass(frozen=True)
-class LlmEndpoint:
-    provider_name: str
-    base_url: str
-    model: str
-
-
-def _private_host(host: str) -> bool:
-    if host in {"localhost"} or host.endswith(".local") or host.endswith(".internal"):
-        return True
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return address.is_loopback or address.is_private
-
-
-def validate_base_url(base_url: str) -> str:
-    """Return the normalised base URL or raise for an unsafe one."""
-
-    parts = urlsplit(base_url.strip())
-    if parts.scheme not in {"https", "http"} or not parts.hostname:
-        raise LlmEndpointError("LLM base URL must be an http(s) URL with a host")
-    if parts.username or parts.password:
-        raise LlmEndpointError("LLM base URL must not carry credentials")
-    if parts.scheme == "http" and not _private_host(parts.hostname):
-        raise LlmEndpointError("plain HTTP is allowed only for a model on a private network")
-    return base_url.strip().rstrip("/")
-
-
-def private_endpoint(base_url: str) -> bool:
-    """Whether the endpoint is a model on the firm's own network (on-premises)."""
-
-    host = urlsplit(base_url.strip()).hostname or ""
-    return _private_host(host)
-
-
-def key_required(environ: Mapping[str, str] | None = None) -> bool:
-    """Whether a call needs an API key: yes, unless the model is on the firm's own network.
-
-    A self-hosted endpoint (``private_endpoint``) is called without an ``Authorization``
-    header when no key is stored; one that does need a key answers 401 and the caller carries
-    on without the model, as for any failed call.
-    """
-
-    try:
-        endpoint = configured_endpoint(environ)
-    except LlmEndpointError:
-        return True
-    return not private_endpoint(endpoint.base_url)
-
-
-def configured_endpoint(environ: Mapping[str, str] | None = None) -> LlmEndpoint:
-    """The installation's endpoint from ``EUROGAS_NEXUS_LLM_*``.
-
-    Raises:
-        LlmEndpointError: no endpoint is configured (there is no default provider), or the
-            configured one is unsafe.
-    """
-
-    env = os.environ if environ is None else environ
-    base_url = str(env.get("EUROGAS_NEXUS_LLM_BASE_URL") or "").strip()
-    if not base_url:
-        raise LlmEndpointError(
-            "no model provider is configured: set EUROGAS_NEXUS_LLM_BASE_URL to the endpoint "
-            "this installation has chosen"
-        )
-    model = str(env.get("EUROGAS_NEXUS_LLM_MODEL") or "").strip() or DEFAULT_MODEL
-    name = str(env.get("EUROGAS_NEXUS_LLM_PROVIDER_NAME") or "").strip() or DEFAULT_PROVIDER_NAME
-    return LlmEndpoint(
-        provider_name=name.upper()[:32],
-        base_url=validate_base_url(base_url),
-        model=model[:128],
-    )

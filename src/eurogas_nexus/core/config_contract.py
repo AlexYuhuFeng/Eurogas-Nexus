@@ -1619,27 +1619,64 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
         notes=("Accepted from 1 to 900 seconds; any other value uses the default.",),
     ),
     ConfigVar(
-        name="EUROGAS_NEXUS_ANTHROPIC_API_KEY",
+        name="EUROGAS_NEXUS_LLM_FALLBACK_BASE_URL",
         scope="OPERATOR",
-        purpose="API key for the Claude Messages API, the second model provider (anthropic).",
-        sensitivity="secret",
-        required_when="EUROGAS_NEXUS_AI_PROVIDER_ORDER names anthropic",
+        purpose=(
+            "OpenAI-compatible chat-completions base URL of the second (fallback) model "
+            "endpoint, tried after the primary on a timeout, a transient error or an open "
+            "circuit."
+        ),
+        example="https://llm-fallback.example.invalid/v1",
         notes=(
-            "Absent means the provider is not available, not a start-up error. It receives "
-            "nothing until EUROGAS_NEXUS_AI_PROVIDER_DATA names the data classes it may "
-            "receive; EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED and the administrator's AI "
-            "switch still decide whether any request leaves.",
+            "Absent means one provider, not an error. Same rules as EUROGAS_NEXUS_LLM_BASE_URL: "
+            "HTTPS, or plain HTTP only for a model on a private network. It is used only when "
+            "EUROGAS_NEXUS_AI_PROVIDER_ORDER names fallback, and it receives nothing until "
+            "EUROGAS_NEXUS_AI_PROVIDER_DATA names the data classes it may receive.",
+        ),
+    ),
+    ConfigVar(
+        name="EUROGAS_NEXUS_LLM_FALLBACK_MODEL",
+        scope="OPERATOR",
+        purpose="Model name sent to the fallback endpoint.",
+        required_when="EUROGAS_NEXUS_LLM_FALLBACK_BASE_URL is set",
+        example="fallback-model-id",
+        notes=(
+            "No default: the model depends on the endpoint. A per-use choice in "
+            "EUROGAS_NEXUS_AI_FEATURE_SETTINGS (<use>.model.fallback) overrides it.",
+        ),
+    ),
+    ConfigVar(
+        name="EUROGAS_NEXUS_LLM_FALLBACK_PROVIDER_NAME",
+        scope="OPERATOR",
+        purpose="Provider label of the fallback endpoint, recorded on every call it answers.",
+        default="CONFIGURED",
+        example="FALLBACKCO",
+    ),
+    ConfigVar(
+        name="EUROGAS_NEXUS_LLM_FALLBACK_API_KEY",
+        scope="OPERATOR",
+        purpose="API key for the fallback model endpoint.",
+        sensitivity="secret",
+        required_when=(
+            "The fallback endpoint is outside the firm's network (one on a private address may "
+            "run without a key)"
+        ),
+        notes=(
+            "A hosted fallback without a key is unavailable, not a start-up error. "
+            "EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED and the administrator's AI switches "
+            "still decide whether any request leaves.",
         ),
     ),
     ConfigVar(
         name="EUROGAS_NEXUS_AI_PROVIDER_ORDER",
         scope="OPERATOR",
         purpose=(
-            "Model providers to try, first is primary, comma separated (openai_compatible: the "
-            "endpoint of EUROGAS_NEXUS_LLM_BASE_URL; anthropic: the Claude Messages API)."
+            "Model providers to try, first is the first choice, comma separated: primary (the "
+            "endpoint of EUROGAS_NEXUS_LLM_BASE_URL) and fallback (the endpoint of "
+            "EUROGAS_NEXUS_LLM_FALLBACK_BASE_URL)."
         ),
-        default="openai_compatible",
-        example="openai_compatible",
+        default="primary",
+        example="primary,fallback",
         notes=(
             "The next provider is asked only after a timeout, a transient error or an open "
             "circuit on the one before, with the same payload and the same checks; never after "
@@ -1653,10 +1690,10 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
             "Which data classes each provider may receive: <provider>=<class>,<class>;... with "
             "classes public, market, book, document, deal_level, counterparty_names, or *."
         ),
-        default="openai_compatible=*",
-        example="openai_compatible=*",
+        default="primary=*",
+        example="primary=*;fallback=public,market",
         notes=(
-            "A provider not named receives nothing, except openai_compatible, which receives "
+            "A provider not named receives nothing, except primary, which receives "
             "every class the administrator's AI data sharing allows (as before). Licensed "
             "market data also needs its licence to allow it (application/ai_licence.py).",
         ),
@@ -1668,7 +1705,10 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
             "Per AI use: <use>.ttl, .daily_calls, .max_tokens, .timeout or .model.<provider>, "
             "as <use>.<key>=<value>;... (uses are listed in domain/ai/register.py)."
         ),
-        example="news_note.ttl=900;answer.model.anthropic=claude-haiku-5-5",
+        example=(
+            "news_note.ttl=900;answer.model.primary=primary-model-id;"
+            "answer.model.fallback=fallback-model-id"
+        ),
         notes=(
             "max_tokens and timeout can only lower what the use has. A model not evaluated for "
             "the use's prompt version is recorded as such on every call.",
@@ -1679,9 +1719,10 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
         scope="OPERATOR",
         purpose=(
             "Declared model prices per million tokens for the AI cost record: "
-            "<provider>:<model>=<input>/<output>[ <currency>];... (currency USD if omitted)."
+            "<provider>:<model>=<input>/<output>[ <currency>];... where provider is primary or "
+            "fallback and model is the id the endpoint runs (currency USD if omitted)."
         ),
-        example="anthropic:claude-haiku-5-5=0.10/0.50 USD;anthropic:claude-sonnet-5-5=2/10 USD",
+        example="primary:primary-model-id=0.30/1.20 USD;fallback:fallback-model-id=0.10/0.50 USD",
         notes=(
             "A model with no declared price is recorded with no cost; no price is guessed. "
             "Check the provider's current price list before declaring one.",

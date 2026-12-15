@@ -67,7 +67,7 @@ def test_usage_is_summed_by_use_provider_and_day(engine):
             _row(1, now),
             _row(2, now, cache="hit", input_tokens=None, output_tokens=None,
                  cost=Decimal(0), cost_currency=None, latency_ms=3),
-            _row(3, now, provider="ANTHROPIC", model="claude-haiku-5-5", fallback=True,
+            _row(3, now, provider="FALLBACKCO", model="fallback-model-id", fallback=True,
                  cost=None, cost_currency=None),
             _row(4, now, outcome="refused", reason="licence:EEX", input_tokens=None,
                  output_tokens=None, cost=None, cost_currency=None, attempts=0),
@@ -85,8 +85,8 @@ def test_usage_is_summed_by_use_provider_and_day(engine):
     assert news["outcomes"]["answered"] == 2 and news["outcomes"]["refused"] == 1
     assert news["cost"] == {"USD": "0.000380"}
     assert news["unpriced_calls"] == 1  # the refused call had no price; the hit cost nothing
-    claude = rows[(today, "news_note", "ANTHROPIC")]
-    assert claude["fallbacks"] == 1 and claude["cost"] == {} and claude["unpriced_calls"] == 1
+    second = rows[(today, "news_note", "FALLBACKCO")]
+    assert second["fallbacks"] == 1 and second["cost"] == {} and second["unpriced_calls"] == 1
     assert data["total"]["calls"] == 5  # the 200-day-old call is outside the window
     assert data["total"]["cost"] == {"USD": "0.000760"}
 

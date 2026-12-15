@@ -91,7 +91,8 @@ class AiResult:
     #: ``provider_http_error``...), or the gate's status when skipped.
     status: str = ""
     error_code: str | None = None
-    #: The provider's recorded label (``DEEPSEEK``, ``ANTHROPIC``...) and its configuration name.
+    #: The provider's recorded label (the endpoint's configured name, e.g. ``DEEPSEEK``) and
+    #: its slot name (``primary``, ``fallback``).
     provider: str | None = None
     provider_name: str | None = None
     model: str | None = None
@@ -290,11 +291,13 @@ def _slot_key(name: str, key_loader: Callable[[str], str | None] | None) -> str 
 
     from eurogas_nexus.llm import providers
 
-    if name != providers.OPENAI_COMPATIBLE:
-        return providers.provider_key(name)
-    from eurogas_nexus.application.ai_controls import provider_key
+    if name == providers.PRIMARY:
+        from eurogas_nexus.application.ai_controls import provider_key
 
-    return provider_key(key_loader)
+        return provider_key(key_loader)
+    from eurogas_nexus.llm.provider import key_required
+
+    return providers.provider_key(name) or (None if key_required(slot=name) else "")
 
 
 def _plan(feature: str, *, session: Any | None,
@@ -321,17 +324,18 @@ def _plan(feature: str, *, session: Any | None,
         if not providers.may_receive(name, classes):
             withheld = True
             continue
+        if name != providers.PRIMARY and not providers.provider_configured(name):
+            continue  # a second endpoint the installation did not set up: one provider
         key = _slot_key(name, key_loader)
         if key is None:
             continue
         chosen = settings.get("models", {}).get(name)
-        model = chosen or providers.default_model(name, item.model_tier)
+        model = chosen or providers.default_model(name)
         call = (calls or {}).get(name) or providers.provider_call(name)
-        # The configured endpoint runs its own model unless the installation chose one per
-        # use; any other provider is always told the model (its tier's default or the choice).
-        bound = chosen if name == providers.OPENAI_COMPATIBLE else model
+        # An endpoint runs its configured model unless the installation chose one for this
+        # use and this provider.
         slots.append(_Slot(name, providers.provider_label(name), model, key,
-                           _bind_model(call, bound), providers.provider_on_premises(name)))
+                           _bind_model(call, chosen), providers.provider_on_premises(name)))
     if not slots:
         if withheld:
             return _Plan(item, Skip("data_not_allowed", "provider_data_class", "data_class"))
@@ -364,11 +368,13 @@ def provider_places() -> list[bool]:
 
 
 def second_provider_ready() -> bool:
-    """Whether a provider other than the configured endpoint is in the order with its key."""
+    """Whether a provider other than the primary is in the order and could be called."""
 
     from eurogas_nexus.llm import providers
+    from eurogas_nexus.llm.provider import key_required
 
-    return any(name != providers.OPENAI_COMPATIBLE and providers.provider_key(name)
+    return any(name != providers.PRIMARY and providers.provider_configured(name)
+               and (providers.provider_key(name) or not key_required(slot=name))
                for name in providers.provider_order())
 
 

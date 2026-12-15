@@ -256,8 +256,15 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   the feature's checks of the text, and one record per call (use, provider, model, tokens, cost
   from declared prices, outcome). A test fails when anything else reaches a model. Licensed
   market data goes only to a model on the firm's own network, or to a hosted one while its
-  licence allows derived figures to leave the firm; a provider other than the configured
-  endpoint receives no data class until configuration names it (owner, 2026-12-15).
+  licence allows derived figures to leave the firm (owner, 2026-12-15).
+- Every model provider is an OpenAI-compatible chat-completions endpoint, served by one adapter:
+  the primary (`EUROGAS_NEXUS_LLM_*`) and an optional fallback (`EUROGAS_NEXUS_LLM_FALLBACK_*`),
+  each with its own base URL, model, provider name and key, under the same endpoint rules; there
+  is no Anthropic or other vendor-specific adapter, and which model runs is configuration (the
+  endpoint's model, a per-use model per provider, declared prices), never a default in code. The
+  fallback is tried only on a timeout, a transient error or an open circuit, never after a
+  refusal, and receives no data class until `EUROGAS_NEXUS_AI_PROVIDER_DATA` names it; a third
+  endpoint is one more row of endpoint settings, not a new adapter (owner, 2026-12-15).
 
 ## Data and licences
 
