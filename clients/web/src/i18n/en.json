@@ -6964,7 +6964,7 @@
   "warning.ask_cargo_skipped": "Some cargoes could not be planned and are left out.",
   "warning.ask_plan_unavailable": "The stored whole-book plan could not be read.",
   "warning.ask_no_model_facts": "Only stored suggestions or plan steps matched, so no AI text was asked for.",
-  "warning.ask_licensed_facts_withheld": "Some licensed prices were left out of what the assistant was given, because your desk is not entitled to them.",
+  "warning.ask_licensed_facts_withheld": "Some licensed prices were left out of what the assistant was given, because their data licence does not allow them to be sent to the assistant's provider.",
   "warning.desk_read_unavailable": "{{section}} could not be read.",
   "warning.desk_read_unresolved": "{{section}} could not be read.",
   "warning.param.section.book": "The book",
