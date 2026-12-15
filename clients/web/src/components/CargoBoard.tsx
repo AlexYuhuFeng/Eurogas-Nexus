@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
 
 import type { CargoPlanBoardLineDTO, CargoPlanMonthDTO } from "@/api/client";
+import { LngMilpFrontierSection } from "./LngMilpFrontierSection";
 import { useNow } from "@/app/data/connection";
 import { useCargoBoard } from "@/app/hooks/useCargoBoard";
 import {
@@ -412,6 +413,7 @@ export function CargoBoard({ t, language, canRecordHedges, onOpenNetback }: { t:
         canRecordHedges={canRecordHedges}
         onSaved={board.refresh}
       />
+      <LngMilpFrontierSection t={t} />
     </section>
   );
 }

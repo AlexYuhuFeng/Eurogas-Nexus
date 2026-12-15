@@ -132,9 +132,6 @@ MACHINE_SURFACE: dict[str, str] = {
         "beach delivery's Operations read (SDK fetch_beach_operations); the Operations screen "
         "is the client session's package"
     ),
-    "/api/portfolio/pnl-explain": "institutional daily P&L attribution engine (SDK)",
-    "/api/portfolio/margin-stress": "clearinghouse IM/VM liquidity stress engine (SDK)",
-    "/api/fundamentals/itp-reconcile": "cross-border ITP entry/exit flow reconciliation (SDK)",
     "/api/series/query": "unified strongly-typed bi-temporal time-series query API (SDK)",
 }
 
@@ -162,10 +159,15 @@ SURFACE_GAP_D8: dict[str, str] = {
 SURFACED_BY_THE_DESK_SLICE: dict[str, str] = {
     "/api/optimization/nomination-window": "Decision workspace, Nomination task",
     "/api/optimization/storage-dispatch": "Decision workspace, Storage dispatch task",
+    "/api/optimization/storage-extrinsic": "Decision workspace, Storage dispatch extrinsic drawer",
     "/api/optimization/runs/{run_id}": "read back from either assessment result",
     # The clock the desk trades against: the day board, mounted above every Decision task, reads the
     # declared window masters so a deadline is visible without opening the nomination task.
     "/api/optimization/nomination-windows": "the day board's clock, above every Decision task",
+    "/api/lng/milp/optimize": "Desk -> Cargoes, collapsible MILP & Switching Price frontier drawer",
+    "/api/portfolio/pnl-explain": "Book -> Limits & P&L, collapsible P&L attribution drawer",
+    "/api/portfolio/margin-stress": "Book -> Limits & P&L, collapsible CCP margin stress drawer",
+    "/api/fundamentals/itp-reconcile": "Research -> Flows, collapsible ITP reconciliation drawer",
 }
 
 #: Paths that are deliberately not a product surface, each with the reason it is not.
@@ -230,14 +232,6 @@ DELIBERATE: dict[str, str] = {
     "/api/desk/deals/eod-check": "deprecated 2026-12-04, removal 2027-03-31; client left it",
     "/api/market/valuation-snapshots/{snapshot_id}": (
         "CP-07 backend; read from an opportunity's evidence in the later Deals page"
-    ),
-    # Wave 11 (Tier 2) institutional quant engines: API-first advisory surfaces; integrated into
-    # existing Cargo/Storage panels without creating standalone pages (AGENTS.md Rule 9).
-    "/api/lng/milp/optimize": (
-        "Wave 11 HiGHS MILP LNG multi-cargo & Switching Price frontier API; web panel later"
-    ),
-    "/api/optimization/storage-extrinsic": (
-        "Wave 11 Rolling Intrinsic + LSMC storage extrinsic valuation API; web panel later"
     ),
     "/api/market/quotes/bars": (
         "Tier 3 hourly intraday quote bars served from TimescaleDB market_quotes_1h_cagg "

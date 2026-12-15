@@ -12,6 +12,18 @@ import type { CargoHypotheticalDTO, CargoHypotheticalRequestDTO } from "./cargoH
 import type { MarketAccessDTO } from "./marketAccess";
 import type { WholeBookAddCargoBody, WholeBookBilateralRoomDTO, WholeBookReadDTO, WholeBookWhatIfBody, WholeBookWhatIfReadDTO } from "./wholeBook";
 import type {
+  ItpReconcileRequestDTO,
+  ItpReconcileResultDTO,
+  LngMilpOptimizeRequestDTO,
+  LngMilpOptimizeResultDTO,
+  MarginStressRequestDTO,
+  MarginStressResultDTO,
+  PnlExplainRequestDTO,
+  PnlExplainResultDTO,
+  StorageExtrinsicRequestDTO,
+  StorageExtrinsicResultDTO,
+} from "./quantApi";
+import type {
   AssignTradeInput,
   AssignTradeResultDTO,
   CloseDayInput,
@@ -2862,4 +2874,44 @@ export async function fetchWeatherForecasts(
     { signal: options.signal },
   );
   return { data: response.data, meta: response.meta };
+}
+
+/** Advisory LNG multi-cargo fleet MILP & Switching Price frontier (`POST /api/lng/milp/optimize`). */
+export async function optimizeLngFleetMilp(
+  body: LngMilpOptimizeRequestDTO,
+  options: ApiRequestOptions = {},
+): Promise<ApiResponse<LngMilpOptimizeResultDTO>> {
+  return post<LngMilpOptimizeResultDTO>("/lng/milp/optimize", body, options);
+}
+
+/** Advisory Storage Extrinsic Valuation (RI + LSMC) & Greeks (`POST /api/optimization/storage-extrinsic`). */
+export async function valueStorageExtrinsic(
+  body: StorageExtrinsicRequestDTO,
+  options: ApiRequestOptions = {},
+): Promise<ApiResponse<StorageExtrinsicResultDTO>> {
+  return post<StorageExtrinsicResultDTO>("/optimization/storage-extrinsic", body, options);
+}
+
+/** Advisory daily P&L attribution (`POST /api/portfolio/pnl-explain`). */
+export async function computePnlExplain(
+  body: PnlExplainRequestDTO,
+  options: ApiRequestOptions = {},
+): Promise<ApiResponse<PnlExplainResultDTO>> {
+  return post<PnlExplainResultDTO>("/portfolio/pnl-explain", body, options);
+}
+
+/** Advisory clearinghouse IM/VM liquidity stress (`POST /api/portfolio/margin-stress`). */
+export async function computeMarginStress(
+  body: MarginStressRequestDTO,
+  options: ApiRequestOptions = {},
+): Promise<ApiResponse<MarginStressResultDTO>> {
+  return post<MarginStressResultDTO>("/portfolio/margin-stress", body, options);
+}
+
+/** Advisory bilateral cross-border ITP entry/exit flow reconciliation (`POST /api/fundamentals/itp-reconcile`). */
+export async function reconcileItpFlows(
+  body: ItpReconcileRequestDTO,
+  options: ApiRequestOptions = {},
+): Promise<ApiResponse<ItpReconcileResultDTO>> {
+  return post<ItpReconcileResultDTO>("/fundamentals/itp-reconcile", body, options);
 }
