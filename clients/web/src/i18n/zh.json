@@ -6964,6 +6964,7 @@
   "warning.ask_cargo_skipped": "部分船货无法生成计划，已略去。",
   "warning.ask_plan_unavailable": "无法读取已存的全账簿计划。",
   "warning.ask_no_model_facts": "仅匹配到已存建议或计划步骤，未请求 AI 文本。",
+  "warning.ask_licensed_facts_withheld": "部分授权价格未提供给助手，因为您的席位无权使用这些数据。",
   "warning.desk_read_unavailable": "{{section}}未能读取。",
   "warning.desk_read_unresolved": "{{section}}未能读取。",
   "warning.param.section.book": "账簿",
