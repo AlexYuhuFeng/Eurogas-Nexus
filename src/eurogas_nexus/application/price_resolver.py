@@ -294,6 +294,44 @@ def _published_detail(metadata: dict) -> str:
             + (f" ({publisher})" if publisher else ""))
 
 
+def _observation_window(o, now: datetime, lookback_days: int, bound) -> list[Any]:
+    """SQL: the energy-price observations of the look-back window (every observation read)."""
+
+    from sqlalchemy import func, or_
+
+    return [
+        or_(
+            func.upper(o.unit).like("%MWH%"),
+            func.upper(o.unit).like("%/TH"),
+            func.upper(o.unit).like("%THERM%"),
+        ),
+        o.observed_at_utc <= bound(now),
+        o.observed_at_utc >= bound(window_start(now, lookback_days)),
+    ]
+
+
+def observations_held(session, *, now: datetime, lookback_days: int) -> int:
+    """How many observations :func:`observation_candidates` reads unnarrowed (before its
+    bound :data:`MAX_OBSERVATIONS`)."""
+
+    from sqlalchemy import func
+
+    from eurogas_nexus.db.models import MarketObservationRecord
+
+    naive = session.get_bind().dialect.name == "sqlite"
+
+    def bound(moment: datetime) -> datetime:
+        return moment.replace(tzinfo=None) if naive else moment
+
+    o = MarketObservationRecord
+    return int(
+        session.query(func.count(o.observation_id))
+        .filter(*_observation_window(o, now, lookback_days, bound))
+        .scalar()
+        or 0
+    )
+
+
 def observation_candidates(
     session,
     *,
@@ -303,10 +341,12 @@ def observation_candidates(
     period_starts: Iterable[date] | None = None,
     known_at: datetime | None = None,
     versions: dict[str, Any] | None = None,
+    period_range: tuple[date, date] | None = None,
 ) -> list[PriceCandidate]:
     """Every energy-price observation in the window (settlements and daily closes).
 
-    ``period_starts`` narrows the read to periods starting on those UTC days.
+    ``period_starts`` narrows the read to periods starting on those UTC days;
+    ``period_range`` (``[first, after)``, UTC days) to periods starting in that range.
 
     DATA-1: with ``known_at`` each figure is read as known then (``application/as_of_reads``):
     the value of the revision current at that instant, and a figure first known later is no
@@ -314,8 +354,6 @@ def observation_candidates(
     ``known_at`` that is the newest revision, or ``capture_pending`` when the stored row
     already differs from it (a correction stored, change capture not yet run).
     """
-
-    from sqlalchemy import func, or_
 
     from eurogas_nexus.db.models import MarketObservationRecord
     from eurogas_nexus.domain.ontology.identity import resolve_hub
@@ -332,6 +370,9 @@ def observation_candidates(
         if not starts:
             return []
         extra.append(_start_filter(o.period_start_utc, starts, bound))
+    if period_range is not None:
+        first, after = (datetime.combine(day, datetime.min.time(), UTC) for day in period_range)
+        extra += [o.period_start_utc >= bound(first), o.period_start_utc < bound(after)]
     records = (
         session.query(
             o.observation_id,
@@ -346,15 +387,7 @@ def observation_candidates(
             o.period_end_utc,
             o.market_venue,
         )
-        .filter(
-            or_(
-                func.upper(o.unit).like("%MWH%"),
-                func.upper(o.unit).like("%/TH"),
-                func.upper(o.unit).like("%THERM%"),
-            )
-        )
-        .filter(o.observed_at_utc <= bound(now))
-        .filter(o.observed_at_utc >= bound(window_start(now, lookback_days)))
+        .filter(*_observation_window(o, now, lookback_days, bound))
         .filter(*extra)
         .order_by(o.observed_at_utc.desc())
         .limit(MAX_OBSERVATIONS)
@@ -739,6 +772,106 @@ def open_price_book(
         allow_simulated=allow_simulated,
         versions=versions or {},
         known_at=known,
+    )
+
+
+#: The longest window :meth:`PriceBook.strip` prices a gas day from, in days (a balance of
+#: month, ``price_resolution.strip_kind``): a strip that delivers a gas day starts at most this
+#: many days before it.
+LONGEST_STRIP_DAYS = 30
+
+
+def _next_month(month: date) -> date:
+    return (month.replace(day=28) + timedelta(days=4)).replace(day=1)
+
+
+@dataclass
+class _MonthlyPriceBook(PriceBook):
+    """A price book whose observations are read a month of delivery starts at a time, the first
+    time a price starting in that month is asked (:func:`open_monthly_price_book`).
+
+    ``resolve`` reads only the candidates whose period starts on the asked first gas day
+    (``PriceCandidate.covers``) and ``strip`` only those of windows delivering the asked gas
+    day (at most :data:`LONGEST_STRIP_DAYS` before it), so with those months read every answer
+    is the one the book with every observation gives. Only ``resolve``, ``month`` and ``strip``
+    are asked of it.
+    """
+
+    loader: Any = field(default=None, repr=False)
+    _months: set[date] = field(default_factory=set, repr=False)
+
+    def _held(self, first: date, last: date) -> None:
+        missing: list[date] = []
+        month = day_of(first).replace(day=1)
+        while month <= day_of(last):
+            if month not in self._months:
+                missing.append(month)
+            month = _next_month(month)
+        while missing:
+            run = [missing.pop(0)]
+            while missing and missing[0] == _next_month(run[-1]):
+                run.append(missing.pop(0))
+            self.candidates.extend(self.loader(run[0], _next_month(run[-1])))
+            self._months.update(run)
+            self._by_hub = None
+
+    def resolve(self, hub: str, start: date, end: date, **kwargs) -> ResolvedPrice | None:
+        self._held(start, start)
+        return super().resolve(hub, start, end, **kwargs)
+
+    def strip(self, hub: str, day: date, **kwargs) -> tuple[ResolvedPrice, str] | None:
+        self._held(day_of(day) - timedelta(days=LONGEST_STRIP_DAYS), day)
+        return super().strip(hub, day, **kwargs)
+
+
+def open_monthly_price_book(
+    session,
+    who: Any = None,
+    *,
+    now: datetime | None = None,
+    allow_simulated: bool = True,
+    lookback_days: int = PRICE_LOOKBACK_DAYS,
+) -> PriceBook:
+    """The book :func:`open_price_book` opens for ``who`` at ``now``, for a reader that asks a
+    few delivery months of a long look-back (the whole-book run asks one or two of 400 days).
+
+    Its live ticks and firm marks are read once; its observations (most of a long look-back's
+    rows: every daily close of every product) a month of delivery starts at a time, when a
+    price starting in that month is first asked. Every answer is the full book's. Where the
+    look-back holds more observations than one book reads (:data:`MAX_OBSERVATIONS`) the full
+    book is opened instead, so the bound leaves out the same rows.
+    """
+
+    from eurogas_nexus.application.caller import caller_of
+
+    moment = _aware(now) or datetime.now(UTC)
+    if observations_held(session, now=moment, lookback_days=lookback_days) > MAX_OBSERVATIONS:
+        return open_price_book(
+            session, who, now=moment, allow_simulated=allow_simulated, lookback_days=lookback_days
+        )
+    ticks_and_marks: list[list[PriceCandidate]] = []
+
+    def loader(first: date, after: date) -> list[PriceCandidate]:
+        if not ticks_and_marks:
+            ticks_and_marks.append(
+                [
+                    *quote_candidates(session, now=moment, lookback_days=lookback_days),
+                    *firm_mark_candidates(session, now=moment),
+                ]
+            )
+        return [
+            *(c for c in ticks_and_marks[0] if first <= c.period_start < after),
+            *observation_candidates(
+                session, now=moment, lookback_days=lookback_days, period_range=(first, after)
+            ),
+        ]
+
+    return _MonthlyPriceBook(
+        now=moment,
+        candidates=[],
+        principal=None if who is None else caller_of(who).principal,
+        allow_simulated=allow_simulated,
+        loader=loader,
     )
 
 

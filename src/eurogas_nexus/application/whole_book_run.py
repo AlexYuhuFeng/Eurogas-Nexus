@@ -2441,8 +2441,10 @@ def compose(
         days = [today + timedelta(days=offset) for offset in range(horizon_days)]
         inputs = ladder_inputs(caller, today, today, days[-1], now=moment, prices=False)
         view = gas_day_view(session, caller, now=moment, inputs=inputs, days=days, all_books=True)
+        # The run asks the prices of its own gas days and months of a long look-back: they
+        # are read a delivery month at a time (the same prices).
         reader = open_valuation_snapshot(
-            session, caller=caller, as_of_utc=moment, demo_desk=demo_desk
+            session, caller=caller, as_of_utc=moment, demo_desk=demo_desk, prices_by_month=True
         )
         money = _Money(reader)
         clock = _Clock(session, moment)
