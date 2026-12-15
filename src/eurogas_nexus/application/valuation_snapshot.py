@@ -302,6 +302,7 @@ class LiveSnapshotReader(RecordingReader):
         assumption: tuple[str, Any] | None,
         hedge_cover_loader: Callable[[], list[dict]] | None = None,
         book_reads=None,
+        prices_by_month: bool = False,
     ) -> None:
         super().__init__(
             as_of_utc=as_of_utc,
@@ -320,6 +321,13 @@ class LiveSnapshotReader(RecordingReader):
         #: period, side) read the same quotes and observations again for every side, month
         #: and hub - 96 queries for the spread board on the demo desk, now 3.
         self._price_book: Any = None
+        #: Read the price book's observations a delivery month at a time, as asked
+        #: (``price_resolver.open_monthly_price_book``): the same answers, for a reader that
+        #: asks a few months of the long look-back.
+        self._prices_by_month = prices_by_month
+        #: The quotes whose depth was read (held here: the session holds them weakly).
+        self._quotes: list[Any] = []
+        self._quotes_read: set[str] = set()
         self._naive = session.get_bind().dialect.name == "sqlite"
 
     def _bound(self, moment: datetime) -> datetime:
@@ -349,8 +357,19 @@ class LiveSnapshotReader(RecordingReader):
         return held
 
     def _book(self):
-        from eurogas_nexus.application.price_resolver import open_price_book
+        from eurogas_nexus.application.price_resolver import (
+            open_monthly_price_book,
+            open_price_book,
+        )
 
+        if self._price_book is None and self._prices_by_month:
+            self._price_book = open_monthly_price_book(
+                self.session,
+                self.caller,
+                now=self.as_of_utc,
+                allow_simulated=self.demo_desk,
+                lookback_days=SNAPSHOT_PRICE_LOOKBACK_DAYS,
+            )
         if self._price_book is None:
             # Every hub and period at once: ``resolve`` keeps only the asked hub's candidates
             # (``PriceBook.for_hub``) covering the asked period (``PriceCandidate.covers``),
@@ -468,6 +487,7 @@ class LiveSnapshotReader(RecordingReader):
         from eurogas_nexus.db.models import MarketQuoteRecord
         from eurogas_nexus.domain.market.feed import TRADABLE_DEPTH_KEYS
 
+        self._read_quotes(quote_id)
         row = self.session.get(MarketQuoteRecord, quote_id)
         if row is None:
             return None, False
@@ -480,6 +500,29 @@ class LiveSnapshotReader(RecordingReader):
         ):
             return float(stated), True
         return (row.bid_quantity_mwh if side == "bid" else row.ask_quantity_mwh), False
+
+    def _read_quotes(self, quote_id: str) -> None:
+        """Read in one query every tick of the price book whose depth may be asked, so each
+        ``session.get`` of one is answered from the session (one query, not one a price)."""
+
+        from eurogas_nexus.db.models import MarketQuoteRecord
+        from eurogas_nexus.domain.market.price_resolution import LIVE_TICK
+
+        query = getattr(self.session, "query", None)
+        if query is None or str(quote_id) in self._quotes_read or self._price_book is None:
+            return
+        wanted = {
+            str(item.reference)
+            for item in self._price_book.candidates
+            if item.kind == LIVE_TICK and item.reference is not None
+        }
+        wanted = sorted((wanted | {str(quote_id)}) - self._quotes_read)
+        for first in range(0, len(wanted), 500):
+            chunk = wanted[first : first + 500]
+            self._quotes.extend(
+                query(MarketQuoteRecord).filter(MarketQuoteRecord.quote_id.in_(chunk))
+            )
+        self._quotes_read.update(wanted)
 
     def _price_input(
         self, key, price, unit, currency, observed, source, ref, label, klass, detail
@@ -1094,6 +1137,7 @@ def open_valuation_snapshot(
     book_id: str | None = None,
     fx_source: FxSource | None = None,
     demo_desk: bool | None = None,
+    prices_by_month: bool = False,
 ) -> LiveSnapshotReader:
     """Open the reader an evaluation runs on.
 
@@ -1108,6 +1152,8 @@ def open_valuation_snapshot(
         fx_source: FX adapter; default :class:`ForwardFx` (design D.5); :class:`SpotEcbFx`
             remains for a caller that wants the spot reference rate alone.
         demo_desk: Override the deployment's demo-marks setting (tests).
+        prices_by_month: Read prices a delivery month at a time as they are asked, for a
+            reader that asks a few months (the whole-book run); the same prices.
 
     Returns:
         A recording reader; :func:`freeze_snapshot` persists what it read.
@@ -1131,6 +1177,7 @@ def open_valuation_snapshot(
         assumption=assumption,
         hedge_cover_loader=lambda: hedge_cover_rows(caller, moment.date()),
         book_reads=BookReads(caller, moment.date(), as_of_utc=moment),
+        prices_by_month=prices_by_month,
     )
 
 

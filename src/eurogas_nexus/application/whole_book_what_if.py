@@ -21,7 +21,9 @@ called: the same input gives the same answer.
 
 from __future__ import annotations
 
+import threading
 import time as _time
+from collections import OrderedDict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -37,6 +39,7 @@ from eurogas_nexus.optimization.whole_book import (
     Book,
     Plan,
     Restriction,
+    Result,
     optimise,
     result_dict,
 )
@@ -54,6 +57,39 @@ _REFERENCE = "what-if"
 
 def _clock() -> datetime:
     return datetime.now(UTC)
+
+
+#: Books planned lately in this process and their plans (``_planned``).
+_PLANNED: OrderedDict[Book, Result] = OrderedDict()
+_PLANNED_MOST = 8
+_PLANNED_GUARD = threading.Lock()
+
+
+def _planned(book: Book) -> Result:
+    """``optimise(book)``, kept for the books planned lately in this process.
+
+    The engine is a function of the book alone, so a book equal to one planned before (field
+    by field: the cache is keyed by the book itself, never by a digest) has that plan. A
+    trader's successive what-ifs on an unchanged book plan the book without the change once;
+    a book any input changed is another key. Only a caller who composed the same whole book
+    is answered from it, with what planning it would give that caller.
+    """
+
+    try:
+        hash(book)
+    except TypeError:
+        return optimise(book)
+    with _PLANNED_GUARD:
+        found = _PLANNED.get(book)
+        if found is not None:
+            _PLANNED.move_to_end(book)
+            return found
+    result = optimise(book)
+    with _PLANNED_GUARD:
+        _PLANNED[book] = result
+        while len(_PLANNED) > _PLANNED_MOST:
+            _PLANNED.popitem(last=False)
+    return result
 
 
 class WhatIfError(ValueError):
@@ -604,9 +640,9 @@ def answer(
         raise WhatIfError("nothing of the book is left to plan")
     # With a change, both sides keep the limits; with limits alone, they are the question.
     base = allowed if changes else composed
-    open_result = optimise(composed.book) if bounded else None
-    before = optimise(base.book) if changes or open_result is None else open_result
-    result = optimise(after.book)
+    open_result = _planned(composed.book) if bounded else None
+    before = _planned(base.book) if changes or open_result is None else open_result
+    result = _planned(after.book)
     steps = marked(steps_now(after, result), steps_now(base, before, cost=False))
     out = result_dict(result) | {
         "now": steps,
