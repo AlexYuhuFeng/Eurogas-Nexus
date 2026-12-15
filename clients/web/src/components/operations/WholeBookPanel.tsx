@@ -1,13 +1,13 @@
 /**
  * Gas days, the whole-book plan (WB-2): the best complete plan for the two weeks of gas days
- * ahead as the latest run left it. What shows first is what to do now: the steps that differ
- * from what the book holds or has scheduled, each with what leaving it out would cost. The
- * whole plan, what each outage costs the book, what ending a contract early would be worth
- * and the other complete options are one step away, and so is a what-if the desk asks
- * (`WholeBookWhatIf`). Its own read
- * (`GET /api/desk/whole-book`), re-read when an input the run follows changes. Decision
- * support only (AGENTS.md rule 8): nothing here trades, books or nominates, and nothing is
- * recomputed here.
+ * ahead as the latest run left it, in a trader's reading order. First the verdict (the best plan
+ * against holding the book as it is, how many steps to take now, what it leaves open), then what
+ * caps the plan (a chip each, with where it is fixed), the steps to take now as one table, what
+ * the plan leaves open and the open position by hub and month. The whole plan (its schedules as
+ * tables by gas day), a what-if the desk asks (`WholeBookWhatIf`) and what the run assumed are
+ * one step away. Its own read (`GET /api/desk/whole-book`), re-read when an input the run
+ * follows changes. Decision support only (AGENTS.md rule 8): nothing here trades, books or
+ * nominates, and nothing is recomputed here.
  */
 import { useCallback, useEffect, useState } from "react";
 
@@ -16,14 +16,11 @@ import type { WholeBookOptionDTO, WholeBookPlanDTO, WholeBookReadDTO } from "@/a
 import { useLiveTopics } from "@/app/hooks/useLive";
 import {
   daySpan,
-  flowsByRoute,
   moneyText,
   planNameKey,
-  planTone,
   priceBasisKey,
   priceText,
   quantityText,
-  sendOutStepKey,
   sendOutSteps,
   signedMoney,
   splitEndings,
@@ -35,12 +32,13 @@ import {
   takeStepKey,
   triggerKey,
 } from "@/app/model/wholeBookModel";
+import { blockers, planVerdict, type PlanVerdict } from "@/app/model/wholeBookPresentation";
 import { formatGasDay } from "@/app/time/timeFormat";
 import { useInstantFormatter } from "@/app/time/useInstant";
 import { warningLabel } from "@/app/warningLabel";
-import { Exceptions, Hedges, Now } from "@/components/operations/WholeBookSteps";
+import { Assumptions, Blockers, Exceptions, FlowTable, Hedges, Now, ResultBox, SendOutTable, VerdictBlock } from "@/components/operations/WholeBookSteps";
 import { WholeBookWhatIf } from "@/components/operations/WholeBookWhatIf";
-import { EmptyState, Skeleton, StatusBadge } from "@/components/ui";
+import { EmptyState, Skeleton } from "@/components/ui";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -53,11 +51,32 @@ export interface WholeBookPanelProps {
 /** The inputs the run follows: a change to any of them may have left a new plan. */
 const TOPICS = ["prices", "outages", "cargoes", "book", "capacity", "tariffs"] as const;
 
+/** The verdict sentence: the best plan against holding the book as it is (the held option's own figure). */
+function verdictLine(verdict: PlanVerdict, days: string, currency: string, t: Translate): string {
+  if (verdict.held === "none" || verdict.heldVsBest === null) return t("wholebook.best", { days });
+  return t(`wholebook.verdict.${verdict.held}`, { days, amount: moneyText(verdict.heldVsBest, currency) });
+}
+
+/** What follows the verdict: how many steps to take now, and what the plan leaves open, each as the server states it. */
+function verdictFacts(verdict: Pick<PlanVerdict, "toDo" | "changed" | "open">, t: Translate): string[] {
+  const facts = [
+    verdict.toDo > 0
+      ? `${t("wholebook.verdict.steps", { count: verdict.toDo })}${verdict.changed > 0 ? ` (${t("wholebook.verdict.changed", { count: verdict.changed })})` : ""}`
+      : t("wholebook.verdict.nothing_now"),
+  ];
+  const { cashOutMwh, shortMwh, unplacedMwh } = verdict.open;
+  if (shortMwh > 0) facts.push(t("wholebook.verdict.short", { quantity: stockText(shortMwh) }));
+  if (unplacedMwh > 0) facts.push(t("wholebook.verdict.unplaced", { quantity: stockText(unplacedMwh) }));
+  if (cashOutMwh > 0) facts.push(t("wholebook.verdict.cash_out", { quantity: stockText(cashOutMwh) }));
+  if (shortMwh === 0 && unplacedMwh === 0 && cashOutMwh === 0) facts.push(t("wholebook.verdict.clean"));
+  return facts;
+}
+
+/** The whole plan's trades, bookings, storage moves and takes (send-out has its own table). */
 function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; currency: string; t: Translate; language: string }) {
   const moves = storageSteps(best.storage ?? []);
   const takes = best.takes ?? [];
-  const sent = sendOutSteps(best.send_out);
-  if (best.actions.length === 0 && moves.length === 0 && takes.length === 0 && sent.length === 0) return <p className="wb-text">{t("wholebook.no_step")}</p>;
+  if (best.actions.length === 0 && moves.length === 0 && takes.length === 0) return sendOutSteps(best.send_out).length === 0 ? <p className="wb-text">{t("wholebook.no_step")}</p> : null;
   return (
     <div className="wb-scroll">
       <table className="wb-table" data-whole-book="steps">
@@ -67,7 +86,7 @@ function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; curr
             <th scope="col">{t("wholebook.col.step")}</th>
             <th scope="col">{t("wholebook.col.day")}</th>
             <th scope="col" className="wb-num">{t("wholebook.col.quantity")}</th>
-            <th scope="col" className="wb-num">{t("wholebook.col.price")}</th>
+            <th scope="col" className="wb-num wb-p2">{t("wholebook.col.price")}</th>
             <th scope="col" className="wb-num">{t("wholebook.col.amount")}</th>
           </tr>
         </thead>
@@ -81,10 +100,10 @@ function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; curr
               <td className="wb-num">
                 {step.kind === "book_storage" ? t("wholebook.up_to", { quantity: stockText(step.mwh_per_day) }) : quantityText(step.mwh_per_day, step.first_day, step.last_day)}
               </td>
-              <td className="wb-num">
+              <td className="wb-num wb-p2">
                 {priceText(step.price_per_mwh)}
-                {priceBasisKey(step.price_basis) && <span className="wb-meta muted"> {t(priceBasisKey(step.price_basis)!)}</span>}
-                {step.kind === "book_storage" && <span className="wb-meta muted"> {t("wholebook.per_day_held")}</span>}
+                {priceBasisKey(step.price_basis) && <span className="wb-meta muted">{t(priceBasisKey(step.price_basis)!)}</span>}
+                {step.kind === "book_storage" && <span className="wb-meta muted">{t("wholebook.per_day_held")}</span>}
               </td>
               <td className="wb-num">{signedMoney(step.amount, currency)}</td>
             </tr>
@@ -96,29 +115,13 @@ function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; curr
               </th>
               <td>{daySpan(move.day, move.last_day, language)}</td>
               <td className="wb-num">
-                {quantityText(move.mwh, move.day, move.last_day)}{" "}
+                {quantityText(move.mwh, move.day, move.last_day)}
                 <span className="wb-meta muted">
                   {move.scheduled_mwh > 0 ? t("wholebook.scheduled", { quantity: quantityText(move.scheduled_mwh, move.day, move.last_day) }) : t("wholebook.scheduled_none")}
                 </span>
               </td>
-              <td className="wb-num">{priceText(move.fee_per_mwh)}</td>
+              <td className="wb-num wb-p2">{priceText(move.fee_per_mwh)}</td>
               <td className="wb-num">{signedMoney(move.amount, currency)}</td>
-            </tr>
-          ))}
-          {sent.map((row) => (
-            <tr key={`send|${row.terminal}|${row.day}`} data-step="send_out">
-              <th scope="row" className="wb-name">
-                {t(sendOutStepKey(row))} <span className="wb-meta muted">{row.label}</span>
-              </th>
-              <td>{daySpan(row.day, row.last_day, language)}</td>
-              <td className="wb-num">
-                {quantityText(row.mwh, row.day, row.last_day)}{" "}
-                <span className="wb-meta muted">
-                  {row.scheduled_mwh > 0 ? t("wholebook.cargo_plan", { quantity: quantityText(row.scheduled_mwh, row.day, row.last_day) }) : t("wholebook.cargo_plan_none")}
-                </span>
-              </td>
-              <td className="wb-num" />
-              <td className="wb-num" />
             </tr>
           ))}
           {takes.map((take) => (
@@ -128,10 +131,10 @@ function Steps({ best, currency, t, language }: { best: WholeBookOptionDTO; curr
               </th>
               <td>{daySpan(take.day, take.last_day, language)}</td>
               <td className="wb-num">
-                {quantityText(take.mwh, take.day, take.last_day)}{" "}
+                {quantityText(take.mwh, take.day, take.last_day)}
                 <span className="wb-meta muted">{t("wholebook.scheduled", { quantity: quantityText(take.scheduled_mwh, take.day, take.last_day) })}</span>
               </td>
-              <td className="wb-num">{priceText(take.price_per_mwh)}</td>
+              <td className="wb-num wb-p2">{priceText(take.price_per_mwh)}</td>
               <td className="wb-num">{signedMoney(take.amount, currency)}</td>
             </tr>
           ))}
@@ -172,61 +175,57 @@ function Endings({ plan, t, language }: { plan: WholeBookPlanDTO; t: Translate; 
   );
 }
 
-function Consequences({ plan, best, t, language }: { plan: WholeBookPlanDTO; best: WholeBookOptionDTO; t: Translate; language: string }) {
+/** Other complete plans against the best, as a small table: what each is worth against it and what it leaves open. */
+function Options({ others, currency, t }: { others: readonly WholeBookOptionDTO[]; currency: string; t: Translate }) {
+  if (others.length === 0) return null;
+  const mwh = (value: number | undefined) => ((value ?? 0) > 0.5 ? stockText(value ?? 0) : "–");
   return (
-    <ul className="wb-list" data-whole-book="consequences">
-      {plan.takes_worth && (best.takes ?? []).length > 0 && (
-        <li className="wb-text" data-whole-book="takes-worth">
-          {t("wholebook.takes_worth", { amount: signedMoney(plan.takes_worth.amount, plan.currency) })}
-        </li>
-      )}
-      {flowsByRoute(best.flows).map((flow) => (
-        <li key={flow.route} className="wb-text">
-          {t("wholebook.flow", {
-            route: flow.label,
-            flows: flow.days.map((item) => t("wholebook.flow_day", { quantity: quantityText(item.mwh, item.day, item.lastDay), day: daySpan(item.day, item.lastDay, language) })).join("; "),
-          })}
-          {!flow.flowChargeHeld && <span className="wb-meta muted"> {t("wholebook.flow_no_charge")}</span>}
-        </li>
-      ))}
-      {plan.restrictions.map((item) => (
-        <li key={item.restriction_id} className="wb-text" data-whole-book="restriction">
-          {item.costed && item.cost !== null
-            ? t("wholebook.outage_cost", { asset: item.label, amount: signedMoney(-item.cost, plan.currency) })
-            : t("wholebook.outage_not_costed", { asset: item.label })}
-          {item.short_mwh > 0.5 && ` ${t("wholebook.outage_short", { mwh: Math.round(item.short_mwh).toLocaleString("en-GB") })}`}
-          {item.message_id && <span className="wb-meta muted"> {[item.source, item.message_id].filter(Boolean).join(" ")}</span>}
-        </li>
-      ))}
-    </ul>
+    <div className="wb-section" data-whole-book="options">
+      <p className="wb-h">{t("wholebook.options")}</p>
+      <div className="wb-scroll">
+        <table className="wb-table">
+          <caption className="ds-visually-hidden">{t("wholebook.options")}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{t("wholebook.col.plan")}</th>
+              <th scope="col" className="wb-num">{t("wholebook.col.vs_best")}</th>
+              <th scope="col" className="wb-num wb-p2">{t("wholebook.col.short")}</th>
+              <th scope="col" className="wb-num wb-p3">{t("wholebook.col.unplaced")}</th>
+              <th scope="col" className="wb-num wb-p2">{t("wholebook.col.cash_out")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {others.map((item) => (
+              <tr key={item.key}>
+                <th scope="row" className="wb-name">{t(planNameKey(item.key))}</th>
+                <td className="wb-num">{signedMoney(item.value_vs_best, currency)}</td>
+                <td className="wb-num wb-p2">{mwh(item.short_mwh)}</td>
+                {/* Gas a plan leaves with no buyer counts for nothing in it: say how much. */}
+                <td className="wb-num wb-p3">{mwh(item.unplaced_mwh)}</td>
+                <td className="wb-num wb-p2">{mwh(item.imbalance_mwh)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 
-/** Every step of the plan over all its gas days, what follows from it and the plans it beat. */
+/** Every step of the plan over all its gas days, its schedules as tables, and the plans it beat. */
 function WholePlan({ plan, best, others, t, language }: { plan: WholeBookPlanDTO; best: WholeBookOptionDTO; others: WholeBookOptionDTO[]; t: Translate; language: string }) {
   return (
     <>
       {!plan.idle && <Steps best={best} currency={plan.currency} t={t} language={language} />}
-      <Consequences plan={plan} best={best} t={t} language={language} />
-      <Endings plan={plan} t={t} language={language} />
-      {others.length > 0 && (
-        <p className="wb-note muted" data-whole-book="options">
-          {t("wholebook.options")}{" "}
-          {others
-            .map((item) =>
-              [
-                t("wholebook.option", { name: t(planNameKey(item.key)), amount: signedMoney(item.value_vs_best, plan.currency) }),
-                item.short_mwh > 0.5 ? t("wholebook.option_short", { mwh: Math.round(item.short_mwh).toLocaleString("en-GB") }) : null,
-                // Gas a plan leaves with no buyer counts for nothing in it: say how much.
-                item.unplaced_mwh > 0.5 ? t("wholebook.option_unplaced", { mwh: Math.round(item.unplaced_mwh).toLocaleString("en-GB") }) : null,
-                (item.imbalance_mwh ?? 0) > 0.5 ? t("wholebook.option_cash_out", { mwh: Math.round(item.imbalance_mwh ?? 0).toLocaleString("en-GB") }) : null,
-              ]
-                .filter(Boolean)
-                .join(", "),
-            )
-            .join("; ")}
+      {plan.takes_worth && (best.takes ?? []).length > 0 && (
+        <p className="wb-text" data-whole-book="takes-worth">
+          {t("wholebook.takes_worth", { amount: signedMoney(plan.takes_worth.amount, plan.currency) })}
         </p>
       )}
+      <SendOutTable rows={best.send_out} t={t} language={language} />
+      <FlowTable flows={best.flows} t={t} language={language} />
+      <Endings plan={plan} t={t} language={language} />
+      <Options others={others} currency={plan.currency} t={t} />
     </>
   );
 }
@@ -251,60 +250,60 @@ export function WholeBookPanel({ t, language, nowMs }: WholeBookPanelProps) {
   const plan = data?.plan ?? null;
   const { best, others } = plan ? splitPlans(plan) : { best: null, others: [] };
   const at = plan?.planned_at_utc ? formatInstant(plan.planned_at_utc, { nowMs }) : null;
+  const planned = plan && at ? `${t("wholebook.meta", { time: at.text, trigger: t(triggerKey(plan.trigger.event_type)) })}${plan.simulated ? ` · ${t("wholebook.simulated")}` : ""}` : null;
+  const days = plan ? daySpan(plan.days[0] ?? "", plan.days[plan.days.length - 1] ?? "", language) : "";
+  const verdict = plan && best ? planVerdict(plan, best, nowMs) : null;
   return (
     <section className="nx-pnl ops-plan" aria-labelledby="ops-plan-title" data-ops-panel="plan">
       <header className="nx-ph">
         <h2 id="ops-plan-title">{t("wholebook.title")}</h2>
-        <span className="nx-meta">
-          {plan && at
-            ? `${t("wholebook.meta", { time: at.text, trigger: t(triggerKey(plan.trigger.event_type)) })}${plan.simulated ? ` · ${t("wholebook.simulated")}` : ""}`
-            : t("wholebook.purpose")}
-        </span>
+        <span className="nx-meta">{planned ?? t("wholebook.purpose")}</span>
       </header>
       <div className="nx-pb wb-body">
         {failed && <p className="wb-error" role="alert">{t("wholebook.failed")}</p>}
         {!data && !failed ? (
           <Skeleton label={t("wholebook.loading")} rows={3} />
-        ) : !plan || !best ? (
+        ) : !plan || !best || !verdict ? (
           data ? <EmptyState compact reason={t(`wholebook.empty.${data.empty?.code ?? "no_plan"}`)} next={data.empty?.code === "not_in_scope" ? undefined : t("wholebook.empty.no_plan_next")} /> : null
         ) : (
-          <>
-            <p className="wb-text">
-              <StatusBadge tone={planTone(plan)}>{t(planNameKey(best.key))}</StatusBadge>{" "}
-              {plan.idle ? t("wholebook.idle") : t("wholebook.best", { days: daySpan(plan.days[0] ?? "", plan.days[plan.days.length - 1] ?? "", language) })}
-            </p>
+          <ResultBox hook="plan">
+            <VerdictBlock
+              tone={verdict.tone}
+              badge={t(planNameKey(best.key))}
+              line={plan.idle ? t("wholebook.idle") : verdictLine(verdict, days, plan.currency, t)}
+              facts={plan.idle ? [] : verdictFacts(verdict, t)}
+              meta={
+                plan.now && !plan.idle
+                  ? others.length > 0
+                    ? t("wholebook.proof_next", { name: t(planNameKey(others[0].key)), amount: moneyText(others[0].value_vs_best, plan.currency) })
+                    : t("wholebook.proof_only")
+                  : ""
+              }
+              metaHook="proof"
+            />
+            <Blockers items={blockers({ steps: plan.now?.steps ?? [], restrictions: plan.restrictions, notPriced: plan.not_priced }, nowMs)} currency={plan.currency} t={t} />
             {plan.now && !plan.idle && <Now now={plan.now} currency={plan.currency} t={t} language={language} nowMs={nowMs} />}
-            {plan.now && !plan.idle && (
-              <p className="wb-note muted" data-whole-book="proof">
-                {others.length > 0
-                  ? t("wholebook.proof_next", { name: t(planNameKey(others[0].key)), amount: moneyText(others[0].value_vs_best, plan.currency) })
-                  : t("wholebook.proof_only")}
-              </p>
-            )}
-            <Exceptions plan={plan} best={best} t={t} language={language} />
+            <Exceptions best={best} currency={plan.currency} t={t} language={language} />
             <Hedges hedges={plan.hedges} currency={plan.currency} t={t} language={language} />
             {plan.now ? (
-              <details data-whole-book="whole-plan">
-                <summary className="wb-text">{t("wholebook.whole_plan", { days: daySpan(plan.days[0] ?? "", plan.days[plan.days.length - 1] ?? "", language) })}</summary>
+              <details className="wb-group" data-whole-book="whole-plan">
+                <summary className="wb-text">{t("wholebook.whole_plan", { days })}</summary>
                 <WholePlan plan={plan} best={best} others={others} t={t} language={language} />
               </details>
             ) : (
               <WholePlan plan={plan} best={best} others={others} t={t} language={language} />
             )}
             <WholeBookWhatIf t={t} language={language} nowMs={nowMs} />
-            <details className="wb-note muted" data-whole-book="notes">
-              <summary>{t("wholebook.notes")}</summary>
-              {plan.not_priced > 0 && <p>{t("wholebook.not_priced", { count: plan.not_priced, currency: plan.currency })}</p>}
-              {plan.warnings.map((code) => (
-                <p key={code}>{warningLabel(code, t)}</p>
-              ))}
-              <ul>
-                {[...plan.assumptions, ...plan.left_out].map((text) => (
-                  <li key={text}>{text}</li>
-                ))}
-              </ul>
-            </details>
-          </>
+            <Assumptions
+              t={t}
+              notes={[
+                ...(planned ? [planned] : []),
+                ...(plan.not_priced > 0 ? [t("wholebook.not_priced", { count: plan.not_priced, currency: plan.currency })] : []),
+                ...plan.warnings.map((code) => warningLabel(code, t)),
+              ]}
+              lines={[...plan.assumptions, ...plan.left_out]}
+            />
+          </ResultBox>
         )}
         <p className="wb-note muted">{t("wholebook.read_only")}</p>
       </div>

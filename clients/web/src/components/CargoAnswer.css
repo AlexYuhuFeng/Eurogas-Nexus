@@ -94,4 +94,21 @@
 .cargo-answer-table tr[aria-selected="true"] {
   background: var(--ds-accent-soft);
 }
+
+/* The whole-book what-if in place of the answer: a grid child that never widens the dialog;
+   the result inside is its own container and fits whatever width this leaves it. */
+.cargo-answer-panel {
+  min-width: 0;
+}
+
+.cargo-answer-panel > * {
+  min-width: 0;
+}
+
+.cargo-answer-whatif {
+  display: grid;
+  gap: var(--ds-space-2);
+  min-width: 0;
+  max-width: 100%;
+}
 }

@@ -1,7 +1,15 @@
 /*
- * The whole-book plan on Gas days (WholeBookPanel.tsx and its pieces): the steps to take now as
- * one table, then short lists and notes. Tokens only (scripts/cssTokenLint.mjs). The panel frame
- * is the page's own (`nx-pnl`, `nx-ph`, `nx-pb`); these are the plan's lines inside it.
+ * The whole-book plan on Gas days and a what-if's answer (WholeBookPanel.tsx and its pieces), in
+ * a trader's reading order: the verdict, what caps the plan as chips, the steps to take now as
+ * one table, what is left open and the open position as small tables, detail behind disclosure.
+ * Tokens only (scripts/cssTokenLint.mjs). The panel frame is the page's own (`nx-pnl`, `nx-ph`,
+ * `nx-pb`); these are the plan's lines inside it.
+ *
+ * Containment: `.wb-result` is an inline-size container, so it never makes its panel or the
+ * search dialog wider than they are (its content gives it no minimum width). Its tables drop
+ * their least needed columns as the box narrows (`wb-p3` first, then `wb-p2`, by container
+ * query, never the viewport) and say what those columns held under the step (`wb-alt`); a table
+ * still too wide scrolls inside its own `wb-scroll` box as the last resort. Long text wraps.
  */
 
 @layer ds-components {
@@ -9,14 +17,58 @@
     gap: var(--ds-space-2);
   }
 
+  .wb-result {
+    container: wb / inline-size;
+    display: grid;
+    gap: var(--ds-space-3);
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .wb-result details,
   .wb-body details {
     display: grid;
     gap: var(--ds-space-2);
     min-width: 0;
   }
 
+  .wb-result summary,
   .wb-body summary {
     cursor: pointer;
+  }
+
+  .wb-section {
+    display: grid;
+    gap: var(--ds-space-1);
+    min-width: 0;
+  }
+
+  .wb-group {
+    min-width: 0;
+  }
+
+  .wb-h {
+    margin: 0;
+    color: var(--ds-text-2);
+    font-size: var(--ds-text-xs);
+    font-weight: var(--ds-weight-semibold);
+    line-height: var(--ds-line-xs);
+  }
+
+  .wb-verdict {
+    display: grid;
+    gap: var(--ds-space-1);
+    min-width: 0;
+  }
+
+  .wb-verdict-line {
+    margin: 0;
+    max-width: 96ch;
+    font-size: var(--ds-text-base);
+    font-weight: var(--ds-weight-medium);
+    line-height: var(--ds-line-base);
+    font-variant-numeric: var(--ds-numeric);
+    overflow-wrap: anywhere;
   }
 
   .wb-text,
@@ -29,6 +81,7 @@
   .wb-text {
     font-size: var(--ds-text-sm);
     line-height: var(--ds-line-sm);
+    font-variant-numeric: var(--ds-numeric);
   }
 
   .wb-meta,
@@ -55,9 +108,52 @@
     font-size: var(--ds-text-sm);
   }
 
-  /* Scrolls sideways on a narrow screen rather than squeezing the figures. */
+  /* What caps the plan: one chip each, its figure and where it is fixed. */
+  .wb-blockers {
+    display: grid;
+    gap: var(--ds-space-1);
+    min-width: 0;
+  }
+
+  .wb-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ds-space-1) var(--ds-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .wb-chip {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--ds-space-2);
+    max-width: 100%;
+    padding: var(--ds-space-05) var(--ds-space-2);
+    border: 1px solid var(--ds-status-watch);
+    border-radius: var(--ds-radius-sm);
+    background: var(--ds-status-watch-soft);
+    color: var(--ds-text-1);
+    font-size: var(--ds-text-xs);
+    line-height: var(--ds-line-xs);
+    overflow-wrap: anywhere;
+  }
+
+  .wb-chip[data-blocker="not_priced"] {
+    border-color: var(--ds-status-info);
+    background: var(--ds-status-info-soft);
+  }
+
+  .wb-chip-figure {
+    font-weight: var(--ds-weight-semibold);
+    font-variant-numeric: var(--ds-numeric);
+  }
+
+  /* Scrolls sideways inside its own box only when dropping columns was not enough. */
   .wb-scroll {
     min-width: 0;
+    max-width: 100%;
     overflow-x: auto;
   }
 
@@ -84,20 +180,70 @@
     white-space: nowrap;
   }
 
+  /* Figures: right-aligned in their own column, tabular, never broken across lines. */
   .wb-table .wb-num {
     text-align: right;
     font-variant-numeric: var(--ds-numeric);
     white-space: nowrap;
   }
 
+  .wb-table .wb-num > .wb-meta {
+    display: block;
+    white-space: normal;
+  }
+
+  .wb-due {
+    white-space: nowrap;
+    font-variant-numeric: var(--ds-numeric);
+  }
+
+  .wb-due [data-passed] {
+    color: var(--ds-status-watch);
+  }
+
+  .wb-limit {
+    min-width: 6rem;
+    overflow-wrap: anywhere;
+  }
+
   .wb-name {
-    min-width: 10rem;
+    min-width: 8rem;
     font-weight: var(--ds-weight-regular);
     overflow-wrap: anywhere;
   }
 
   .wb-name > .wb-meta {
     display: block;
+  }
+
+  /* The step is the row's subject: it keeps room to be read before the figures. */
+  .wb-actions .wb-name {
+    min-width: 9rem;
+  }
+
+  .wb-tag {
+    display: inline-block;
+    margin-left: var(--ds-space-1);
+    padding: 0 var(--ds-space-1);
+    border: 1px solid var(--ds-status-info);
+    border-radius: var(--ds-radius-sm);
+    color: var(--ds-text-2);
+    font-size: var(--ds-text-xs);
+    line-height: var(--ds-line-xs);
+  }
+
+  .wb-tag[data-status="new"] {
+    border-color: var(--ds-status-ok);
+  }
+
+  .wb-room {
+    display: block;
+    font-size: var(--ds-text-xs);
+  }
+
+  /* What a dropped column held, under the step; shown only once that column is gone. */
+  .wb-name > .wb-alt {
+    display: none;
   }
 
   .wb-list {
@@ -136,6 +282,37 @@
     background: var(--ds-surface);
     color: var(--ds-text-1);
     font-size: var(--ds-text-sm);
+  }
+
+  /* A medium box (a narrow panel, a resized workspace panel): the least needed columns go. */
+  @container wb (max-width: 52rem) {
+    .wb-table .wb-p3 {
+      display: none;
+    }
+
+    .wb-name > .wb-alt-p3 {
+      display: block;
+    }
+  }
+
+  /* A small box (the search dialog, a phone): the next columns go too. */
+  @container wb (max-width: 38rem) {
+    .wb-table .wb-p2 {
+      display: none;
+    }
+
+    .wb-name > .wb-alt-p2 {
+      display: block;
+    }
+
+    .wb-table th,
+    .wb-table td {
+      padding: var(--ds-space-1);
+    }
+
+    .wb-name {
+      min-width: 6rem;
+    }
   }
 
   @media (pointer: coarse) {

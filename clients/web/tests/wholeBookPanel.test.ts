@@ -25,14 +25,39 @@ test("Gas days shows the plan at every width, above the flows on a desktop", () 
   assert.match(css, /"balance"\s*"plan"\s*"deadlines"/);
 });
 
-test("what shows first is what to do now, with the proof line; the whole plan is one step away", () => {
+test("the plan reads verdict, what caps it, what to do now, what it leaves open, then the detail on demand", () => {
   const panel = PIECES[0];
-  const now = panel.indexOf("<Now now={plan.now}");
-  const proof = panel.indexOf('data-whole-book="proof"');
-  const whole = panel.indexOf('<details data-whole-book="whole-plan">');
-  assert.ok(now > 0 && proof > now && whole > proof);
+  const at = (needle: string) => panel.indexOf(needle);
+  const order = ["<VerdictBlock", 'metaHook="proof"', "<Blockers", "<Now now={plan.now}", "<Exceptions best={best}", "<Hedges hedges={plan.hedges}", '<details className="wb-group" data-whole-book="whole-plan">', "<WholeBookWhatIf", "<Assumptions"];
+  for (const needle of order) assert.ok(at(needle) > 0, needle);
+  for (let index = 1; index < order.length; index += 1) assert.ok(at(order[index]) > at(order[index - 1]), `${order[index - 1]} before ${order[index]}`);
+  // The simulated mark stays with the plan's time; the result is one box that fits any width.
+  assert.match(panel, /plan\.simulated \? ` · \$\{t\("wholebook\.simulated"\)\}`/);
+  assert.match(panel, /<ResultBox hook="plan">/);
   // Nothing here trades, books or nominates: the pieces only read.
   for (const source of PIECES) assert.doesNotMatch(source, /api\.(submit|send|nominate|book|record)/i);
+});
+
+test("the what-if answer keeps the same order, before and after first, the simulated mark beside its time", () => {
+  const whatIf = PIECES[2];
+  const from = whatIf.indexOf("export function WhatIfAnswer(");
+  const answer = whatIf.slice(from, whatIf.indexOf("export function WholeBookWhatIf(", from));
+  const order = ["<VerdictBlock", "<Blockers", "<ChangedSteps", "<CargoDays", "<Exceptions", "<Hedges", "<Assumptions"];
+  for (let index = 1; index < order.length; index += 1) assert.ok(answer.indexOf(order[index]) > answer.indexOf(order[index - 1]), `${order[index - 1]} before ${order[index]}`);
+  assert.match(answer, /wholebook\.whatif\.before_after/);
+  assert.match(answer, /plan\.simulated \? t\("wholebook\.simulated"\)/);
+  assert.match(answer, /<ResultBox hook="what-if-answer" live>/);
+});
+
+test("the result fits its box: a container that drops columns by container query, never by the viewport", () => {
+  const sheet = read("../src/components/operations/whole-book.css");
+  assert.match(sheet, /\.wb-result \{[^}]*container: wb \/ inline-size;[^}]*min-width: 0;/);
+  assert.match(sheet, /@container wb \(max-width: [0-9.]+rem\) \{\s*\.wb-table \.wb-p3 \{\s*display: none;/);
+  assert.match(sheet, /@container wb \(max-width: [0-9.]+rem\) \{\s*\.wb-table \.wb-p2 \{\s*display: none;/);
+  assert.doesNotMatch(sheet, /@media \((max|min)-width/, "the box decides, not the screen");
+  assert.match(sheet, /\.wb-scroll \{[^}]*overflow-x: auto;/);
+  const cargo = read("../src/components/CargoAnswer.css");
+  assert.match(cargo, /\.cargo-answer-whatif \{[^}]*min-width: 0;/);
 });
 
 test("every plan style class is defined, and none is left from the removed page", () => {
