@@ -1668,6 +1668,96 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
         ),
     ),
     ConfigVar(
+        name="EUROGAS_NEXUS_LLM_TRANSCRIPTION_MODEL",
+        scope="OPERATOR",
+        purpose=(
+            "Speech model the primary endpoint runs for dictation into the search bar "
+            "(OpenAI-compatible POST <base>/audio/transcriptions)."
+        ),
+        notes=(
+            "Unset: the primary endpoint offers no speech to text (many chat providers have no "
+            "audio API). With no speech model anywhere dictation is off and the microphone is "
+            "hidden; nothing fails at start-up. The AI use voice_dictation stays off until an "
+            "administrator switches it on. Example: a chat provider with audio, "
+            "EUROGAS_NEXUS_LLM_TRANSCRIPTION_MODEL=speech-model-id beside "
+            "EUROGAS_NEXUS_LLM_BASE_URL=https://llm.example.invalid/v1.",
+        ),
+    ),
+    ConfigVar(
+        name="EUROGAS_NEXUS_LLM_FALLBACK_TRANSCRIPTION_MODEL",
+        scope="OPERATOR",
+        purpose="Speech model the fallback endpoint runs for dictation.",
+        notes=(
+            "Unset: the fallback endpoint offers no speech to text. Tried after the dedicated "
+            "speech endpoint and the primary, on a timeout or a transient error only.",
+        ),
+    ),
+    ConfigVar(
+        name="EUROGAS_NEXUS_LLM_SPEECH_BASE_URL",
+        scope="OPERATOR",
+        purpose=(
+            "OpenAI-compatible base URL of a dedicated speech-to-text endpoint for dictation, "
+            "for a chat provider with no audio API or a Whisper-compatible server on the "
+            "firm's own network."
+        ),
+        notes=(
+            "Absent means no dedicated speech endpoint, not an error. Same rules as "
+            "EUROGAS_NEXUS_LLM_BASE_URL: HTTPS, or plain HTTP only on a private network (then "
+            "no key is needed), e.g. http://10.0.0.20:8000/v1 for a local Whisper-compatible "
+            "server. It only transcribes, never answers a chat call; it is tried first for "
+            "dictation and receives nothing until EUROGAS_NEXUS_AI_PROVIDER_DATA names it "
+            "(speech=public,book).",
+        ),
+    ),
+    ConfigVar(
+        name="EUROGAS_NEXUS_LLM_SPEECH_MODEL",
+        scope="OPERATOR",
+        purpose="Speech model sent to the dedicated speech endpoint.",
+        required_when="EUROGAS_NEXUS_LLM_SPEECH_BASE_URL is set",
+        notes=("No default: the model depends on the endpoint (e.g. speech-model-id).",),
+    ),
+    ConfigVar(
+        name="EUROGAS_NEXUS_LLM_SPEECH_PROVIDER_NAME",
+        scope="OPERATOR",
+        purpose="Provider label of the speech endpoint, recorded on every call it answers.",
+        default="CONFIGURED",
+    ),
+    ConfigVar(
+        name="EUROGAS_NEXUS_LLM_SPEECH_API_KEY",
+        scope="OPERATOR",
+        purpose="API key for the dedicated speech endpoint.",
+        sensitivity="secret",
+        required_when=(
+            "The speech endpoint is outside the firm's network (one on a private address may "
+            "run without a key)"
+        ),
+        notes=(
+            "A hosted speech endpoint without a key is unavailable, not a start-up error.",
+        ),
+    ),
+    ConfigVar(
+        name="EUROGAS_NEXUS_AI_SPEECH_TIMEOUT_SECONDS",
+        scope="OPERATOR",
+        purpose=(
+            "Hard time limit of one dictation call (upload and transcription of a spoken "
+            "question) while the person waits."
+        ),
+        default="20",
+        example="20",
+        notes=("Accepted from 2 to 60 seconds; any other value uses the default.",),
+    ),
+    ConfigVar(
+        name="EUROGAS_NEXUS_AI_SPEECH_MAX_SECONDS",
+        scope="OPERATOR",
+        purpose="Longest clip dictation accepts, in seconds (the browser stops recording there).",
+        default="30",
+        example="30",
+        notes=(
+            "Accepted from 5 to 60 seconds; any other value uses the default. A clip is also "
+            "refused above 2 MB, whatever its length.",
+        ),
+    ),
+    ConfigVar(
         name="EUROGAS_NEXUS_AI_PROVIDER_ORDER",
         scope="OPERATOR",
         purpose=(
@@ -1722,10 +1812,14 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
             "<provider>:<model>=<input>/<output>[ <currency>];... where provider is primary or "
             "fallback and model is the id the endpoint runs (currency USD if omitted)."
         ),
+        # Speech models are priced per minute or second of audio: speech:<model>=0.006/min.
         example="primary:primary-model-id=0.30/1.20 USD;fallback:fallback-model-id=0.10/0.50 USD",
         notes=(
             "A model with no declared price is recorded with no cost; no price is guessed. "
             "Check the provider's current price list before declaring one.",
+            "A speech model is priced per minute or second of audio: "
+            "<provider>:<model>=<price>/min or /s[ <currency>], provider speech, primary or "
+            "fallback.",
         ),
     ),
     ConfigVar(

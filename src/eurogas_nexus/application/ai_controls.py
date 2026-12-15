@@ -158,7 +158,8 @@ def ai_sharing(session: Any | None = None) -> dict[str, bool]:
 
 
 def ai_switches(session: Any | None = None) -> dict[str, bool]:
-    """Every registered use with whether it is on; missing settings mean on.
+    """Every registered use with whether it is on; a missing setting means the use's default
+    (on, except a use registered ``default_on=False``, such as dictation).
 
     Every use is off while the administrator's master switch (``ai_enabled``) is off.
 
@@ -170,7 +171,7 @@ def ai_switches(session: Any | None = None) -> dict[str, bool]:
         return {item.use: False for item in AI_USES}
     stored = _stored(session, AI_FEATURES_SETTING)
     stored = dict(stored) if isinstance(stored, dict) else {}
-    return {item.use: stored.get(item.use, True) is not False for item in AI_USES}
+    return {item.use: stored.get(item.use, item.default_on) is True for item in AI_USES}
 
 
 def call_timeout_for(use: str) -> float:
@@ -256,6 +257,7 @@ def ai_state(*, role_denied: bool = False) -> dict[str, Any]:
         "timeouts_seconds": {
             "interactive": call_timeout_seconds("interactive"),
             "draft": call_timeout_seconds("draft"),
+            "speech": call_timeout_seconds("speech"),
         },
         "sharing": ai_sharing(),
     }

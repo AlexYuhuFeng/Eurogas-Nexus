@@ -44,3 +44,7 @@ class AiCallRecord(Base):
     principal_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     correlation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     prompt_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: Speech to text (migration 0113): seconds and bytes of audio sent, in place of input
+    #: tokens; null on every text call.
+    audio_seconds: Mapped[Decimal | None] = mapped_column(Numeric(7, 2), nullable=True)
+    audio_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)

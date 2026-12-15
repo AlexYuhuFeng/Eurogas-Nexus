@@ -14,6 +14,12 @@ provider, never a start-up error). Which model runs is configuration (the endpoi
 (``domain/ai/register.DATA_CLASSES``) each may receive, as ``name=class,class;name=*``.
 ``primary`` receives every class unless the setting names it (as before); any other provider
 receives nothing until the setting names it.
+
+Speech to text (dictation) is tried on :func:`transcription_order`: the dedicated ``speech``
+endpoint first (``EUROGAS_NEXUS_LLM_SPEECH_*``), then the chat providers of the order that name
+a speech model (``*_TRANSCRIPTION_MODEL``), each served by ``llm/transcription``. ``speech``
+follows the same data rule as ``fallback``: it receives nothing until
+``EUROGAS_NEXUS_AI_PROVIDER_DATA`` names it.
 """
 
 from __future__ import annotations
@@ -127,6 +133,40 @@ def provider_call(name: str) -> Callable[..., Any]:
     return call
 
 
+def transcription_order(environ: Mapping[str, str] | None = None) -> tuple[str, ...]:
+    """The endpoints that can transcribe audio, in the order tried; empty: dictation off."""
+
+    from eurogas_nexus.llm.provider import transcription_slots
+
+    return transcription_slots(environ, provider_order(environ))
+
+
+def transcription_model(name: str) -> str:
+    """The speech model ``name`` runs for dictation."""
+
+    from eurogas_nexus.llm.provider import LlmEndpointError, transcription_endpoint
+
+    try:
+        return transcription_endpoint(slot=name).model
+    except LlmEndpointError:
+        return "unconfigured"
+
+
+def transcription_call(name: str) -> Callable[..., Any]:
+    """The transcription adapter of ``name``, looked up when called (tests replace it).
+
+    Called as ``call(api_key=, audio=, content_type=, language=, timeout_seconds=)``; returns
+    ``llm.transcription.TranscriptionCallResult``.
+    """
+
+    def call(*, model: str | None = None, **kwargs: Any) -> Any:
+        from eurogas_nexus.llm import transcription
+
+        return transcription.invoke_transcription(endpoint=name, model=model, **kwargs)
+
+    return call
+
+
 def provider_key(name: str) -> str | None:
     """The key a provider keeps in its environment (not the primary: its stored credential)."""
 
@@ -151,4 +191,7 @@ __all__ = [
     "provider_key",
     "provider_on_premises",
     "provider_order",
+    "transcription_call",
+    "transcription_model",
+    "transcription_order",
 ]

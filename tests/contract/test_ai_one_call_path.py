@@ -34,6 +34,8 @@ MODEL_HOST_MARKERS = (
     "dashscope.aliyuncs.com",
     "generativelanguage.googleapis.com",
     "/chat/completions",
+    # Speech to text (dictation) goes through ai_call.transcribe_speech and llm/transcription.
+    "/audio/transcriptions",
 )
 #: Declarations, not calls: the configuration contract names the default endpoint.
 HOST_DECLARATIONS = frozenset({"core/config_contract.py"})
@@ -127,3 +129,24 @@ def test_the_rule_catches_a_direct_adapter_import(tmp_path, monkeypatch) -> None
     found = rule._violations()
     assert any("import invoke_deepseek" in item for item in found)
     assert any("api.openai.com" in item for item in found)
+
+
+def test_audio_reaches_a_provider_only_through_the_entry_point(tmp_path, monkeypatch) -> None:
+    """Dictation is held to the same rule: a direct import of the speech adapter, or the
+    transcription API path, outside ``llm/`` and the entry point is found."""
+
+    import sys
+
+    rule = sys.modules[__name__]
+    assert "transcribe_speech" in (SRC / ENTRY_POINT).read_text(encoding="utf-8")
+    fake = tmp_path / "eurogas_nexus"
+    (fake / "api").mkdir(parents=True)
+    (fake / "api" / "rogue_audio.py").write_text(
+        "from eurogas_nexus.llm.transcription import invoke_transcription\n"
+        "PATH = '/v1/audio/transcriptions'\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(rule, "SRC", fake)
+    found = rule._violations()
+    assert any("import invoke_transcription" in item for item in found)
+    assert any("/audio/transcriptions" in item for item in found)
