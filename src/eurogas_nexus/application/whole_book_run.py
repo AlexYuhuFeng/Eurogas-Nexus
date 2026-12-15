@@ -4454,14 +4454,11 @@ def rerun(
     price_only: bool = False,
     demo_desk: bool | None = None,
 ) -> dict[str, Any]:
-    """Plan the whole book now; keep a run row and tell the trader when the plan changed."""
+    """Plan the whole book now; keep a run row and tell the trader when the plan changed.
 
-    from eurogas_nexus.application.alert_routing import addressed_line, route_for
-    from eurogas_nexus.application.notifications import queue_notification
-    from eurogas_nexus.application.valuation_snapshot import freeze_snapshot
-    from eurogas_nexus.application.whole_book_hedges import hedge_digest, hedge_rows
-    from eurogas_nexus.application.whole_book_steps import marked, steps_now
-    from eurogas_nexus.db.repositories.optimization import persist_optimization_run
+    Reads, solves and stores in the caller's session (``whole_book_live.drain`` runs the same
+    three parts in three transactions of their own).
+    """
 
     moment = _aware(now)
     started = _time.perf_counter()
@@ -4470,15 +4467,69 @@ def rerun(
         read_ms = (_time.perf_counter() - started) * 1000.0
         if composed.empty:
             return {"status": "empty"}
-        result = optimise(composed.book)
-        worth = _takes_worth(composed, result)
-        ended = endings(composed, result)
-        steps = steps_now(composed, result)
-        hedges = hedge_rows(composed, result.best)
+        solved = solve(composed, read_ms=read_ms, started=started)
     except (ValueError, NotSolved) as exc:
         return {"status": "skipped", "reason": f"{type(exc).__name__}: {exc}"[:300]}
-    solve_ms = (_time.perf_counter() - started) * 1000.0 - read_ms
-    timing = {"read_ms": round(read_ms, 1), "solve_ms": round(solve_ms, 1)}
+    return store(session, solved, trigger=trigger, now=moment, price_only=price_only)
+
+
+@dataclass
+class Solved:
+    """One re-plan's figures, before anything is decided or stored (no session holds them)."""
+
+    composed: Composed
+    result: Result
+    worth: dict[str, float] | None
+    ended: list[dict[str, Any]]
+    steps: dict[str, Any]
+    hedges: list[dict[str, Any]]
+    timing: dict[str, float]
+
+
+def solve(composed: Composed, *, read_ms: float = 0.0, started: float | None = None) -> Solved:
+    """Plan a composed book and everything kept beside the best plan. Reads nothing.
+
+    Raises:
+        ValueError, NotSolved: The book could not be planned.
+    """
+
+    from eurogas_nexus.application.whole_book_hedges import hedge_rows
+    from eurogas_nexus.application.whole_book_steps import steps_now
+
+    began = _time.perf_counter() if started is None else started
+    result = optimise(composed.book)
+    worth = _takes_worth(composed, result)
+    ended = endings(composed, result)
+    steps = steps_now(composed, result)
+    hedges = hedge_rows(composed, result.best)
+    solve_ms = (_time.perf_counter() - began) * 1000.0 - read_ms
+    return Solved(
+        composed,
+        result,
+        worth,
+        ended,
+        steps,
+        hedges,
+        {"read_ms": round(read_ms, 1), "solve_ms": round(solve_ms, 1)},
+    )
+
+
+def store(
+    session, solved: Solved, *, trigger: str, now: datetime, price_only: bool = False
+) -> dict[str, Any]:
+    """Decide what a solved re-plan changes against the runs kept, keep it and tell the trader
+    when the plan changed (commit is the caller's)."""
+
+    from eurogas_nexus.application.alert_routing import addressed_line, route_for
+    from eurogas_nexus.application.notifications import queue_notification
+    from eurogas_nexus.application.valuation_snapshot import freeze_snapshot
+    from eurogas_nexus.application.whole_book_hedges import hedge_digest
+    from eurogas_nexus.application.whole_book_steps import marked
+    from eurogas_nexus.db.repositories.optimization import persist_optimization_run
+
+    moment = _aware(now)
+    composed, result, worth = solved.composed, solved.result, solved.worth
+    ended, steps, hedges, timing = solved.ended, solved.steps, solved.hedges, solved.timing
     digest = plan_digest(result, composed.book.inflows, ended, hedges)
     # What is open against the paper hedges, to the MWh: the plan the desk reads is kept
     # current on it, and the desk is told only when a hedge loses or regains its gas.
@@ -4717,29 +4768,39 @@ class WholeBookConsumer:
             return self._handle(session, records, now_utc=now_utc)
 
     def _handle(self, session, records, *, now_utc: datetime) -> dict[str, Any]:
-        from eurogas_nexus.application.pipeline_outages import link_outages
-
-        # Link each REMIT message to the pipeline supplies it touches before the book is read
-        # (the same call the LNG consumer makes: a repeated or older version changes nothing).
-        outages = {
-            str((record.payload_json or {}).get("message_id")): record.event_id
-            for record in records
-            if record.event_type == "outage.published"
-            and (record.payload_json or {}).get("message_id")
-        }
-        if outages:
-            link_outages(session, message_ids=set(outages), event_ids=outages, now=now_utc)
-        first = min(records, key=lambda record: (record.priority, record.event_id))
-        trigger = f"{first.event_type} {first.subject_key}"
-        if len(records) > 1:
-            trigger += f" (+{len(records) - 1} more)"
-        summary = rerun(
-            session,
-            trigger=trigger,
-            now=now_utc,
-            price_only=all(record.event_type in PRICE_EVENTS for record in records),
-        )
+        trigger, price_only = prepare(session, records, now=now_utc)
+        summary = rerun(session, trigger=trigger, now=now_utc, price_only=price_only)
         return summary | {"events": len(records), "notified": bool(summary.get("notified"))}
+
+    def drain_detached(self, session_factory, **options: Any) -> list[dict[str, Any]]:
+        """The live drain: claim, solve and store in transactions of their own."""
+
+        from eurogas_nexus.application.whole_book_live import drain
+
+        return drain(session_factory, **options)
+
+
+def prepare(session, records: Sequence[Any], *, now: datetime) -> tuple[str, bool]:
+    """Link a batch's outages and name it: ``(trigger, price_only)`` (in the caller's
+    transaction, before the book is read)."""
+
+    from eurogas_nexus.application.pipeline_outages import link_outages
+
+    # Link each REMIT message to the pipeline supplies it touches before the book is read
+    # (the same call the LNG consumer makes: a repeated or older version changes nothing).
+    outages = {
+        str((record.payload_json or {}).get("message_id")): record.event_id
+        for record in records
+        if record.event_type == "outage.published"
+        and (record.payload_json or {}).get("message_id")
+    }
+    if outages:
+        link_outages(session, message_ids=set(outages), event_ids=outages, now=now)
+    first = min(records, key=lambda record: (record.priority, record.event_id))
+    trigger = f"{first.event_type} {first.subject_key}"
+    if len(records) > 1:
+        trigger += f" (+{len(records) - 1} more)"
+    return trigger, all(record.event_type in PRICE_EVENTS for record in records)
 
 
 def register() -> WholeBookConsumer:

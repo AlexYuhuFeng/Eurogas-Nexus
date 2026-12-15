@@ -393,13 +393,32 @@ def drain(
 
     A failure of the store (not of a consumer) is reported in the batch summary and stops that
     consumer for this tick; the caller's loop keeps running.
+
+    A consumer with a ``drain_detached(session_factory, now_utc=...)`` of its own (the
+    whole-book re-plan) claims its deliveries, works out of the claim and stores in
+    transactions of its own; it is drained after every other consumer, so a long re-plan
+    never holds the others' deliveries back in this pass.
     """
 
     import time
 
     tick = clock or time.monotonic
     summaries = []
-    for item in consumers():
+    ordered = sorted(consumers(), key=lambda item: hasattr(item, "drain_detached"))
+    for item in ordered:
+        detached = getattr(item, "drain_detached", None)
+        if detached is not None:
+            try:
+                summaries.extend(
+                    summary
+                    for summary in detached(session_factory, now_utc=now_utc)
+                    if summary.get("claimed") or summary.get("status")
+                )
+            except Exception as exc:  # noqa: BLE001 - never stops the worker loop
+                summaries.append(
+                    {"consumer": item.name, "status": "error", "error_type": type(exc).__name__}
+                )
+            continue
         started = tick()
         batches = 0
         while max_batches is None or batches < max_batches:
