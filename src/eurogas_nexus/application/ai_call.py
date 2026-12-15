@@ -19,16 +19,20 @@ this order for every call, and a stage that says no ends the call:
    allows them (``ai_controls.counterparty_aliases``); the payload builders of each feature have
    already removed identifiers and deal-level rows.
 4. **Budget.** A daily call limit per use, when the installation sets one; spent: ``skipped``.
-5. **Providers.** In the configured order: a hard deadline for the whole call (the use's
+5. **Cache.** The same minimised payload, prompt, model, controls version and caller answered
+   within the use's time to live is served again (``application/ai_cache``): ``cache=hit``,
+   no tokens, no cost, and stage 7 still runs on it. Only a text the feature's check passed
+   here is kept, so a call with no check is never cached.
+6. **Providers.** In the configured order: a hard deadline for the whole call (the use's
    timing, ``llm/provider.call_timeout_seconds``, or a lower per-use setting), a bounded retry
    with jitter on a transient error only, then the next provider with the same payload. A
    content refusal by the provider is ``refused`` and never retried or sent elsewhere; any
    other failure that is not transient is ``failed`` at once.
-6. **Post-checks.** Aliases are put back, then the feature's own check of the text
+7. **Post-checks.** Aliases are put back, then the feature's own check of the text
    (``check``: ``ai_style.answer_verdict`` and the like) runs; a text it refuses is ``refused``
    with the check's name. Features whose check lives in evaluated prompt code (the register's
    ``prompt_refs``) keep running it on the returned text, unchanged.
-7. **Recording.** The provenance facts (``ai_controls.provenance``: prompt version and
+8. **Recording.** The provenance facts (``ai_controls.provenance``: prompt version and
    fingerprint, model, input and output hashes) come back on the result for the feature's audit
    row, as before; and every call, whatever its outcome, writes one ``ai_call_records`` row
    (use, provider, model, tokens, cost from the declared price table, latency, outcome,
@@ -43,6 +47,7 @@ each feature already writes.
 
 from __future__ import annotations
 
+import functools
 import random
 import threading
 import time
@@ -281,6 +286,12 @@ def _payload_classes(item: Any, session: Any | None) -> frozenset[str]:
 
 
 def _slot_key(name: str, key_loader: Callable[[str], str | None] | None) -> str | None:
+    """The key a call to ``name`` sends; ``None``: the provider is not available."""
+
+    from eurogas_nexus.llm import providers
+
+    if name != providers.OPENAI_COMPATIBLE:
+        return providers.provider_key(name)
     from eurogas_nexus.application.ai_controls import provider_key
 
     return provider_key(key_loader)
@@ -313,11 +324,14 @@ def _plan(feature: str, *, session: Any | None,
         key = _slot_key(name, key_loader)
         if key is None:
             continue
-        model = settings.get("models", {}).get(name)
+        chosen = settings.get("models", {}).get(name)
+        model = chosen or providers.default_model(name, item.model_tier)
         call = (calls or {}).get(name) or providers.provider_call(name)
-        slots.append(_Slot(name, providers.provider_label(name),
-                           model or providers.default_model(name, item.model_tier), key,
-                           _bind_model(call, model), providers.provider_on_premises(name)))
+        # The configured endpoint runs its own model unless the installation chose one per
+        # use; any other provider is always told the model (its tier's default or the choice).
+        bound = chosen if name == providers.OPENAI_COMPATIBLE else model
+        slots.append(_Slot(name, providers.provider_label(name), model, key,
+                           _bind_model(call, bound), providers.provider_on_premises(name)))
     if not slots:
         if withheld:
             return _Plan(item, Skip("data_not_allowed", "provider_data_class", "data_class"))
@@ -347,6 +361,28 @@ def provider_places() -> list[bool]:
 
     return [providers.provider_on_premises(name) for name in providers.provider_order()
             if providers.provider_configured(name)]
+
+
+def second_provider_ready() -> bool:
+    """Whether a provider other than the configured endpoint is in the order with its key."""
+
+    from eurogas_nexus.llm import providers
+
+    return any(name != providers.OPENAI_COMPATIBLE and providers.provider_key(name)
+               for name in providers.provider_order())
+
+
+def provider_status() -> list[dict[str, Any]]:
+    """Every provider the call path may try, in order, and whether it is set up (no key)."""
+
+    from eurogas_nexus.llm import providers
+
+    return [
+        {"name": name, "label": providers.provider_label(name),
+         "configured": providers.provider_configured(name),
+         "on_premises": providers.provider_on_premises(name)}
+        for name in providers.provider_order()
+    ]
 
 
 def preflight(feature: str, *, session: Any | None = None,
@@ -525,18 +561,24 @@ def ask_model(
     aliases: Any = _UNSET,
     calls: Mapping[str, Callable[..., Any]] | None = None,
     sources: Any = None,
+    refused_text: bool = False,
 ) -> AiResult:
     """Ask the model for ``feature`` with ``messages``, through every stage (module doc).
 
     ``call``: the use's call budget (``max_tokens``, ``temperature``; ``ai_style.NOTE_CALL``...).
-    ``check``: the feature's check of the returned text (stage 6). ``aliases``: the counterparty
+    ``check``: the feature's check of the returned text (stage 7). ``aliases``: the counterparty
     aliases to use (a feature that calls several times keeps one set); by default the stored
     ones unless names may be sent. ``calls``: provider adapters by name, replacing the real
     ones (tests and the monitoring worker's injected transport only). ``sources``: the source
     labels the payload was built from, for the licence stage (which also reads the licensed
     family names written in the messages, so it runs whether or not they are declared).
+    ``refused_text``: hand back the text the check refused (the governed model only, whose
+    feature runs the same check itself and shows its own refusal, as before).
+
+    A text is kept for the same input again only when ``check`` ran here and passed.
     """
 
+    from eurogas_nexus.application import ai_cache
     from eurogas_nexus.application.ai_controls import (
         call_timeout_for,
         counterparty_aliases,
@@ -602,15 +644,35 @@ def ask_model(
                       provenance=provenance(feature, messages=sent, output=None,
                                             status="budget_spent"))
 
-    # Stage 5: providers within one deadline.
+    # Stage 5: the same input answered before, for this caller (application/ai_cache).
     budget = dict(call or {})
     max_tokens = int(budget.get("max_tokens") or 1600)
     if settings.get("max_tokens"):
         max_tokens = min(max_tokens, settings["max_tokens"])
+    temperature = budget.get("temperature")
+    ttl = int(settings.get("ttl", plan.item.cache_ttl_seconds))
+    keys = _cache_keys(plan, feature, sent, {"max_tokens": max_tokens,
+                                              "temperature": temperature},
+                       session=session, scope=principal_id) if ttl > 0 else {}
+    for slot in plan.slots:
+        key = keys.get(slot.name)
+        entry = ai_cache.get(key) if key else None
+        if entry is None:
+            continue
+        hit = {
+            "status": "success", "error_code": None, "provider": entry.get("provider"),
+            "provider_name": slot.name, "model": entry.get("model"), "attempts": 0,
+            "fallback": False, "cache": "hit",
+        }
+        record = provenance(feature, messages=sent, output=entry["text"], status="cache_hit",
+                            model_id=entry.get("model"))
+        return _answer(entry["text"], aliases, check, finish, record, hit,
+                       refused_text=refused_text)
+
+    # Stage 6: providers within one deadline.
     timeout = call_timeout_for(feature)
     if settings.get("timeout"):
         timeout = min(timeout, settings["timeout"])
-    temperature = budget.get("temperature")
     _budget_count(feature, limit)
     result, slot, attempts, fell_back = _call_providers(
         plan.slots, sent, max_tokens=max_tokens, temperature=temperature,
@@ -620,7 +682,7 @@ def ask_model(
         "status": result.status, "error_code": result.error_code,
         "provider": slot.label if slot else None,
         "provider_name": slot.name if slot else None, "model": model, "attempts": attempts,
-        "fallback": fell_back, "cache": "off",
+        "fallback": fell_back, "cache": "miss" if keys else "off",
         "input_tokens": getattr(result, "input_tokens", None),
         "output_tokens": getattr(result, "output_tokens", None),
     }
@@ -632,18 +694,64 @@ def ask_model(
         return finish(outcome="refused", reason="provider_refusal", provenance=record,
                       **common)
     if raw is None:
+        # Nothing is kept: a failure, a timeout or a refusal is never served again.
         return finish(outcome="failed", reason=result.error_code or result.status,
                       provenance=record, **common)
+    answered = _answer(raw, aliases, check, finish, record, common, refused_text=refused_text)
+    key = keys.get(slot.name) if slot is not None else None
+    if answered.answered and key and check is not None:
+        ai_cache.put(key, {"text": raw, "provider": slot.label, "model": slot.model,
+                           "created_at": _now_iso()}, ttl)
+    return answered
 
-    # Stage 6: names back, then the feature's check.
+
+def _answer(raw: str, aliases: Any, check: Callable[[str], Any] | None,
+            finish: Callable[..., AiResult], record: dict[str, Any],
+            common: dict[str, Any], *, refused_text: bool = False) -> AiResult:
+    """Stage 7: names back, then the feature's check (fresh answers and cache hits alike)."""
+
     text = aliases.restore(raw) if aliases is not None and raw else raw
     if check is not None:
         ok, name, detail = _verdict(check(text))
         if not ok:
             return finish(outcome="refused", reason=name, detail=detail,
-                          provenance=record, **common)
+                          text=text if refused_text else None, provenance=record, **common)
     return finish(outcome="answered", text=text, provenance=record, **common)
 
+
+@functools.lru_cache(maxsize=64)
+def _fingerprint(use: str) -> str:
+    """The use's prompt fingerprint (prompt source does not change in a running process)."""
+
+    from eurogas_nexus.application.ai_controls import prompt_fingerprint
+
+    return prompt_fingerprint(use)
+
+
+def _now_iso() -> str:
+    from datetime import UTC, datetime
+
+    return datetime.now(UTC).isoformat()
+
+
+def _cache_keys(plan: _Plan, feature: str, sent: list[dict[str, str]], call: dict[str, Any],
+                *, session: Any | None, scope: str | None) -> dict[str, str]:
+    """The cache key per provider slot; none without a caller to scope it to."""
+
+    if not scope:
+        return {}
+    from eurogas_nexus.application import ai_cache
+    from eurogas_nexus.application.ai_controls import ai_sharing
+
+    fingerprint = _fingerprint(plan.item.use)
+    sharing = ai_sharing(session)
+    return {
+        slot.name: ai_cache.cache_key(
+            feature=feature, prompt_version=plan.item.prompt_version,
+            prompt_fingerprint=fingerprint, provider=slot.name, model=slot.model, sent=sent,
+            call=call, sharing=sharing, scope=scope)
+        for slot in plan.slots
+    }
 
 __all__ = [
     "AiResult",
@@ -657,5 +765,8 @@ __all__ = [
     "ask_model",
     "feature_settings",
     "preflight",
+    "provider_places",
+    "provider_status",
+    "second_provider_ready",
     "transient",
 ]

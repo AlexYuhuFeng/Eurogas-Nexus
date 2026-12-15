@@ -232,6 +232,21 @@ def _no_network_beyond_loopback(request, monkeypatch) -> None:  # type: ignore[n
 
 
 @pytest.fixture(autouse=True)
+def _fresh_ai_call_state() -> None:  # type: ignore[no-untyped-def]
+    """The one AI call path keeps per-process state (served model texts, provider circuit
+    breakers, application/ai_call.py); each test starts with neither."""
+
+    from eurogas_nexus.application import ai_cache
+    from eurogas_nexus.application.ai_call import CIRCUIT
+
+    ai_cache.clear()
+    CIRCUIT.reset()
+    yield
+    ai_cache.clear()
+    CIRCUIT.reset()
+
+
+@pytest.fixture(autouse=True)
 def _deferred_capabilities_when_marked(request, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     """Tests of the dormant backends (dataset builder, agents) build an app that
     serves them; every other test sees the default surface."""

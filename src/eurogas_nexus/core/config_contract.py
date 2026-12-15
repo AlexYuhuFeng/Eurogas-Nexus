@@ -1619,6 +1619,19 @@ CONFIG_VARS: tuple[ConfigVar, ...] = (
         notes=("Accepted from 1 to 900 seconds; any other value uses the default.",),
     ),
     ConfigVar(
+        name="EUROGAS_NEXUS_ANTHROPIC_API_KEY",
+        scope="OPERATOR",
+        purpose="API key for the Claude Messages API, the second model provider (anthropic).",
+        sensitivity="secret",
+        required_when="EUROGAS_NEXUS_AI_PROVIDER_ORDER names anthropic",
+        notes=(
+            "Absent means the provider is not available, not a start-up error. It receives "
+            "nothing until EUROGAS_NEXUS_AI_PROVIDER_DATA names the data classes it may "
+            "receive; EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED and the administrator's AI "
+            "switch still decide whether any request leaves.",
+        ),
+    ),
+    ConfigVar(
         name="EUROGAS_NEXUS_AI_PROVIDER_ORDER",
         scope="OPERATOR",
         purpose=(

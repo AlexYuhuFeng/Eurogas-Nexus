@@ -249,10 +249,12 @@ def ask(
     from eurogas_nexus.application.ai_style import answer_verdict
 
     messages = ask_messages(question, model_lines, simulated=simulated, language=language)
-    from eurogas_nexus.application.ai_licence import declare_to
+    from eurogas_nexus.application.ai_licence import declare_check_to, declare_to
 
     # The licence stage of ai_call.ask_model checks these again before anything leaves.
     declare_to(model, {line.family for line in model_lines if line.family})
+    declare_check_to(model, lambda text: answer_verdict(
+        text, evidence_text=messages[1]["content"], simulated=simulated, language=language))
     content = model(messages)
     if not content:
         answer.warnings.append("ASK_MODEL_NO_REPLY")

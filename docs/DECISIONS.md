@@ -232,6 +232,16 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   applies to privilege elevation (2026-09-19).
 - Nothing is written back to the firm's data platform; licensed data from it grants no data scope
   until risk or an administrator grants one.
+- Every model call goes through one function, `application/ai_call.ask_model`, in a fixed order:
+  the AI register, the installation's and the administrator's switches, a licence check per
+  provider, aliases for counterparty names, a daily limit per use, the same input answered
+  before for the same caller, then the configured providers under one deadline (a bounded retry
+  on a transient error, then the next provider with the same payload; never after a refusal),
+  the feature's checks of the text, and one record per call (use, provider, model, tokens, cost
+  from declared prices, outcome). A test fails when anything else reaches a model. Licensed
+  market data goes only to a model on the firm's own network, or to a hosted one while its
+  licence allows derived figures to leave the firm; a provider other than the configured
+  endpoint receives no data class until configuration names it (owner, 2026-12-15).
 
 ## Data and licences
 

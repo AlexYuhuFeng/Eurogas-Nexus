@@ -186,6 +186,14 @@ def declare_to(model: Any, sources: set[str]) -> None:
         declare(sources)
 
 
+def declare_check_to(model: Any, check: Any) -> None:
+    """Tell a governed model the feature's check of its next text (see ``declare_to``)."""
+
+    declare = getattr(model, "declare_check", None)
+    if declare is not None:
+        declare(check)
+
+
 def withheld(sources: Iterable[str], *, session: Any | None = None) -> set[str]:
     """The source labels no configured provider may receive (``ai_call``'s order): facts
     built from them are to be kept off the payload."""
@@ -205,6 +213,7 @@ def withheld(sources: Iterable[str], *, session: Any | None = None) -> set[str]:
 
 __all__ = [
     "LicenceDecision",
+    "declare_check_to",
     "declare_to",
     "decide",
     "named_families",

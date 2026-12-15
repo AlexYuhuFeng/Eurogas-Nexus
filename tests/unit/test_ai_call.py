@@ -56,6 +56,7 @@ OK = ModelCallResult(status="success", content="TTF rose on the Troll outage.",
 def _ask(fake, **kwargs):
     kwargs.setdefault("key_loader", lambda _provider: "test-key")
     kwargs.setdefault("aliases", None)
+    kwargs.setdefault("check", lambda text: None)
     return ask_model("explain", MESSAGES, call={"max_tokens": 300, "temperature": 0.1},
                      calls={"openai_compatible": fake}, **kwargs)
 
@@ -355,3 +356,209 @@ def test_cost_comes_from_the_declared_price_table_and_is_never_guessed(rows, mon
     assert rows[1]["cost"] == Decimal("0.000046")  # 120 * 0.27 + 12 * 1.10, per million
     assert rows[1]["cost_currency"] == "USD"
     assert (rows[0]["principal_id"], rows[0]["correlation_id"]) == ("trader-1", "req-1")
+
+
+# ------------------------------------------------------------- second provider, fallback
+
+
+@pytest.fixture
+def two_providers(monkeypatch):
+    monkeypatch.setenv("EUROGAS_NEXUS_AI_PROVIDER_ORDER", "openai_compatible,anthropic")
+    monkeypatch.setenv("EUROGAS_NEXUS_ANTHROPIC_API_KEY", "test-only-key")
+    monkeypatch.setenv("EUROGAS_NEXUS_AI_PROVIDER_DATA", "anthropic=market,book")
+
+
+def _ask_two(primary, second, **kwargs):
+    kwargs.setdefault("key_loader", lambda _provider: "test-key")
+    kwargs.setdefault("aliases", None)
+    return ask_model("explain", MESSAGES, call={"max_tokens": 300},
+                     calls={"openai_compatible": primary, "anthropic": second}, **kwargs)
+
+
+def test_a_transient_failure_falls_back_with_the_same_payload(two_providers):
+    down = Fake(ModelCallResult(status="provider_http_error", error_code="http_503"))
+    second = Fake(OK)
+    result = _ask_two(down, second)
+    assert result.answered and result.fallback
+    assert (result.provider, result.provider_name, result.model) == (
+        "ANTHROPIC", "anthropic", "claude-haiku-5-5")
+    assert len(down.requests) == 2  # the first call and one retry
+    assert second.requests[0]["messages"] == down.requests[0]["messages"]
+    assert second.requests[0]["model"] == "claude-haiku-5-5"
+
+
+@pytest.mark.parametrize("reply", [
+    ModelCallResult(status="content_refused", error_code="stop_reason_refusal"),
+    ModelCallResult(status="provider_http_error", error_code="http_400"),
+    ModelCallResult(status="truncated", error_code="stop_reason_max_tokens"),
+])
+def test_a_refusal_or_a_bad_request_never_falls_back(two_providers, reply):
+    second = Fake(OK)
+    result = _ask_two(Fake(reply), second)
+    assert not result.answered and second.requests == []
+
+
+def test_a_text_the_check_refuses_is_not_sent_elsewhere(two_providers):
+    second = Fake(OK)
+    result = _ask_two(Fake(OK), second, check=lambda text: "advice")
+    assert (result.outcome, result.reason) == ("refused", "advice")
+    assert second.requests == []
+
+
+def test_an_open_circuit_goes_straight_to_the_next_provider(two_providers):
+    down = Fake(ModelCallResult(status="timeout", error_code="ai_deadline_exceeded"))
+    for _ in range(3):
+        _ask_two(down, Fake(OK))
+    assert CIRCUIT.is_open("openai_compatible")
+    calls_before = len(down.requests)
+    result = _ask_two(down, Fake(OK))
+    assert result.answered and result.provider_name == "anthropic"
+    assert len(down.requests) == calls_before
+
+
+def test_the_second_provider_receives_nothing_until_configured(monkeypatch):
+    monkeypatch.setenv("EUROGAS_NEXUS_AI_PROVIDER_ORDER", "anthropic")
+    monkeypatch.setenv("EUROGAS_NEXUS_ANTHROPIC_API_KEY", "test-only-key")
+    second = Fake(OK)
+    result = ask_model("explain", MESSAGES, calls={"anthropic": second},
+                       key_loader=lambda _p: None, aliases=None)
+    assert (result.outcome, result.status) == ("skipped", "data_not_allowed")
+    assert second.requests == []
+    # A data class it is not given keeps a use away from it too.
+    monkeypatch.setenv("EUROGAS_NEXUS_AI_PROVIDER_DATA", "anthropic=public")
+    assert ask_model("explain", MESSAGES, calls={"anthropic": second},
+                     key_loader=lambda _p: None, aliases=None).status == "data_not_allowed"
+    monkeypatch.setenv("EUROGAS_NEXUS_AI_PROVIDER_DATA", "anthropic=market,book")
+    assert ask_model("explain", MESSAGES, calls={"anthropic": second},
+                     key_loader=lambda _p: None, aliases=None).answered
+
+
+def test_the_runtime_works_with_zero_one_or_two_providers(monkeypatch, two_providers):
+    assert _ask_two(Fake(OK), Fake(OK)).answered
+    monkeypatch.delenv("EUROGAS_NEXUS_ANTHROPIC_API_KEY")
+    assert _ask_two(Fake(OK), Fake(OK)).provider_name == "openai_compatible"
+    result = _ask_two(Fake(OK), Fake(OK), key_loader=lambda _p: None)
+    assert (result.outcome, result.status) == ("skipped", "credential_missing")
+
+
+def test_licensed_data_still_goes_only_where_its_licence_allows(two_providers, monkeypatch):
+    monkeypatch.setenv("EUROGAS_NEXUS_LLM_BASE_URL", "http://10.20.0.5:8000/v1")
+    on_premises = Fake(ModelCallResult(status="timeout", error_code="ai_deadline_exceeded"))
+    hosted = Fake(OK)
+    result = _ask_two(on_premises, hosted, sources={"EEX"})
+    # The firm's own model may take EEX closes; the hosted one may not, so no fallback.
+    assert not result.answered and hosted.requests == []
+
+
+# ------------------------------------------------------------------------------ cache
+
+
+def test_the_same_input_for_the_same_caller_is_served_once(monkeypatch):
+    fake = Fake(OK)
+    first = _ask(fake, principal_id="trader-1")
+    second = _ask(fake, principal_id="trader-1", check=lambda text: None)
+    assert (first.cache, second.cache) == ("miss", "hit")
+    assert second.text == first.text and len(fake.requests) == 1
+    assert second.attempts == 0 and second.input_tokens is None
+    assert second.provenance["status"] == "cache_hit"
+
+
+def test_a_hit_is_recorded_with_zero_cost(rows):
+    fake = Fake(OK)
+    _ask(fake, principal_id="trader-1")
+    _ask(fake, principal_id="trader-1")
+    assert [row["cache"] for row in rows] == ["miss", "hit"]
+    assert rows[1]["cost"] == 0 and rows[1]["input_tokens"] is None
+
+
+def test_a_hit_is_only_served_to_the_caller_whose_facts_built_it():
+    fake = Fake(OK)
+    _ask(fake, principal_id="trader-1")
+    other = _ask(fake, principal_id="trader-2")
+    assert other.cache == "miss" and len(fake.requests) == 2
+    # No caller, no cache.
+    _ask(fake)
+    _ask(fake)
+    assert len(fake.requests) == 4
+
+
+def test_the_gates_run_before_a_hit_is_served(monkeypatch):
+    fake = Fake(OK)
+    _ask(fake, principal_id="trader-1")
+    monkeypatch.setattr(ai_controls, "ai_use_enabled", lambda use, session=None: False)
+    assert _ask(fake, principal_id="trader-1").outcome == "skipped"
+    monkeypatch.undo()
+
+
+def test_the_check_runs_on_a_hit():
+    fake = Fake(OK)
+    _ask(fake, principal_id="trader-1")
+    result = _ask(fake, principal_id="trader-1", check=lambda text: "number")
+    assert (result.outcome, result.cache, result.reason) == ("refused", "hit", "number")
+
+
+@pytest.mark.parametrize("change", ["facts", "model", "sharing", "controls", "prompt"])
+def test_the_key_changes_with_what_shaped_the_text(monkeypatch, change):
+    from eurogas_nexus.application import ai_cache
+
+    fake = Fake(OK)
+    _ask(fake, principal_id="trader-1")
+    messages = MESSAGES
+    if change == "facts":
+        messages = [MESSAGES[0], {"role": "user", "content": "TTF 31.25 EUR/MWh."}]
+    elif change == "model":
+        monkeypatch.setenv("EUROGAS_NEXUS_AI_FEATURE_SETTINGS",
+                           "explain.model.openai_compatible=other-model")
+    elif change == "sharing":
+        monkeypatch.setattr(ai_controls, "ai_sharing",
+                            lambda session=None: {"counterparty_names": True, "deal_level": True})
+    elif change == "controls":
+        monkeypatch.setattr(ai_cache, "CONTROLS_VERSION", "next")
+    elif change == "prompt":
+        monkeypatch.setattr(ai_call, "_fingerprint", lambda use: "changed")
+    result = ask_model("explain", messages, call={"max_tokens": 300, "temperature": 0.1},
+                       calls={"openai_compatible": fake}, key_loader=lambda _p: "k",
+                       aliases=None, principal_id="trader-1", check=lambda text: None)
+    assert result.cache == "miss" and len(fake.requests) == 2
+
+
+def test_failures_are_never_kept():
+    down = Fake(ModelCallResult(status="provider_http_error", error_code="http_400"))
+    _ask(down, principal_id="trader-1")
+    result = _ask(Fake(OK), principal_id="trader-1")
+    assert result.cache == "miss"
+
+
+def test_a_use_with_no_time_to_live_is_never_cached():
+    fake = Fake(OK)
+    for _ in range(2):
+        ask_model("contract_terms_draft", MESSAGES, calls={"openai_compatible": fake},
+                  key_loader=lambda _p: "k", aliases=None, principal_id="trader-1",
+                  check=lambda text: None)
+    assert len(fake.requests) == 2
+
+
+def test_the_local_cache_is_bounded(monkeypatch):
+    from eurogas_nexus.application import ai_cache
+
+    monkeypatch.setattr(ai_cache, "LOCAL_MAX_ENTRIES", 3)
+    for index in range(5):
+        ai_cache.put(f"k{index}", {"text": "t"}, 60)
+    assert ai_cache.get("k0") is None and ai_cache.get("k4") is not None
+
+
+def test_a_call_without_a_check_is_never_kept():
+    fake = Fake(OK)
+    for _ in range(2):
+        ask_model("explain", MESSAGES, calls={"openai_compatible": fake},
+                  key_loader=lambda _p: "k", aliases=None, principal_id="trader-1")
+    assert len(fake.requests) == 2
+
+
+def test_a_refused_text_is_not_kept_and_the_governed_model_still_gets_it():
+    fake = Fake(OK)
+    first = _ask(fake, principal_id="trader-1", check=lambda text: "number")
+    assert first.text is None
+    again = _ask(fake, principal_id="trader-1", check=lambda text: "number",
+                 refused_text=True)
+    assert again.cache == "miss" and again.text == OK.content and len(fake.requests) == 2

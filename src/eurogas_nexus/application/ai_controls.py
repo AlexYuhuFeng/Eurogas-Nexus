@@ -235,26 +235,36 @@ def ai_state(*, role_denied: bool = False) -> dict[str, Any]:
             "self_hosted": private_endpoint(endpoint.base_url),
         }
     except LlmEndpointError:
-        reason = "not_configured"
+        reason = "on" if _second_provider_ready() else "not_configured"
     try:
         if not get_settings().llm_external_provider_enabled or not ai_enabled():
             reason = "switched_off"
-        elif reason == "on" and provider_key() is None:
+        elif reason == "on" and provider_key() is None and not _second_provider_ready():
             reason = "no_key"
         elif reason == "on" and role_denied:
             reason = "role"
     except Exception:  # noqa: BLE001 - an incomplete set-up reads as unavailable, never a failure
         reason = "switched_off" if reason == "on" else reason
+    from eurogas_nexus.application.ai_call import provider_status
+
     return {
         "available": reason == "on",
         "reason": reason,
         "provider": provider,
+        # Every provider the one call path may try, in order (no key is shown).
+        "providers": provider_status(),
         "timeouts_seconds": {
             "interactive": call_timeout_seconds("interactive"),
             "draft": call_timeout_seconds("draft"),
         },
         "sharing": ai_sharing(),
     }
+
+
+def _second_provider_ready() -> bool:
+    from eurogas_nexus.application.ai_call import second_provider_ready
+
+    return second_provider_ready()
 
 
 def ai_use_enabled(use: str, session: Any | None = None) -> bool:
@@ -367,6 +377,13 @@ class _AskedModel(GovernedModel):
         self._budget = dict(budget)
         self._principal_id = principal_id
         self._sources: set[str] = set()
+        self._check: Callable[[str], Any] | None = None
+
+    def declare_check(self, check: Callable[[str], Any] | None) -> None:
+        """The feature's own check of the next text: ``ask_model`` runs it for the record and
+        keeps only a text it passed; the feature still runs it itself, unchanged."""
+
+        self._check = check
 
     def declare_sources(self, sources: Any) -> None:
         """The source labels the next payloads are built from (the licence stage reads them)."""
@@ -377,11 +394,12 @@ class _AskedModel(GovernedModel):
         from eurogas_nexus.application.ai_call import ask_model
 
         result = ask_model(self.use, messages, call=self._budget, aliases=self._aliases,
-                           principal_id=self._principal_id, sources=set(self._sources))
+                           principal_id=self._principal_id, sources=set(self._sources),
+                           check=self._check, refused_text=True)
         self.results.append(result)
         if result.provenance is not None:
             self.calls.append(result.provenance)
-        return result.text if result.answered else None
+        return result.text if result.text is not None else None
 
 
 def governed_model(use: str, *, budget: dict[str, Any],

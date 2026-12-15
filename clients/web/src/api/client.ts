@@ -50,6 +50,7 @@ import type {
   AccessUserPatchInputDTO,
   AccountOptionsDTO,
   AiSettingsDTO,
+  AiUsageDTO,
   AlertReaderMarkDTO,
   AnalysisRequestDTO,
   AnalysisResultDTO,
@@ -2318,6 +2319,7 @@ export const api = {
     put<OrganisationSettingsDTO>("/settings/organisation", settings),
   /** Administrators: the AI settings in force (small-desk 3.6). */
   aiSettings: () => get<AiSettingsDTO>("/settings/ai"),
+  aiUsage: (days = 30) => get<AiUsageDTO>(`/settings/ai/usage?days=${days}`),
   /** Administrators: the AI master switch and what the model may be sent. */
   saveAiSettings: (patch: { ai_enabled?: boolean; ai_data_sharing?: Record<string, boolean> }) =>
     put<Record<string, unknown>>("/settings/organisation", patch),
