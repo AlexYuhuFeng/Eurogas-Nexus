@@ -595,6 +595,13 @@ class CargoHypotheticalBody(BaseModel):
     arrival: str = Field(
         pattern=r"^(today|tomorrow|\+\d{1,3}|\d{4}-\d{2}-\d{2}|--\d{2}-\d{2}|\d{4}-\d{2}|--\d{2})$"
     )
+    #: Gas days the arrival may span from ``arrival`` (a range or a week); at most 31 are
+    #: priced (the answer says when it cuts).
+    arrival_window_days: int | None = Field(default=None, ge=1, le=366)
+    #: Where the cargo loads, as the question says it ("Sabine Pass", "Qatar"); matched to the
+    #: saved freight routes' load ports, never guessed.
+    origin: str | None = Field(default=None, max_length=48)
+    #: ``NWE`` (the default) or ``ALL`` (every terminal the registers offer).
     region: str | None = Field(default=None, max_length=16)
     hub: str | None = Field(default=None, max_length=16)
     #: Terminal ids or names (``Gate``, ``grain-lng``).

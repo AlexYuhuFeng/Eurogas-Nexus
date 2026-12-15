@@ -198,3 +198,22 @@ def test_open_as_report_stores_the_same_answer_as_a_report(client):
         headers=headers["analyst"],
     )
     assert invalid.status_code == 422 and invalid.json()["detail"]["code"] == "cargo_invalid"
+
+
+def test_a_window_an_origin_and_the_where_answer_travel_the_route(client):
+    http, headers = client
+    body = {**BODY, "region": "ALL", "arrival": "+3", "arrival_window_days": 7,
+            "origin": "United States"}
+    response = http.post(PATH, json=body, headers=headers["viewer"])
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    window = data["window"]
+    assert window["days"] == 7 and window["priced_at"] == "first_and_last"
+    assert data["request"]["region"]["code"] == "ALL"
+    assert data["where"]["terminal_id"] == "gate"
+    assert data["request"]["origin"]["stated"] == "United States"
+    assert data["choices"]["max_window_days"] == 31
+    too_long = http.post(PATH, json={**BODY, "arrival_window_days": 400}, headers=headers["viewer"])
+    assert too_long.status_code == 422
+    capped = http.post(PATH, json={**BODY, "arrival_window_days": 60}, headers=headers["viewer"])
+    assert capped.json()["data"]["window"]["capped"] is True

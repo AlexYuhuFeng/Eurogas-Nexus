@@ -438,3 +438,79 @@ def test_a_terminal_only_the_registers_know_is_not_taken_when_the_book_does_not_
 def test_the_top_row_is_the_pick_when_the_book_can_take_it(session):
     _, pick = _changes(session, _offer([], ["PEG", "TTF"]))
     assert pick["terminal_id"] == "fos-cavaou" and pick["is_top"] is True
+
+
+# ---------------------------------------- arrival window, origin, where (owner, 2026-12-15)
+
+
+def test_an_arrival_window_is_priced_at_both_ends_and_says_so(session):
+    answer = _answer(session, {"arrival": "2026-12-21", "arrival_window_days": 7})
+    window = answer["request"]["arrival"]["window"]
+    assert answer["window"] == window
+    assert (window["first_gas_day"], window["last_gas_day"], window["days"]) == (
+        "2026-12-21", "2026-12-27", 7)
+    assert window["capped"] is False and window["priced_at"] == "first_and_last"
+    assert answer["request"]["arrival"]["gas_day"] == "2026-12-21"
+    assert window["last_day"]["gas_day"] == "2026-12-27"
+    assert {row["terminal_id"] for row in window["last_day"]["rows"]} >= {"gate"}
+    assert answer["assumptions"][0]["key"] == "arrival_window"
+    assert "first gas day" in answer["assumptions"][0]["text"]
+
+
+def test_a_window_longer_than_the_maximum_is_cut_and_the_cut_is_stated(session):
+    answer = _answer(session, {"arrival": "2026-12-20", "arrival_window_days": 90})
+    window = answer["request"]["arrival"]["window"]
+    assert window["days"] == hypo.MAX_ARRIVAL_WINDOW_DAYS == 31
+    assert window["capped"] is True and window["requested_days"] == 90
+    assert window["last_gas_day"] == "2027-01-19"
+    assert "cut from 90" in answer["assumptions"][0]["text"]
+
+
+def test_a_single_day_has_no_window(session):
+    answer = _answer(session, {"arrival_window_days": 1})
+    assert "window" not in answer and "window" not in answer["request"]["arrival"]
+
+
+def test_the_where_answer_names_the_best_terminal_and_ranks_the_others(session):
+    where = _answer(session)["where"]
+    assert where["state"] == "priced" and where["terminal_id"] == "gate"
+    assert where["ranked"][0] == {"rank": 1, "terminal_id": "gate", "name": "Gate", "hub": "TTF"}
+    assert where["priced"] == len(where["ranked"]) <= where["considered"]
+    assert where["text"].startswith("Regas at Gate (TTF)")
+
+
+def test_region_all_considers_every_terminal_the_registers_offer(session):
+    nwe = _answer(session)["request"]["terminals"]
+    every = _answer(session, {"region": "ALL"})
+    assert every["request"]["region"]["code"] == "ALL"
+    assert every["request"]["region"]["assumed"] is False
+    assert set(nwe) <= set(every["request"]["terminals"])
+
+
+def test_an_origin_is_noted_for_des_and_never_priced_as_a_voyage(session):
+    answer = _answer(session, {"origin": "United States"})
+    assert answer["request"]["origin"]["stated"] == "United States"
+    note = next(a for a in answer["assumptions"] if a["key"] == "origin")
+    assert "not priced" in note["text"]
+
+
+def test_a_fob_origin_with_one_saved_route_uses_it_and_otherwise_says_what_it_used(session):
+    from eurogas_nexus.db.models import FreightRouteRecord
+
+    session.add(FreightRouteRecord(
+        row_id="r1", route_id="sabine-gate", version=1, load_port="Sabine Pass",
+        discharge_port="Rotterdam", discharge_terminal_id="gate", routing="direct",
+        distance_nm=4800.0, canal="none", source="chart (synthetic)", recorded_by="desk",
+        recorded_at_utc=NOW,
+    ))
+    session.commit()
+    fob = {"delivery_term": "FOB"}
+    hit = _answer(session, {**fob, "origin": "Sabine Pass"})
+    assert hit["request"]["origin"]["route_ids"] == ["sabine-gate"]
+    assert "saved route sabine-gate" in next(
+        a for a in hit["assumptions"] if a["key"] == "origin")["text"]
+    miss = _answer(session, {**fob, "origin": "Qatar"})
+    assert miss["request"]["origin"]["route_ids"] == []
+    assert "desk standard voyage" in next(
+        a for a in miss["assumptions"] if a["key"] == "origin")["text"]
+    assert hypo.choices(session)["origins"] == ["Sabine Pass"]

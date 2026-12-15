@@ -54,7 +54,14 @@ from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
 from eurogas_nexus.domain.valuation.quality import InputClass, weakest
 
 #: The regions a question may name, each a set of countries from held reference data.
-REGION_SOURCES = {"NWE": "the NW Europe balance's countries (domain/fundamentals/balance.py)"}
+REGION_SOURCES = {
+    "NWE": "the NW Europe balance's countries (domain/fundamentals/balance.py)",
+    "ALL": "every terminal the cargo study's registers offer",
+}
+#: The region code that means no country filter: every terminal offered.
+ALL_REGION = "ALL"
+#: The longest arrival window (gas days) a question may state; a longer one is cut, and said.
+MAX_ARRIVAL_WINDOW_DAYS = 31
 #: Gas days a cargo is assumed to be sent out over when neither the request, a held slot nor
 #: the tariff register states it. An assumption, said with every answer that uses it, and
 #: overridden by ``send_out_days`` or ``send_out_mwh_per_day``.
@@ -290,7 +297,18 @@ def candidates(session, request: dict[str, Any]) -> dict[str, Any]:
                 named.append(hit)
         chosen = named
     region_payload = None
-    if region:
+    if region == ALL_REGION:
+        # Every terminal the study register offers (narrowed by terminals or a hub if named).
+        countries = tuple(sorted({c for t in chosen if (c := _country(t, registered))}))
+        hubs = sorted({t.hub for t in chosen if t.hub})
+        region_payload = {
+            "code": ALL_REGION,
+            "countries": list(countries),
+            "hubs": hubs,
+            "declared_in": REGION_SOURCES[ALL_REGION],
+            "assumed": False,
+        }
+    elif region:
         countries = region_countries(region)
         hubs = region_hubs(countries)
         chosen = [
@@ -864,7 +882,7 @@ def what_if_changes(
     }
 
 
-def cargo_hypothetical(
+def _price_hypothetical(
     session,
     request: dict[str, Any],
     *,
@@ -872,7 +890,7 @@ def cargo_hypothetical(
     now: datetime | None = None,
     reader=None,
 ) -> dict[str, Any]:
-    """The question's cargo priced at each candidate terminal, best first (see module doc)."""
+    """The question's cargo priced at one arrival gas day at each candidate terminal."""
 
     from eurogas_nexus.application import lng_cargo_netback as desk
     from eurogas_nexus.application.valuation_snapshot import open_valuation_snapshot
@@ -1187,3 +1205,186 @@ def _assumptions(request, energy, arrival, found, rows, probe, term, product, me
     if eua and eua.get("input_class") == str(InputClass.ASSUMPTION) and not stated_eua:
         out.append({"key": "eua", "override": "eua_eur_t", "text": eua.get("source", "")})
     return out
+
+
+# ------------------------------------------------------------------ window, origin, where
+
+
+def _norm(text: str) -> str:
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).split())
+
+
+def resolve_origin(session, text: str) -> dict[str, Any]:
+    """Where the cargo loads, matched against the freight-route register's load ports.
+
+    The register is the only reference data that names loading places, so a country or a
+    terminal is matched by words against it (``Sabine Pass`` against a route's load port);
+    nothing is guessed beyond it. ``route_ids`` are the routes that load there.
+    """
+
+    stated = (text or "").strip()
+    wanted = _norm(stated)
+    routes = economics.current_routes(session)
+    matched = []
+    for route in routes:
+        port = _norm(route.load_port)
+        if wanted and port and (wanted in port or port in wanted):
+            matched.append(route)
+    return {
+        "stated": stated,
+        "route_ids": [route.route_id for route in matched],
+        "load_ports": sorted({route.load_port for route in matched}),
+    }
+
+
+def choices(session) -> dict[str, Any]:
+    """What a question may name that the server holds: loading ports, regions, window cap."""
+
+    return {
+        "origins": sorted({route.load_port for route in economics.current_routes(session)}),
+        "regions": sorted(REGION_SOURCES),
+        "max_window_days": MAX_ARRIVAL_WINDOW_DAYS,
+    }
+
+
+def _where(result: dict[str, Any]) -> dict[str, Any]:
+    """The answer to "where should I regas it": the best terminal and the ranked others, from
+    the rows the answer already holds."""
+
+    ranked = [
+        {"rank": row["rank"], "terminal_id": row["terminal_id"], "name": row["name"],
+         "hub": row["hub"]}
+        for row in result["rows"]
+        if row["rank"] is not None
+    ]
+    headline = result["headline"]
+    best = ranked[0] if ranked else None
+    where = {
+        "state": headline["state"],
+        "terminal_id": best["terminal_id"] if best else None,
+        "name": best["name"] if best else None,
+        "hub": best["hub"] if best else None,
+        "ranked": ranked,
+        "considered": len(result["request"]["terminals"]),
+        "priced": len(ranked),
+        "no_winner": result["no_winner"],
+    }
+    where["text"] = (
+        f"Regas at {best['name']} ({best['hub']}); {len(ranked)} of "
+        f"{where['considered']} terminals priced."
+        if best
+        else "No terminal could be priced."
+    )
+    return where
+
+
+def _slim(result: dict[str, Any]) -> dict[str, Any]:
+    """The other end of a window: who ranks where and at what break-even."""
+
+    return {
+        "gas_day": result["request"]["arrival"]["gas_day"],
+        "best_terminal_id": result["best_terminal_id"],
+        "headline": result["headline"],
+        "rows": [
+            {
+                "terminal_id": row["terminal_id"],
+                "rank": row["rank"],
+                "break_even_eur_mwh": ((row.get("break_even") or {}).get("eur_mwh") or {}).get(
+                    "value"
+                ),
+            }
+            for row in result["rows"]
+        ],
+    }
+
+
+def cargo_hypothetical(
+    session,
+    request: dict[str, Any],
+    *,
+    caller,
+    now: datetime | None = None,
+    reader=None,
+) -> dict[str, Any]:
+    """The question's cargo priced at each candidate terminal, best first (see module doc).
+
+    An arrival window (``arrival_window_days``, from the ``arrival`` gas day, at most
+    :data:`MAX_ARRIVAL_WINDOW_DAYS`) is priced at both ends: the answer is the first gas day's,
+    the last gas day's is returned beside it (``window.last_day``), and the assumptions say so.
+    ``origin`` is matched to a saved freight route (FOB only uses it, when exactly one route
+    loads there); an unmatched origin is said, never guessed.
+    """
+
+    from eurogas_nexus.domain.market.gas_day import gas_day_label
+
+    request = dict(request)
+    term = request.get("delivery_term")
+    origin_text = (request.pop("origin", None) or "").strip()
+    asked_days = request.pop("arrival_window_days", None) or 1
+    origin = resolve_origin(session, origin_text) if origin_text else None
+    origin_note = None
+    if origin is not None:
+        stated_voyage = any(
+            request.get(key) is not None for key in ("route_id", "distance_nm", "laden_days")
+        )
+        ids = origin["route_ids"]
+        if term != "FOB":
+            origin_note = (f"Origin {origin['stated']} noted: a DES price is the netback at the "
+                           "ship's rail, so the voyage is not priced.")
+        elif stated_voyage:
+            origin_note = (f"Origin {origin['stated']} noted: the voyage you stated is used.")
+        elif len(ids) == 1:
+            request["route_id"] = ids[0]
+            origin_note = (f"Origin {origin['stated']}: saved route {ids[0]} "
+                           f"(loads at {origin['load_ports'][0]}).")
+        elif ids:
+            origin_note = (f"Origin {origin['stated']} matches several saved routes "
+                           f"({', '.join(ids)}): none chosen, the desk standard voyage "
+                           "(US Gulf to NW Europe) is used; name route_id to choose.")
+        else:
+            origin_note = (f"Origin {origin['stated']}: no saved route loads there, so the "
+                           "desk standard voyage (US Gulf to NW Europe) is used.")
+
+    result = _price_hypothetical(session, request, caller=caller, now=now, reader=reader)
+    days = min(int(asked_days), MAX_ARRIVAL_WINDOW_DAYS)
+    first = date.fromisoformat(result["request"]["arrival"]["gas_day"])
+    moment = (now or datetime.now(UTC)).astimezone(UTC)
+    today = date.fromisoformat(gas_day_label(moment))
+    # A window never reaches past the horizon an arrival may name.
+    days = max(1, min(days, (today + timedelta(days=730) - first).days + 1))
+    window = None
+    if days > 1:
+        last = first + timedelta(days=days - 1)
+        end = _price_hypothetical(
+            session, {**request, "arrival": last.isoformat()}, caller=caller, now=now,
+            reader=reader,
+        )
+        window = {
+            "first_gas_day": first.isoformat(),
+            "last_gas_day": last.isoformat(),
+            "days": days,
+            "requested_days": int(asked_days),
+            "capped": int(asked_days) > days,
+            "max_days": MAX_ARRIVAL_WINDOW_DAYS,
+            "priced_at": "first_and_last",
+            "last_day": _slim(end),
+            "best_changes": end["best_terminal_id"] != result["best_terminal_id"],
+        }
+        result["request"]["arrival"]["window"] = window
+        result["window"] = window
+        cap = (f" (cut from {int(asked_days)} days: the longest window is "
+               f"{MAX_ARRIVAL_WINDOW_DAYS})" if window["capped"] else "")
+        result["assumptions"].insert(0, {
+            "key": "arrival_window", "override": "arrival_window_days",
+            "text": f"Arrival window {first.isoformat()} to {last.isoformat()}, {days} gas "
+            f"days{cap}: priced at the first gas day, the last gas day is shown beside it; "
+            "send-out starts on the arrival day each is priced for.",
+        })
+    if origin is not None:
+        result["request"]["origin"] = origin
+        result["assumptions"].append(
+            {"key": "origin", "override": "route_id", "text": origin_note}
+        )
+    result["where"] = _where(result)
+    result["choices"] = choices(session)
+    return result
