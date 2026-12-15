@@ -152,6 +152,17 @@ def transcription_model(name: str) -> str:
         return "unconfigured"
 
 
+def transcription_dialect(name: str) -> Any:
+    """The speech dialect of ``name`` (``llm/provider.SPEECH_DIALECTS``); ``openai`` if unset."""
+
+    from eurogas_nexus.llm.provider import LlmEndpointError, transcription_dialect
+
+    try:
+        return transcription_dialect(slot=name)
+    except LlmEndpointError:
+        return transcription_dialect(environ={}, slot=name)
+
+
 def transcription_call(name: str) -> Callable[..., Any]:
     """The transcription adapter of ``name``, looked up when called (tests replace it).
 
@@ -192,6 +203,7 @@ __all__ = [
     "provider_on_premises",
     "provider_order",
     "transcription_call",
+    "transcription_dialect",
     "transcription_model",
     "transcription_order",
 ]

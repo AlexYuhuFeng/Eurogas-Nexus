@@ -202,6 +202,41 @@ for the China installation. `EUROGAS_NEXUS_LLM_EXTERNAL_PROVIDER_ENABLED` still 
 external calls, and payloads never include licensed raw prices.
 
 
+### Dictation with DeepSeek
+
+DeepSeek turns speech into text through its own recogniser, not the OpenAI transcription API
+(checked against api-docs.deepseek.com on 2026-12-15): `POST https://api.deepseek.com/v1/tools/asr`
+with one `file` field, 16-bit PCM WAV or Ogg Opus only, at most 8 MiB and 120 seconds, language
+detected. The product speaks it when the endpoint's speech API is set to `deepseek_asr`; it is
+never guessed from the host name. The browser sends 16 kHz mono WAV, which DeepSeek reads.
+
+```
+EUROGAS_NEXUS_LLM_BASE_URL=https://api.deepseek.com
+EUROGAS_NEXUS_LLM_API_KEY=<the DeepSeek key, never committed>
+EUROGAS_NEXUS_LLM_TRANSCRIPTION_API=deepseek_asr
+EUROGAS_NEXUS_AI_PROVIDER_DATA=primary=*
+EUROGAS_NEXUS_AI_PRICES=primary:deepseek-asr=<list price>/hour USD
+```
+
+- No speech model is named: `deepseek_asr` alone makes the endpoint speech-capable, and the
+  call record's model column holds `deepseek-asr`. The price is declared per hour, as DeepSeek
+  lists it (`/min` and `/s` also work).
+- The base URL with or without `/v1` gives the same recogniser URL. A different key or host
+  for speech only: `EUROGAS_NEXUS_LLM_SPEECH_BASE_URL`, `..._SPEECH_API=deepseek_asr`,
+  `..._SPEECH_API_KEY`, and name `speech` in `EUROGAS_NEXUS_AI_PROVIDER_DATA`
+  (`speech=public,book,counterparty_names`). The fallback endpoint uses
+  `EUROGAS_NEXUS_LLM_FALLBACK_TRANSCRIPTION_API`.
+- Data classes: the endpoint must be allowed what a spoken question can hold, named in
+  `EUROGAS_NEXUS_AI_PROVIDER_DATA`. A recording cannot have names replaced, so a hosted speech
+  provider is used only when the administrator allows counterparty names to be sent
+  (Settings, AI, sharing); otherwise dictation says why it is held back.
+- The administrator switches the use "Dictation into the search bar" on in the AI settings; it
+  is off until then.
+- A clip in a format an endpoint does not read (WebM from a browser that could not make WAV) is
+  not sent to it; the next speech endpoint that reads it is tried, or the person is told the
+  format is not accepted.
+
+
 ## Provider payloads and the evaluation set (AI-04)
 
 Every model text is shown only if it passes the checks in `application/ai_style.py`

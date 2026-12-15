@@ -36,6 +36,7 @@ MODEL_HOST_MARKERS = (
     "/chat/completions",
     # Speech to text (dictation) goes through ai_call.transcribe_speech and llm/transcription.
     "/audio/transcriptions",
+    "/tools/asr",
 )
 #: Declarations, not calls: the configuration contract names the default endpoint.
 HOST_DECLARATIONS = frozenset({"core/config_contract.py"})

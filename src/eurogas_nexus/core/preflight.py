@@ -485,13 +485,27 @@ def _dictation_findings(environ: Mapping[str, str], order: tuple[str, ...]) -> l
     from eurogas_nexus.core.llm_endpoint import (
         SPEECH,
         SPEECH_ENDPOINT_SPEC,
+        TRANSCRIPTION_API_ENVS,
         LlmEndpointError,
         configured_endpoint,
+        transcription_dialect,
         transcription_endpoint,
         transcription_slots,
     )
 
     findings: list[Finding] = []
+    for variable in TRANSCRIPTION_API_ENVS.values():
+        slot_name = next(key for key, value in TRANSCRIPTION_API_ENVS.items() if value == variable)
+        try:
+            transcription_dialect(environ, slot_name)
+        except LlmEndpointError as exc:
+            findings.append(Finding(
+                severity="warning",
+                code="ai_speech_dialect_invalid",
+                variable=variable,
+                message=f"speech API is not usable: {exc}",
+                remedy=f"set {variable} to openai or deepseek_asr, or leave it unset",
+            ))
     if _value(environ, SPEECH_ENDPOINT_SPEC.base_url_env):
         try:
             configured_endpoint(environ, SPEECH)
@@ -508,13 +522,14 @@ def _dictation_findings(environ: Mapping[str, str], order: tuple[str, ...]) -> l
     states = []
     for slot in slots:
         endpoint = transcription_endpoint(environ, slot)
-        states.append(f"{slot}={endpoint.provider_name} {endpoint.model}")
+        dialect = transcription_dialect(environ, slot).name
+        states.append(f"{slot}={endpoint.provider_name} {endpoint.model} ({dialect})")
     findings.insert(0, Finding(
         severity="info",
         code="ai_dictation",
         variable="EUROGAS_NEXUS_LLM_TRANSCRIPTION_MODEL",
         message=("dictation (speech to text) in order: " + ", ".join(states)) if states else
-                "dictation is off: no endpoint names a speech model",
+                "dictation is off: no endpoint names a speech model or a speech API",
     ))
     return findings
 

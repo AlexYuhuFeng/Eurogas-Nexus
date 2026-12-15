@@ -4113,6 +4113,7 @@
   "answer.dictation.error.unsupported": "此浏览器无法在此录音。请使用新版 Chrome、Edge、Firefox 或 Safari。",
   "answer.dictation.error.too_long": "录音过长。请控制在 {{max}} 秒以内后重试。",
   "answer.dictation.error.too_large": "录音过大，无法发送。请缩短问题后重试。",
+  "answer.dictation.error.format": "语音服务无法读取此录音格式。请联系管理员配置支持 WAV 的语音服务，或换用其他浏览器。",
   "answer.dictation.error.off": "语音输入暂不可用：管理员尚未开启，或未配置语音模型。",
   "answer.dictation.error.failed": "语音服务未及时响应。请重试。",
   "answer.dictation.error.empty": "未听到内容。请靠近麦克风后重试。",

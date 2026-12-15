@@ -136,6 +136,8 @@ class _Slot:
     on_premises: bool = False
     #: The circuit breaker's key; the slot's name unless set (speech calls have their own).
     circuit: str = ""
+    #: The speech dialect (``core/llm_endpoint.SPEECH_DIALECTS``) of a speech slot.
+    dialect: str = ""
 
     @property
     def breaker(self) -> str:
@@ -223,7 +225,7 @@ def audio_price_for(provider_name: str | None, model: str | None,
                     environ: Mapping[str, str] | None = None) -> tuple[Any, str] | None:
     """``(price per second, currency)`` of a speech model from ``EUROGAS_NEXUS_AI_PRICES``.
 
-    Entries ``<provider>:<model>=<price>/min`` or ``/s`` (``[ <currency>]``, USD when not
+    Entries ``<provider>:<model>=<price>/hour``, ``/min`` or ``/s`` (``[ <currency>]``, USD when not
     written). ``None`` when none is declared: the cost is then unknown, never guessed.
     """
 
@@ -239,7 +241,7 @@ def audio_price_for(provider_name: str | None, model: str | None,
             continue
         amount, _, currency = value.strip().partition(" ")
         given, _, unit = amount.partition("/")
-        per = {"min": 60, "s": 1}.get(unit.strip().lower())
+        per = {"hour": 3600, "h": 3600, "min": 60, "s": 1}.get(unit.strip().lower())
         if per is None:
             return None
         try:
@@ -922,11 +924,14 @@ def _transcription_plan(feature: str, *, session: Any | None,
         key = _slot_key(name, key_loader)
         if key is None:
             continue
-        chosen = settings.get("models", {}).get(name)
+        dialect = providers.transcription_dialect(name)
+        # A dialect that names no model records its own label; a per-use model is not sent.
+        chosen = None if dialect.model_label else settings.get("models", {}).get(name)
         call = (calls or {}).get(name) or providers.transcription_call(name)
         slots.append(_Slot(name, providers.provider_label(name),
                            chosen or providers.transcription_model(name), key,
-                           _bind_model(call, chosen), on_premises, circuit=f"speech:{name}"))
+                           _bind_model(call, chosen), on_premises, circuit=f"speech:{name}",
+                           dialect=dialect.name))
     if not slots:
         if names_withheld:
             return _Plan(item, Skip("data_not_allowed", "counterparty_names_not_allowed",
@@ -1018,7 +1023,9 @@ def transcribe_speech(
     size = len(audio)
     kind = audio_type(content_type)
     length = wav_seconds(audio) if kind == "audio/wav" else None
-    if length is None and seconds is not None and seconds >= 0:
+    # A WAV clip's length is its header's: the browser's figure is trusted for no other type
+    # (and a WAV whose header does not read is refused below).
+    if kind != "audio/wav" and seconds is not None and seconds >= 0:
         length = float(seconds)
     sent = {"audio_sha256": _sha256_bytes(audio), "audio_bytes": size,
             "content_type": kind or "unsupported", "language": language or "auto"}
@@ -1045,6 +1052,8 @@ def transcribe_speech(
         refusal = "audio_type"
     elif size == 0:
         refusal = "audio_empty"
+    elif kind == "audio/wav" and length is None:
+        refusal = "audio_invalid"
     elif size > MAX_AUDIO_BYTES:
         refusal = "audio_too_large"
     elif length is not None and length > speech_max_seconds() + 1.0:
@@ -1052,6 +1061,9 @@ def transcribe_speech(
     if language is not None and not (len(language) == 2 and language.isascii()
                                      and language.isalpha() and language.islower()):
         refusal = refusal or "language_invalid"
+    usable = plan.slots
+    if not refusal:
+        usable, refusal = _slots_accepting(plan.slots, kind, audio, length)
     if refusal:
         return finish(outcome="refused", reason=refusal, status="refused",
                       error_code=refusal,
@@ -1073,7 +1085,7 @@ def transcribe_speech(
         return {"audio": audio, "content_type": kind, "language": language,
                 "timeout_seconds": budget}
 
-    result, slot, attempts, fell_back = _attempts(plan.slots, request,
+    result, slot, attempts, fell_back = _attempts(usable, request,
                                                   deadline=started + timeout)
     reported = getattr(result, "seconds", None)
     common = {
@@ -1096,6 +1108,33 @@ def transcribe_speech(
         return finish(outcome="failed", reason=result.error_code or result.status,
                       provenance=record, **common)
     return finish(outcome="answered", text=text, provenance=record, **common)
+
+
+def _slots_accepting(slots: list[_Slot], kind: str | None, audio: bytes,
+                     length: float | None) -> tuple[list[_Slot], str | None]:
+    """The speech slots whose dialect can take this clip, before any connection is opened.
+
+    A clip in a format, size or length one endpoint's dialect does not take is a capability
+    mismatch, not a provider refusal: the loop goes on to the next endpoint that takes it. If
+    none does, the reason says which limit stopped the last one.
+    """
+
+    from eurogas_nexus.llm.provider import SPEECH_DIALECTS, dialect_accepts
+
+    usable: list[_Slot] = []
+    reason = "audio_format_unsupported"
+    for slot in slots:
+        dialect = SPEECH_DIALECTS[slot.dialect or "openai"]
+        if not dialect_accepts(dialect, kind or "", audio):
+            reason = "audio_format_unsupported"
+        elif dialect.max_bytes is not None and len(audio) > dialect.max_bytes:
+            reason = "audio_too_large"
+        elif (dialect.max_seconds is not None and length is not None
+              and length > dialect.max_seconds + 1.0):
+            reason = "audio_too_long"
+        else:
+            usable.append(slot)
+    return (usable, None) if usable else ([], reason)
 
 
 def _sha256_bytes(data: bytes) -> str:

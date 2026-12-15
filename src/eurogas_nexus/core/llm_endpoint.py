@@ -21,6 +21,14 @@ their own network. It is one more row of the same table, under the same URL and 
 but kept out of :data:`ENDPOINT_SPECS`: it never answers a chat call. No speech model
 anywhere means dictation is off (:func:`transcription_slots` is empty); nothing fails at
 start-up.
+
+**Speech dialects** (:data:`SPEECH_DIALECTS`): how an endpoint is asked and what it accepts. It
+is configuration, never read from the host name: ``EUROGAS_NEXUS_LLM_TRANSCRIPTION_API``,
+``EUROGAS_NEXUS_LLM_FALLBACK_TRANSCRIPTION_API`` and ``EUROGAS_NEXUS_LLM_SPEECH_API`` each say
+``openai`` (the default: ``<base>/audio/transcriptions``, a speech model named) or
+``deepseek_asr`` (DeepSeek's ``/v1/tools/asr``: one ``file`` field, no model, WAV or Ogg Opus
+only, at most 120 s and 8 MiB; checked against its API documentation on 2026-12-15). An
+endpoint with ``deepseek_asr`` counts as speech-capable with no model named.
 """
 
 from __future__ import annotations
@@ -106,6 +114,100 @@ SPEECH_ENV_VARS = (
 )
 
 
+#: The dialect of each speech endpoint (unset: ``openai``).
+TRANSCRIPTION_API_ENVS: dict[str, str] = {
+    PRIMARY: "EUROGAS_NEXUS_LLM_TRANSCRIPTION_API",
+    FALLBACK: "EUROGAS_NEXUS_LLM_FALLBACK_TRANSCRIPTION_API",
+    SPEECH: "EUROGAS_NEXUS_LLM_SPEECH_API",
+}
+SPEECH_API_ENV_VARS = (
+    "EUROGAS_NEXUS_LLM_TRANSCRIPTION_API",
+    "EUROGAS_NEXUS_LLM_FALLBACK_TRANSCRIPTION_API",
+    "EUROGAS_NEXUS_LLM_SPEECH_API",
+)
+OPENAI = "openai"
+DEEPSEEK_ASR = "deepseek_asr"
+#: What the call record's model column holds for a dialect that names no model.
+DEEPSEEK_ASR_MODEL_LABEL = "deepseek-asr"
+#: Sample rates DeepSeek's recogniser accepts for a WAV clip.
+DEEPSEEK_ASR_RATES = frozenset({8000, 16000, 22050, 24000, 32000, 44100, 48000})
+
+
+@dataclass(frozen=True)
+class SpeechDialect:
+    """How one kind of speech endpoint is asked and what it accepts."""
+
+    name: str
+    #: Clip types it reads (``application/ai_call.AUDIO_TYPES`` names).
+    content_types: frozenset[str]
+    #: Longest clip and largest upload it takes; ``None``: no limit of its own.
+    max_seconds: float | None
+    max_bytes: int | None
+    #: The model column of the call record when no model is named; ``None``: a model is named.
+    model_label: str | None
+
+
+SPEECH_DIALECTS: dict[str, SpeechDialect] = {
+    OPENAI: SpeechDialect(
+        OPENAI, frozenset({"audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav"}),
+        None, None, None),
+    DEEPSEEK_ASR: SpeechDialect(
+        DEEPSEEK_ASR, frozenset({"audio/wav", "audio/ogg"}), 120.0, 8 * 1024 * 1024,
+        DEEPSEEK_ASR_MODEL_LABEL),
+}
+
+
+def transcription_dialect(environ: Mapping[str, str] | None = None,
+                          slot: str = SPEECH) -> SpeechDialect:
+    """The dialect of ``slot``'s speech endpoint.
+
+    Raises:
+        LlmEndpointError: the setting names a dialect this build does not know.
+    """
+
+    env = os.environ if environ is None else environ
+    variable = TRANSCRIPTION_API_ENVS.get(slot, "")
+    name = str(env.get(variable) or "").strip().lower() or OPENAI if variable else OPENAI
+    dialect = SPEECH_DIALECTS.get(name)
+    if dialect is None:
+        raise LlmEndpointError(f"{variable} must be one of: {', '.join(SPEECH_DIALECTS)}")
+    return dialect
+
+
+def deepseek_asr_url(base_url: str) -> str:
+    """DeepSeek's recogniser URL for a configured base: ``<host>/v1/tools/asr``.
+
+    A DeepSeek chat endpoint is configured as ``https://api.deepseek.com`` or with ``/v1``;
+    either gives ``https://api.deepseek.com/v1/tools/asr``.
+    """
+
+    base = base_url.rstrip("/")
+    return f"{base}/tools/asr" if base.endswith("/v1") else f"{base}/v1/tools/asr"
+
+
+def wav_pcm16(audio: bytes) -> tuple[int, int] | None:
+    """``(sample rate, channels)`` of a 16-bit PCM WAV header, or ``None`` if it is not one."""
+
+    if len(audio) < 44 or audio[:4] != b"RIFF" or audio[8:12] != b"WAVE":
+        return None
+    if int.from_bytes(audio[20:22], "little") != 1 or int.from_bytes(audio[34:36], "little") != 16:
+        return None
+    return int.from_bytes(audio[24:28], "little"), int.from_bytes(audio[22:24], "little")
+
+
+def dialect_accepts(dialect: SpeechDialect, content_type: str, audio: bytes) -> bool:
+    """Whether ``dialect`` can read this clip (decided before any connection is opened)."""
+
+    if content_type not in dialect.content_types:
+        return False
+    if dialect.name != DEEPSEEK_ASR:
+        return True
+    if content_type == "audio/wav":
+        found = wav_pcm16(audio)
+        return found is not None and found[0] in DEEPSEEK_ASR_RATES and found[1] in {1, 2}
+    return audio[:4] == b"OggS" and b"OpusHead" in audio[:256]
+
+
 def _spec(slot: str) -> EndpointSpec:
     if slot == SPEECH:
         return SPEECH_ENDPOINT_SPEC
@@ -125,6 +227,10 @@ def _settings(environ: Mapping[str, str] | None) -> dict[str, str]:
         value = str(env.get(speech_variable) or "").strip()
         if value:
             found[speech_variable] = value
+    for api_variable in SPEECH_API_ENV_VARS:
+        value = str(env.get(api_variable) or "").strip()
+        if value:
+            found[api_variable] = value
     return found
 
 
@@ -203,6 +309,8 @@ def configured_endpoint(
             f"{spec.base_url_env} to the endpoint this installation has chosen"
         )
     model = settings.get(spec.model_env) or spec.default_model
+    if not model and slot == SPEECH and transcription_dialect(environ, slot).model_label:
+        model = transcription_dialect(environ, slot).model_label
     if not model:
         raise LlmEndpointError(f"set {spec.model_env}: this endpoint has no default model")
     name = settings.get(spec.provider_name_env) or DEFAULT_PROVIDER_NAME
@@ -218,17 +326,21 @@ def transcription_endpoint(
 ) -> LlmEndpoint:
     """The endpoint and speech model that transcribe audio on ``slot``.
 
-    ``speech``: the dedicated endpoint with its model. ``primary``/``fallback``: that chat
-    endpoint, with the speech model its ``*_TRANSCRIPTION_MODEL`` names.
+    ``speech``: the dedicated endpoint with its model (a dialect that names none: its
+    label). ``primary``/``fallback``: that chat endpoint, with the speech model its
+    ``*_TRANSCRIPTION_MODEL`` names.
 
     Raises:
         LlmEndpointError: the slot has no endpoint, no speech model, or an unsafe URL.
     """
 
+    dialect = transcription_dialect(environ, slot)
     endpoint = configured_endpoint(environ, slot)
     if slot == SPEECH:
         return endpoint
     model = _settings(environ).get(TRANSCRIPTION_MODEL_ENVS.get(slot, ""), "")
+    if dialect.model_label:
+        model = dialect.model_label
     if not model:
         raise LlmEndpointError(
             f"{slot} offers no speech model: set {TRANSCRIPTION_MODEL_ENVS[slot]}")
