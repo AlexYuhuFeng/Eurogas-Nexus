@@ -35,6 +35,7 @@ def usage_summary(session: Any, *, days: int = 30, now: datetime | None = None) 
             func.sum(AiCallRecord.output_tokens), func.sum(AiCallRecord.cost),
             func.sum(AiCallRecord.latency_ms), func.max(AiCallRecord.latency_ms),
             func.sum(case((AiCallRecord.cost.is_(None), 1), else_=0)),
+            func.sum(AiCallRecord.audio_seconds),
         )
         .filter(AiCallRecord.created_at_utc >= since)
         .group_by(day, AiCallRecord.feature, AiCallRecord.provider, AiCallRecord.outcome,
@@ -42,12 +43,13 @@ def usage_summary(session: Any, *, days: int = 30, now: datetime | None = None) 
     )
     groups: dict[tuple[str, str, str], dict[str, Any]] = {}
     for (when, feature, provider, outcome, cache, fallback, currency, calls, tokens_in,
-         tokens_out, cost, latency_sum, latency_max, unpriced) in query:
+         tokens_out, cost, latency_sum, latency_max, unpriced, audio_seconds) in query:
         key = (_day(when), feature, provider or "none")
         row = groups.setdefault(key, _empty(*key))
         _add(row, outcome=outcome, cache=cache, fallback=bool(fallback), currency=currency,
              calls=int(calls or 0), tokens_in=tokens_in, tokens_out=tokens_out, cost=cost,
-             latency_sum=latency_sum, latency_max=latency_max, unpriced=int(unpriced or 0))
+             latency_sum=latency_sum, latency_max=latency_max, unpriced=int(unpriced or 0),
+             audio_seconds=audio_seconds)
     rows = sorted(groups.values(), key=lambda r: (r["day"], r["feature"], r["provider"]),
                   reverse=True)
     total = _empty("", "", "")
@@ -76,12 +78,14 @@ def _empty(day: str, feature: str, provider: str) -> dict[str, Any]:
         "outcomes": {"answered": 0, "skipped": 0, "refused": 0, "failed": 0},
         "cache_hits": 0, "fallbacks": 0, "input_tokens": 0, "output_tokens": 0,
         "cost": {}, "unpriced_calls": 0, "_latency_sum": 0, "_timed": 0, "latency_ms_max": 0,
+        # Speech to text: seconds of audio, where a text call has tokens.
+        "audio_seconds": Decimal(0),
     }
 
 
 def _add(row: dict[str, Any], *, outcome: str, cache: str, fallback: bool, currency: Any,
          calls: int, tokens_in: Any, tokens_out: Any, cost: Any, latency_sum: Any,
-         latency_max: Any, unpriced: int) -> None:
+         latency_max: Any, unpriced: int, audio_seconds: Any = None) -> None:
     row["calls"] += calls
     row["outcomes"][outcome] = row["outcomes"].get(outcome, 0) + calls
     if cache == "hit":
@@ -90,6 +94,8 @@ def _add(row: dict[str, Any], *, outcome: str, cache: str, fallback: bool, curre
         row["fallbacks"] += calls
     row["input_tokens"] += int(tokens_in or 0)
     row["output_tokens"] += int(tokens_out or 0)
+    if audio_seconds is not None:
+        row["audio_seconds"] += Decimal(str(audio_seconds))
     if cost is not None and currency:
         row["cost"][currency] = row["cost"].get(currency, Decimal(0)) + Decimal(str(cost))
     row["unpriced_calls"] += unpriced if cache != "hit" else 0
@@ -100,7 +106,7 @@ def _add(row: dict[str, Any], *, outcome: str, cache: str, fallback: bool, curre
 
 def _merge(total: dict[str, Any], row: dict[str, Any]) -> None:
     for key in ("calls", "cache_hits", "fallbacks", "input_tokens", "output_tokens",
-                "unpriced_calls", "_latency_sum", "_timed"):
+                "unpriced_calls", "_latency_sum", "_timed", "audio_seconds"):
         total[key] += row[key]
     for name, count in row["outcomes"].items():
         total["outcomes"][name] = total["outcomes"].get(name, 0) + count
@@ -113,6 +119,7 @@ def _public(row: dict[str, Any]) -> dict[str, Any]:
     out = {key: value for key, value in row.items() if not key.startswith("_")}
     out["cost"] = {currency: str(amount.quantize(Decimal("0.000001")))
                    for currency, amount in sorted(row["cost"].items())}
+    out["audio_seconds"] = str(row["audio_seconds"].quantize(Decimal("0.1")))
     out["latency_ms_avg"] = round(row["_latency_sum"] / row["_timed"]) if row["_timed"] else None
     return out
 

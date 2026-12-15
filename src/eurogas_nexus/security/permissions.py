@@ -139,6 +139,9 @@ ROUTE_PERMISSIONS: tuple[tuple[str, Permission], ...] = (
     # A question from the answer bar: the Today facts the caller may already see, the book
     # only with portfolio.read; the model only after the ai_authority re-check.
     ("/api/analysis/ask", Permission.READ),
+    # Dictation into the answer bar: a clip of the caller's own voice turned into text for
+    # them to check; the model only after the ai_authority re-check and the use's switch.
+    ("/api/analysis/transcribe", Permission.READ),
     # The Today read (UX-05): prices, positions, limits, alerts, outages and fundamentals
     # the caller may already see, assembled once; nothing is written.
     ("/api/desk/today", Permission.READ),

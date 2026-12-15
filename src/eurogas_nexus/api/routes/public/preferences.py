@@ -284,16 +284,28 @@ def read_ai_settings(request: Request) -> dict:
                     "title": item.title,
                     "timing": item.timing,
                     "on": switches.get(item.use, False),
+                    "default_on": item.default_on,
                 }
                 for item in AI_USES
                 if item.calls_model
             ],
+            # Dictation: whether a speech model is configured and why it would not run now.
+            "dictation": _dictation_admin_state(),
             "sharing_categories": [
                 {"category": name, "description": text, "allowed": state["sharing"][name]}
                 for name, text in AI_SHARING_CATEGORIES.items()
             ],
         }
     )
+
+
+def _dictation_admin_state() -> dict:
+    from eurogas_nexus.application.ai_call import dictation_state
+
+    try:
+        return dictation_state()
+    except Exception:  # noqa: BLE001 - the settings page still shows the rest
+        return {"available": False, "reason": "switched_off", "provider": None}
 
 
 @router.get("/api/settings/ai/usage")

@@ -13,6 +13,10 @@ reads (``application/desk_brief.py``) for a person to edit and send.
 ``POST /api/analysis/ask`` answers a question typed into the answer bar from the caller's
 Today facts (``application/desk_ask.py``): the fact lines with their sources and as-of
 always, and a checked model answer of two to five sentences when the model may be used.
+
+``POST /api/analysis/transcribe`` turns a short spoken question into text for the answer bar
+(dictation; ``application/ai_call.transcribe_speech``): the text goes back into the search box
+for the person to read, correct and send. Nothing is run on it here.
 """
 
 from __future__ import annotations
@@ -20,7 +24,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from eurogas_nexus.api.dependencies.ai_authority import ai_authority_denial, ai_caller
@@ -195,6 +199,115 @@ def post_ask(body: AskRequest, request: Request) -> dict:
             detail={"code": "runtime_db_unavailable", "error_class": exc.__class__.__name__},
         ) from exc
     return _env(result.as_dict(), request, "runtime-postgresql:desk-today", result.warnings)
+
+
+@router.post("/api/analysis/transcribe")
+async def post_transcribe(
+    request: Request,
+    seconds: float | None = Query(None, ge=0, le=600),
+    language: str | None = Query(None, pattern="^[a-z]{2}$"),
+) -> dict:
+    """One spoken question turned into text, for the person to check before asking it.
+
+    听写：将一段简短语音转为文字，放回搜索框，由用户核对后自行发送。
+
+    The body is the clip itself (``Content-Type`` one of ``audio/webm``, ``audio/ogg``,
+    ``audio/mp4``, ``audio/mpeg``, ``audio/wav``), at most 2 MB; ``seconds`` is its length as
+    the browser measured it, at most ``EUROGAS_NEXUS_AI_SPEECH_MAX_SECONDS`` (30 s);
+    ``language`` (ISO-639-1) only when the person chose one, else the model detects it. The
+    same permission and per-minute limit as the ask (``/api/analysis/``), the caller's AI
+    authority, and the use's switch apply. The clip is never written to disk or the database
+    and neither it nor the text is logged: the audit row and the call record hold sizes,
+    outcome and hashes. ``outcome`` is ``answered`` (``text``), ``skipped`` (``reason``: why
+    dictation is not available), ``refused`` or ``failed`` (try again).
+    """
+
+    from starlette.concurrency import run_in_threadpool
+
+    from eurogas_nexus.application.ai_call import (
+        MAX_AUDIO_BYTES,
+        audio_type,
+        speech_max_seconds,
+        transcribe_speech,
+    )
+    from eurogas_nexus.security.rate_limit import read_body_limited
+
+    kind = audio_type(request.headers.get("content-type"))
+    if kind is None:
+        raise HTTPException(status_code=415, detail={
+            "code": "audio_type_unsupported",
+            "message": "Send the clip as audio/webm, audio/ogg, audio/mp4, audio/mpeg or "
+                       "audio/wav."})
+    raw_length = (request.headers.get("content-length") or "").strip()
+    if raw_length.isdigit() and int(raw_length) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail={"code": "audio_too_large"})
+    limit = speech_max_seconds()
+    if seconds is not None and seconds > limit + 1.0:
+        raise HTTPException(status_code=422, detail={
+            "code": "audio_too_long", "message": f"A clip may be at most {int(limit)} s."})
+    principal = ai_caller(request)
+    try:
+        audio = await read_body_limited(request, MAX_AUDIO_BYTES)
+    except HTTPException as exc:
+        raise HTTPException(status_code=413, detail={"code": "audio_too_large"}) from exc
+    if not audio:
+        raise HTTPException(status_code=422, detail={"code": "audio_required"})
+    return await run_in_threadpool(_transcribe, request, principal, audio, kind, seconds,
+                                   language, transcribe_speech)
+
+
+def _transcribe(request: Request, principal, audio: bytes, kind: str, seconds: float | None,
+                language: str | None, transcribe_speech) -> dict:
+    import logging
+
+    from eurogas_nexus.application.ai_call import AiResult
+
+    request_id = getattr(request.state, "request_id", None)
+    if ai_authority_denial(principal):
+        result = AiResult(feature="voice_dictation", outcome="skipped", reason="role",
+                          status="role", audio_bytes=len(audio))
+    else:
+        result = transcribe_speech(
+            "voice_dictation", audio, content_type=kind, seconds=seconds, language=language,
+            principal_id=getattr(principal, "principal_id", None),
+            correlation_id=request_id[:64] if request_id else None)
+    # Sizes and the outcome only: never the clip or the text.
+    logging.getLogger(__name__).info(
+        "dictation outcome=%s reason=%s bytes=%d seconds=%s provider=%s", result.outcome,
+        result.reason, len(audio), result.audio_seconds, result.provider)
+    _audit_dictation(request, principal, result)
+    data = {
+        "outcome": result.outcome,
+        "reason": result.reason,
+        "text": result.text if result.answered else None,
+        "language": result.language,
+        "provider": result.provider,
+        "model": result.model,
+        "seconds": result.audio_seconds,
+    }
+    return _env(data, request, "ai-dictation", [])
+
+
+def _audit_dictation(request: Request, principal, result) -> None:
+    """Audit one dictation like the ask: who, outcome, provider; the hashes, never the text."""
+
+    from eurogas_nexus.application.ai_controls import provenance_summary
+    from eurogas_nexus.application.audit_service import record_audit_event
+
+    request_id = getattr(request.state, "request_id", None)
+    record_audit_event(
+        event_type="governance.policy",
+        action="ai.dictation",
+        resource="dictation:voice_dictation",
+        principal=principal.principal_id[:64],
+        outcome=result.outcome,
+        severity="info",
+        detail=(f"dictation; outcome={result.outcome}; reason={result.reason}; "
+                f"bytes={result.audio_bytes}; seconds={result.audio_seconds}")[:900],
+        source_system="analysis",
+        request_id=request_id[:64] if request_id else None,
+        after_summary=provenance_summary([result.provenance] if result.provenance else []),
+    )
 
 
 def _model_for(principal, *, answer: bool = False, use: str = "explain"):

@@ -46,6 +46,8 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/portfolio/change-requests/{change_id}/reject",
         "/api/portfolio/change-requests/{change_id}/withdraw",
         "/api/analysis/ask",
+        # Dictation into the answer bar (speech to text, the voice_dictation AI use).
+        "/api/analysis/transcribe",
         # Commercial design basis 2, CP-07: assumption sets, firm marks, valuation snapshots.
         "/api/assumption-sets",
         "/api/assumption-sets/{set_id}",

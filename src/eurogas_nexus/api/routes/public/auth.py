@@ -597,10 +597,24 @@ def _ai_state(principal) -> dict:
     from eurogas_nexus.api.dependencies.ai_authority import ai_authority_denial
     from eurogas_nexus.application.ai_controls import ai_state
 
-    state = ai_state(role_denied=bool(ai_authority_denial(principal)))
+    denied = bool(ai_authority_denial(principal))
+    state = ai_state(role_denied=denied)
     # The provider and the sharing choices are administration facts: a person sees whether
-    # AI is on and why not, an administrator sees the rest on the settings page.
-    return {"available": state["available"], "reason": state["reason"]}
+    # AI is on and why not, an administrator sees the rest on the settings page. Dictation
+    # also names who hears the clip, for the line the person reads before speaking.
+    return {"available": state["available"], "reason": state["reason"],
+            "dictation": _dictation_state(denied)}
+
+
+def _dictation_state(role_denied: bool) -> dict:
+    from eurogas_nexus.application.ai_call import dictation_state
+
+    try:
+        state = dictation_state(role_denied=role_denied)
+    except Exception:  # noqa: BLE001 - never fails the identity read; reads as unavailable
+        return {"available": False, "reason": "switched_off"}
+    return {"available": state["available"], "reason": state["reason"],
+            "provider": state["provider"], "max_seconds": state["max_seconds"]}
 
 
 @router.get("/api/me")

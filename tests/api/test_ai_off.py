@@ -163,8 +163,17 @@ def test_with_ai_off_no_request_leaves_and_every_feature_still_answers(desk, out
 
     assert outbound == [], f"a request left the server with AI off: {outbound}"
 
+    # Dictation too: nothing leaves, the outcome says why (the clip is never sent).
+    heard = client.post("/api/analysis/transcribe", content=b"\x1aE\xdf\xa3" + b"\x00" * 64,
+                        headers={"Content-Type": "audio/webm;codecs=opus"})
+    assert heard.status_code == 200, heard.text
+    assert heard.json()["data"]["outcome"] == "skipped" and heard.json()["data"]["text"] is None
+    assert outbound == [], f"a request left the server with AI off: {outbound}"
+
     me_state = _ai_state_for_desk()
-    assert me_state == {"available": False, "reason": "switched_off"}
+    assert {key: me_state[key] for key in ("available", "reason")} == {
+        "available": False, "reason": "switched_off"}
+    assert me_state["dictation"]["available"] is False
 
 
 def _ai_state_for_desk() -> dict:
@@ -182,7 +191,12 @@ def test_the_administrator_sees_the_ai_settings_in_force(desk):
     assert data["enabled"] is True
     assert data["provider"] == {"name": "CONFIGURED", "model": "deepseek-v4-flash",
                                 "self_hosted": False}
-    assert data["timeouts_seconds"] == {"interactive": 3.0, "draft": 240.0}
+    assert data["timeouts_seconds"] == {"interactive": 3.0, "draft": 240.0, "speech": 20.0}
+    # Dictation is listed with its switch, off until an administrator switches it on, and
+    # says it has no speech model here.
+    uses = {row["use"]: row for row in data["uses"]}
+    assert uses["voice_dictation"]["on"] is False and uses["voice_dictation"]["default_on"] is False
+    assert data["dictation"]["reason"] == "switched_off"
     # Counterparty names and deal-level data are not sent until an administrator allows it.
     assert {row["category"]: row["allowed"] for row in data["sharing_categories"]} == {
         "counterparty_names": False,
