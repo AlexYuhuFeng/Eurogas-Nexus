@@ -431,7 +431,9 @@ def known_terminals(session) -> list[_Terminal]:
     """Every terminal the firm's terms or the tariff register names, with its hub and gas in
     kind (the cargo-in-transit plan resolves a slot's terminal through this)."""
 
-    return _terminals(session, [])
+    from eurogas_nexus.db.read_once import once
+
+    return list(once(session, "known_terminals", (), lambda: _terminals(session, [])))
 
 
 def _hub_currency(hub: str) -> str:

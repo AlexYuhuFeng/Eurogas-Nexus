@@ -129,6 +129,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
+from functools import lru_cache
 from typing import Any
 from uuid import uuid4
 
@@ -1102,14 +1103,27 @@ def _outage_cut(row: Mapping[str, Any], day: date) -> float:
 
 
 def _point_index() -> dict[str, tuple[str, str]]:
-    """Reference network points by key: ``(EIC, name key)``."""
+    """Reference network points by key: ``(EIC, name key)``.
 
+    The shipped bundle is read once per version of the file (its path, size and change
+    time), not on every run.
+    """
+
+    from eurogas_nexus.reference_data.network_bundle import bundle_path
+
+    path = bundle_path()
+    stat = path.stat()
+    return dict(_point_index_of(str(path), stat.st_mtime_ns, stat.st_size))
+
+
+@lru_cache(maxsize=2)
+def _point_index_of(path: str, _changed_ns: int, _size: int) -> dict[str, tuple[str, str]]:
     from eurogas_nexus.reference_data.network_bundle import load_bundle
     from eurogas_nexus.reference_data.outage_aliases import name_key
 
     return {
         str(node["point_key"]): (str(node.get("eic") or ""), name_key(node.get("name")))
-        for node in load_bundle().get("nodes", [])
+        for node in load_bundle(path).get("nodes", [])
         if node.get("point_key")
     }
 
@@ -2102,6 +2116,23 @@ def _formula_price(
     return price, said
 
 
+def _index_lookup(session, caller, today: date):
+    """The contract pricing's index reader for ``caller`` on ``today``: inside one composed
+    read (``db/read_once``) one reader for every formula, so the forward curve it builds for
+    a month not published yet is built once."""
+
+    from eurogas_nexus.application.contract_pricing import IndexLookup
+    from eurogas_nexus.db.read_once import once
+
+    try:
+        hash(caller)
+    except TypeError:
+        return IndexLookup(session, caller, today=today)
+    return once(
+        session, "index_lookup", (caller, today), lambda: IndexLookup(session, caller, today=today)
+    )
+
+
 def terms_price(
     session, caller, money: _Money, formula: Any, name: str, day: date, today: date
 ) -> tuple[float | None, str, Any]:
@@ -2109,11 +2140,10 @@ def terms_price(
     contract's is (``_formula_price``), what to say about it, and the formula's evaluation
     (``price_terms.PriceResult``: its words, inputs and their class)."""
 
-    from eurogas_nexus.application.contract_pricing import IndexLookup
     from eurogas_nexus.domain.contracts import kinds
     from eurogas_nexus.domain.contracts.price_terms import IndexPoint, evaluate
 
-    published = IndexLookup(session, caller, today=today)
+    published = _index_lookup(session, caller, today)
     estimated: list[tuple[str, str]] = []
 
     def lookup(index, first: date, last: date):
@@ -2399,6 +2429,15 @@ def compose(
 ) -> Composed:
     """Read the firm's whole book over the horizon into one run's input."""
 
+    from eurogas_nexus.db.read_once import reads_once
+
+    # One read that writes nothing: what every cargo's plan reads again (terminal terms,
+    # assumption versions, cargo contracts) is read once (``db/read_once``).
+    with reads_once():
+        return _compose(session, now=now, demo_desk=demo_desk, horizon_days=horizon_days)
+
+
+def _compose(session, *, now: datetime, demo_desk: bool | None, horizon_days: int) -> Composed:
     from eurogas_nexus.application.caller import firm_caller
     from eurogas_nexus.application.gas_day import active_outages, gas_day_view
     from eurogas_nexus.application.market_access import PLANNED_KINDS, read_access
@@ -2441,8 +2480,10 @@ def compose(
         days = [today + timedelta(days=offset) for offset in range(horizon_days)]
         inputs = ladder_inputs(caller, today, today, days[-1], now=moment, prices=False)
         view = gas_day_view(session, caller, now=moment, inputs=inputs, days=days, all_books=True)
+        # The run asks the prices of its own gas days and months of a long look-back: they
+        # are read a delivery month at a time (the same prices).
         reader = open_valuation_snapshot(
-            session, caller=caller, as_of_utc=moment, demo_desk=demo_desk
+            session, caller=caller, as_of_utc=moment, demo_desk=demo_desk, prices_by_month=True
         )
         money = _Money(reader)
         clock = _Clock(session, moment)
@@ -2562,6 +2603,8 @@ def compose(
         books |= terminals.books
         restrictions.extend(terminals.restrictions)
         used: set[tuple[str, date]] = set()
+        #: The slots a cargo's send-out is read from, each read once.
+        slots: dict[str, Any] = {}
         contract_refs: set[str] = set()
         # Per hub, the gas of each book there: whose cash-out assumptions are read first.
         hub_books: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
@@ -2633,7 +2676,10 @@ def compose(
             cargo_id = None
             if price is None and direction == _IN and ref.startswith("lng:"):
                 # A cargo's send-out: what the cargo costs, where its contract says.
-                slot = session.get(RegasSlotRecord, ref.split(":", 1)[1])
+                slot_id = ref.split(":", 1)[1]
+                if slot_id not in slots:
+                    slots[slot_id] = session.get(RegasSlotRecord, slot_id)
+                slot = slots[slot_id]
                 cargo_id = slot.cargo_id if slot is not None else None
                 if cargo_id:
                     price = cargoes.cost(cargo_id, str(slot.terminal_name), line.label or ref)

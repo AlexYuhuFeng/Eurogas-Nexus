@@ -308,22 +308,92 @@
     outline-offset: calc(-1 * var(--ds-space-05));
   }
 
-  /* The key opens to the left of the stack, never under it or over the zoom. */
+  /* The labelled Key button: where the key opens, left of the controls; never a bare icon. */
+  .gas-map .map-key-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ds-space-1);
+    height: var(--ds-control-sm);
+    padding: 0 var(--ds-space-2);
+    border: 1px solid var(--ds-border);
+    border-radius: var(--ds-radius-md);
+    background: var(--ds-surface);
+    color: var(--ds-text-1);
+    font-size: var(--ds-text-sm);
+    cursor: pointer;
+  }
+
+  /* Bottom-left, above the bottom-left controls and the attribution band: never over the
+     middle of the map, the search box (top-left) or the zoom column (top-right). */
+  .gas-map .map-key-toggle:not(.is-open) {
+    position: absolute;
+    z-index: 4;
+    left: var(--ds-space-2);
+    bottom: calc(var(--ds-space-2) + var(--ds-control-sm) + var(--ds-space-2));
+    font-size: var(--ds-text-xs);
+  }
+
+  .gas-map .map-key-toggle.is-open {
+    margin-bottom: var(--ds-space-2);
+    border-color: transparent;
+    background: transparent;
+    font-weight: var(--ds-weight-semibold);
+  }
+
+  .gas-map .map-key-toggle:hover {
+    background: var(--ds-surface-2);
+  }
+
+  .gas-map .map-key-toggle:focus-visible {
+    outline: var(--ds-space-05) solid var(--ds-focus-ring);
+  }
+
+  /* The open key: a compact caption-size card in the map's bottom-left corner, scrolling on
+     its own, at most 260 px wide and 45% of the map high. */
   .gas-map .map-scene-key {
     position: absolute;
     z-index: 4;
-    top: calc(var(--ds-space-2) + 3 * var(--ds-control-sm) + var(--ds-space-4));
-    right: calc(var(--ds-space-2) + var(--ds-space-2) + var(--ds-space-05) + var(--ds-control-sm) + var(--ds-space-2));
-    bottom: auto;
-    left: auto;
-    width: min(calc(var(--ds-space-8) * 10), calc(100% - var(--ds-control-sm) - 6 * var(--ds-space-2)));
-    max-height: calc(100% - 3 * var(--ds-control-sm) - 6 * var(--ds-space-2));
+    top: auto;
+    right: auto;
+    bottom: calc(var(--ds-space-2) + var(--ds-control-sm) + var(--ds-space-2));
+    left: var(--ds-space-2);
+    width: min(calc(var(--ds-space-8) * 8 + var(--ds-space-1)), calc(100% - 2 * var(--ds-space-2)));
+    max-height: 45%;
     overflow-y: auto;
-    padding: var(--ds-space-3);
-    border: 0;
+    padding: var(--ds-space-2) var(--ds-space-2) var(--ds-space-4);
+    border: 1px solid var(--ds-border);
     border-radius: var(--ds-radius-md);
-    background: var(--ds-surface);
     box-shadow: var(--ds-shadow-pop);
+    font-size: var(--ds-text-xs);
+    line-height: 1.25;
+    overscroll-behavior: contain;
+    /* A scroll shadow at each end that has more behind it: a clipped row reads as scrollable.
+       The "local" covers hide a shadow once the end is reached. */
+    background-color: var(--ds-surface);
+    background-image:
+      linear-gradient(var(--ds-surface) 30%, transparent),
+      linear-gradient(transparent, var(--ds-surface) 70%),
+      radial-gradient(farthest-side at 50% 0, color-mix(in srgb, var(--ds-text-1) 28%, transparent), transparent),
+      radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--ds-text-1) 28%, transparent), transparent);
+    background-position: top, bottom, top, bottom;
+    background-size: 100% var(--ds-space-6), 100% var(--ds-space-6), 100% var(--ds-space-2), 100% var(--ds-space-2);
+    background-repeat: no-repeat;
+    background-attachment: local, local, scroll, scroll;
+  }
+
+  .gas-map .map-scene-key .map-visual-legend span {
+    align-items: flex-start;
+    font-size: var(--ds-text-xs);
+  }
+
+  /* A line row's words: at most two lines; the full explanation is in the row's tooltip. */
+  .map-visual-legend .map-key-label {
+    min-width: 0;
+    flex: 1 1 auto;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
   }
 
   /* The key's last block draws no rule under itself. */
@@ -494,9 +564,28 @@
 @layer ds-components {
   /* An import corridor in the key: a firm line, as drawn. */
   .line-swatch.corridor {
-    border-top-width: var(--ds-space-05);
+    border-top-width: var(--ds-space-1);
     border-top-style: solid;
     border-top-color: var(--ds-series-2);
+    opacity: 0.85;
+  }
+
+  /* The same line where its path is a schematic straight line: dashes, as drawn (a gradient,
+     because a dashed 4 px border reads as solid at this length). */
+  .line-swatch.corridor-schematic {
+    height: var(--ds-space-1);
+    border: 0;
+    border-radius: 0;
+    background: repeating-linear-gradient(90deg, var(--ds-series-2) 0 6px, transparent 6px 9px);
+    opacity: 0.85;
+  }
+
+  /* Out of service: thin and grey, no arrow. */
+  .line-swatch.corridor-out {
+    border-top-width: var(--ds-space-05);
+    border-top-style: solid;
+    border-top-color: var(--ds-map-context);
+    opacity: 0.6;
   }
 }
 

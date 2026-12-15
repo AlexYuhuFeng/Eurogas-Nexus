@@ -7520,7 +7520,7 @@
   "map.intensity.card.source": "Source {{source}}",
   "map.layer.corridors": "Supply corridors",
   "map.layer.corridors_hint": "Europe's import pipelines from Norway, North Africa, the Caspian and Russia, with the latest flow at their landing",
-  "map.key.corridor": "Supply corridor: width by latest flow, arrow at the landing; dashed where the path is schematic, grey out of service",
+  "map.key.corridor": "Import pipeline. Wider = more gas today; arrow = direction",
   "map.corridor.out_of_service": "out of service",
   "map.corridor.out_since": "out of service since {{year}}",
   "map.corridor.out_since_date": "Out of service since {{date}}",
@@ -9760,5 +9760,17 @@
   "answer.cargo.line.exchange_clearing_fee_per_mwh": "Exchange and clearing fees",
   "answer.cargo.line.hedge_slippage_per_mwh": "Hedge slippage",
   "answer.cargo.line.demurrage": "Laytime and demurrage",
-  "reports.cargo_failed": "The cargo report could not be generated."
+  "reports.cargo_failed": "The cargo report could not be generated.",
+  "map.key.corridor_schematic": "Import pipeline, route drawn as a straight line (dashed)",
+  "map.key.corridor_out": "Import pipeline out of service (grey)",
+  "map.key.show": "Key",
+  "map.key.hide": "Hide the key",
+  "map.corridor.hover.route": "{{from}} → {{to}}",
+  "map.corridor.hover.flow": "Latest flow {{flow}} ({{day}})",
+  "map.corridor.hover.capacity": "Firm capacity {{capacity}} GWh/d ({{day}})",
+  "map.corridor.hover.in_service": "In service",
+  "map.corridor.hover.source": "Source: {{source}}",
+  "map.corridor.hover.simulated": "Simulated data, not a market figure",
+  "map.corridor.hover.open": "Click for the corridor's card",
+  "map.key.corridor_detail": "Import pipeline (supply corridor): gas into NW Europe from Norway and other sources. The wider the line, the more gas is flowing today (latest published flow); the arrow shows the direction."
 }

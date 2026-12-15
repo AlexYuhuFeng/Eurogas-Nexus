@@ -121,3 +121,39 @@ export function drawVesselIcon(kind: "heading" | "still", colour: string, halo: 
   context.fill();
   return context.getImageData(0, 0, SIZE * scale, SIZE * scale);
 }
+
+/** MapLibre image id of a corridor's direction arrowhead. */
+export function corridorArrowId(theme: "light" | "dark"): string {
+  return `corridor-arrow-${theme}`;
+}
+
+/**
+ * A filled arrowhead pointing right (east), with a halo: MapLibre turns it along the line, so
+ * it reads as the line's direction, never as a stray stroke. Null where no canvas exists.
+ */
+export function drawCorridorArrow(colour: string, halo: string): ImageData | null {
+  if (typeof document === "undefined") return null;
+  const scale = 2;
+  const size = 16;
+  const canvas = document.createElement("canvas");
+  canvas.width = size * scale;
+  canvas.height = size * scale;
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+  context.scale(scale, scale);
+  const head = (grow: number) => {
+    context.beginPath();
+    context.moveTo(size - 1 + grow, size / 2);
+    context.lineTo(2 - grow, size / 2 - 5.5 - grow);
+    context.lineTo(5, size / 2);
+    context.lineTo(2 - grow, size / 2 + 5.5 + grow);
+    context.closePath();
+  };
+  head(0.7);
+  context.fillStyle = halo;
+  context.fill();
+  head(0);
+  context.fillStyle = colour;
+  context.fill();
+  return context.getImageData(0, 0, size * scale, size * scale);
+}

@@ -7520,7 +7520,7 @@
   "map.intensity.card.source": "来源 {{source}}",
   "map.layer.corridors": "供气走廊",
   "map.layer.corridors_hint": "来自挪威、北非、里海和俄罗斯的欧洲进口管道，及其登陆点的最新流量",
-  "map.key.corridor": "供气走廊：宽度为最新流量，箭头指向登陆点；路径为示意时为虚线，停运为灰色",
+  "map.key.corridor": "进口管道。越宽 = 今日气量越大；箭头 = 流向",
   "map.corridor.out_of_service": "停运",
   "map.corridor.out_since": "自 {{year}} 年停运",
   "map.corridor.out_since_date": "自 {{date}} 起停运",
@@ -9760,5 +9760,17 @@
   "answer.cargo.line.exchange_clearing_fee_per_mwh": "交易所与清算费",
   "answer.cargo.line.hedge_slippage_per_mwh": "对冲滑点",
   "answer.cargo.line.demurrage": "装卸时间与滞期费",
-  "reports.cargo_failed": "无法生成船货报告。"
+  "reports.cargo_failed": "无法生成船货报告。",
+  "map.key.corridor_schematic": "进口管道，路径以直线示意（虚线）",
+  "map.key.corridor_out": "停运的进口管道（灰色）",
+  "map.key.show": "图例",
+  "map.key.hide": "收起图例",
+  "map.corridor.hover.route": "{{from}} 至 {{to}}",
+  "map.corridor.hover.flow": "最新流量 {{flow}}（{{day}}）",
+  "map.corridor.hover.capacity": "固定容量 {{capacity}} GWh/d（{{day}}）",
+  "map.corridor.hover.in_service": "运行中",
+  "map.corridor.hover.source": "来源：{{source}}",
+  "map.corridor.hover.simulated": "模拟数据，非市场数字",
+  "map.corridor.hover.open": "点击查看该走廊的卡片",
+  "map.key.corridor_detail": "进口管道（供气走廊）：自挪威等来源向西北欧输气。线越宽，今日（最新公布）流量越大；箭头为流向。"
 }
