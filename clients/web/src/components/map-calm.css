@@ -360,13 +360,25 @@
     width: min(calc(var(--ds-space-8) * 8 + var(--ds-space-1)), calc(100% - 2 * var(--ds-space-2)));
     max-height: 45%;
     overflow-y: auto;
-    padding: var(--ds-space-2);
+    padding: var(--ds-space-2) var(--ds-space-2) var(--ds-space-4);
     border: 1px solid var(--ds-border);
     border-radius: var(--ds-radius-md);
-    background: var(--ds-surface);
     box-shadow: var(--ds-shadow-pop);
     font-size: var(--ds-text-xs);
     line-height: 1.25;
+    overscroll-behavior: contain;
+    /* A scroll shadow at each end that has more behind it: a clipped row reads as scrollable.
+       The "local" covers hide a shadow once the end is reached. */
+    background-color: var(--ds-surface);
+    background-image:
+      linear-gradient(var(--ds-surface) 30%, transparent),
+      linear-gradient(transparent, var(--ds-surface) 70%),
+      radial-gradient(farthest-side at 50% 0, color-mix(in srgb, var(--ds-text-1) 28%, transparent), transparent),
+      radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--ds-text-1) 28%, transparent), transparent);
+    background-position: top, bottom, top, bottom;
+    background-size: 100% var(--ds-space-6), 100% var(--ds-space-6), 100% var(--ds-space-2), 100% var(--ds-space-2);
+    background-repeat: no-repeat;
+    background-attachment: local, local, scroll, scroll;
   }
 
   .gas-map .map-scene-key .map-visual-legend span {
