@@ -325,6 +325,9 @@ class LiveSnapshotReader(RecordingReader):
         #: (``price_resolver.open_monthly_price_book``): the same answers, for a reader that
         #: asks a few months of the long look-back.
         self._prices_by_month = prices_by_month
+        #: The quotes whose depth was read (held here: the session holds them weakly).
+        self._quotes: list[Any] = []
+        self._quotes_read: set[str] = set()
         self._naive = session.get_bind().dialect.name == "sqlite"
 
     def _bound(self, moment: datetime) -> datetime:
@@ -484,6 +487,7 @@ class LiveSnapshotReader(RecordingReader):
         from eurogas_nexus.db.models import MarketQuoteRecord
         from eurogas_nexus.domain.market.feed import TRADABLE_DEPTH_KEYS
 
+        self._read_quotes(quote_id)
         row = self.session.get(MarketQuoteRecord, quote_id)
         if row is None:
             return None, False
@@ -496,6 +500,29 @@ class LiveSnapshotReader(RecordingReader):
         ):
             return float(stated), True
         return (row.bid_quantity_mwh if side == "bid" else row.ask_quantity_mwh), False
+
+    def _read_quotes(self, quote_id: str) -> None:
+        """Read in one query every tick of the price book whose depth may be asked, so each
+        ``session.get`` of one is answered from the session (one query, not one a price)."""
+
+        from eurogas_nexus.db.models import MarketQuoteRecord
+        from eurogas_nexus.domain.market.price_resolution import LIVE_TICK
+
+        query = getattr(self.session, "query", None)
+        if query is None or str(quote_id) in self._quotes_read or self._price_book is None:
+            return
+        wanted = {
+            str(item.reference)
+            for item in self._price_book.candidates
+            if item.kind == LIVE_TICK and item.reference is not None
+        }
+        wanted = sorted((wanted | {str(quote_id)}) - self._quotes_read)
+        for first in range(0, len(wanted), 500):
+            chunk = wanted[first : first + 500]
+            self._quotes.extend(
+                query(MarketQuoteRecord).filter(MarketQuoteRecord.quote_id.in_(chunk))
+            )
+        self._quotes_read.update(wanted)
 
     def _price_input(
         self, key, price, unit, currency, observed, source, ref, label, klass, detail
