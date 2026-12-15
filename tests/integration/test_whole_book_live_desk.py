@@ -1,7 +1,9 @@
 """The live whole-book re-plan on the seeded desk (``application/whole_book_live``).
 
 Planning out of the delivery claim stores exactly the plan the in-transaction run stores (its
-digest and every figure, the notification too).
+digest and every figure, the notification too); a time budget that runs out after the best
+plan keeps that plan and marks what was not worked out; one that runs out before it keeps the
+last good plan and a failed row.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from eurogas_nexus.application import whole_book_run as whole_book
 from eurogas_nexus.application.whole_book_view import plan_view
 from eurogas_nexus.db.base import Base
 from eurogas_nexus.db.models import NotificationOutboxRecord, OptimizationRunRecord
+from eurogas_nexus.optimization import whole_book as engine_module
 
 ROOT = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 11, 17, 9, 42, tzinfo=UTC)
@@ -112,4 +115,88 @@ def test_the_live_drain_stores_exactly_the_plan_the_in_transaction_run_stores(
     with Session(desk) as session:
         view = plan_view(session)["plan"]
     assert view["stale_since_utc"] is None and view["last_attempt_status"] == "completed"
+    assert "not_computed_in_time" not in view
+
+
+def _out_of_time_after(calls: int, monkeypatch) -> None:
+    """The budget runs out once the run's ``calls``-th whole-book plan is solved."""
+
+    clock = [0.0]
+    solved = [0]
+    original = whole_book.optimise
+
+    def timed(book):
+        result = original(book)
+        solved[0] += 1
+        if solved[0] == calls:
+            clock[0] += 1e6
+        return result
+
+    monkeypatch.setattr(engine_module, "_monotonic", lambda: clock[0])
+    monkeypatch.setattr(whole_book, "optimise", timed)
+
+
+def test_what_the_budget_leaves_unworked_after_the_best_plan_is_marked_not_nothing(
+    desk, monkeypatch
+) -> None:
+    with Session(desk) as session:
+        full = whole_book.rerun(session, trigger="manual", now=NOW)
+        assert full["status"] == "recorded"
+        stored = whole_book.latest(session).output_snapshot
+        session.rollback()
+    costed = [row for row in stored["now"]["steps"] if row["costed"]]
+    assert costed, "the seeded desk has steps the run costs one by one"
+
+    _out_of_time_after(1, monkeypatch)
+    with Session(desk) as session:
+        late = whole_book.rerun(session, trigger="manual", now=NOW, budget=120.0)
+        session.commit()
+        out = whole_book.latest(session).output_snapshot
+        view = plan_view(session)["plan"]
+
+    assert late["status"] == "recorded"
+    # The best plan, its levels and what each outage costs are the plan solved in time.
+    assert _clean(out["plans"]) == _clean(stored["plans"])
+    assert out["restrictions"] == stored["restrictions"]
+    assert out["not_computed_in_time"]["steps"] == len(costed)
+    unworked = [row for row in out["now"]["steps"] if row.get("not_in_time")]
+    assert len(unworked) == len(costed)
+    assert all(row["worth"] is None and not row["costed"] for row in unworked)
+    assert view["not_computed_in_time"] == out["not_computed_in_time"]
+    assert sum(1 for row in view["now"]["steps"] if row.get("not_in_time")) == len(costed)
+    with Session(desk) as session:
+        told = (
+            session.query(NotificationOutboxRecord)
+            .filter(NotificationOutboxRecord.dedupe_key.like("whole_book:%"))
+            .one()
+        )
+    assert f"Not worked out in time: the worth of {len(costed)} steps." in told.body
+
+
+def test_a_best_plan_not_solved_within_the_budget_is_a_failed_run(desk, monkeypatch) -> None:
+    import time
+    from types import SimpleNamespace
+
+    slept = [0.0]
+    monkeypatch.setattr(
+        whole_book,
+        "_time",
+        SimpleNamespace(perf_counter=lambda: time.perf_counter() + slept[0]),
+    )
+    original = whole_book.compose
+
+    def slow_read(session, **kw):
+        composed = original(session, **kw)
+        slept[0] += 121.0  # the read took the whole budget
+        return composed
+
+    monkeypatch.setattr(whole_book, "compose", slow_read)
+    with Session(desk) as session:
+        outcome = whole_book.rerun(session, trigger="manual", now=NOW, budget=120.0)
+        session.commit()
+        assert outcome["status"] == "failed" and outcome["stage"] == "budget"
+        assert outcome["reason"] == "BudgetSpent: the plan was not solved within 120 s"
+        assert whole_book.latest(session) is None
+        empty = plan_view(session)["empty"]
+    assert empty["code"] == "no_plan" and empty["last_attempt_status"] == "failed"
 

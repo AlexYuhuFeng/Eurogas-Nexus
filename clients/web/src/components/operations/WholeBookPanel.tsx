@@ -32,7 +32,7 @@ import {
   takeStepKey,
   triggerKey,
 } from "@/app/model/wholeBookModel";
-import { blockers, planVerdict, replanFailure, type PlanVerdict } from "@/app/model/wholeBookPresentation";
+import { blockers, notInTime, planVerdict, replanFailure, type PlanVerdict } from "@/app/model/wholeBookPresentation";
 import { formatGasDay } from "@/app/time/timeFormat";
 import { useInstantFormatter } from "@/app/time/useInstant";
 import { warningLabel } from "@/app/warningLabel";
@@ -262,6 +262,17 @@ export function WholeBookPanel({ t, language, nowMs }: WholeBookPanelProps) {
         reason: stale.reason,
       })
     : null;
+  // What the re-plan's time budget left unworked: said as such, never read as nothing.
+  const late = plan ? notInTime(plan) : null;
+  const lateLine = late
+    ? t("wholebook.not_in_time", {
+        what: [
+          ...(late.steps > 0 ? [t("wholebook.not_in_time.steps", { count: late.steps })] : []),
+          ...(late.endings.length > 0 ? [t("wholebook.not_in_time.endings", { names: late.endings.join(", ") })] : []),
+          ...(late.takesWorth ? [t("wholebook.not_in_time.takes_worth")] : []),
+        ].join("; "),
+      })
+    : null;
   return (
     <section className="nx-pnl ops-plan" aria-labelledby="ops-plan-title" data-ops-panel="plan">
       <header className="nx-ph">
@@ -277,6 +288,7 @@ export function WholeBookPanel({ t, language, nowMs }: WholeBookPanelProps) {
         ) : (
           <ResultBox hook="plan">
             {staleLine && <p className="wb-error" role="status" data-whole-book="stale">{staleLine}</p>}
+            {lateLine && <p className="wb-meta muted" data-whole-book="not-in-time">{lateLine}</p>}
             <VerdictBlock
               tone={verdict.tone}
               badge={t(planNameKey(best.key))}

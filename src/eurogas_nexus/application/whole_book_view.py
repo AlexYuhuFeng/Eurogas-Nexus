@@ -123,7 +123,11 @@ def _now(found: dict[str, Any] | None) -> dict[str, Any] | None:
         return None
     return {
         "days": list(found.get("days") or []),
-        "steps": [_pick(item, _NOW_FIELDS) for item in found.get("steps") or []],
+        # ``not_in_time``: a step whose worth the time budget left unworked (only then).
+        "steps": [
+            _pick(item, _NOW_FIELDS) | ({"not_in_time": True} if item.get("not_in_time") else {})
+            for item in found.get("steps") or []
+        ],
         "later": int(found.get("later") or 0),
     }
 
@@ -389,7 +393,12 @@ def plan_document(given: dict[str, Any], out: dict[str, Any]) -> dict[str, Any]:
         "left_out": list(given.get("left_out") or []),
         "replaced": list(given.get("replaced") or []),
         "warnings": list(out.get("warnings") or []),
-    }
+    } | (
+        # What the time budget left unworked (``whole_book_run.Solved.late``): only then.
+        {"not_computed_in_time": dict(out["not_computed_in_time"])}
+        if out.get("not_computed_in_time")
+        else {}
+    )
 
 
 __all__ = ["plan_document", "plan_view", "run_visible"]

@@ -110,13 +110,16 @@ export function splitNow(now: Pick<WholeBookNowDTO, "steps">): { soon: WholeBook
 export type LeftOut =
   | { kind: "needed" }
   | { kind: "not_costed" }
+  /** The run's time budget ran out before this step was costed: unknown, not nothing. */
+  | { kind: "not_in_time" }
   | { kind: "same" }
   /** `amount` is what the plan loses (0 when only firm gas goes short); `shortMwh` the firm gas that goes short on top. */
   | { kind: "worse"; amount: number; shortMwh: number };
 
 /** What leaving a step out does to the plan, as the run costed it. */
-export function leftOut(step: Pick<WholeBookNowStepDTO, "costed" | "needed" | "worth" | "short_mwh">): LeftOut {
+export function leftOut(step: Pick<WholeBookNowStepDTO, "costed" | "needed" | "worth" | "short_mwh" | "not_in_time">): LeftOut {
   if (step.needed) return { kind: "needed" };
+  if (step.not_in_time) return { kind: "not_in_time" };
   if (!step.costed || step.worth === null) return { kind: "not_costed" };
   const shortMwh = step.short_mwh > SAME_MOVE_MWH ? step.short_mwh : 0;
   if (step.worth < 0.5 && shortMwh === 0) return { kind: "same" };

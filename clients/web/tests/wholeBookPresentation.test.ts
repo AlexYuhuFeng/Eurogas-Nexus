@@ -14,7 +14,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import type { WholeBookAppliedChangeDTO, WholeBookImbalanceDTO, WholeBookNowStepDTO, WholeBookReadDTO, WholeBookWhatIfDTO } from "../src/api/wholeBook.ts";
 import { splitPlans } from "../src/app/model/wholeBookModel.ts";
-import { blockers, cargoDays, cashOutRanges, cutOffPassed, mergeDays, nextGasDay, planVerdict, positionRows, replanFailure, splitActions, splitChanged, whatIfVerdict } from "../src/app/model/wholeBookPresentation.ts";
+import { blockers, cargoDays, cashOutRanges, cutOffPassed, mergeDays, nextGasDay, planVerdict, notInTime, positionRows, replanFailure, splitActions, splitChanged, whatIfVerdict } from "../src/app/model/wholeBookPresentation.ts";
 import { closeApiStoreHarness, loadApiStore } from "./support/apiStoreHarness.ts";
 
 after(closeApiStoreHarness);
@@ -233,5 +233,13 @@ test("a failed re-plan is said with the server's times and reason; a current pla
   });
   // A book that never planned: no plan time, the failure still said.
   assert.equal(replanFailure({ stale_since_utc: "2026-12-15T10:51:00+00:00", last_attempt_status: "failed", last_attempt_reason: "RuntimeError" })?.plannedAt, null);
+});
+
+test("what the time budget left unworked is named, never read as nothing", () => {
+  assert.equal(notInTime(PLAN), null);
+  assert.deepEqual(
+    notInTime({ not_computed_in_time: { steps: 3, endings: [{ contract: "c-1", label: "Tender A" }], takes_worth: true } }),
+    { steps: 3, endings: ["Tender A"], takesWorth: true },
+  );
 });
 

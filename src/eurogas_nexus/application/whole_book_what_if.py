@@ -21,6 +21,7 @@ called: the same input gives the same answer.
 
 from __future__ import annotations
 
+import os
 import threading
 import time as _time
 from collections import OrderedDict
@@ -40,9 +41,24 @@ from eurogas_nexus.optimization.whole_book import (
     Plan,
     Restriction,
     Result,
+    deadline,
     optimise,
     result_dict,
 )
+
+WHAT_IF_BUDGET_ENV = "EUROGAS_NEXUS_WHOLE_BOOK_WHAT_IF_BUDGET_SECONDS"
+WHAT_IF_BUDGET_DEFAULT_SECONDS = 60.0
+
+
+def what_if_budget() -> float:
+    """The time one what-if may spend solving, every plan of it together
+    (``EUROGAS_NEXUS_WHOLE_BOOK_WHAT_IF_BUDGET_SECONDS``, 5 to 600, default 60)."""
+
+    from eurogas_nexus.application.whole_book_live import _setting
+
+    raw = os.environ.get(WHAT_IF_BUDGET_ENV)
+    return _setting(raw, WHAT_IF_BUDGET_DEFAULT_SECONDS, low=5, high=600)
+
 
 #: What a change may be.
 CHANGE_KINDS = ("cancel", "delay", "outage", "add_cargo")
@@ -640,10 +656,14 @@ def answer(
         raise WhatIfError("nothing of the book is left to plan")
     # With a change, both sides keep the limits; with limits alone, they are the question.
     base = allowed if changes else composed
-    open_result = _planned(composed.book) if bounded else None
-    before = _planned(base.book) if changes or open_result is None else open_result
-    result = _planned(after.book)
-    steps = marked(steps_now(after, result), steps_now(base, before, cost=False))
+    # The whole answer within the what-if's own time budget (the live re-plan's helper): a
+    # plan not solved in time is no answer (``NotSolved``), a step not costed in time is
+    # marked so; an answer in time is the same answer.
+    with deadline(what_if_budget()):
+        open_result = _planned(composed.book) if bounded else None
+        before = _planned(base.book) if changes or open_result is None else open_result
+        result = _planned(after.book)
+        steps = marked(steps_now(after, result), steps_now(base, before, cost=False))
     out = result_dict(result) | {
         "now": steps,
         # The paper hedges against the plan with what was asked: a cancelled cargo's hedge

@@ -351,3 +351,13 @@ export function replanFailure(read: WholeBookAttemptDTO & { planned_at_utc?: str
     reason: read.last_attempt_reason ?? "",
   };
 }
+
+/** What the run's time budget left unworked, as the server named it (null when nothing). */
+export function notInTime(plan: Pick<WholeBookPlanDTO, "not_computed_in_time">): { steps: number; endings: string[]; takesWorth: boolean } | null {
+  const late = plan.not_computed_in_time;
+  if (!late) return null;
+  const endings = (late.endings ?? []).map((item) => item.label || item.contract);
+  const steps = late.steps ?? 0;
+  if (steps === 0 && endings.length === 0 && !late.takes_worth) return null;
+  return { steps, endings, takesWorth: Boolean(late.takes_worth) };
+}

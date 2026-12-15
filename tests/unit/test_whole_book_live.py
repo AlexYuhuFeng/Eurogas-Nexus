@@ -513,3 +513,15 @@ def test_a_refresh_row_moved_since_it_was_read_is_not_written_over(factory) -> N
         kept = session.get(OptimizationRunRecord, "wb-refresh")
         assert kept.output_snapshot["n"] == 1 and kept.input_snapshot["trigger"] == "other"
 
+
+
+def test_the_re_plan_and_what_if_budgets_are_bounded_settings(monkeypatch) -> None:
+    from eurogas_nexus.application import whole_book_what_if as what_if
+
+    monkeypatch.delenv(live.REPLAN_BUDGET_ENV, raising=False)
+    monkeypatch.delenv(what_if.WHAT_IF_BUDGET_ENV, raising=False)
+    assert live.replan_budget() == 120.0 and what_if.what_if_budget() == 60.0
+    assert live.lease_seconds() == 2 * 120.0 + 60.0
+    monkeypatch.setenv(live.REPLAN_BUDGET_ENV, "1")
+    monkeypatch.setenv(what_if.WHAT_IF_BUDGET_ENV, "100000")
+    assert live.replan_budget() == 10.0 and what_if.what_if_budget() == 600.0

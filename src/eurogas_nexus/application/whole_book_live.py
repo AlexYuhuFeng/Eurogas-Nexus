@@ -50,6 +50,15 @@ is when and how the live re-plan runs:
   closes the episode. A failure the solver gives answers its batch (planning the same book
   again gives the same answer; the next change re-plans); any other is retried with the
   outbox's backoff as well.
+* **A wall-clock budget.** One live re-plan may take :func:`replan_budget` in all, the read
+  included (``optimization.whole_book.deadline``: each linear programme runs for what is
+  left, never more than its own limit). The best plan is solved first; what is kept beside
+  it (what moving takes gains, the contract endings, the steps' worth) is worked out in what
+  is left, and what was not is stored as ``not_computed_in_time`` and shown so, never as
+  nothing. The plan is stored once, when that is done or the budget is spent: the digest the
+  desk is told on holds the endings that pay, so storing the best plan alone first would
+  tell the desk twice. A best plan not solved in time is a failed re-plan (stage
+  ``budget``). The claim's lease (:func:`lease_seconds`) is twice the budget and a minute.
 """
 
 from __future__ import annotations
@@ -72,8 +81,8 @@ FLIGHT_LOCK_NAME = f"whole-book-replan:{CONSUMER_NAME}"
 ROUNDS = 2
 #: Deliveries one claim takes at most (every one is planned in the same re-plan).
 CLAIM_LIMIT = 5000
-#: How long a claim's lease lasts: longer than a re-plan may take.
-LEASE_SECONDS = 600.0
+REPLAN_BUDGET_ENV = "EUROGAS_NEXUS_WHOLE_BOOK_REPLAN_BUDGET_SECONDS"
+REPLAN_BUDGET_DEFAULT_SECONDS = 120.0
 _CHUNK = 500
 
 _LOCAL = threading.Lock()
@@ -349,9 +358,14 @@ def failed(
     caller's); the outcome a consumer reports."""
 
     from eurogas_nexus.application.whole_book_run import inputs_digest
+    from eurogas_nexus.optimization.whole_book import BudgetSpent
 
     stage = "read" if composed is None else "solve"
     reason = failure_reason(exc)
+    if isinstance(exc, BudgetSpent):
+        # One reason for every run out of time, whichever solve it ran out in.
+        stage = "budget"
+        reason = f"BudgetSpent: the plan was not solved within {replan_budget():g} s"
     kept = record_failure(
         session,
         stage=stage,
@@ -436,10 +450,19 @@ class Claim:
     dead: int = 0
 
 
-def lease_seconds() -> float:
-    """How long a claim is leased for."""
+def replan_budget() -> float:
+    """The wall-clock time one live re-plan may take, read and secondary passes included
+    (``EUROGAS_NEXUS_WHOLE_BOOK_REPLAN_BUDGET_SECONDS``, 10 to 1800, default 120)."""
 
-    return LEASE_SECONDS
+    raw = os.environ.get(REPLAN_BUDGET_ENV)
+    return _setting(raw, REPLAN_BUDGET_DEFAULT_SECONDS, low=10, high=1800)
+
+
+def lease_seconds() -> float:
+    """How long a claim is leased for: twice the budget and a minute, so a re-plan that
+    keeps to its budget is never taken over while it stores."""
+
+    return 2 * replan_budget() + 60.0
 
 
 def claim(session_factory, *, now: datetime) -> Claim | None:
@@ -561,7 +584,9 @@ def replan(
             session.rollback()
         read_ms = (_time.perf_counter() - started) * 1000.0
         if not composed.empty:
-            solved = whole_book.solve(composed, read_ms=read_ms, started=started)
+            solved = whole_book.solve(
+                composed, read_ms=read_ms, started=started, budget=replan_budget()
+            )
     except (ValueError, NotSolved) as exc:
         # The book cannot be planned as it stands: planning it again gives the same answer,
         # so the batch is done; the failure is kept and the next change re-plans.
@@ -682,7 +707,7 @@ __all__ = [
     "CLAIM_LIMIT",
     "FAILED_STATUS",
     "FLIGHT_LOCK_NAME",
-    "LEASE_SECONDS",
+    "REPLAN_BUDGET_ENV",
     "MAX_OPEN_FAILURES",
     "ROUNDS",
     "Claim",
@@ -695,6 +720,7 @@ __all__ = [
     "failure_reason",
     "lease_seconds",
     "record_failure",
+    "replan_budget",
     "replan",
     "resolve_failures",
     "single_flight",

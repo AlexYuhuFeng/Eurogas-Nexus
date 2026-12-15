@@ -136,6 +136,7 @@ from uuid import uuid4
 from eurogas_nexus.optimization.whole_book import (
     Book,
     Bound,
+    BudgetSpent,
     CashOut,
     Inflow,
     Link,
@@ -148,6 +149,7 @@ from eurogas_nexus.optimization.whole_book import (
     Store,
     TakeFloor,
     Worth,
+    deadline,
     floor_owed,
     optimise,
     result_dict,
@@ -3796,12 +3798,15 @@ def take_changes(inflows: Iterable[Any], days: Iterable[Any]) -> list[dict[str, 
     return sorted(rows, key=lambda row: (row["day"], row["inflow"]))
 
 
-def _takes_worth(composed: Composed, result: Result) -> dict[str, float] | None:
+def _takes_worth(
+    composed: Composed, result: Result, late: dict[str, Any] | None = None
+) -> dict[str, float] | None:
     """What the best plan gains by moving takes off their schedule.
 
     The same book is planned once more with every take left as scheduled; ``amount`` is the
     best plan's value less that plan's, ``more_delivered_mwh`` the firm gas it delivers on
-    top. ``None`` when the best plan moves no take, or that second plan cannot be solved.
+    top. ``None`` when the best plan moves no take, or that second plan cannot be solved;
+    one not solved within the run's time budget is noted in ``late`` (``takes_worth``).
     """
 
     best = result.best
@@ -3815,6 +3820,10 @@ def _takes_worth(composed: Composed, result: Result) -> dict[str, float] | None:
         inflows.append(item)
     try:
         as_scheduled = optimise(replace(composed.book, inflows=tuple(inflows))).best
+    except BudgetSpent:
+        if late is not None:
+            late["takes_worth"] = True
+        return None
     except (ValueError, NotSolved):
         return None
     return {
@@ -3823,14 +3832,18 @@ def _takes_worth(composed: Composed, result: Result) -> dict[str, float] | None:
     }
 
 
-def endings(composed: Composed, result: Result) -> list[dict[str, Any]]:
+def endings(
+    composed: Composed, result: Result, late: dict[str, Any] | None = None
+) -> list[dict[str, Any]]:
     """What ending each contract that can be ended is worth against the best plan.
 
     The book is planned once more without the contract from the gas day its notice runs
     out. ``within_plan`` is that plan's value less the best plan's; ``after_plan`` what the
     rest of the term is worth ended, after the plan's last gas day; ``worth`` the two less
     the fee. ``pays`` only when the worth is positive and no more firm gas with no recorded
-    penalty is left short. A contract whose plan cannot be solved is left out.
+    penalty is left short. A contract whose plan cannot be solved is left out; one not
+    solved within the run's time budget is named in ``late`` (``endings``: ``{"contract",
+    "label"}``), so it reads as not worked out, never as not paying.
     """
 
     best = result.best
@@ -3871,6 +3884,12 @@ def endings(composed: Composed, result: Result) -> list[dict[str, Any]]:
             )
             try:
                 ended = optimise(book).best
+            except BudgetSpent:
+                if late is not None:
+                    late.setdefault("endings", []).append(
+                        {"contract": item.contract_id, "label": item.label}
+                    )
+                continue
             except (ValueError, NotSolved):
                 continue
             within = ended.value - best.value
@@ -4479,11 +4498,13 @@ def rerun(
     now: datetime,
     price_only: bool = False,
     demo_desk: bool | None = None,
+    budget: float | None = None,
 ) -> dict[str, Any]:
     """Plan the whole book now; keep a run row and tell the trader when the plan changed.
 
     Reads, solves and stores in the caller's session (``whole_book_live.drain`` runs the same
-    three parts in three transactions of their own).
+    three parts in three transactions of their own). ``budget``: the seconds the re-plan may
+    take in all (``solve``).
     """
 
     from eurogas_nexus.application import whole_book_live as live
@@ -4497,13 +4518,33 @@ def rerun(
         if composed.empty:
             live.resolve_failures(session, now=moment)
             return {"status": "empty"}
-        solved = solve(composed, read_ms=read_ms, started=started)
+        solved = solve(composed, read_ms=read_ms, started=started, budget=budget)
     except (ValueError, NotSolved) as exc:
         # Kept as a failed attempt; the plan in force stays the last good one.
         return live.failed(session, exc, composed=composed, trigger=trigger, now=moment)
     outcome = store(session, solved, trigger=trigger, now=moment, price_only=price_only)
     live.resolve_failures(session, now=moment)
     return outcome
+
+
+def _with_late(body: str, late: Mapping[str, Any]) -> str:
+    """A notification's body with what the time budget left unworked said before its close."""
+
+    parts = []
+    if late.get("steps"):
+        parts.append(f"the worth of {late['steps']} steps")
+    if late.get("endings"):
+        parts.append(
+            "ending " + ", ".join(str(item.get("label") or item.get("contract"))
+                                  for item in late["endings"])
+        )
+    if late.get("takes_worth"):
+        parts.append("what moving takes gains")
+    if not parts:
+        return body
+    line = f"Not worked out in time: {'; '.join(parts)}."
+    head, sep, close = body.rpartition("\n")
+    return f"{head}\n{line}\n{close}" if sep else f"{line}\n{body}"
 
 
 def inputs_digest(composed: Composed) -> str:
@@ -4523,24 +4564,46 @@ class Solved:
     steps: dict[str, Any]
     hedges: list[dict[str, Any]]
     timing: dict[str, float]
+    #: What was not worked out within the time budget: ``takes_worth`` (true), ``endings``
+    #: (``[{"contract", "label"}]``), ``steps`` (how many steps' worth). Empty when all was.
+    late: dict[str, Any] = field(default_factory=dict)
 
 
-def solve(composed: Composed, *, read_ms: float = 0.0, started: float | None = None) -> Solved:
+def solve(
+    composed: Composed,
+    *,
+    read_ms: float = 0.0,
+    started: float | None = None,
+    budget: float | None = None,
+) -> Solved:
     """Plan a composed book and everything kept beside the best plan. Reads nothing.
 
+    ``budget`` is the time in seconds the whole re-plan may take, counted from ``started``
+    (``time.perf_counter``; the read is in it): the best plan is solved first, then what is
+    kept beside it (what moving takes gains, the contract endings, the steps' worth) in what
+    is left. What was not worked out in time is named in ``Solved.late``; it is never given
+    as nothing. ``None``: no overall limit (each solve keeps its own).
+
     Raises:
-        ValueError, NotSolved: The book could not be planned.
+        ValueError, NotSolved: The book could not be planned (``BudgetSpent``: not within
+            the budget).
     """
 
     from eurogas_nexus.application.whole_book_hedges import hedge_rows
     from eurogas_nexus.application.whole_book_steps import steps_now
 
     began = _time.perf_counter() if started is None else started
-    result = optimise(composed.book)
-    worth = _takes_worth(composed, result)
-    ended = endings(composed, result)
-    steps = steps_now(composed, result)
-    hedges = hedge_rows(composed, result.best)
+    left = None if budget is None else budget - (_time.perf_counter() - began)
+    late: dict[str, Any] = {}
+    with deadline(left):
+        result = optimise(composed.book)
+        worth = _takes_worth(composed, result, late)
+        ended = endings(composed, result, late)
+        steps = steps_now(composed, result)
+        hedges = hedge_rows(composed, result.best)
+    uncosted = sum(1 for row in steps.get("steps") or [] if row.get("not_in_time"))
+    if uncosted:
+        late["steps"] = uncosted
     solve_ms = (_time.perf_counter() - began) * 1000.0 - read_ms
     return Solved(
         composed,
@@ -4550,6 +4613,7 @@ def solve(composed: Composed, *, read_ms: float = 0.0, started: float | None = N
         steps,
         hedges,
         {"read_ms": round(read_ms, 1), "solve_ms": round(solve_ms, 1)},
+        late,
     )
 
 
@@ -4569,6 +4633,7 @@ def store(
     moment = _aware(now)
     composed, result, worth = solved.composed, solved.result, solved.worth
     ended, steps, hedges, timing = solved.ended, solved.steps, solved.hedges, solved.timing
+    late = solved.late
     digest = plan_digest(result, composed.book.inflows, ended, hedges)
     # What is open against the paper hedges, to the MWh: the plan the desk reads is kept
     # current on it, and the desk is told only when a hedge loses or regains its gas.
@@ -4695,6 +4760,8 @@ def store(
             now=marked(steps, told_now),
             hedges=hedges,
         )
+        if late:
+            body = _with_late(body, late)
         physical = bool(
             result.restrictions
             or result.best.shortfalls
@@ -4747,6 +4814,8 @@ def store(
             "timing": timing,
         }
         | ({"refresh": True} if kept else {})
+        # What the time budget left unworked (``Solved.late``): said, never read as nothing.
+        | ({"not_computed_in_time": late} if late else {})
     )
     source_refs = [manifest.snapshot_id] + sorted(
         {
@@ -4811,8 +4880,12 @@ class WholeBookConsumer:
             return self._handle(session, records, now_utc=now_utc)
 
     def _handle(self, session, records, *, now_utc: datetime) -> dict[str, Any]:
+        from eurogas_nexus.application.whole_book_live import replan_budget
+
         trigger, price_only = prepare(session, records, now=now_utc)
-        summary = rerun(session, trigger=trigger, now=now_utc, price_only=price_only)
+        summary = rerun(
+            session, trigger=trigger, now=now_utc, price_only=price_only, budget=replan_budget()
+        )
         return summary | {"events": len(records), "notified": bool(summary.get("notified"))}
 
     def drain_detached(self, session_factory, **options: Any) -> list[dict[str, Any]]:

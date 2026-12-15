@@ -201,6 +201,8 @@ export interface WholeBookNowStepDTO {
   worth: number | null;
   short_mwh: number;
   needed: boolean;
+  /** True only when the run's time budget ran out before this step was costed. */
+  not_in_time?: boolean;
   status: "new" | "changed" | "same" | null;
 }
 
@@ -326,6 +328,8 @@ export interface WholeBookPlanDTO extends WholeBookAttemptDTO {
   left_out: string[];
   replaced: Array<{ route: string; label: string; day: string; mwh: number }>;
   warnings: string[];
+  /** What the run's time budget left unworked; absent when everything was worked out. */
+  not_computed_in_time?: { steps?: number; endings?: Array<{ contract: string; label: string }>; takes_worth?: boolean };
 }
 
 export interface WholeBookReadDTO {
