@@ -166,14 +166,14 @@ _REVIEWED_DOMAIN_STR_ENUMS: set[str] = {
     # gas/data semantic companions (TemperatureInputType, TargetScope,
     # DemandTargetQuality, WeatherFeature and TemperatureDerivationMethod) live
     # in domain/ontology/vocabulary.py.
-    "eurogas_nexus.domain.research.weather_demand:ModelKind",
-    "eurogas_nexus.domain.research.weather_demand:ModelSelectionStatus",
-    "eurogas_nexus.domain.research.weather_demand:ModelUseStatus",
-    "eurogas_nexus.domain.research.weather_demand:PromotionStatus",
-    "eurogas_nexus.domain.research.weather_demand:ValidationBasis",
+    "eurogas_nexus.domain.research.weather_demand._common:ModelKind",
+    "eurogas_nexus.domain.research.weather_demand._common:ModelSelectionStatus",
+    "eurogas_nexus.domain.research.weather_demand._common:ModelUseStatus",
+    "eurogas_nexus.domain.research.weather_demand._common:PromotionStatus",
+    "eurogas_nexus.domain.research.weather_demand._common:ValidationBasis",
     # RFC-0008 target-label evidence clock, orthogonal to weather ValidationBasis.
     # Research methodology only: no target quality, unit or market meaning changes.
-    "eurogas_nexus.domain.research.weather_demand:DemandTargetLabelBasis",
+    "eurogas_nexus.domain.research.weather_demand._common:DemandTargetLabelBasis",
     # Wave 13A ENTSOG ITP bilateral reconciliation methodology and macro inflow grouping.
     # Pure-domain data-engineering vocabulary (bilateral aggregation strategy, H/L-gas
     # network partition, and supply origin corridor rollup) orthogonal to GRM unit/hub ontology.
