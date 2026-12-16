@@ -17,6 +17,9 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
+from eurogas_nexus.application import process_metrics
+from eurogas_nexus.core import tracing
+
 T = TypeVar("T")
 
 
@@ -106,42 +109,73 @@ class QuantBulkheadExecutor:
         if not isinstance(job_name, str) or not job_name.strip():
             raise ValueError("job_name must be a non-empty string")
 
+        rejected = False
+        active_snapshot = 0
+        queued_snapshot = 0
         with self._lock:
             if self._shutdown:
                 raise RuntimeError("QuantBulkheadExecutor has been shut down")
             if self._active + self._queued >= self._capacity:
                 self._rejected += 1
-                raise BulkheadFullError(
-                    f"Quant bulkhead full (active={self._active}, queued={self._queued}, "
-                    f"capacity={self._capacity}); rejected job {job_name!r}"
-                )
-            self._queued += 1
+                active_snapshot = self._active
+                queued_snapshot = self._queued
+                rejected = True
+            else:
+                self._queued += 1
+                active_snapshot = self._active
+                queued_snapshot = self._queued
 
-            def _run_guarded() -> T:
-                with self._lock:
-                    self._queued -= 1
-                    self._active += 1
-                t0 = time.perf_counter()
-                succeeded = False
-                try:
-                    result = fn(*args, **kwargs)
-                    succeeded = True
-                    return result
-                finally:
-                    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                def _run_guarded() -> T:
                     with self._lock:
-                        self._active -= 1
-                        self._durations_ms.append(elapsed_ms)
-                        if succeeded:
-                            self._completed += 1
-                        else:
-                            self._failed += 1
+                        self._queued -= 1
+                        self._active += 1
+                        running_active = self._active
+                        running_queued = self._queued
+                    process_metrics.observe_quant_bulkhead_state(running_active, running_queued)
+                    t0 = time.perf_counter()
+                    succeeded = False
+                    try:
+                        with tracing.start_span(
+                            "quant.bulkhead.run",
+                            {"quant.job": job_name},
+                        ):
+                            result = fn(*args, **kwargs)
+                        succeeded = True
+                        return result
+                    finally:
+                        elapsed_s = time.perf_counter() - t0
+                        elapsed_ms = elapsed_s * 1000.0
+                        with self._lock:
+                            self._active -= 1
+                            self._durations_ms.append(elapsed_ms)
+                            if succeeded:
+                                self._completed += 1
+                            else:
+                                self._failed += 1
+                            done_active = self._active
+                            done_queued = self._queued
+                        process_metrics.observe_quant_bulkhead_state(done_active, done_queued)
+                        process_metrics.observe_quant_bulkhead_job(
+                            job_name,
+                            "completed" if succeeded else "failed",
+                            elapsed_s,
+                        )
 
-            try:
-                return self._pool.submit(_run_guarded)
-            except Exception:
-                self._queued -= 1
-                raise
+                try:
+                    future = self._pool.submit(_run_guarded)
+                except Exception:
+                    self._queued -= 1
+                    raise
+
+        if rejected:
+            process_metrics.observe_quant_bulkhead_state(active_snapshot, queued_snapshot)
+            process_metrics.observe_quant_bulkhead_job(job_name, "rejected")
+            raise BulkheadFullError(
+                f"Quant bulkhead full (active={active_snapshot}, queued={queued_snapshot}, "
+                f"capacity={self._capacity}); rejected job {job_name!r}"
+            )
+        process_metrics.observe_quant_bulkhead_state(active_snapshot, queued_snapshot)
+        return future
 
     def run(
         self,
@@ -160,6 +194,9 @@ class QuantBulkheadExecutor:
             if future.cancel():
                 with self._lock:
                     self._queued = max(0, self._queued - 1)
+                    active_snapshot = self._active
+                    queued_snapshot = self._queued
+                process_metrics.observe_quant_bulkhead_state(active_snapshot, queued_snapshot)
             raise
 
     def stats(self) -> BulkheadStats:

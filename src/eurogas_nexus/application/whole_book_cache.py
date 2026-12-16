@@ -12,6 +12,9 @@ from dataclasses import dataclass
 from threading import Lock
 from typing import TYPE_CHECKING
 
+from eurogas_nexus.application import process_metrics
+from eurogas_nexus.core import tracing
+
 if TYPE_CHECKING:
     from eurogas_nexus.application.whole_book_run import Composed, Solved
 
@@ -45,10 +48,11 @@ class WholeBookSolveCache:
             value = self._entries.get(key)
             if value is None:
                 self._misses += 1
-                return None
-            self._entries.move_to_end(key)
-            self._hits += 1
-            return value
+            else:
+                self._entries.move_to_end(key)
+                self._hits += 1
+        process_metrics.observe_whole_book_cache("miss" if value is None else "hit")
+        return value
 
     def put(self, key: str, solved: Solved) -> bool:
         """Store a complete solve; partial (``solved.late``) results are never cached."""
@@ -56,13 +60,15 @@ class WholeBookSolveCache:
         if solved.late:
             with self._lock:
                 self._skipped_partial += 1
+            process_metrics.observe_whole_book_cache("skipped_partial")
             return False
         with self._lock:
             self._entries[key] = solved
             self._entries.move_to_end(key)
             while len(self._entries) > self._max_entries:
                 self._entries.popitem(last=False)
-            return True
+        process_metrics.observe_whole_book_cache("stored")
+        return True
 
     def clear(self) -> None:
         with self._lock:
@@ -113,29 +119,37 @@ def solve_cached(
     )
 
     key = whole_book_run.inputs_digest(composed)
-    hit = None if budget_spent else cache.get(key)
-    if hit is not None:
-        if dataclasses.is_dataclass(hit) and hasattr(hit, "composed"):
-            return dataclasses.replace(hit, composed=composed)
-        return hit
+    with tracing.start_span(
+        "quant.whole_book.solve_cached",
+        {"quant.budget_spent": budget_spent},
+    ) as span:
+        hit = None if budget_spent else cache.get(key)
+        if hit is not None:
+            if span is not None and hasattr(span, "set_attribute"):
+                span.set_attribute("quant.cache_hit", True)
+            if dataclasses.is_dataclass(hit) and hasattr(hit, "composed"):
+                return dataclasses.replace(hit, composed=composed)
+            return hit
 
-    solve_fn = whole_book_run.solve
-    params = inspect.signature(solve_fn).parameters
-    kwargs: dict[str, object] = {}
-    if "read_ms" in params:
-        kwargs["read_ms"] = read_ms
-    if "budget" in params:
-        kwargs["budget"] = effective_budget
-    elif "budget_seconds" in params:
-        kwargs["budget_seconds"] = effective_budget
-    if "started" in params:
-        kwargs["started"] = effective_start
-    elif "start" in params:
-        kwargs["start"] = effective_start
+        if span is not None and hasattr(span, "set_attribute"):
+            span.set_attribute("quant.cache_hit", False)
+        solve_fn = whole_book_run.solve
+        params = inspect.signature(solve_fn).parameters
+        kwargs: dict[str, object] = {}
+        if "read_ms" in params:
+            kwargs["read_ms"] = read_ms
+        if "budget" in params:
+            kwargs["budget"] = effective_budget
+        elif "budget_seconds" in params:
+            kwargs["budget_seconds"] = effective_budget
+        if "started" in params:
+            kwargs["started"] = effective_start
+        elif "start" in params:
+            kwargs["start"] = effective_start
 
-    solved = solve_fn(composed, **kwargs)
-    cache.put(key, solved)
-    return solved
+        solved = solve_fn(composed, **kwargs)
+        cache.put(key, solved)
+        return solved
 
 
 _DEFAULT_CACHE_LOCK = Lock()

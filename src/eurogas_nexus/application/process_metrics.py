@@ -156,6 +156,37 @@ def _metrics() -> dict[str, Any]:
             registry=registry,
             multiprocess_mode="livesum",
         ),
+        "quant_bulkhead_jobs": Counter(
+            "eurogas_quant_bulkhead_jobs",
+            "Quant bulkhead compute jobs by job name and outcome (completed, failed, rejected).",
+            ("job", "outcome"),
+            registry=registry,
+        ),
+        "quant_bulkhead_duration": Histogram(
+            "eurogas_quant_bulkhead_duration_seconds",
+            "Quant bulkhead compute job execution time in seconds by job name.",
+            ("job",),
+            buckets=LATENCY_BUCKETS,
+            registry=registry,
+        ),
+        "quant_bulkhead_active": Gauge(
+            "eurogas_quant_bulkhead_active",
+            "Quant bulkhead compute jobs currently running, summed over live API processes.",
+            registry=registry,
+            multiprocess_mode="livesum",
+        ),
+        "quant_bulkhead_queued": Gauge(
+            "eurogas_quant_bulkhead_queued",
+            "Quant bulkhead compute jobs queued for execution, summed over live API processes.",
+            registry=registry,
+            multiprocess_mode="livesum",
+        ),
+        "whole_book_cache_events": Counter(
+            "eurogas_whole_book_cache_events",
+            "Whole-book solve LRU cache outcomes (hit, miss, stored, skipped_partial).",
+            ("outcome",),
+            registry=registry,
+        ),
     }
 
 
@@ -287,11 +318,64 @@ def _stream_change(topic: str, delta: int) -> None:
         return
 
 
+_BULKHEAD_OUTCOMES = {"completed", "failed", "rejected"}
+_CACHE_OUTCOMES = {"hit", "miss", "stored", "skipped_partial"}
+
+
+def _quant_job_label(job: str) -> str:
+    """Normalize a quant job name to a bounded Prometheus label."""
+
+    cleaned = "".join(
+        ch if ch.isalnum() or ch in {"_", ".", "-"} else "_"
+        for ch in str(job or "").strip().lower()
+    ).strip("_")
+    return (cleaned or "unknown")[:48]
+
+
+def observe_quant_bulkhead_state(active: int, queued: int) -> None:
+    """Record current quant bulkhead depth; never raises."""
+
+    try:
+        metrics = _metrics()
+        metrics["quant_bulkhead_active"].set(max(0, int(active)))
+        metrics["quant_bulkhead_queued"].set(max(0, int(queued)))
+    except Exception:  # noqa: BLE001
+        return
+
+
+def observe_quant_bulkhead_job(
+    job: str,
+    outcome: str,
+    seconds: float | None = None,
+) -> None:
+    """Record one quant bulkhead job admission/completion outcome; never raises."""
+
+    try:
+        label = _quant_job_label(job)
+        state = outcome if outcome in _BULKHEAD_OUTCOMES else "failed"
+        metrics = _metrics()
+        metrics["quant_bulkhead_jobs"].labels(label, state).inc()
+        if seconds is not None:
+            metrics["quant_bulkhead_duration"].labels(label).observe(max(0.0, float(seconds)))
+    except Exception:  # noqa: BLE001
+        return
+
+
+def observe_whole_book_cache(outcome: str) -> None:
+    """Record one whole-book solve cache outcome; never raises."""
+
+    try:
+        state = outcome if outcome in _CACHE_OUTCOMES else "miss"
+        _metrics()["whole_book_cache_events"].labels(state).inc()
+    except Exception:  # noqa: BLE001
+        return
+
+
 def prepare_process() -> None:
     """Called once per worker at start: clear dead workers' live gauges, zero our own.
 
     Counters and histograms of a dead worker stay (a total must not drop); its live gauges
-    (pool, streams) are removed so they stop counting.
+    (pool, streams, quant bulkhead) are removed so they stop counting.
     """
 
     directory = multiprocess_dir()
@@ -309,6 +393,7 @@ def prepare_process() -> None:
         _open_streams.clear()
     for topic in topics:
         _stream_change(topic, 0)
+    observe_quant_bulkhead_state(0, 0)
     observe_pools(force=True)
 
 
@@ -357,7 +442,10 @@ __all__ = [
     "MULTIPROC_ENV",
     "multiprocess_dir",
     "observe_pools",
+    "observe_quant_bulkhead_job",
+    "observe_quant_bulkhead_state",
     "observe_request",
+    "observe_whole_book_cache",
     "prepare_process",
     "render",
     "route_group",

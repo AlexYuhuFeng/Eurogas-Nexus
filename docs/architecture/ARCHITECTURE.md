@@ -2,7 +2,8 @@
 
 One backend, one database, several clients. Every client and integration goes through the
 backend API (`/api`); nothing but the backend reads or writes PostgreSQL. Decisions behind
-this shape are listed in [DECISIONS.md](../DECISIONS.md);
+this shape are listed in [DECISIONS.md](../DECISIONS.md); the ETRM / Eurogas Quant /
+Eurogas Nexus separation is documented in [THREE_PILLAR_BOUNDARY.md](THREE_PILLAR_BOUNDARY.md);
 the multi-office topology is in [GLOBAL_DEPLOYMENT.md](GLOBAL_DEPLOYMENT.md).
 
 ```
