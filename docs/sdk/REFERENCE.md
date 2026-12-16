@@ -324,7 +324,7 @@ Models:
 - `LngMilpAssignmentDTO` (16 fields). One optimal multi-cargo berth/speed assignment with boil-off mass conservation.
 - `LngSwitchingPriceDTO` (14 fields). Break-even hub price & spread triggering cargo diversion to an alternative terminal.
 - `LngTerminalScheduleDTO` (6 fields). Daily mass-conserved unload, send-out, and ending tank inventory schedule.
-- `LngMilpResultDTO` (11 fields). HiGHS MILP LNG multi-cargo optimization and Switching Price frontier result.
+- `LngMilpResultDTO` (13 fields). HiGHS MILP LNG multi-cargo optimization and Switching Price frontier result.
 
 ## lng_cargo_plan
 

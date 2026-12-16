@@ -304,6 +304,8 @@ class LngMilpResult:
     switching_prices: tuple[SwitchingPricePoint, ...]
     solve_ms: float
     solver_backend: str = "highs_milp"
+    best_bound_eur: float | None = None
+    mip_gap: float | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -318,6 +320,10 @@ class LngMilpResult:
             "switching_prices": [item.as_dict() for item in self.switching_prices],
             "solve_ms": round(self.solve_ms, 2),
             "solver_backend": self.solver_backend,
+            "best_bound_eur": (
+                None if self.best_bound_eur is None else round(self.best_bound_eur, 2)
+            ),
+            "mip_gap": None if self.mip_gap is None else round(self.mip_gap, 6),
         }
 
 
@@ -364,13 +370,15 @@ def compute_switching_prices(
         for alt_tid in alt_ids:
             alt_term = terminals[alt_tid]
             best_switch: tuple[float, VoyageSpeedOption, float, float] | None = None
+            from eurogas_nexus.compute_kernel import boil_off_delivered_fast
+
             for opt in opts_by_cargo_term[(asgn.cargo_id, alt_tid)]:
-                deliv_alt, lost_alt = delivered_energy_after_boil_off(
+                deliv_alt, lost_alt = boil_off_delivered_fast(
                     cargo.loaded_energy_mwh,
                     cargo.daily_boil_off_rate,
                     opt.voyage_days,
                     0,
-                    extra_voyage_boil_off_rate=opt.extra_boil_off_rate_per_day,
+                    extra_voy_bor=opt.extra_boil_off_rate_per_day,
                 )
                 if deliv_alt <= 1e-6:
                     continue
@@ -405,6 +413,26 @@ def compute_switching_prices(
     return tuple(points)
 
 
+def _prune_berth_cliques(cliques: Sequence[tuple[int, ...]]) -> list[tuple[int, ...]]:
+    """Keep only maximal berth-exclusivity cliques (exact; drops duplicate/subsumed rows)."""
+
+    unique: list[frozenset[int]] = []
+    seen: set[frozenset[int]] = set()
+    for clique in cliques:
+        fs = frozenset(clique)
+        if len(fs) > 1 and fs not in seen:
+            seen.add(fs)
+            unique.append(fs)
+    # Sort largest first so subsumption check only scans already-kept larger cliques.
+    unique.sort(key=len, reverse=True)
+    maximal: list[frozenset[int]] = []
+    for fs in unique:
+        if any(fs <= kept for kept in maximal):
+            continue
+        maximal.append(fs)
+    return [tuple(sorted(fs)) for fs in maximal]
+
+
 def optimize_lng_fleet_milp(
     cargoes: Sequence[LngCargoInput],
     terminals: Sequence[LngTerminalInput],
@@ -414,6 +442,7 @@ def optimize_lng_fleet_milp(
     max_anchorage_wait_days: int = 7,
     must_deliver_all: bool = True,
     eur_usd_fx: float = 1.08,
+    mip_rel_gap: float | None = None,
 ) -> LngMilpResult:
     """Solve joint multi-cargo LNG routing, speed, berth, and tank send-out MILP via HiGHS."""
 
@@ -424,6 +453,10 @@ def optimize_lng_fleet_milp(
         raise ValueError("max_anchorage_wait_days must be in [0, 60]")
     if not cargoes or not terminals:
         raise ValueError("cargoes and terminals must be non-empty")
+    if mip_rel_gap is not None and (not math.isfinite(mip_rel_gap) or mip_rel_gap < 0.0):
+        raise ValueError("mip_rel_gap must be finite and non-negative")
+
+    from eurogas_nexus.compute_kernel import boil_off_delivered_fast
 
     cargo_map = {c.cargo_id: c for c in cargoes}
     term_map = {t.terminal_id: t for t in terminals}
@@ -431,10 +464,15 @@ def optimize_lng_fleet_milp(
     ordered_terminals = sorted(terminals, key=lambda t: t.terminal_id)
     term_idx = {t.terminal_id: idx for idx, t in enumerate(ordered_terminals)}
 
-    # Build candidate binary arrival decisions.
-    candidates: list[
-        tuple[LngCargoInput, VoyageSpeedOption, int, int, float, float, float, float]
-    ] = []
+    # Build candidate binary arrival decisions with exact infeasibility & cost-dominance pruning:
+    # 1) Drop arrivals whose delivered energy exceeds the maximum single-day tank+sendout headroom.
+    # 2) For the same (cargo_id, terminal_id, berth_day, delivered_mwh), keep only the lowest-cost
+    #    voyage/wait combination (identical footprint in every row, strictly dominated objective).
+    raw_best_by_key: dict[
+        tuple[str, str, int, int],
+        tuple[LngCargoInput, VoyageSpeedOption, int, int, float, float, float, float],
+    ] = {}
+    pruned_for_tank_cap: set[str] = set()
     for opt in sorted(
         voyage_options, key=lambda o: (o.cargo_id, o.terminal_id, o.speed_mode, o.voyage_days)
     ):
@@ -453,23 +491,38 @@ def optimize_lng_fleet_milp(
             if term.available_arrival_days is not None
             else set(range(horizon_days))
         )
+        max_single_day_unload = (
+            (term.tank_capacity_mwh - term.heel_min_mwh) + term.max_sendout_mwh_per_day + 1e-6
+        )
         for wait in range(max_anchorage_wait_days + 1):
             berth_day = opt.voyage_days + wait
             if berth_day >= horizon_days or berth_day not in allowed_days:
                 continue
-            deliv, lost = delivered_energy_after_boil_off(
+            deliv, lost = boil_off_delivered_fast(
                 cargo.loaded_energy_mwh,
                 cargo.daily_boil_off_rate,
                 opt.voyage_days,
                 wait,
-                extra_voyage_boil_off_rate=opt.extra_boil_off_rate_per_day,
+                extra_voy_bor=opt.extra_boil_off_rate_per_day,
             )
+            if deliv > max_single_day_unload:
+                pruned_for_tank_cap.add(cargo.cargo_id)
+                continue
             billable_wait = max(0, wait - cargo.laytime_days)
             demurrage = billable_wait * cargo.demurrage_eur_per_day
             regas = deliv * term.regas_tariff_eur_mwh
             fob = cargo.loaded_energy_mwh * cargo.fob_cost_eur_mwh
             direct_cost = opt.voyage_cost_eur + demurrage + regas + fob
-            candidates.append((cargo, opt, berth_day, wait, deliv, lost, demurrage, direct_cost))
+            dom_key = (cargo.cargo_id, term.terminal_id, berth_day, round(deliv * 1000.0))
+            cand = (cargo, opt, berth_day, wait, deliv, lost, demurrage, direct_cost)
+            prev = raw_best_by_key.get(dom_key)
+            if prev is None or direct_cost < prev[7] - 1e-9:
+                raw_best_by_key[dom_key] = cand
+
+    candidates = sorted(
+        raw_best_by_key.values(),
+        key=lambda c: (c[0].cargo_id, c[1].terminal_id, c[1].speed_mode, c[1].voyage_days, c[3]),
+    )
 
     n_bin = len(candidates)
     n_terms = len(ordered_terminals)
@@ -540,7 +593,11 @@ def optimize_lng_fleet_milp(
             if must_deliver_all:
                 return LngMilpResult(
                     feasible=False,
-                    status=f"no_candidate_arrival_for_{cargo.cargo_id}",
+                    status=(
+                        INFEASIBLE_STATUS
+                        if cargo.cargo_id in pruned_for_tank_cap
+                        else f"no_candidate_arrival_for_{cargo.cargo_id}"
+                    ),
                     total_portfolio_margin_eur=0.0,
                     total_loaded_mwh=sum(c.loaded_energy_mwh for c in ordered_cargoes),
                     total_delivered_mwh=0.0,
@@ -555,16 +612,19 @@ def optimize_lng_fleet_milp(
         add_row(lb, 1.0, [(c_idx, 1.0) for c_idx in cols])
 
     # 2. Hard berth exclusivity: at most 1 cargo berthing in any rolling turnaround window.
+    #    Keep only maximal cliques per terminal to avoid redundant rows in HiGHS presolve.
     for t_i, term in enumerate(ordered_terminals):
         window = term.berth_turnaround_days
+        raw_cliques: list[tuple[int, ...]] = []
         for tau in range(horizon_days):
-            entries: list[tuple[int, float]] = []
+            cols_in_window: list[int] = []
             start_d = max(0, tau - window + 1)
             for d in range(start_d, tau + 1):
-                for c_idx in cand_by_term_day.get((t_i, d), ()):
-                    entries.append((c_idx, 1.0))
-            if len(entries) > 1:
-                add_row(0.0, 1.0, entries)
+                cols_in_window.extend(cand_by_term_day.get((t_i, d), ()))
+            if len(cols_in_window) > 1:
+                raw_cliques.append(tuple(cols_in_window))
+        for clique in _prune_berth_cliques(raw_cliques):
+            add_row(0.0, 1.0, [(c_idx, 1.0) for c_idx in clique])
 
     # 3. Daily tank mass balance (with exact boil-off-adjusted delivered energy):
     #    I_{t, d} - I_{t, d-1} + s_{t, d} - sum_{c -> (t, d)} E_delivered * y = 0
@@ -585,6 +645,8 @@ def optimize_lng_fleet_milp(
     h.setOptionValue("output_flag", False)
     h.setOptionValue("threads", highs_threads())
     h.setOptionValue("time_limit", float(MILP_TIME_LIMIT_SECONDS))
+    if mip_rel_gap is not None:
+        h.setOptionValue("mip_rel_gap", float(mip_rel_gap))
     h.changeObjectiveSense(highspy.ObjSense.kMaximize)
     built = [h.addCols(n_vars, col_costs, col_lower, col_upper, 0, [], [], [])]
     if n_bin > 0:
@@ -614,6 +676,20 @@ def optimize_lng_fleet_milp(
 
     h.run()
     status = h.getModelStatus()
+    initial_tank_value = sum(t.initial_tank_mwh * t.hub_price_eur_mwh for t in ordered_terminals)
+    info = h.getInfo()
+    raw_dual_bound = getattr(info, "mip_dual_bound", None)
+    best_bound_eur = (
+        float(raw_dual_bound) - initial_tank_value
+        if raw_dual_bound is not None and math.isfinite(float(raw_dual_bound))
+        else None
+    )
+    raw_mip_gap = getattr(info, "mip_gap", None)
+    mip_gap = (
+        float(raw_mip_gap)
+        if raw_mip_gap is not None and math.isfinite(float(raw_mip_gap))
+        else None
+    )
     if status != highspy.HighsModelStatus.kOptimal:
         return LngMilpResult(
             feasible=False,
@@ -632,11 +708,12 @@ def optimize_lng_fleet_milp(
             terminal_schedules=(),
             switching_prices=(),
             solve_ms=(time.perf_counter() - t0) * 1000.0,
+            best_bound_eur=best_bound_eur,
+            mip_gap=mip_gap,
         )
 
     col_val = list(h.getSolution().col_value)
     # Subtract initial tank gas value so margin reflects incremental cargo value.
-    initial_tank_value = sum(t.initial_tank_mwh * t.hub_price_eur_mwh for t in ordered_terminals)
     total_margin = float(h.getObjectiveValue()) - initial_tank_value
 
     assignments: list[CargoAssignment] = []
@@ -716,4 +793,6 @@ def optimize_lng_fleet_milp(
         terminal_schedules=tuple(schedules),
         switching_prices=switching,
         solve_ms=(time.perf_counter() - t0) * 1000.0,
+        best_bound_eur=best_bound_eur,
+        mip_gap=mip_gap,
     )

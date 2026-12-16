@@ -812,9 +812,15 @@ def compute_full_curve_var(
             newest_close=newest,
         )
 
+    from eurogas_nexus.compute_kernel import (
+        ewma_scale_matrix_fast,
+        kernel_backend,
+        tail_risk_fast,
+    )
+
     raw_price_moves = np.asarray(price_moves_rows, dtype=np.float64)
     if ewma_lambda is not None:
-        scaled_price_moves = ewma_scale_matrix(raw_price_moves, ewma_lambda)
+        scaled_price_moves = ewma_scale_matrix_fast(raw_price_moves, ewma_lambda)
     else:
         scaled_price_moves = raw_price_moves
 
@@ -838,7 +844,7 @@ def compute_full_curve_var(
     if use_fx_history:
         raw_fx_moves = np.asarray(fx_moves_rows, dtype=np.float64)
         scaled_fx_moves = (
-            ewma_scale_matrix(raw_fx_moves, ewma_lambda)
+            ewma_scale_matrix_fast(raw_fx_moves, ewma_lambda)
             if ewma_lambda is not None
             else raw_fx_moves
         ) * horizon_scale
@@ -858,7 +864,13 @@ def compute_full_curve_var(
         )
 
     portfolio_pnl = np.sum(leg_pnl, axis=1)
-    var_95, var_99, cvar_975, cvar_95, tail_mask = tail_risk_metrics(portfolio_pnl)
+    if kernel_backend() == "rust_cdylib":
+        var_95, var_99, cvar_975, cvar_95 = tail_risk_fast(portfolio_pnl)
+        tail_count = max(1, math.ceil((1.0 - 0.975) * n_obs - TAIL_COUNT_TOLERANCE))
+        tail_mask = np.zeros(n_obs, dtype=bool)
+        tail_mask[np.argsort(portfolio_pnl)[:tail_count]] = True
+    else:
+        var_95, var_99, cvar_975, cvar_95, tail_mask = tail_risk_metrics(portfolio_pnl)
     portfolio_vol = float(np.std(portfolio_pnl, ddof=1)) if n_obs > 1 else 0.0
 
     # Exact Euler Component CVaR (97.5%) by hub: sums identically to portfolio cvar_975.
