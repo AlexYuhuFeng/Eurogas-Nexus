@@ -122,8 +122,6 @@ Nothing is traded, booked or nominated (AGENTS rule 8): every step of a plan is 
 
 from __future__ import annotations
 
-import hashlib
-import json
 import time as _time
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
@@ -133,6 +131,141 @@ from functools import lru_cache
 from typing import Any
 from uuid import uuid4
 
+from eurogas_nexus.application.whole_book_digest import (
+    _CAPPED as _CAPPED,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    _PLAN_NAMES as _PLAN_NAMES,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    _STORE_SAME as _STORE_SAME,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    TAKE_SAME as TAKE_SAME,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    _basis_said as _basis_said,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    _cashed_mwh as _cashed_mwh,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    _eur as _eur,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    _held_plan as _held_plan,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    _idle as _idle,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    _left_out as _left_out,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    _moved as _moved,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    _part as _part,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    _quantity as _quantity,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    _sent_off_schedule as _sent_off_schedule,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    _step_line as _step_line,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    _store_rows as _store_rows,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    _today_moves as _today_moves,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    message as message,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    over_days as over_days,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    plan_digest as plan_digest,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    send_out_rows as send_out_rows,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    storage_moves as storage_moves,
+)
+from eurogas_nexus.application.whole_book_digest import (
+    take_changes as take_changes,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    _GJ_PER_MWH as _GJ_PER_MWH,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    _MOVED as _MOVED,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    CARBON_KEY as CARBON_KEY,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    CURRENCY as CURRENCY,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    FINANCING_KEY as FINANCING_KEY,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    MINIMUM_GAIN_KEY as MINIMUM_GAIN_KEY,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    PRICE_BASES as PRICE_BASES,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    TRADE_FEE_KEY as TRADE_FEE_KEY,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    _day_spans as _day_spans,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    _digest as _digest,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    _Financing as _Financing,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    _leg_prices as _leg_prices,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    _lines as _lines,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    _minimum_gain as _minimum_gain,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    _Money as _Money,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    _names as _names,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    _no_own_price as _no_own_price,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    _Notes as _Notes,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    _span as _span,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    _stated_depth_said as _stated_depth_said,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    _TradeFees as _TradeFees,
+)
+from eurogas_nexus.application.whole_book_economics import (
+    _wider as _wider,
+)
 from eurogas_nexus.optimization.whole_book import (
     Book,
     Bound,
@@ -143,12 +276,10 @@ from eurogas_nexus.optimization.whole_book import (
     Market,
     NotSolved,
     Outflow,
-    Plan,
     Restriction,
     Result,
     Store,
     TakeFloor,
-    Worth,
     deadline,
     floor_owed,
     optimise,
@@ -157,14 +288,13 @@ from eurogas_nexus.optimization.whole_book import (
 
 CONSUMER_NAME = "whole_book"
 OPTIMIZATION_TYPE = "whole_book"
-CURRENCY = "EUR"
 #: The gas days one run plans, today's first: the two weeks ahead, the window the desk already
 #: reads outages over. A cargo that slips or an outage notified for next week changes the plan
 #: the moment it is known.
 HORIZON_DAYS = 14
 #: Today's gas day and tomorrow's have a schedule and a price of their own (within-day,
 #: day-ahead). Later gas days have neither yet: they are planned from what is recorded for
-#: them, at the weekend's, the balance of month's or the month's price where no price of their
+#: it, at the weekend's, the balance of month's or the month's price where no price of their
 #: own is held, and the run says so.
 SCHEDULED_DAYS = 2
 #: A plan that changed only because prices moved is not told again within this.
@@ -207,17 +337,6 @@ _PAIRED = 1.0  # MWh: an import and an export this close are one scheduled route
 _STORE_MOVES = {"storage_injection": "injection_mwh", "storage_withdrawal": "withdrawal_mwh"}
 #: The currency the storage register states its fees in (its columns are named so).
 _STORE_FEE_CURRENCY = "GBP"
-#: The approved assumption that holds what trading one MWh at a hub costs in fees.
-TRADE_FEE_KEY = "trading.fee"
-#: The approved assumption that holds what money costs the organisation, in % a year.
-FINANCING_KEY = "financing.rate"
-#: The firm's approved carbon price (EUR a tonne of CO2).
-CARBON_KEY = "carbon.eua_price"
-#: The approved assumption that holds what using a right the book could keep for later
-#: (held storage, a contract's swing, take-or-pay room) has to earn first, per MWh.
-MINIMUM_GAIN_KEY = "flexibility.minimum_gain"
-_GJ_PER_MWH = 3.6
-_MOVED = 0.5  # MWh: a planned quantity this close to the scheduled one is the same
 #: Contracts valued as ended in one run (each is one more plan of the book).
 MAX_ENDINGS = 6
 #: Terminal offers the run can book; the other kinds stay with the cargo's own options.
@@ -230,9 +349,6 @@ def _aware(value: datetime | None) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
-def _digest(document: Any) -> str:
-    text = json.dumps(document, sort_keys=True, separators=(",", ":"), default=str)
-    return hashlib.sha256(text.encode()).hexdigest()[:24]
 
 
 # ------------------------------------------------------------------------------ the book read
@@ -330,555 +446,6 @@ class Composed:
     def empty(self) -> bool:
         return not self.book.inflows and not self.book.outflows and not self.terminals
 
-
-def _span(first: date, last: date) -> str:
-    if first == last:
-        return f"{first:%d %b}"
-    return f"{first:%d %b} to {last:%d %b}"
-
-
-def _day_spans(days: Iterable[date]) -> str:
-    """Gas days in words: ``18 Nov``, ``18 Nov to 30 Nov``, ``17 Nov, 19 Nov to 21 Nov``."""
-
-    spans: list[list[date]] = []
-    for day in sorted(set(days)):
-        if spans and day == spans[-1][1] + timedelta(days=1):
-            spans[-1][1] = day
-        else:
-            spans.append([day, day])
-    return ", ".join(_span(first, last) for first, last in spans)
-
-
-class _Notes:
-    """Sentences said once each, in the order first said.
-
-    A sentence that holds on several gas days is said once, for the days it holds on.
-    """
-
-    def __init__(self) -> None:
-        self._seen: dict[str, list[date] | None] = {}
-
-    def add(self, text: str) -> None:
-        self._seen.setdefault(text, None)
-
-    def on(self, text: str, day: date) -> None:
-        """Say ``text`` for one gas day; ``{days}`` in it becomes every day it was said on."""
-
-        days = self._seen.setdefault(text, [])
-        if days is not None and day not in days:
-            days.append(day)
-
-    def items(self) -> list[str]:
-        return [
-            text if days is None else text.replace("{days}", _day_spans(days))
-            for text, days in self._seen.items()
-        ]
-
-
-def _lines(view, days: Iterable[date]):
-    """Every desk line of the horizon: ``(day, line)``, another owner's gas left out."""
-
-    for day in days:
-        for hub in sorted(view.balances.get(day, {})):
-            for line in view.balances[day][hub].lines:
-                if line.owner or line.mwh <= 0:
-                    continue
-                yield day, line
-
-
-def _leg_prices(inputs) -> dict[str, list]:
-    legs: dict[str, list] = defaultdict(list)
-    for leg in inputs.legs:
-        if leg.from_cargo or not leg.reference:
-            continue
-        trade = leg.kind == "financial" or leg.source in {"trade", "capture"}
-        legs[f"{'trade' if trade else 'contract'}:{leg.reference}"].append(leg)
-    return legs
-
-
-#: What priced a hub's gas day in a plan (``price_basis`` of a step), narrowest first: its
-#: own quote, the weekend strip, the balance of month, the calendar month (``_Money``).
-PRICE_BASES = ("gas day", "weekend", "balance of month", "month")
-
-
-def _wider(*bases: str) -> str:
-    """The widest product among the bases of one figure (its bid and its ask)."""
-
-    return max(bases, key=lambda basis: PRICE_BASES.index(basis) if basis in PRICE_BASES else 0)
-
-
-def _no_own_price(bases: set[str], month_in_delivery: bool) -> str:
-    """The assumption a plan states for gas days priced from a wider product than their own."""
-
-    if bases == {"month"}:
-        said = "A gas day with no price of its own is planned at the month's price."
-    else:
-        names = {"weekend": "the weekend", "balance of month": "the balance of the month",
-                 "month": "the month"}
-        said = (
-            "A gas day with no price of its own is planned at the price of the shortest "
-            "product quoted that delivers it ("
-            + ", else ".join(names[item] for item in PRICE_BASES if item in bases)
-            + "), one price for each of its gas days."
-        )
-    if month_in_delivery:
-        said += " A month already in delivery no longer trades: its price is its last close."
-    return said
-
-
-def _stated_depth_said(simulated: set[bool]) -> str:
-    """The assumption a plan states where a quote's stated tradable depth caps a hub trade."""
-
-    said = (
-        "Where a quote states what can be traded over the gas day at about its price, a hub "
-        "trade is planned up to that depth at the quoted price, not only the size shown at "
-        "the best price"
-    )
-    if simulated == {True}:
-        return said + "; the simulated quotes' depth is the demo market's stated depth by hub "\
-            "and product, not a venue's."
-    if True in simulated:
-        return said + "; a simulated quote's depth is the demo market's stated depth by hub "\
-            "and product, not a venue's."
-    return said + "."
-
-
-class _Money:
-    """Prices and FX of one run, read from the valuation snapshot."""
-
-    def __init__(self, reader) -> None:
-        from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
-
-        self._reader = reader
-        self._period = DeliveryPeriod
-        self._rates: dict[tuple[str, date], float | None] = {}
-        #: Per ``(hub, gas day, side)`` whose depth is the quote's stated tradable depth for the
-        #: gas day (``feed.TRADABLE_DEPTH_KEYS``), not the size at the touch: whether the quote
-        #: stating it is simulated.
-        self.stated_depth: dict[tuple[str, date, str], bool] = {}
-
-    def rate(self, currency: str, day: date) -> float | None:
-        """EUR per one unit of ``currency`` for the gas day, or ``None`` when not held."""
-
-        currency = (currency or "").upper()
-        if currency == CURRENCY:
-            return 1.0
-        key = (currency, day)
-        if key not in self._rates:
-            item = self._reader.fx(currency, CURRENCY, self._period.gas_day(day))
-            self._rates[key] = None if item.value is None else float(item.value)
-        return self._rates[key]
-
-    def _priced(self, hub: str, day: date, side: str):
-        """``(input, basis)``: the price of the most specific product held that delivers the
-        gas day, as a desk trades it (owner, 2026-12-13).
-
-        The gas day's own quote (within-day, day-ahead, a gas-day quote); else the narrowest
-        strip that delivers it, the weekend before the balance of month, at the strip's one
-        price; else the calendar month's price (for a month already in delivery, its last
-        close). ``basis`` is one of :data:`PRICE_BASES`.
-        """
-
-        item = self._reader.price(hub, self._period.gas_day(day), side)
-        if item.value is not None:
-            return item, "gas day"
-        item = self._reader.strip_price(hub, day, side)
-        if item.value is not None:
-            return item, str((item.detail or {}).get("strip") or "month")
-        return self._reader.price(hub, self._period.month(day.year, day.month), side), "month"
-
-    def quote(self, hub: str, day: date, side: str) -> tuple[float | None, float | None, str]:
-        """``(EUR per MWh, depth in MWh, basis)`` of one side at a hub for a gas day.
-
-        The depth is the tradable depth the quote states for a gas day where it holds one
-        (``feed.TRADABLE_DEPTH_KEYS``, noted in :attr:`stated_depth`), else its stated quantity
-        a gas day; a strip's or a month's as a gas day's (every intake stores a quote's quantity
-        per gas day).
-        """
-
-        item, basis = self._priced(hub, day, side)
-        if item.value is None or not item.currency:
-            return None, None, basis
-        rate = self.rate(item.currency, day)
-        if rate is None:
-            return None, None, basis
-        depth = (item.detail or {}).get("depth_mwh")
-        held = float(depth) if isinstance(depth, int | float) and depth > 0 else None
-        if held is not None and (item.detail or {}).get("depth_basis") == "stated tradable depth":
-            self.stated_depth[(hub, day, side)] = item.input_class == "simulated"
-        return float(item.value) * rate, held, basis
-
-    def carbon(self) -> tuple[float, str] | None:
-        """EUR per tonne of CO2 and where it was read, or ``None`` when none is approved.
-
-        The firm's approved carbon price. The price book the snapshot reads holds energy
-        prices only, so an EU allowance settlement the firm holds is not read here, and no
-        standard figure ever stands in for it.
-        """
-
-        approved = self._reader.assumption(CARBON_KEY)
-        if not approved.held or approved.value is None:
-            return None
-        detail = approved.detail or {}
-        name, version = detail.get("set_name"), detail.get("version")
-        said = "the approved carbon price" + (f" ({name} v{version})" if name and version else "")
-        return float(approved.value), said
-
-    def day_mid(self, hub: str, day: date) -> tuple[float, str, str] | None:
-        """The middle of a hub's bid and ask for a gas day: ``(per MWh, currency, basis)``.
-
-        The gas day's own bid and ask where both are held, else the narrowest strip's that
-        delivers it (weekend, balance of month), else the month's (as the plan trades that
-        day); ``None`` when none is held.
-        """
-
-        readers = (
-            lambda side: self._reader.price(hub, self._period.gas_day(day), side),
-            lambda side: self._reader.strip_price(hub, day, side),
-            lambda side: self._reader.price(hub, self._period.month(day.year, day.month), side),
-        )
-        for read, basis in zip(readers, ("gas day", None, "month"), strict=True):
-            sides = [read(side) for side in ("bid", "ask")]
-            if any(item.value is None or not item.currency for item in sides):
-                continue
-            if sides[0].currency != sides[1].currency:
-                continue
-            if basis is None:
-                kinds = {(item.detail or {}).get("strip") for item in sides}
-                windows = {
-                    ((item.detail or {}).get("window_start"), (item.detail or {}).get("window_end"))
-                    for item in sides
-                }
-                if len(windows) != 1:
-                    continue  # bid and ask of two strips: no one middle
-                basis = str(kinds.pop())
-            mid = (float(sides[0].value) + float(sides[1].value)) / 2
-            return mid, str(sides[0].currency), basis
-        return None
-
-    def line_price(self, legs: list, hub: str, day: date) -> tuple[float | None, str]:
-        """A contract's or trade's price in EUR per MWh on the day, or why there is none."""
-
-        from eurogas_nexus.domain.ontology.markets import quote_currency
-
-        leg = next((item for item in legs if item.first_gas_day <= day <= item.last_gas_day), None)
-        if leg is None:
-            return None, "no price recorded"
-        if leg.index_hub:
-            return None, f"priced at the {leg.index_hub} index"
-        if leg.price_native is not None and leg.price_currency:
-            amount, currency = float(leg.price_native), leg.price_currency
-        elif leg.price is not None:
-            amount, currency = float(leg.price), quote_currency(leg.hub or hub)
-        else:
-            return None, "no price recorded"
-        rate = self.rate(currency, day)
-        if rate is None:
-            return None, f"no {currency}/{CURRENCY} rate held"
-        return amount * rate, ""
-
-
-class _TradeFees:
-    """What trading one MWh at a hub costs in fees (exchange, clearing, broker), per gas day.
-
-    Read from the approved assumption set in force on the gas day (``trading.fee``): the set
-    of the hub's own books first, the book with most gas there first, then the organisation's.
-    A hub with no fee held is traded at its quote and named; a fee is never estimated.
-    """
-
-    def __init__(self, session, money: _Money, hub_books: Mapping[str, Mapping[str, float]]):
-        self._session, self._money = session, money
-        self._books = {
-            hub: sorted(found, key=lambda book: (-found[book], book))
-            for hub, found in hub_books.items()
-        }
-        #: Approved versions per book, shared with the cash-out read of the same run.
-        self.memo: dict = {}
-        self._found: dict[tuple[str, date], tuple[float, dict[str, Any] | None, str]] = {}
-        #: Per hub the plan trades at, the first fee counted: ``{"hub", "source",
-        #: "currency", "fee"}`` in the fee's own currency per MWh.
-        self.said: list[dict[str, Any]] = []
-        self._not_held: dict[str, list[date]] = defaultdict(list)
-        self._no_rate: dict[tuple[str, str], list[date]] = defaultdict(list)
-
-    def _read(self, hub: str, day: date) -> tuple[float, dict[str, Any] | None, str]:
-        from eurogas_nexus.db.repositories.commercial_assumptions import (
-            approved_versions,
-            in_force_version,
-        )
-        from eurogas_nexus.domain.ontology.markets import quote_currency
-
-        for book in [*self._books.get(hub, ()), None]:
-            key = ("versions", book)
-            try:
-                if key not in self.memo:
-                    self.memo[key] = approved_versions(self._session, book_id=book)
-                resolved = in_force_version(self.memo[key], day)
-            except Exception:  # noqa: BLE001 - no assumption store: not estimated
-                return 0.0, None, "not held"
-            if resolved is None:
-                continue
-            version = resolved[1]
-            value = version.value(TRADE_FEE_KEY)
-            if value is None:
-                continue
-            currency = (value.currency or quote_currency(hub)).upper()
-            basis = {
-                "hub": hub,
-                "source": f"{version.name} v{version.version}",
-                "currency": currency,
-                "fee": float(value.value),
-            }
-            rate = self._money.rate(currency, day)
-            if rate is None:
-                return 0.0, basis, "no rate"
-            return float(value.value) * rate, basis, ""
-        return 0.0, None, "not held"
-
-    def at(self, hub: str, day: date) -> float:
-        """The fee in EUR per MWh at the hub for the gas day; 0 where none can be counted."""
-
-        if (hub, day) not in self._found:
-            self._found[(hub, day)] = self._read(hub, day)
-        return self._found[(hub, day)][0]
-
-    def traded(self, hub: str, day: date) -> float:
-        """The fee for a gas day the plan may trade the hub on; what is missing is noted."""
-
-        fee = self.at(hub, day)
-        _fee, basis, missing = self._found[(hub, day)]
-        if missing == "not held":
-            self._not_held[hub].append(day)
-        elif missing:
-            self._no_rate[(hub, basis["currency"])].append(day)
-        elif not any(item["hub"] == hub for item in self.said):
-            self.said.append(basis)
-        return fee
-
-    def say(self, assumptions: _Notes, left_out: _Notes) -> None:
-        """Name the fees counted and the hubs traded with none, hubs alike said together."""
-
-        counted: dict[tuple[str, float, str], list[str]] = defaultdict(list)
-        for item in self.said:
-            counted[(item["currency"], item["fee"], item["source"])].append(item["hub"])
-        if counted:
-            parts = "; ".join(
-                f"{currency} {fee:g} a MWh at {_names(sorted(hubs))} ({source})"
-                for (currency, fee, source), hubs in counted.items()
-            )
-            assumptions.add(
-                "A hub trade counts the fee to trade, on what is bought and on what is sold, "
-                f"from the approved assumption set: {parts}."
-            )
-        missing: dict[tuple[date, ...], list[str]] = defaultdict(list)
-        for hub, days in sorted(self._not_held.items()):
-            missing[tuple(days)].append(hub)
-        for days, hubs in missing.items():
-            left_out.add(
-                f"No fee to trade is held for {_names(hubs)} on {_day_spans(days)}; trades "
-                "there are counted at the quote."
-            )
-        for (hub, currency), days in sorted(self._no_rate.items()):
-            left_out.add(
-                f"{hub}: its fee to trade is recorded in {currency} and no "
-                f"{currency}/{CURRENCY} rate is held for {_day_spans(days)}; trades there are "
-                "counted at the quote."
-            )
-
-
-class _Financing:
-    """What money paid for a later gas day is worth against money paid for the first.
-
-    What a gas day settles is taken as paid on the 20th of the month after it (the payment
-    date the valuation discounts to), so the plan's money falls on one payment date per
-    delivery month, and the stock left at the end on the payment date of the gas day after
-    the last. Money paid later counts for less by the organisation's financing rate over the
-    days between the two dates (simple interest, actual days over 365), read from the
-    approved assumption set (``financing.rate``). With no rate approved nothing is counted
-    and the plan says so: a benchmark is never put in its place.
-    """
-
-    def __init__(self, reader, days: Sequence[date], *, stock: bool) -> None:
-        from eurogas_nexus.domain.portfolio.mtm_valuation import payment_date
-
-        def paid(day: date) -> date:
-            return payment_date(f"{day:%Y-%m}")
-
-        self._first = paid(days[0])
-        after = days[-1] + timedelta(days=1)
-        # Per later payment date: the gas days paid then, and whether the stock left is.
-        self._later: dict[date, list[date]] = defaultdict(list)
-        for day in days:
-            if paid(day) > self._first:
-                self._later[paid(day)].append(day)
-        self._ending = paid(after) if stock and paid(after) > self._first else None
-        if self._ending is not None:
-            self._later.setdefault(self._ending, [])
-        #: What the engine counts each later gas day's money at; empty where nothing waits.
-        self.worth: tuple[Worth, ...] = ()
-        self.said: dict[str, Any] = {}
-        self._missing = False
-        if not self._later:
-            return
-        try:
-            rate = reader.assumption(FINANCING_KEY)
-        except Exception:  # noqa: BLE001 - no assumption store: not estimated
-            rate = None
-        if rate is None or not rate.held or rate.value is None:
-            self._missing = True
-            return
-        pct = float(rate.value)
-        if pct == 0.0:
-            return
-        worth: list[Worth] = []
-        later: list[dict[str, Any]] = []
-        for on, found in sorted(self._later.items()):
-            waited = (on - self._first).days
-            factor = round(1.0 / (1.0 + pct / 100.0 * waited / 365.0), 10)
-            worth.extend(Worth(day, factor) for day in found)
-            if on == self._ending:
-                worth.append(Worth(after, factor))
-            later.append(
-                {
-                    "paid_on": on.isoformat(),
-                    "days_later": waited,
-                    "worth": factor,
-                    "gas_days": [found[0].isoformat(), found[-1].isoformat()] if found else [],
-                    "closing_stock": on == self._ending,
-                }
-            )
-        self.worth = tuple(sorted(worth, key=lambda item: item.day))
-        self.said = {
-            "rate_pct": pct,
-            "source": f"{rate.detail.get('set_name', '')} v{rate.detail.get('version', '')}",
-            "first_paid_on": self._first.isoformat(),
-            "later": later,
-        }
-
-    def _what(self, on: date) -> str:
-        found = self._later[on]
-        parts = ([_day_spans(found)] if found else []) + (
-            ["the stock left at the end"] if on == self._ending else []
-        )
-        return (
-            f"{' and '.join(parts)}, paid on {on:%d %b}, {(on - self._first).days} days after "
-            f"{self._first:%d %b}"
-        )
-
-    def say(self, assumptions: _Notes, left_out: _Notes) -> None:
-        """Say what the later money counts for, or that no rate is approved to count it."""
-
-        if self._missing:
-            left_out.add(
-                "No financing rate is approved, so money paid later counts in full: "
-                + "; ".join(self._what(on) for on in sorted(self._later))
-                + "."
-            )
-        elif self.said:
-            parts = "; ".join(
-                f"{(1.0 - item['worth']) * 100:.2f}% less for "
-                f"{self._what(date.fromisoformat(item['paid_on']))}"
-                for item in self.said["later"]
-            )
-            assumptions.add(
-                "Money paid later counts for less, at the financing rate of "
-                f"{self.said['rate_pct']:g}% a year ({self.said['source']}): {parts}. A gas "
-                "day is taken as paid on the 20th of the month after it."
-            )
-
-
-def _minimum_gain(
-    reader,
-    money: _Money,
-    first: date,
-    inflows: Sequence[Inflow],
-    stores: Sequence[Store],
-    tanks: bool,
-    assumptions: _Notes,
-    left_out: _Notes,
-) -> tuple[list[Inflow], list[Store], dict[str, Any]]:
-    """The takes and the held stores with the minimum gain their use has to earn first.
-
-    Held storage, a contract's swing and its take-or-pay room are rights the desk could also
-    keep for a later, better moment; the plan holds no view of that later worth. The desk
-    states it as one figure per MWh, the organisation's approved minimum gain
-    (``flexibility.minimum_gain``): the plan moves a take off its schedule, or gas into or
-    out of held storage, only where that earns more, and counts the figure against the plan
-    for each MWh so used. With none approved nothing is counted, and the plan says so: a
-    standard figure is never put in its place. Storage on offer and a cargo's send-out from
-    the terminal's tank are not held to it (WB-24).
-    """
-
-    def swings(item: Inflow) -> bool:
-        return (
-            item.priced
-            and item.scheduled_mwh is not None
-            and item.maximum_mwh - item.minimum_mwh > _MOVED
-        )
-
-    takes = any(swings(item) for item in inflows)
-    held = any(store.level == "held" for store in stores)
-    if not takes and not held:
-        return list(inflows), list(stores), {}
-    rights = " and ".join(
-        part
-        for part in (
-            "held storage" if held else "",
-            "a contract's swing and take-or-pay room" if takes else "",
-        )
-        if part
-    )
-    try:
-        approved = reader.assumption(MINIMUM_GAIN_KEY)
-    except Exception:  # noqa: BLE001 - no assumption store: not estimated
-        approved = None
-    if approved is None or not approved.held or approved.value is None:
-        left_out.add(
-            f"No minimum gain is approved, so the plan uses {rights} wherever that earns "
-            "anything at all."
-        )
-        return list(inflows), list(stores), {}
-    value = float(approved.value)
-    currency = (approved.currency or CURRENCY).upper()
-    rate = money.rate(currency, first)
-    if rate is None:
-        left_out.add(
-            f"The minimum gain is approved in {currency} and no {currency}/{CURRENCY} rate "
-            f"is held, so none is counted: the plan uses {rights} wherever that earns "
-            "anything at all."
-        )
-        return list(inflows), list(stores), {}
-    per_mwh = round(value * rate, 6)
-    if per_mwh <= 0:
-        return list(inflows), list(stores), {}
-    detail = approved.detail or {}
-    source = f"{detail.get('set_name', '')} v{detail.get('version', '')}".strip()
-    once = ", or ".join(
-        part
-        for part in (
-            "a MWh put into storage and taken out again" if held else "",
-            "a MWh a take gives up on one gas day and makes up on another" if takes else "",
-        )
-        if part
-    )
-    assumptions.add(
-        f"The plan uses {rights} only where a MWh earns more than the approved minimum gain "
-        f"of {value:g} {currency} a MWh ({source}); {once}{',' if held and takes else ''} "
-        "counts it once. The plan's value, "
-        "and what a step is worth, are what is left after it."
-        + (" A cargo's send-out from the terminal's tank is not held to it." if tanks else "")
-    )
-    return (
-        [
-            replace(item, minimum_gain_per_mwh=per_mwh) if item.scheduled_mwh is not None else item
-            for item in inflows
-        ],
-        [
-            replace(store, minimum_gain_per_mwh=per_mwh) if store.level == "held" else store
-            for store in stores
-        ],
-        {"per_mwh": per_mwh, "value": value, "currency": currency, "source": source},
-    )
 
 
 class _CargoCosts:
@@ -2181,11 +1748,6 @@ def terms_price(
     else:
         said = f"{name}: priced by its formula for {{days}} ({result.words})."
     return amount * rate, said, result
-
-
-def _names(names: list[str], limit: int = 6) -> str:
-    shown = ", ".join(names[:limit])
-    return shown if len(names) <= limit else f"{shown} and {len(names) - limit} more"
 
 
 def _endable(
@@ -3605,199 +3167,6 @@ def book_event(session, *, now_utc: datetime):
 # ------------------------------------------------------------------------- the run, kept
 
 
-def _part(item: Any, name: str) -> Any:
-    return item[name] if isinstance(item, Mapping) else getattr(item, name)
-
-
-def storage_moves(
-    labels: Mapping[str, str], scheduled: Iterable[Mapping[str, Any]], days: Iterable[Any]
-) -> list[dict[str, Any]]:
-    """A plan's storage moves by store and gas day, beside what was scheduled.
-
-    Args:
-        labels: Each planned store's name, by store id.
-        scheduled: The scheduled moves the run replaced (``Composed.storage_scheduled``).
-        days: The plan's day plans (as the engine returns them or as stored).
-
-    Returns:
-        One row per store and gas day with a planned or a scheduled move.
-    """
-
-    was = {(str(item["store"]), str(item["day"])): item for item in scheduled}
-    rows: list[dict[str, Any]] = []
-    for day in days:
-        text = str(_part(day, "day"))
-        injected = {str(k): float(v) for k, v in _part(day, "injections")}
-        withdrawn = {str(k): float(v) for k, v in _part(day, "withdrawals")}
-        stock = {str(k): float(v) for k, v in _part(day, "stock")}
-        for store in sorted(labels):
-            before = was.get((store, text)) or {}
-            row = {
-                "store": store,
-                "label": labels[store] or store,
-                "day": text,
-                "injection_mwh": round(injected.get(store, 0.0), 3),
-                "withdrawal_mwh": round(withdrawn.get(store, 0.0), 3),
-                "stock_mwh": round(stock.get(store, 0.0), 3),
-                "scheduled_injection_mwh": float(before.get("injection_mwh") or 0.0),
-                "scheduled_withdrawal_mwh": float(before.get("withdrawal_mwh") or 0.0),
-            }
-            if any(
-                row[name] > 0
-                for name in (
-                    "injection_mwh",
-                    "withdrawal_mwh",
-                    "scheduled_injection_mwh",
-                    "scheduled_withdrawal_mwh",
-                )
-            ):
-                rows.append(row)
-    return rows
-
-
-def send_out_rows(
-    terminals: Iterable[Mapping[str, Any]], days: Iterable[Any]
-) -> list[dict[str, Any]]:
-    """A plan's send-out by LNG terminal and gas day, beside what the cargo plan has.
-
-    Args:
-        terminals: The terminals the run plans (``Composed.terminals``).
-        days: The plan's day plans (as the engine returns them or as stored).
-
-    Returns:
-        One row per terminal and gas day with a planned or a scheduled send-out: ``mwh``
-        through the slots' own right and any extra send-out booked, and ``stock_mwh``, what
-        the terminal holds for the book at the end of the gas day.
-    """
-
-    terminals = list(terminals)
-    rows: list[dict[str, Any]] = []
-    for day in days:
-        text = str(_part(day, "day"))
-        flows = {str(k): float(v) for k, v in _part(day, "flows")}
-        stock = {str(k): float(v) for k, v in _part(day, "stock")}
-        for item in terminals:
-            sent = sum(flows.get(str(link), 0.0) for link in item.get("links") or [])
-            was = float((item.get("scheduled") or {}).get(text) or 0.0)
-            if sent <= 0 and was <= 0:
-                continue
-            rows.append(
-                {
-                    "terminal": str(item["node"]),
-                    "label": str(item.get("label") or item["node"]),
-                    "day": text,
-                    "mwh": round(sent, 3),
-                    "scheduled_mwh": round(was, 3),
-                    "stock_mwh": round(
-                        sum(stock.get(str(store), 0.0) for store in item.get("stores") or []), 3
-                    ),
-                }
-            )
-    return rows
-
-
-def _sent_off_schedule(row: Mapping[str, Any]) -> bool:
-    return abs(float(row["mwh"]) - float(row["scheduled_mwh"])) > _MOVED
-
-
-def over_days(
-    rows: Iterable[Mapping[str, Any]],
-    *,
-    of: tuple[str, ...],
-    same: tuple[str, ...],
-    summed: tuple[str, ...] = (),
-) -> list[dict[str, Any]]:
-    """Rows by gas day as rows by span of gas days.
-
-    Rows of one thing (its ``of`` fields) on consecutive gas days whose ``same`` figures agree
-    become one row from ``day`` to ``last_day``. ``summed`` figures add up over the span; any
-    other figure is the last day's.
-    """
-
-    def thing(row: Mapping[str, Any]) -> tuple[str, ...]:
-        return tuple(str(row[name]) for name in of)
-
-    def agree(a: Any, b: Any) -> bool:
-        if isinstance(a, int | float) and isinstance(b, int | float):
-            return abs(a - b) <= 0.0005
-        return a == b
-
-    spans: list[dict[str, Any]] = []
-    for row in sorted(rows, key=lambda item: (thing(item), str(item["day"]))):
-        last = spans[-1] if spans else None
-        if (
-            last is not None
-            and thing(last) == thing(row)
-            and date.fromisoformat(str(row["day"]))
-            == date.fromisoformat(last["last_day"]) + timedelta(days=1)
-            and all(agree(last[name], row[name]) for name in same)
-        ):
-            joined = {**row, "day": last["day"], "last_day": str(row["day"])}
-            for name in summed:
-                joined[name] = round(float(last[name]) + float(row[name]), 2)
-            spans[-1] = joined
-        else:
-            spans.append({**row, "last_day": str(row["day"])})
-    return sorted(spans, key=lambda item: (item["day"], thing(item)))
-
-
-#: The figures of a moved take, and of a store's moves, that make gas days in a row one step
-#: (a take's price last: a sentence that does not state it joins days at different prices).
-TAKE_SAME = ("mwh", "scheduled_mwh", "minimum_mwh", "maximum_mwh", "price_per_mwh")
-_STORE_SAME = (
-    "injection_mwh",
-    "withdrawal_mwh",
-    "scheduled_injection_mwh",
-    "scheduled_withdrawal_mwh",
-)
-
-
-def take_changes(inflows: Iterable[Any], days: Iterable[Any]) -> list[dict[str, Any]]:
-    """A plan's takes that differ from what is scheduled, where the take is a choice.
-
-    Args:
-        inflows: The run's inflows (as the engine takes them or as stored).
-        days: The plan's day plans (as the engine returns them or as stored).
-
-    Returns:
-        One row per contract and gas day whose planned take is not the scheduled one.
-        ``amount`` is what the difference costs (negative) or saves at the contract's price.
-    """
-
-    def part(item: Any, name: str) -> Any:
-        return item.get(name) if isinstance(item, Mapping) else getattr(item, name)
-
-    taken = {
-        (str(_part(day, "day")), str(key)): float(mwh)
-        for day in days
-        for key, mwh in _part(day, "takes")
-    }
-    rows: list[dict[str, Any]] = []
-    for item in inflows:
-        scheduled = part(item, "scheduled_mwh")
-        if scheduled is None:
-            continue
-        day, inflow = str(part(item, "day")), str(part(item, "inflow_id"))
-        mwh = round(taken.get((day, inflow), 0.0), 3)
-        if abs(mwh - float(scheduled)) <= _MOVED:
-            continue
-        price = float(part(item, "cost_per_mwh") or 0.0)
-        rows.append(
-            {
-                "inflow": inflow,
-                "label": str(part(item, "label") or inflow),
-                "day": day,
-                "mwh": mwh,
-                "scheduled_mwh": float(scheduled),
-                "minimum_mwh": float(part(item, "minimum_mwh") or 0.0),
-                "maximum_mwh": float(part(item, "maximum_mwh") or 0.0),
-                "price_per_mwh": price,
-                "amount": round(-(mwh - float(scheduled)) * price, 2),
-            }
-        )
-    return sorted(rows, key=lambda row: (row["day"], row["inflow"]))
-
-
 def _takes_worth(
     composed: Composed, result: Result, late: dict[str, Any] | None = None
 ) -> dict[str, float] | None:
@@ -3914,116 +3283,6 @@ def endings(
     return sorted(rows, key=lambda row: (-row["worth"], row["contract"]))
 
 
-def _moved(row: Mapping[str, Any]) -> bool:
-    """Whether a storage row's plan differs from its schedule."""
-
-    return (
-        abs(row["injection_mwh"] - row["scheduled_injection_mwh"]) > _MOVED
-        or abs(row["withdrawal_mwh"] - row["scheduled_withdrawal_mwh"]) > _MOVED
-    )
-
-
-def plan_digest(
-    result: Result,
-    inflows: Iterable[Any] = (),
-    ended: Iterable[Mapping[str, Any]] = (),
-    hedges: Iterable[Mapping[str, Any]] = (),
-    *,
-    without: date | None = None,
-) -> str:
-    """What the best plan asks of a person and what holds it back (no price, no value).
-
-    ``inflows`` are the run's own: a take the plan moves off its schedule is part of what it
-    asks. ``ended`` are the run's ``endings``: a contract whose ending starts or stops paying
-    is news for the desk, whatever the amount. ``hedges`` are the run's hedge rows: a paper
-    hedge that starts or stops standing with no gas behind it is news the same way.
-
-    ``without`` leaves that gas day's takes, storage moves, trades and bookings out: what the
-    rest of the plan asks, however much of that day the clock still lets it move. What the
-    plan leaves short or to cash-out that day stays in.
-    """
-
-    from eurogas_nexus.application.whole_book_hedges import over_hedged
-
-    def span(first: date, last: date) -> list[str] | None:
-        """A row's gas days less ``without``; ``None`` when that leaves none."""
-
-        if without is not None and first == without:
-            first += timedelta(days=1)
-        if without is not None and last == without:
-            last -= timedelta(days=1)
-        return None if last < first else [first.isoformat(), last.isoformat()]
-
-    left_out = None if without is None else without.isoformat()
-    best = result.best
-    takes = [
-        [row["day"], row["inflow"], round(row["mwh"], 0)]
-        for row in take_changes(inflows, best.days)
-        if row["day"] != left_out
-    ]
-    paying = sorted(str(row["contract"]) for row in ended if row.get("pays"))
-    over = over_hedged(hedges)
-    return _digest(
-        ({"takes": takes} if takes else {})
-        | ({"endings": paying} if paying else {})
-        | ({"hedges": over} if over else {})
-        | (
-            {
-                "cash_out": [
-                    [
-                        item.node,
-                        item.side,
-                        item.first_day.isoformat(),
-                        item.last_day.isoformat(),
-                        round(item.mwh_per_day, 1),
-                    ]
-                    for item in best.imbalances
-                ]
-            }
-            if best.imbalances
-            else {}
-        )
-        | {
-            "plan": best.key,
-            "storage": [
-                [day.day.isoformat(), store, round(mwh, 0), side]
-                for day in best.days
-                if day.day != without
-                for side, moves in (("in", day.injections), ("out", day.withdrawals))
-                for store, mwh in moves
-            ],
-            "actions": [
-                [a.kind, a.where, *days, round(a.mwh_per_day, 1)]
-                for a in best.actions
-                if (days := span(a.first_day, a.last_day)) is not None
-            ],
-            "short": [
-                [
-                    s.outflow_id,
-                    s.first_day.isoformat(),
-                    s.last_day.isoformat(),
-                    round(s.mwh_per_day, 1),
-                ]
-                for s in best.shortfalls
-            ],
-            "restrictions": sorted(item.restriction_id for item in result.restrictions),
-        }
-    )
-
-
-def _today_moves(steps: Mapping[str, Any], today: date) -> dict[str, float]:
-    """How far each of today's steps moves its quantity off what stands (a new trade or
-    booking: from nothing), by kind and place."""
-
-    return {
-        f"{row['kind']}:{row['where']}": round(
-            abs(float(row["mwh"]) - float(row.get("scheduled_mwh") or 0.0)), 3
-        )
-        for row in steps.get("steps") or []
-        if row["day"] == today.isoformat()
-    }
-
-
 def _clock_alone(composed: Composed, told: Any) -> bool:
     """Whether the hours gone are all that moved the plan off the one last told: the book as
     it stands now, planned for the hours today had left then, is that plan again.
@@ -4058,355 +3317,6 @@ def _clock_alone(composed: Composed, told: Any) -> bool:
     except (KeyError, TypeError, ValueError, NotSolved):
         return False
     return plan_digest(again, book.inflows) == core
-
-
-def _store_rows(composed: Composed, plan: Plan) -> list[dict[str, Any]]:
-    # A terminal's tank is not a store the desk nominates: its send-out is told instead.
-    at_terminals = {str(store) for item in composed.terminals for store in item["stores"]}
-    labels = {
-        item.store_id: item.label or item.store_id
-        for item in composed.book.stores
-        if item.store_id not in at_terminals
-    }
-    return storage_moves(labels, composed.storage_scheduled, plan.days)
-
-
-def _idle(composed: Composed, result: Result) -> bool:
-    best = result.best
-    if best.actions or best.shortfalls or best.unplaced or result.restrictions:
-        return False
-    if best.imbalances:
-        return False
-    # A storage move or a take that differs from the schedule is a step for the desk too.
-    if take_changes(composed.book.inflows, best.days):
-        return False
-    if any(_sent_off_schedule(row) for row in send_out_rows(composed.terminals, best.days)):
-        return False
-    return not any(_moved(row) for row in _store_rows(composed, best))
-
-
-def _cashed_mwh(plan: Plan) -> float:
-    return plan.imbalance_long_mwh + plan.imbalance_short_mwh
-
-
-def _held_plan(result: Result) -> Plan | None:
-    return next((plan for plan in result.plans if plan.key == "held"), None)
-
-
-_PLAN_NAMES = {
-    "held": "nothing new",
-    "trade": "hub trades",
-    "book": "new capacity",
-    "trade_and_book": "hub trades and new capacity",
-}
-
-
-def _eur(amount: float) -> str:
-    return f"{CURRENCY} {amount:+,.0f}"
-
-
-def _quantity(mwh_per_day: float, first: date, last: date) -> str:
-    return f"{mwh_per_day:,.0f} {'MWh' if first == last else 'MWh/d'}"
-
-
-_CAPPED = {
-    "depth": "all the quote shows",
-    "tradable_depth": "the depth the quote states as tradable that gas day",
-    "book_volume": "the book's own volume that gas day",
-    "offered": "all that is on offer",
-    "held": "all the capacity held",
-    "contract_most": "the contract's most",
-    "contract_least": "the contract's least",
-    "rate": "the facility's daily rate",
-    "right": "all the slot's rights send out",
-    "hours_left": "the hours left in the gas day",
-    "mandate": "all the mandates allow that month",
-    "obligation": "the share the contract obliges the firm to lift",
-}
-
-
-def _basis_said(basis: Any) -> str:
-    """`` (month price)`` after a step's price planned from a wider product than its day."""
-
-    return f" ({basis} price)" if basis in PRICE_BASES[1:] else ""
-
-
-def _step_line(row: Mapping[str, Any]) -> str:
-    """One step of a plan as a line of the notification."""
-
-    kind, label = row["kind"], row["label"]
-    first, last = date.fromisoformat(row["day"]), date.fromisoformat(row["last_day"])
-    span = _span(first, last)
-    mwh, was = float(row["mwh"]), float(row["scheduled_mwh"] or 0.0)
-    if kind == "book_storage":
-        return (
-            f"- Book {label} for up to {mwh:,.0f} MWh, {span}, at "
-            f"{row['price_per_mwh']:,.3f} per MWh and gas day: {_eur(row['amount'])}"
-        )
-    if kind in ("buy", "sell", "book_capacity"):
-        verb = {"buy": "Buy", "sell": "Sell", "book_capacity": "Book"}[kind]
-        return (
-            f"- {verb} {_quantity(mwh, first, last)} "
-            f"{'on' if kind == 'book_capacity' else 'at'} {label}, {span}, at "
-            f"{row['price_per_mwh']:,.3f}"
-            f"{_basis_said(row.get('price_basis'))}: "
-            f"{_eur(row['amount'])}"
-        )
-    if kind == "take":
-        return (
-            f"- Take {_quantity(mwh, first, last)} under {label}, {span} "
-            f"({_quantity(was, first, last)} scheduled; its swing allows "
-            f"{row['minimum_mwh']:,.0f} to {row['maximum_mwh']:,.0f})"
-        )
-    if kind == "send_out":
-        said = (
-            f"{_quantity(was, first, last)} in the cargo plan"
-            if was > 0
-            else "none in the cargo plan"
-        )
-        start = f"Send out {_quantity(mwh, first, last)} at" if mwh > 0 else "No send-out at"
-        return f"- {start} {label}, {span} ({said})"
-    verb, none, link = {
-        "withdraw": ("Withdraw", "No withdrawal", "from"),
-        "inject": ("Inject", "No injection", "into"),
-        "flow": ("Flow", "No flow", "on"),
-    }[kind]
-    said = f"{_quantity(was, first, last)} scheduled" if was > 0 else "none scheduled"
-    start = f"{verb} {_quantity(mwh, first, last)}" if mwh > 0 else none
-    return f"- {start} {link} {label}, {span} ({said})"
-
-
-def _left_out(row: Mapping[str, Any]) -> str:
-    """What follows a step to take now: the limit it stands at and what leaving it out costs."""
-
-    said = ""
-    capped = row.get("capped_by")
-    if capped:
-        limit = capped.get("label") if capped["code"] == "outage" else _CAPPED.get(capped["code"])
-        if limit:
-            said += f"; capped by {limit}"
-    if row.get("needed"):
-        return said + "; no plan holds without it"
-    if not row.get("costed") or row.get("worth") is None:
-        return said
-    short = float(row.get("short_mwh") or 0.0)
-    worse = f"the plan is {CURRENCY} {row['worth']:,.0f} worse" if row["worth"] >= 0.5 else ""
-    gone = f"{short:,.0f} MWh of firm gas goes short" if short > _MOVED else ""
-    if not worse and not gone:
-        return said + "; left out, another way is worth the same"
-    return said + "; left out, " + " and ".join(part for part in (worse, gone) if part)
-
-
-def message(
-    composed: Composed,
-    result: Result,
-    *,
-    simulated: bool,
-    takes_worth: Mapping[str, float] | None = None,
-    ended: Iterable[Mapping[str, Any]] = (),
-    now: Mapping[str, Any] | None = None,
-    hedges: Iterable[Mapping[str, Any]] = (),
-) -> tuple[str, str]:
-    """The notification's title and body, from the engine's figures alone.
-
-    ``now`` is the run's ``steps_now``: the steps of the gas days that have a schedule, each
-    with what leaving it out would cost. Without it those steps are told uncosted. Where its
-    steps carry a ``status`` against the plan last told (``whole_book_steps.marked``), only
-    the new and the changed ones are listed, the others are counted, and the steps that plan
-    asked for and this one does not are named.
-    """
-
-    best = result.best
-    days = result.days
-    costed = [item for item in result.restrictions if item.costed]
-    if result.restrictions:
-        title = "Whole book re-planned: " + ", ".join(
-            sorted({item.label or item.restriction_id for item in result.restrictions})[:2]
-        )
-    else:
-        title = "Whole book re-planned"
-    lines = [
-        f"Gas days {_span(days[0], days[-1])}. Best plan: {_PLAN_NAMES.get(best.key, best.key)}."
-    ]
-    from eurogas_nexus.application.whole_book_steps import NOW_DAYS, steps_now
-
-    # What to do now comes first, each step with what leaving it out would cost; then what
-    # the plan books ahead. The other steps of later gas days are counted, not listed: they
-    # are in the plan and nothing about them has to be done yet.
-    if now is None:
-        now = steps_now(composed, result, cost=False)
-    soon = [row for row in now.get("steps") or [] if not row.get("ahead")]
-    ahead = [row for row in now.get("steps") or [] if row.get("ahead")]
-    later = int(now.get("later") or 0)
-    first_days = _span(days[0], days[:NOW_DAYS][-1])
-    uncharged = set(composed.flow_charge_not_held)
-
-    def told(row: Mapping[str, Any]) -> str:
-        said = _step_line(row)
-        if row["kind"] == "flow" and row["where"] in uncharged:
-            said = said[:-1] + "; no flow charge is held for it, so none is counted)"
-        return said + _left_out(row)
-
-    def listed(rows: list, most: int, what: str) -> list[str]:
-        said = [told(row) for row in rows[:most]]
-        if len(rows) > most:
-            said.append(f"- and {len(rows) - most} more {what}")
-        return said
-
-    def count(number: int, one: str, many: str) -> str:
-        return f"{number} {one if number == 1 else many}"
-
-    # Against the plan last told, a step that stands as it was is counted, not said again.
-    compared = any(row.get("status") for row in now.get("steps") or [])
-    stands = [row for row in soon if row.get("status") == "same"]
-    fresh = [row for row in soon if row.get("status") != "same"]
-    booked = [row for row in ahead if row.get("status") == "same"]
-    to_book = [row for row in ahead if row.get("status") != "same"]
-    if fresh:
-        since = ", new or changed since the last plan" if compared else ""
-        lines.append(f"To do now, for {first_days}{since}:")
-        lines.extend(listed(fresh, 12, "steps"))
-        if stands:
-            lines.append(
-                f"As in the last plan: {count(len(stands), 'more step', 'more steps')} to do now."
-            )
-    elif stands:
-        lines.append(
-            f"To do now, for {first_days}: {count(len(stands), 'step', 'steps')}, "
-            "as in the last plan."
-        )
-    elif ahead or later:
-        lines.append(f"Nothing to do now for {first_days}.")
-    gone = list(now.get("gone") or [])
-    if gone:
-        # Told so a step the desk has not taken yet is not taken on the strength of the
-        # last notice.
-        lines.append("No longer in the plan:")
-        lines.extend(_step_line(row) for row in gone[:6])
-        if len(gone) > 6:
-            lines.append(f"- and {len(gone) - 6} more steps")
-    if to_book:
-        lines.append("To book ahead:")
-        lines.extend(listed(to_book, 6, "bookings"))
-    if booked:
-        lines.append(
-            f"To book ahead, as in the last plan: {count(len(booked), 'booking', 'bookings')}."
-        )
-    if later:
-        lines.append(
-            f"Later gas days: {later} more step{'' if later == 1 else 's'} in the plan "
-            "(hub trades and nominations), none to act on yet."
-        )
-    if not soon and not ahead and not later:
-        lines.append("- No new step: what the book holds covers it.")
-    if takes_worth is not None and take_changes(composed.book.inflows, best.days):
-        said = (
-            "Takes moved off their schedule, against leaving every take as scheduled: "
-            f"{_eur(takes_worth['amount'])}"
-        )
-        if takes_worth.get("more_delivered_mwh", 0.0) > _MOVED:
-            said += f", {takes_worth['more_delivered_mwh']:,.0f} MWh more firm gas delivered"
-        lines.append(said + ".")
-    if composed.minimum_gain and best.money.minimum_gain >= 0.5:
-        lines.append(
-            "These figures are after the minimum gain of "
-            f"{composed.minimum_gain['value']:g} {composed.minimum_gain['currency']} a MWh on "
-            f"the storage and take room the plan uses: {CURRENCY} "
-            f"{best.money.minimum_gain:,.0f}."
-        )
-    terminal_names = {str(item["node"]): str(item["label"]) for item in composed.terminals}
-    held = _held_plan(result)
-    if held is not None and held.key != best.key:
-        gain = best.value - held.value
-        less = held.short_mwh - best.short_mwh
-        # Doing nothing new leaves gas with no buyer: that gas is worth nothing in it.
-        unsold = held.unplaced_mwh - best.unplaced_mwh
-        cashed = _cashed_mwh(held) - _cashed_mwh(best)
-        said = f"Against doing nothing new: {_eur(gain)}"
-        if less > 0.5:
-            said += f", {less:,.0f} MWh more firm gas delivered"
-        if unsold > 0.5:
-            said += f", {unsold:,.0f} MWh less left long"
-        if cashed > 0.5:
-            said += f", {cashed:,.0f} MWh less left to cash-out"
-        lines.append(said + ".")
-    for item in best.shortfalls[:6]:
-        amount = "no penalty recorded" if item.amount is None else _eur(item.amount)
-        lines.append(
-            f"Still short: {item.label or item.outflow_id}, "
-            f"{_quantity(item.mwh_per_day, item.first_day, item.last_day)}, "
-            f"{_span(item.first_day, item.last_day)} ({amount})."
-        )
-    for item in best.unplaced[:6]:
-        if item.node in terminal_names:
-            lines.append(
-                f"No place at {terminal_names[item.node]} for "
-                f"{_quantity(item.mwh_per_day, item.first_day, item.last_day)}, "
-                f"{_span(item.first_day, item.last_day)}: more than the slot's storage and "
-                "send-out rights take."
-            )
-            continue
-        lines.append(
-            f"Left long at {item.node}: "
-            f"{_quantity(item.mwh_per_day, item.first_day, item.last_day)}, "
-            f"{_span(item.first_day, item.last_day)}."
-        )
-    for item in best.imbalances[:6]:
-        # No cheaper way was open: the system operator settles it, at the price told.
-        lines.append(
-            f"Left to cash-out at {item.node}: {item.side} "
-            f"{_quantity(item.mwh_per_day, item.first_day, item.last_day)}, "
-            f"{_span(item.first_day, item.last_day)}, at {item.price_per_mwh:,.3f} "
-            f"({_eur(item.amount)})."
-        )
-    for item in costed[:6]:
-        said = f"{item.label or item.restriction_id} costs the book {_eur(-(item.cost or 0.0))}"
-        if item.short_mwh:
-            said += f" and leaves {item.short_mwh:,.0f} MWh of firm gas short"
-        lines.append(said + ".")
-    others = [plan for plan in result.plans if plan.key != best.key]
-    if others:
-        lines.append(
-            "Other complete options: "
-            + "; ".join(
-                f"{_PLAN_NAMES.get(plan.key, plan.key)} ({_eur(plan.value_vs_best)}"
-                + (f", {plan.short_mwh:,.0f} MWh short" if plan.short_mwh else "")
-                + (f", {plan.unplaced_mwh:,.0f} MWh left long" if plan.unplaced_mwh > 0.5 else "")
-                + (
-                    f", {_cashed_mwh(plan):,.0f} MWh left to cash-out"
-                    if _cashed_mwh(plan) > 0.5
-                    else ""
-                )
-                + ")"
-                for plan in others
-            )
-            + "."
-        )
-    paying = [row for row in ended if row.get("pays")]
-    for row in paying[:3]:
-        first, last = date.fromisoformat(row["first_day"]), date.fromisoformat(row["last_day"])
-        notice = int(row["notice_days"])
-        lines.append(
-            f"Ending {row['label']} from {first:%d %b} would add {_eur(row['worth'])} to this "
-            f"plan after its fee of {CURRENCY} {row['fee']:,.0f} "
-            f"({notice} day{'' if notice == 1 else 's'}' notice; {_eur(row['within_plan'])} "
-            f"within the plan's gas days, {_eur(row['after_plan'])} after them to "
-            f"{last:%d %b %Y})."
-        )
-    if paying:
-        lines.append("Ending a contract is the firm's own decision and is not a step of this plan.")
-    from eurogas_nexus.application.whole_book_hedges import hedge_lines
-
-    lines.extend(hedge_lines(hedges))
-    if result.not_priced:
-        lines.append(
-            f"{len(result.not_priced)} lines have no price in {CURRENCY} "
-            "and are taken as scheduled."
-        )
-    if simulated:
-        lines.append("Some inputs are simulated.")
-    lines.append("Nothing was traded or booked.")
-    return title, "\n".join(lines)
 
 
 def _runs(session, limit: int = 20) -> list:
