@@ -7,13 +7,25 @@
  * clock are read here instead, at the screen that draws them, and the frame subscribes to none
  * of them (app/hooks/apiSlices.ts states the layering).
  */
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useApiStore } from "@/stores/api";
 import { pricesReadState } from "@/app/model/opportunitiesScreenModel";
 import { useNow } from "@/app/data/connection";
 import { readStoredDensity } from "@/app/model/density";
-import { OpportunitiesScreen, type OppTarget } from "@/components/opportunities/OpportunitiesScreen";
-import { OperationsScreen, type OpsTarget } from "@/components/operations/OperationsScreen";
+import { Skeleton } from "@/components/ui";
+import type { OppTarget } from "@/components/opportunities/OpportunitiesScreen";
+import type { OpsTarget } from "@/components/operations/OperationsScreen";
+
+const OpportunitiesScreen = lazy(() =>
+  import("@/components/opportunities/OpportunitiesScreen").then((m) => ({
+    default: m.OpportunitiesScreen,
+  })),
+);
+const OperationsScreen = lazy(() =>
+  import("@/components/operations/OperationsScreen").then((m) => ({
+    default: m.OperationsScreen,
+  })),
+);
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -55,20 +67,22 @@ export function OpportunitiesBoardTask({
     nowMs,
   });
   return (
-    <OpportunitiesScreen
-      quotes={quotes}
-      markets={markets}
-      quotesLoading={read === "reading" || read === "slow"}
-      quotesFailed={read === "failed"}
-      quotesSlow={read === "slow"}
-      onRetryPrices={() => void retryPrices()}
-      nowMs={nowMs}
-      t={t}
-      canSeeBook={canSeeBook}
-      compact={readStoredDensity() === "compact"}
-      administers={administers}
-      onOpen={onOpen}
-    />
+    <Suspense fallback={<Skeleton label={t("board.loading")} rows={4} />}>
+      <OpportunitiesScreen
+        quotes={quotes}
+        markets={markets}
+        quotesLoading={read === "reading" || read === "slow"}
+        quotesFailed={read === "failed"}
+        quotesSlow={read === "slow"}
+        onRetryPrices={() => void retryPrices()}
+        nowMs={nowMs}
+        t={t}
+        canSeeBook={canSeeBook}
+        compact={readStoredDensity() === "compact"}
+        administers={administers}
+        onOpen={onOpen}
+      />
+    </Suspense>
   );
 }
 
@@ -83,12 +97,14 @@ export function OperationsBoardTask({
   const nowMs = useNow(5_000);
   const permissions = useApiStore((state) => state.currentUser?.permissions);
   return (
-    <OperationsScreen
-      t={t}
-      nowMs={nowMs}
-      permissions={permissions}
-      compact={readStoredDensity() === "compact"}
-      onOpen={onOpen}
-    />
+    <Suspense fallback={<Skeleton label={t("board.loading")} rows={4} />}>
+      <OperationsScreen
+        t={t}
+        nowMs={nowMs}
+        permissions={permissions}
+        compact={readStoredDensity() === "compact"}
+        onOpen={onOpen}
+      />
+    </Suspense>
   );
 }
