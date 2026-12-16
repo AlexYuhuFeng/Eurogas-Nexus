@@ -59,8 +59,9 @@ For manual / self-managed PostgreSQL servers:
    - `auto`: convert where the server can, otherwise log why not and carry on;
    - `require`: as `auto`, but stop the migration when the server cannot (a production server
      that is meant to have it does not silently run without it).
-5. Run the migrations (`alembic upgrade head`). Migration `0093_timescale_optional` converts once.
-   On a store already at `0093` (the extension installed later), run
+5. Run the migrations (`alembic upgrade head`). The v1.0 baseline (`0001_v1_0_baseline`, which
+   took over revision `0093_timescale_optional`) converts once, when it creates the schema.
+   On a store created before the extension was installed, run
    `python scripts/ops/timescale.py apply` with the same setting; it is idempotent.
 6. Check: `python scripts/ops/timescale.py status` (mode, versions, licence, each planned table's
    state and any blocker), and `GET /api/health/ready` → `extensions.timescaledb`
@@ -72,9 +73,9 @@ the migration's transaction: plan it in a maintenance window.
 
 ## Downgrade and leaving TimescaleDB
 
-The migration's downgrade is deliberately a no-op: the hypertables stay hypertables. Downgrading
-further works (tried past `0072`, which drops columns and a hypertable, see "Proof"), until the
-chain's own non-reversible revisions (`0044`, `0042`, `0040`), which stop any store.
+No migration turns a hypertable back into a plain table. The baseline's downgrade drops every
+table and refuses while any holds a row, so on a store in use leaving TimescaleDB is the copy
+below.
 
 To move a converted store back to plain PostgreSQL, copy it into a new plain database instead of
 restoring a dump (a dump of a converted store needs the extension to restore; on plain PostgreSQL
@@ -108,6 +109,8 @@ the same TimescaleDB version, and the drill fails (`timescale_not_restored`) whe
 source comes back as plain tables.
 
 ## Proof (2026-11-26, `timescale/timescaledb:latest-pg16`, TimescaleDB 2.32.1, PostgreSQL 16)
+
+Recorded on the migration chain before the v1.0 baseline replaced it (revision names as then).
 
 - `EUROGAS_NEXUS_TIMESCALE=auto alembic upgrade head` from `0092`: the three tables became
   hypertables with compression and three compression jobs; `scripts/ops/timescale.py status`:

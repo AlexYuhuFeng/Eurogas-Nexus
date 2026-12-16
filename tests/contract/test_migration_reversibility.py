@@ -14,9 +14,7 @@ Plan section 3.10 (change discipline). Two rules:
    creates is exempt (the table is empty). A table name the test cannot read statically
    counts as large: name it, or use the helper.
 
-Older migrations are not rewritten. Those that built an index on a large table inside the
-transaction are listed in ``BLOCKING_BEFORE_THE_RULE``; on a large installation an upgrade
-across them blocks ingestion for the length of the build (the upgrade runbook says so).
+The rules apply to every migration after the v1.0 baseline, which creates its tables empty.
 """
 
 from __future__ import annotations
@@ -38,18 +36,9 @@ ROOT = Path(__file__).resolve().parents[2]
 VERSIONS = ROOT / "alembic" / "versions"
 MIGRATIONS = sorted(VERSIONS.glob("*.py"))
 
-#: Built an index on a large (or unresolvable) table inside the migration transaction.
-BLOCKING_BEFORE_THE_RULE = frozenset(
-    {
-        "0010_source_observation_metadata",
-        "0030_reliability_indexes",
-        "0033_market_obs_order_indexes",
-        "0044_entsog_native_rates",
-        "0048_observation_time_indexes",
-        "0061_audit_keyset_index",
-        "0082_data1_integration",
-    }
-)
+#: Built an index on a large (or unresolvable) table inside the migration transaction. None
+#: since the v1.0 baseline; an entry here needs the owner's decision.
+BLOCKING_BEFORE_THE_RULE: frozenset[str] = frozenset()
 
 _SQL_INDEX = re.compile(
     r"CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?P<concurrently>CONCURRENTLY\s+)?"

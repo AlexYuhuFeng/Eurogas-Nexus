@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_intraday_runtime_tables_and_migration_are_registered() -> None:
     required = set(list_required_tables())
     migration = (
-        ROOT / "alembic" / "versions" / "0014_intraday_decision_feed.py"
+        ROOT / "alembic" / "versions" / "0001_v1_0_baseline.py"
     ).read_text(encoding="utf-8")
 
     assert {
@@ -18,8 +18,8 @@ def test_intraday_runtime_tables_and_migration_are_registered() -> None:
         "company_tso_access",
         "intraday_opportunities",
     }.issubset(required)
-    assert 'revision: str = "0014_intraday_decision_feed"' in migration
-    assert 'down_revision: str | None = "0013_gie_lng_dtmi_energy"' in migration
+    for table in ("market_quotes", "company_tso_access", "intraday_opportunities"):
+        assert f'"{table}",' in migration, table
 
 
 def test_intraday_api_and_sdk_use_stable_unversioned_paths() -> None:

@@ -6,12 +6,9 @@ Nothing here needs TimescaleDB. The PostgreSQL case without the extension is
 
 from __future__ import annotations
 
-import importlib.util
 from pathlib import Path
 
 import pytest
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from sqlalchemy import create_engine, inspect
 
 import eurogas_nexus.db.models  # noqa: F401 - registers every model
@@ -31,7 +28,6 @@ from eurogas_nexus.db.timescale import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-MIGRATION = ROOT / "alembic" / "versions" / "0093_timescale_optional.py"
 COMMUNITY = ServerFacts(
     dialect="postgresql",
     available_version="2.17.2",
@@ -55,13 +51,6 @@ DOC19_HIGH_VOLUME = {
     "raw_payload_archives",
     "audit_events",
 }
-
-
-def _migration():
-    spec = importlib.util.spec_from_file_location("test_0093_timescale_optional", MIGRATION)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 # --- the opt-in ------------------------------------------------------------------------
@@ -355,27 +344,6 @@ def test_require_on_sqlite_is_refused():
     engine = _sqlite_with_models()
     with engine.begin() as connection, pytest.raises(TimescaleRequiredError, match="sqlite"):
         timescale.apply(connection, mode="require")
-
-
-@pytest.mark.parametrize("mode", ["off", "auto", ""])
-def test_the_migration_is_a_no_op_on_sqlite_both_ways(monkeypatch, mode):
-    monkeypatch.setenv(timescale.ENV_VAR, mode)
-    engine = _sqlite_with_models()
-    before = _schema(engine)
-    migration = _migration()
-    with engine.begin() as connection:
-        migration.op = Operations(MigrationContext.configure(connection))
-        migration.upgrade()
-        assert _schema(engine) == before
-        migration.downgrade()
-    assert _schema(engine) == before
-
-
-def test_the_migration_chains_after_0092():
-    migration = _migration()
-    assert migration.revision == "0093_timescale_optional"
-    assert len(migration.revision) <= 32
-    assert migration.down_revision == "0092_lng_berth_rules"
 
 
 def test_state_on_sqlite_and_on_an_unreachable_store():

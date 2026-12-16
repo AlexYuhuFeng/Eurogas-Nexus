@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-import importlib.util
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 
 import pytest
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from eurogas_nexus.application.licensed_use import licensed_families, usage_surface
@@ -25,7 +21,6 @@ from eurogas_nexus.security.identity import (
     principal_allows_source_family,
 )
 
-VERSIONS = Path(__file__).resolve().parents[2] / "alembic" / "versions"
 NOW = datetime(2026, 11, 24, 9, tzinfo=UTC)
 
 
@@ -130,28 +125,3 @@ def test_usage_is_counted_up_per_day_principal_family_and_surface(tmp_path) -> N
         }
         assert usage["Trayport"]["principals"] == 1 and usage["Trayport"]["reads"] == 4
         assert usage_by_family(session, since=date(2026, 11, 25))["EEX"]["reads"] == 1
-
-
-def test_migration_0079_matches_the_model_up_and_down() -> None:
-    spec = importlib.util.spec_from_file_location(
-        "tests.migration_0079", VERSIONS / "0079_licensed_data_use.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    assert module.down_revision == "0078_lng_cargo_hedges"
-    assert module.revision == "0079_licensed_data_use"
-    engine = create_engine("sqlite+pysqlite:///:memory:", future=True)
-    with engine.begin() as connection:
-        module.op = Operations(MigrationContext.configure(connection=connection))
-        module.upgrade()
-        inspector = inspect(connection)
-        table = LicensedDataUseRecord.__table__
-        columns = {c["name"] for c in inspector.get_columns(table.name)}
-        assert columns == set(table.columns.keys())
-        assert inspector.get_pk_constraint(table.name)["constrained_columns"] == [
-            "usage_day", "principal_id", "source_family", "surface",
-        ]
-        indexes = {i["name"] for i in inspector.get_indexes(table.name)}
-        assert {i.name for i in table.indexes} <= indexes
-        module.downgrade()
-        assert inspect(connection).get_table_names() == []

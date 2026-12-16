@@ -236,5 +236,5 @@ class OpportunityPendingInputRecord(Base):
     input_class: Mapped[str] = mapped_column(String(32), primary_key=True)
     first_noted_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     last_noted_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    changes: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    changes: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     last_reason: Mapped[str] = mapped_column(String(128), nullable=False)

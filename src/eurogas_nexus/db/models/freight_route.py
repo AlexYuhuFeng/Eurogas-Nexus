@@ -36,7 +36,9 @@ class FreightRouteRecord(Base):
     routing: Mapped[str] = mapped_column(String(16), nullable=False)
     distance_nm: Mapped[float] = mapped_column(Float, nullable=False)
     #: none, suez, panama: a canal routing needs a toll entered with the cargo.
-    canal: Mapped[str] = mapped_column(String(16), nullable=False, default="none")
+    canal: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="none", server_default="none"
+    )
     #: Where the distance came from ("measured on a nautical chart", a vendor table, ...).
     source: Mapped[str] = mapped_column(String(256), nullable=False)
     recorded_by: Mapped[str] = mapped_column(String(128), nullable=False)

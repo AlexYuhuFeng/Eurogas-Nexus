@@ -74,7 +74,7 @@ class PrivilegedChangeRecord(Base):
     path: Mapped[str] = mapped_column(String(200), nullable=False)
     body_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     body_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    summary: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    summary: Mapped[str] = mapped_column(String(300), nullable=False, default="", server_default="")
     #: ``pending``, ``approved``, ``rejected``, ``withdrawn`` or ``applied``.
     state: Mapped[str] = mapped_column(String(16), nullable=False)
     requested_by: Mapped[str] = mapped_column(String(80), nullable=False)

@@ -114,6 +114,8 @@ convention = "google"
 # The small-desk operator tool runs on the server PC's own Python (Ubuntu 22.04 ships 3.10), so it
 # keeps the 3.10 spelling of UTC (datetime.timezone.utc) instead of datetime.UTC (3.11).
 "deploy/small-desk/**" = ["UP017"]
+# Rendered by Alembic autogenerate from Base.metadata: CHECK constraint SQL stays on one line.
+"alembic/versions/0001_v1_0_baseline.py" = ["E501"]
 
 [tool.ruff.lint.flake8-bugbear]
 # FastAPI's parameter functions are *meant* to be called in a signature default

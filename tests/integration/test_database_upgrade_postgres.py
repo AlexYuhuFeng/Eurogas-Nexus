@@ -1,7 +1,10 @@
 """The gated upgrade on PostgreSQL: backup gate, plan, timeouts, audit, non-blocking index.
 
 Runs when ``EUROGAS_NEXUS_TEST_POSTGRES_URL`` is set (the PostgreSQL CI job). Each test uses
-its own scratch database, created and dropped here.
+its own scratch database, created and dropped here. Scenarios that need a pending revision
+after the v1.0 baseline run against a copy of ``alembic/`` with three synthetic revisions on
+top of it (``synthetic_chain``): a reversible ALTER of ``job_records``, a no-op and an
+irreversible one.
 """
 
 from __future__ import annotations
@@ -14,6 +17,9 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
+
+from tests.support.synthetic_migrations import BASELINE
+from tests.support.synthetic_migrations import synthetic_chain as synthetic_chain  # noqa: F401
 
 _POSTGRES_URL = os.environ.get("EUROGAS_NEXUS_TEST_POSTGRES_URL", "")
 
@@ -69,13 +75,17 @@ def _alembic(url: str, target: str, direction: str = "downgrade") -> None:
     getattr(command, direction)(alembic_config(url), target)
 
 
+
+
 def test_fresh_store_needs_no_backup_and_is_audited(scratch_url) -> None:
     from eurogas_nexus.release.constants import DB_SCHEMA_REVISION
 
     code, lines = _upgrade(scratch_url, operator="Ops Tester")
     assert code == 0, lines
     assert any("empty store" in line for line in lines)
-    assert any("can be undone: no: going back means restoring the backup" in line for line in lines)
+    assert any(
+        "can be undone: yes, unless data recorded since would be lost" in line for line in lines
+    )
     assert lines[-1].startswith(f"upgraded to {DB_SCHEMA_REVISION}")
     # The audit table did not exist before the run, so only the outcome is recorded.
     assert _audit(scratch_url) == [("Ops Tester", "database.upgrade", "succeeded")]
@@ -83,15 +93,15 @@ def test_fresh_store_needs_no_backup_and_is_audited(scratch_url) -> None:
     assert code == 0 and any("up to date" in line for line in lines)
 
 
-def test_pending_upgrade_refuses_without_a_recent_backup(scratch_url) -> None:
+def test_pending_upgrade_refuses_without_a_recent_backup(scratch_url, synthetic_chain) -> None:
     from eurogas_nexus.application.database_upgrade import record_backup
 
-    _alembic(scratch_url, "0092_lng_berth_rules", direction="upgrade")
+    _alembic(scratch_url, "0003_t_noop", direction="upgrade")
     code, lines = _upgrade(scratch_url, operator="Ops Tester")
     assert code == 2
     assert any(line.startswith("REFUSED: no backup recorded") for line in lines)
-    assert any("0093_timescale_optional" in line for line in lines)
-    assert any("nothing to undo" in line for line in lines)  # 0093 is a no-op downgrade
+    assert any("0004_t_irreversible" in line for line in lines)
+    assert any("no: going back means restoring the backup" in line for line in lines)
 
     engine = create_engine(scratch_url, future=True)
     with Session(engine) as session:
@@ -117,8 +127,8 @@ def test_pending_upgrade_refuses_without_a_recent_backup(scratch_url) -> None:
     ]
 
 
-def test_override_is_recorded(scratch_url) -> None:
-    _alembic(scratch_url, "0093_timescale_optional", direction="upgrade")
+def test_override_is_recorded(scratch_url, synthetic_chain) -> None:
+    _alembic(scratch_url, BASELINE, direction="upgrade")
     code, lines = _upgrade(
         scratch_url, operator="Ops Tester", override_reason="storage snapshot taken by DBA"
     )
@@ -135,10 +145,10 @@ def test_override_is_recorded(scratch_url) -> None:
     assert "overridden: storage snapshot taken by DBA" in detail
 
 
-def test_lock_timeout_fails_the_upgrade_instead_of_queueing(scratch_url) -> None:
+def test_lock_timeout_fails_the_upgrade_instead_of_queueing(scratch_url, synthetic_chain) -> None:
     """A reader holding a lock: the ALTER gives up after lock_timeout, nothing is half-done."""
 
-    _alembic(scratch_url, "0089_alert_reader_state", direction="upgrade")
+    _alembic(scratch_url, BASELINE, direction="upgrade")
     holder = create_engine(scratch_url, future=True)
     connection = holder.connect()
     transaction = connection.begin()
@@ -161,7 +171,7 @@ def test_lock_timeout_fails_the_upgrade_instead_of_queueing(scratch_url) -> None
     engine = create_engine(scratch_url, future=True)
     plan = build_plan(engine, alembic_config(scratch_url))
     engine.dispose()
-    assert plan.current == "0089_alert_reader_state"  # rolled back as a whole
+    assert plan.current == BASELINE  # rolled back as a whole
 
 
 def test_create_index_nonblocking_builds_a_valid_index_concurrently(scratch_url) -> None:
@@ -190,57 +200,6 @@ def test_create_index_nonblocking_builds_a_valid_index_concurrently(scratch_url)
     assert valid is True
 
 
-def test_first_upgrade_from_before_the_audit_chain_seals_its_audit_rows(
-    scratch_url, caplog
-) -> None:
-    """A store at 0094 has audit_events but no audit_chain (migration 0095 creates it). The
-    'started' row is written after the migrations, so no seal fails ('relation audit_chain
-    does not exist'), and both rows are sealed in order with the start time kept."""
-
-    import logging
-
-    from eurogas_nexus.db.audit_chain import verify_chain
-
-    _alembic(scratch_url, "0094_option_settlements", direction="upgrade")
-    engine = create_engine(scratch_url, future=True)
-    with engine.connect() as connection:
-        tables = set(
-            connection.execute(
-                text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
-            ).scalars()
-        )
-    assert "audit_events" in tables and "audit_chain" not in tables
-
-    with caplog.at_level(logging.ERROR, logger="eurogas_nexus.audit"):
-        code, lines = _upgrade(
-            scratch_url, operator="Ops Tester", override_reason="scratch store, no data"
-        )
-    assert code == 0, lines
-    assert not [r for r in caplog.records if "seal failed" in r.getMessage()], caplog.text
-    assert _audit(scratch_url)[-2:] == [
-        ("Ops Tester", "database.upgrade", "started"),
-        ("Ops Tester", "database.upgrade", "succeeded"),
-    ]
-    with engine.connect() as connection:
-        unsealed = connection.execute(
-            text(
-                "SELECT count(*) FROM audit_events e LEFT JOIN audit_chain c "
-                "ON c.event_id = e.event_id WHERE c.event_id IS NULL"
-            )
-        ).scalar()
-        started_at, succeeded_at = connection.execute(
-            text(
-                "SELECT event_ts_utc FROM audit_events WHERE action = 'database.upgrade' "
-                "AND outcome IN ('started', 'succeeded') ORDER BY event_ts_utc DESC LIMIT 2"
-            )
-        ).scalars().all()[::-1]
-    assert unsealed == 0
-    assert started_at <= succeeded_at
-    with Session(engine) as session:
-        assert verify_chain(session)["ok"] is True
-    engine.dispose()
-
-
 def _downgrade(url: str, target: str, **kwargs) -> tuple[int, list[str]]:
     from eurogas_nexus.application.database_upgrade import run_downgrade
 
@@ -249,26 +208,35 @@ def _downgrade(url: str, target: str, **kwargs) -> tuple[int, list[str]]:
     return code, lines
 
 
-def test_downgrade_undoes_reversible_revisions_and_is_audited(scratch_url) -> None:
+def test_downgrade_undoes_reversible_revisions_and_is_audited(
+    scratch_url, synthetic_chain
+) -> None:
     """`nexus undo-update` path: back to the previous version's revision, backup-gated."""
 
     from eurogas_nexus.application.database_upgrade import record_backup
 
-    _alembic(scratch_url, "0098_deal_position_source", direction="upgrade")
-    code, lines = _downgrade(scratch_url, "0093_timescale_optional", operator="Undo")
+    _alembic(scratch_url, "0003_t_noop", direction="upgrade")
+    code, lines = _downgrade(scratch_url, BASELINE, operator="Undo")
     assert code == 2 and any("REFUSED: no backup recorded" in line for line in lines)
 
     engine = create_engine(scratch_url, future=True)
     with Session(engine) as session:
         record_backup(session, operator="Backup Bot", reference="pre-update", kind="pg_dump")
         session.commit()
-    code, lines = _downgrade(scratch_url, "0093_timescale_optional", operator="Undo")
+    code, lines = _downgrade(scratch_url, BASELINE, operator="Undo")
     assert code == 0, lines
-    assert any("0096_retention_by_class" in line for line in lines)
+    assert any("0002_t_reversible" in line for line in lines)
     with engine.connect() as connection:
         assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == (
-            "0093_timescale_optional"
+            BASELINE
         )
+        columns = connection.execute(
+            text(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = 'job_records'"
+            )
+        ).scalars()
+        assert "scratch_note" not in set(columns)
     engine.dispose()
     assert _audit(scratch_url)[-2:] == [
         ("Undo", "database.upgrade", "started"),
@@ -276,27 +244,23 @@ def test_downgrade_undoes_reversible_revisions_and_is_audited(scratch_url) -> No
     ]
 
 
-def test_downgrade_refuses_to_cross_an_irreversible_revision(scratch_url) -> None:
-    from eurogas_nexus.release.constants import DB_SCHEMA_REVISION
-
-    assert _upgrade(scratch_url, operator="Ops Tester")[0] == 0
-    code, lines = _downgrade(
-        scratch_url, "0039_identity_api_key_hash_width", operator="Undo", override_reason="test"
-    )
+def test_downgrade_refuses_to_cross_an_irreversible_revision(scratch_url, synthetic_chain) -> None:
+    _alembic(scratch_url, "0004_t_irreversible", direction="upgrade")
+    code, lines = _downgrade(scratch_url, BASELINE, operator="Undo", override_reason="test")
     assert code == 2
     refusal = next(line for line in lines if line.startswith("REFUSED"))
-    assert "0099_remove_strategy_laboratory" in refusal
+    assert "0004_t_irreversible" in refusal
     assert "restoring the pre-update backup" in refusal
     engine = create_engine(scratch_url, future=True)
     with engine.connect() as connection:
         assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == (
-            DB_SCHEMA_REVISION
+            "0004_t_irreversible"
         )
     engine.dispose()
 
 
-def test_downgrade_refuses_while_auction_evidence_or_consents_are_held(scratch_url) -> None:
-    """Audit EN-02: a downgrade below 0101/0102 never deletes recorded cases or withdrawals."""
+def test_the_baseline_downgrade_refuses_while_any_table_holds_rows(scratch_url) -> None:
+    """Audit EN-02: going below the baseline never deletes recorded evidence or consents."""
 
     from eurogas_nexus.application.database_upgrade import record_backup
     from eurogas_nexus.release.constants import DB_SCHEMA_REVISION
@@ -315,34 +279,14 @@ def test_downgrade_refuses_while_auction_evidence_or_consents_are_held(scratch_u
             {"now": now},
         )
         session.commit()
-    code, lines = _downgrade(scratch_url, "0100_watched_publications", operator="Undo")
+    code, lines = _downgrade(scratch_url, "base", operator="Undo")
     assert code == 1, lines
-    assert any("0102_publisher_consents" in line and "verified backup" in line for line in lines)
-    with engine.begin() as connection:
+    assert any("publisher_consent_states" in line for line in lines)
+    with engine.connect() as connection:
         assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == (
             DB_SCHEMA_REVISION
         )
         assert connection.execute(
             text("SELECT count(*) FROM publisher_consent_states")
         ).scalar() == 1
-        connection.execute(text("DELETE FROM publisher_consent_states"))
-        connection.execute(
-            text(
-                "INSERT INTO regas_auction_cases (case_id, book_id, title, terminal_id, "
-                "terminal_name, hub, counterparty_name, state, auction_closes_at_utc, inputs, "
-                "version, created_by, created_at_utc, updated_by, updated_at_utc) VALUES "
-                "('rc-1', 'book-a', 'Case', 't-1', 'Terminal', 'TTF', 'Owner', 'open', :now, "
-                "'{}', 1, 'trader', :now, 'trader', :now)"
-            ),
-            {"now": now},
-        )
-    code, lines = _downgrade(scratch_url, "0100_watched_publications", operator="Undo")
-    assert code == 1, lines
-    assert any("0101_regas_auction_cases" in line and "verified backup" in line for line in lines)
-    with engine.connect() as connection:
-        # One transaction: the 0102 step that could run was rolled back with the refusal.
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == (
-            DB_SCHEMA_REVISION
-        )
-        assert connection.execute(text("SELECT count(*) FROM regas_auction_cases")).scalar() == 1
     engine.dispose()

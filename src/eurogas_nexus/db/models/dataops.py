@@ -15,6 +15,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     Float,
+    ForeignKey,
     Index,
     Integer,
     String,
@@ -96,7 +97,9 @@ class IngestionRunIssueRecord(Base):
     )
 
     issue_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    run_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    run_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("ingestion_runs.run_id"), nullable=False
+    )
     quality_code: Mapped[str] = mapped_column(String(48), nullable=False)
     severity: Mapped[str] = mapped_column(String(16), nullable=False)
     field: Mapped[str] = mapped_column(String(128), nullable=False)

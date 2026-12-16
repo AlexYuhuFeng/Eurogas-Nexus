@@ -14,7 +14,7 @@ Nothing here nominates or trades (AGENTS.md rule 8).
 
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, Float, Index, String
+from sqlalchemy import Boolean, Date, DateTime, Float, Index, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from eurogas_nexus.db.base import Base
@@ -42,7 +42,9 @@ class GasDayScheduleLineRecord(Base):
     quantity_mwh: Mapped[float] = mapped_column(Float, nullable=False)
     source_system: Mapped[str] = mapped_column(String(64), nullable=False)
     source_reference: Mapped[str] = mapped_column(String(256), nullable=False)
-    simulated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    simulated: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     updated_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 

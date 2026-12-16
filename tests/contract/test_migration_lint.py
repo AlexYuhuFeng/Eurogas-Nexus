@@ -8,10 +8,9 @@
    ``irreversible`` or ``conditional`` and its downgrade raises. Destructive means ``drop_table``
    or ``drop_column``, or an ``execute(...)`` whose SQL holds DROP TABLE, DROP COLUMN, TRUNCATE
    or DELETE FROM.
-4. From ``GUARD_FROM_REVISION`` on, a downgrade that drops a table or column refuses while it
-   holds rows (it raises, as the 0101/0102 guards do): user records are decision evidence and
-   a downgrade must not delete them silently. Older migrations are not rewritten; their
-   unguarded downgrades are counted below.
+4. A downgrade that drops a table or column refuses while it holds rows (it raises, as the
+   v1.0 baseline's downgrade does): user records are decision evidence and a downgrade must
+   not delete them silently.
 
 A guard is a ``raise`` statement in the function itself that can run: one inside a nested
 function, or in a branch that a constant condition makes dead (``if False:``, ``if 0:``, the
@@ -31,19 +30,8 @@ ROOT = Path(__file__).resolve().parents[2]
 VERSIONS = ROOT / "alembic" / "versions"
 MIGRATIONS = sorted(VERSIONS.glob("*.py"))
 
-GUARD_FROM_REVISION = "0101_regas_auction_cases"
-
-#: Older downgrades that drop tables or columns without a guard (they predate the rule).
-UNGUARDED_BEFORE_THE_RULE = 82
-
 #: Upgrades that destroy rows although declared reversible. revision -> reason.
-UPGRADE_DROP_EXCEPTIONS: dict[str, str] = {
-    "0016_drop_business_ontology_terms": "the dropped table held seeded reference terms, not "
-    "user records; the downgrade recreates it empty",
-    "0091_hub_one_identity": "DELETE FROM removes only simulated (demo) rows under the retired "
-    "GTF name, which the demo writes again on its next roll-forward; user rows are moved to the "
-    "registry code, not deleted",
-}
+UPGRADE_DROP_EXCEPTIONS: dict[str, str] = {}
 
 DROP = re.compile(r"\b(?:op|batch_op|batch)\.(drop_table|drop_column)\(")
 DESTRUCTIVE_SQL = re.compile(
@@ -200,7 +188,6 @@ def test_an_upgrade_that_drops_records_is_declared_and_refuses_to_go_back() -> N
 
 
 def test_a_downgrade_that_drops_user_records_refuses_while_rows_are_held() -> None:
-    unguarded_old = 0
     problems: list[str] = []
     for path in MIGRATIONS:
         source, tree, _values = _module(path)
@@ -208,18 +195,10 @@ def test_a_downgrade_that_drops_user_records_refuses_while_rows_are_held() -> No
         assert downgrade is not None, path.name
         if not _destroys(source, downgrade):
             continue
-        if _guarded(source, downgrade):
-            continue
-        if path.stem < GUARD_FROM_REVISION:
-            unguarded_old += 1
-        else:
+        if not _guarded(source, downgrade):
             problems.append(path.name)
     assert not problems, (
         "A downgrade that drops a table or column deletes the records in it: it refuses while "
-        "rows are held (raise, as 0101/0102 do), so going back means restoring a backup. "
-        f"Unguarded: {problems}"
-    )
-    assert unguarded_old == UNGUARDED_BEFORE_THE_RULE, (
-        f"{unguarded_old} unguarded downgrades before {GUARD_FROM_REVISION}; old migrations are "
-        "not rewritten, so the count only changes when one is removed: update it"
+        "rows are held (raise, as the v1.0 baseline does), so going back means restoring a "
+        f"backup. Unguarded: {problems}"
     )

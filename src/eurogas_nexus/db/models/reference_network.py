@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from eurogas_nexus.db.base import Base
@@ -17,6 +17,15 @@ class ReferenceNode(Base):
     """A point on the European gas reference network."""
 
     __tablename__ = "reference_nodes"
+    __table_args__ = (
+        Index("ix_reference_nodes_country_type", "country", "node_type"),
+        Index(
+            "ix_reference_nodes_source_record",
+            "source_system",
+            "source_dataset",
+            "source_record_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -69,6 +78,14 @@ class ReferenceFacility(Base):
     """A physical or commercial facility on the reference network."""
 
     __tablename__ = "reference_facilities"
+    __table_args__ = (
+        Index(
+            "ix_reference_facilities_source_record",
+            "source_system",
+            "source_dataset",
+            "source_record_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -99,6 +116,14 @@ class ReferenceMarketHub(Base):
     """
 
     __tablename__ = "reference_market_hubs"
+    __table_args__ = (
+        Index(
+            "ix_reference_hubs_source_record",
+            "source_system",
+            "source_dataset",
+            "source_record_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -128,6 +153,11 @@ class ReferenceTsoAccessPoint(Base):
     """Source-owned TSO access metadata for a network point and direction."""
 
     __tablename__ = "reference_tso_access_points"
+    __table_args__ = (
+        Index("ix_reference_tso_access_country_direction", "country", "direction"),
+        Index("ix_reference_tso_access_operator_direction", "operator_key", "direction"),
+        Index("ix_reference_tso_access_point_direction", "point_id", "direction"),
+    )
 
     access_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     point_id: Mapped[str | None] = mapped_column(

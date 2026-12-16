@@ -23,6 +23,9 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 
+from tests.support.synthetic_migrations import BASELINE
+from tests.support.synthetic_migrations import synthetic_chain as synthetic_chain  # noqa: F401
+
 ROOT = Path(__file__).resolve().parents[2]
 _POSTGRES_URL = os.environ.get("EUROGAS_NEXUS_TEST_POSTGRES_URL", "")
 
@@ -34,9 +37,9 @@ pytestmark = [
     pytest.mark.skipif(shutil.which("psql") is None, reason="needs psql for the role script"),
 ]
 
-#: The installed version the new one upgrades from. It must already have the audit chain (0095),
-#: which the role script grants on; the upgrade then brings the irreversible 0099.
-PREVIOUS = "0098_deal_position_source"
+#: The installed version the new one upgrades from (it has the audit chain the role script
+#: grants on); the upgrade then brings the synthetic revisions after it, the last irreversible.
+PREVIOUS = BASELINE
 ROLES = ("eurogas_owner", "eurogas_app", "eurogas_reader", "eurogas_auditor")
 
 
@@ -107,18 +110,17 @@ def _revision(url: str) -> str:
     return value
 
 
-def test_the_gated_upgrade_runs_as_the_owner_and_refuses_as_the_application_role(roles_store):
+def test_the_gated_upgrade_runs_as_the_owner_and_refuses_as_the_application_role(
+    roles_store, synthetic_chain
+):
     from alembic import command
     from eurogas_nexus.application.database_upgrade import alembic_config, build_plan
-    from eurogas_nexus.release.constants import DB_SCHEMA_REVISION
 
     name, names, urls = roles_store
-    # An installation at an earlier version, split into roles as DATABASE_ROLES.md says. (This
-    # used to install at head and let the owner take revisions back; 0099 drops the strategy
-    # laboratory's tables and cannot be downgraded, so the store starts at PREVIOUS instead.)
+    # An installation at an earlier version, split into roles as DATABASE_ROLES.md says.
     command.upgrade(alembic_config(urls["admin"]), PREVIOUS)
     _apply_roles(name, names, urls["admin"])
-    # A new version brings revisions: here 0099, which cannot be taken back.
+    # A new version brings revisions: here the synthetic ones, the last irreversible.
     assert _revision(urls["owner"]) == PREVIOUS
 
     # The application role: refused before anything runs, with the owner named.
@@ -130,7 +132,7 @@ def test_the_gated_upgrade_runs_as_the_owner_and_refuses_as_the_application_role
     # The owner role: the upgrade runs, with its audit row.
     code, lines = _upgrade(urls["owner"], operator="Ops Tester", override_reason="roles test")
     assert code == 0, lines
-    assert _revision(urls["admin"]) == DB_SCHEMA_REVISION
+    assert _revision(urls["admin"]) == "0004_t_irreversible"
 
     app = create_engine(urls["app"], future=True)
     try:

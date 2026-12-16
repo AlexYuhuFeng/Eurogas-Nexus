@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Index, Integer, String
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from eurogas_nexus.db.base import Base
@@ -30,7 +30,7 @@ class CanonicalEntityRecord(Base):
     created_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     __table_args__ = (
-        Index("uq_canonical_entities_type_code", "entity_type", "canonical_code", unique=True),
+        UniqueConstraint("entity_type", "canonical_code", name="uq_canonical_entities_type_code"),
     )
 
 
@@ -52,13 +52,12 @@ class SourceEntityMappingRecord(Base):
     created_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     __table_args__ = (
-        Index(
-            "uq_source_entity_mapping_active",
+        UniqueConstraint(
             "source_id",
             "source_entity_type",
             "source_identifier",
             "valid_from_utc",
-            unique=True,
+            name="uq_source_entity_mapping_active",
         ),
         Index("ix_source_entity_mappings_canonical", "canonical_entity_id"),
     )

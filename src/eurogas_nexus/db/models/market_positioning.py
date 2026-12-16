@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, String
+from sqlalchemy import JSON, Boolean, DateTime, Float, Index, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from eurogas_nexus.db.base import Base
@@ -12,6 +12,10 @@ class ScreenOrderObservationRecord(Base):
     """Imported external screen order state, not an order-entry record."""
 
     __tablename__ = "screen_order_observations"
+    __table_args__ = (
+        Index("ix_screen_order_observations_observed_at", "observed_at_utc"),
+        Index("ix_screen_order_observations_venue_hub_product", "venue", "hub", "product"),
+    )
 
     order_observation_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     provider_id: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -50,6 +54,9 @@ class PortfolioPnlSnapshotRecord(Base):
     """Indicative portfolio PnL valuation snapshot."""
 
     __tablename__ = "portfolio_pnl_snapshots"
+    __table_args__ = (
+        Index("ix_portfolio_pnl_snapshots_portfolio_time", "portfolio_id", "valuation_time_utc"),
+    )
 
     pnl_snapshot_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     portfolio_id: Mapped[str] = mapped_column(String(128), nullable=False)

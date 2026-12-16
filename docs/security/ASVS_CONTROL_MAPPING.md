@@ -25,7 +25,7 @@ security review remediation ([SECURITY_HARDENING_2026-11.md](../release/notes/SE
 | OIDC Authorization Code + PKCE for interactive login | IMPLEMENTED | `src/eurogas_nexus/application/enterprise_auth.py`, `src/eurogas_nexus/api/routes/public/auth.py` |
 | Provider-neutral issuer/client discovery & gateway SSO | IMPLEMENTED | `src/eurogas_nexus/security/oidc.py`, `src/eurogas_nexus/security/gateway_auth.py` (32+ char shared secret, trusted proxy check, `SCHEDULER` rank included) |
 | Explicit SSO group-to-role/scope mapping | IMPLEMENTED | `EUROGAS_NEXUS_OIDC_GROUPS_ROLE_MAP` & `..._SCOPE_MAP`; generic `scope`/alias claims rejected (M3) |
-| Local accounts + scrypt KDF + TOTP MFA + recovery codes | IMPLEMENTED | [LOCAL_ACCOUNTS.md](LOCAL_ACCOUNTS.md), `src/eurogas_nexus/security/passwords.py`, `src/eurogas_nexus/security/totp.py`, `alembic/versions/0095_security_hardening.py` (H6); `EUROGAS_NEXUS_MFA_REQUIRED=privileged` by default in `trial`/`release` |
+| Local accounts + scrypt KDF + TOTP MFA + recovery codes | IMPLEMENTED | [LOCAL_ACCOUNTS.md](LOCAL_ACCOUNTS.md), `src/eurogas_nexus/security/passwords.py`, `src/eurogas_nexus/security/totp.py`, `alembic/versions/0001_v1_0_baseline.py` (H6, formerly revision 0095); `EUROGAS_NEXUS_MFA_REQUIRED=privileged` by default in `trial`/`release` |
 | Fail-closed production sign-in & no auto local accounts | IMPLEMENTED | `assert_sign_in_configured` & `local_accounts_policy.py`; unset `EUROGAS_NEXUS_ENV` defaults to `release`; demo accounts refused outside `demo` profile |
 | Dual-controlled password & MFA reset | IMPLEMENTED | `src/eurogas_nexus/api/dual_control.py` on user creation, password reset, MFA reset |
 | Disabled/locked principals denied + per-account/address lockout | IMPLEMENTED | Constant-time `hmac.compare_digest`, uniform 401 `invalid_credentials`, 5-failure exponential account lockout, 429 IP throttle |
@@ -85,7 +85,7 @@ security review remediation ([SECURITY_HARDENING_2026-11.md](../release/notes/SE
 
 | Control area | Status | Evidence |
 |---|---|---|
-| Tamper-evident hash-chained audit trail | IMPLEMENTED | `audit_events`, `audit_chain`, `audit_chain_anchors`, `alembic/versions/0095_security_hardening.py` (H5), `GET /api/audit/verify`, `scripts/ops/verify_audit_chain.py` |
+| Tamper-evident hash-chained audit trail | IMPLEMENTED | `audit_events`, `audit_chain`, `audit_chain_anchors`, `alembic/versions/0001_v1_0_baseline.py` (H5, formerly revision 0095), `GET /api/audit/verify`, `scripts/ops/verify_audit_chain.py` |
 | Database role separation & guard triggers | IMPLEMENTED | [DATABASE_ROLES.md](DATABASE_ROLES.md), `deploy/runtime/database_roles.sql` (`eurogas_app` INSERT-only on audit tables; PostgreSQL triggers block UPDATE and unapproved DELETE) |
 | SIEM forwarding & signed checkpoints | IMPLEMENTED | `EUROGAS_NEXUS_AUDIT_SINK` (`stdout`, `file:`, `syslog://`, `https://` NDJSON) and `POST /api/audit/checkpoint`; external trusted time source / automated daily WORM archive push remain deployment-operated |
 | 7-year audit retention floor | IMPLEMENTED | [RETENTION_SCHEDULE.md](../compliance/RETENTION_SCHEDULE.md) (`2557`-day floor enforced in `retention.py` and dual-controlled `POST /api/audit/prune`) |

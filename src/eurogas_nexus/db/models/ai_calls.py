@@ -3,7 +3,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, Index, Integer, Numeric, String
+from sqlalchemy import Boolean, DateTime, Index, Integer, Numeric, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from eurogas_nexus.db.base import Base
@@ -29,18 +29,28 @@ class AiCallRecord(Base):
     #: ``answered``, ``skipped``, ``refused`` or ``failed``.
     outcome: Mapped[str] = mapped_column(String(16), nullable=False)
     #: Why it was skipped, the check that refused it, or the cause it failed.
-    reason: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    reason: Mapped[str] = mapped_column(String(160), nullable=False, default="", server_default="")
     provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
     model: Mapped[str | None] = mapped_column(String(128), nullable=True)
     #: ``hit``, ``miss`` or ``off``.
-    cache: Mapped[str] = mapped_column(String(8), nullable=False, default="off")
-    fallback: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cache: Mapped[str] = mapped_column(
+        String(8),
+        nullable=False,
+        default="off",
+        server_default="off",
+    )
+    fallback: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 6), nullable=True)
     cost_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
-    latency_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    latency_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     principal_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     correlation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     prompt_version: Mapped[str | None] = mapped_column(String(64), nullable=True)

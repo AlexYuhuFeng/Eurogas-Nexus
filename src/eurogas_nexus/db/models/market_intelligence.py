@@ -15,6 +15,14 @@ class MarketQuoteRecord(Base):
 
     __tablename__ = "market_quotes"
     __table_args__ = (
+        Index("ix_market_quotes_observed_brin", "observed_at_utc", postgresql_using="brin"),
+        Index(
+            "ix_market_quotes_source_inst_obs",
+            "source_system",
+            "instrument_id",
+            "delivery_start_utc",
+            "observed_at_utc",
+        ),
         Index(
             "ix_market_quotes_lookup",
             "hub",

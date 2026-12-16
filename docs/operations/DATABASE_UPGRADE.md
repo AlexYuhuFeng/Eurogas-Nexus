@@ -129,6 +129,23 @@ docker compose up -d
 
 The `migrate` step now finds the database up to date and the API starts.
 
+## A database from before the v1.0 baseline
+
+Before general availability the migrations `0001_m2_baseline` to `0114_quote_ordering_and_brin`
+were replaced by one revision, `0001_v1_0_baseline`, that creates the same schema. A
+development or trial database at `0114_quote_ordering_and_brin` already has that schema; the
+plan step stops and says so. Take a backup, then, as the schema owner, move its stamp and plan
+again:
+
+```
+alembic stamp 0001_v1_0_baseline
+python scripts/ops/upgrade_database.py plan
+```
+
+`stamp` changes only the recorded revision, never a table. A database at an older revision
+first reaches `0114_quote_ordering_and_brin` with the release before the baseline, or is
+created afresh.
+
 ## When something goes wrong
 
 - **"REFUSED: no backup recorded in the last 24 hours"**: take or record a backup (step 2).
@@ -143,19 +160,12 @@ The `migrate` step now finds the database up to date and the API starts.
 
 ## Data-dropping migrations
 
-`0099_remove_strategy_laboratory` drops the strategy laboratory's tables (registry, versions,
-runs, decision-time backtests, tracks and the shadow runtime) and is declared `irreversible`:
-its downgrade refuses and going back means restoring the backup from step 2. Export any stored
-runs you need to keep (a SQL read of `strategy_runs`, `backtest_*` and `strategy_tracks` before
-the upgrade, or the pre-upgrade backup) before running it. The identity groups the sharing
-feature used are identity infrastructure and stay.
-
-`0101_regas_auction_cases` and `0102_publisher_consents` are declared `conditional`: their
-downgrades drop the tables only while they are empty. Once a regas auction case or snapshot is
-recorded (decision evidence) or an administrator has withdrawn or restored a publisher's consent
-(a forgotten withdrawal would let fetching resume), the downgrade refuses and going back means
-restoring a verified backup taken before the update. A PDF or XLSX case report is evidence, not
-a restore.
+A revision that drops a table or column is declared `irreversible` (its downgrade refuses) or
+`conditional` (it refuses while rows are held), and the plan says which; going back over one
+means restoring the backup from step 2. The v1.0 baseline itself is `conditional`: its downgrade
+drops every table and refuses while any of them holds a row, so recorded decision evidence (regas
+auction cases and snapshots) and publisher consent withdrawals are never deleted by a downgrade.
+A PDF or XLSX case report is evidence, not a restore.
 
 ## Going back
 

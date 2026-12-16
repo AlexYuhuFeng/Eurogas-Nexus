@@ -9,11 +9,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_monitoring_migration_and_registry_are_aligned() -> None:
     migration = (
-        ROOT / "alembic" / "versions" / "0015_llm_monitoring_alerts.py"
+        ROOT / "alembic" / "versions" / "0001_v1_0_baseline.py"
     ).read_text(encoding="utf-8")
-
-    assert 'revision: str = "0015_llm_monitoring_alerts"' in migration
-    assert 'down_revision: str | None = "0014_intraday_decision_feed"' in migration
     assert '"monitoring_alerts"' in migration
     assert "monitoring_alerts" in list_required_tables()
 

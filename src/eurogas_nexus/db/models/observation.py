@@ -35,6 +35,8 @@ class MarketObservationRecord(Base):
 
     __tablename__ = "market_observations"
     __table_args__ = (
+        Index("ix_market_obs_source_unit_obs_at", "source_system", "unit", "observed_at_utc"),
+        Index("ix_market_observations_source_time", "source_system", "observed_at_utc"),
         Index(
             "ix_market_observations_observed_venue_product",
             text("observed_at_utc DESC"),
@@ -70,6 +72,9 @@ class FxObservationRecord(Base):
     """
 
     __tablename__ = "fx_observations"
+    __table_args__ = (
+        Index("ix_fx_observations_pair_value_date", "pair", "value_date"),
+    )
 
     observation_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     pair: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -118,6 +123,7 @@ class FlowObservationRecord(Base):
 
     __tablename__ = "flow_observations"
     __table_args__ = (
+        Index("ix_flow_obs_source_period", "source_system", "period_start_utc"),
         # Mirrors migration 0010 (entity/period) and 0048 (source/time).
         Index("ix_flow_observations_point_period", "point_id", "period_start_utc"),
         Index(
@@ -235,6 +241,7 @@ class StorageObservationRecord(Base):
 
     __tablename__ = "storage_observations"
     __table_args__ = (
+        Index("ix_storage_obs_country_period", "country", "period_start_utc"),
         # Mirrors migration 0010 (entity/period) and 0048 (source/time).
         Index("ix_storage_observations_facility_period", "facility_id", "period_start_utc"),
         Index(
@@ -370,6 +377,8 @@ class AuditEventRecord(Base):
 
     __tablename__ = "audit_events"
     __table_args__ = (
+        Index("ix_audit_events_event_ts_utc", "event_ts_utc"),
+        Index("ix_audit_events_event_type", "event_type"),
         Index("ix_audit_events_actor_action", "principal", "action"),
         # Keyset order of the investigation walk (#59): newest first, stable under ties.
         Index("ix_audit_events_ts_id", "event_ts_utc", "event_id"),
@@ -383,7 +392,7 @@ class AuditEventRecord(Base):
     action: Mapped[str] = mapped_column(String(64), nullable=False)
     resource: Mapped[str] = mapped_column(String(128), nullable=False)
     outcome: Mapped[str] = mapped_column(String(32), nullable=False)
-    detail: Mapped[str] = mapped_column(String, nullable=False)
+    detail: Mapped[str] = mapped_column(Text, nullable=False)
     event_ts_utc: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
@@ -431,7 +440,7 @@ class AuditChainAnchorRecord(Base):
     signature: Mapped[str | None] = mapped_column(String(80), nullable=True)
     created_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_by: Mapped[str] = mapped_column(String(64), nullable=False)
-    detail: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    detail: Mapped[str] = mapped_column(String(500), nullable=False, default="", server_default="")
 
 
 class EntitlementDecisionRecord(Base):
@@ -447,7 +456,7 @@ class EntitlementDecisionRecord(Base):
     source_dataset: Mapped[str] = mapped_column(String(128), nullable=False)
     granted: Mapped[bool] = mapped_column(Boolean, nullable=False)
     scope: Mapped[str] = mapped_column(String(32), nullable=False)
-    reason: Mapped[str] = mapped_column(String, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
     evaluated_at_utc: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )

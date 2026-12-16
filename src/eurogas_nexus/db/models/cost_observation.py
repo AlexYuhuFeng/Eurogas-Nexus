@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, String
+from sqlalchemy import JSON, Boolean, DateTime, Float, Index, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from eurogas_nexus.db.base import Base
@@ -28,6 +28,9 @@ class CostObservationRecord(Base):
     """
 
     __tablename__ = "cost_observations"
+    __table_args__ = (
+        Index("ix_cost_observations_scope_window", "scope_type", "scope_id", "effective_from_utc"),
+    )
 
     observation_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     scope_type: Mapped[str] = mapped_column(String(32), nullable=False)

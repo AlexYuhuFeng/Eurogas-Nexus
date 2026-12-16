@@ -59,25 +59,6 @@ def test_all_six_tables_in_required_registry() -> None:
         assert table in required, f"'{table}' missing from required table registry"
 
 
-def test_registry_includes_r3_revision() -> None:
-    from eurogas_nexus.db.registry import REQUIRED_TABLES
-
-    revisions = {t.introduced_in for t in REQUIRED_TABLES}
-    assert "0003_r3_reference_network" in revisions
-
-
-def test_alembic_revision_0003_exists() -> None:
-    from pathlib import Path
-
-    migration = (
-        Path(__file__).resolve().parents[2]
-        / "alembic"
-        / "versions"
-        / "0003_r3_reference_network.py"
-    )
-    assert migration.is_file(), f"Migration file not found: {migration}"
-
-
 def test_models_are_exported_from_package() -> None:
     from eurogas_nexus.db.models import (
         NodeFacilityMapping,

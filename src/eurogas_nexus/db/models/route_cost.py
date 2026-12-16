@@ -29,6 +29,16 @@ class TsoTariffRecord(Base):
     """
 
     __tablename__ = "tso_tariffs"
+    __table_args__ = (
+        Index(
+            "ix_tso_tariffs_point_dir_prod",
+            "point_id",
+            "direction",
+            "capacity_product",
+            "firmness",
+        ),
+        Index("ix_tso_tariffs_prod_firm_eff", "capacity_product", "firmness", "effective_from"),
+    )
 
     tariff_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     document_id: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -125,7 +135,11 @@ class UpstreamResourceContractRecord(Base):
     #: The master agreement a confirmation is made under (an LNG cargo under its MSPA).
     master_contract_id: Mapped[str | None] = mapped_column(
         String(128),
-        ForeignKey("upstream_resource_contracts.contract_id", ondelete="RESTRICT"),
+        ForeignKey(
+            "upstream_resource_contracts.contract_id",
+            ondelete="RESTRICT",
+            name="fk_upstream_contract_master",
+        ),
         nullable=True,
         index=True,
     )
@@ -152,7 +166,11 @@ class UpstreamContractRevisionRecord(Base):
     contract_revision_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     contract_id: Mapped[str] = mapped_column(
         String(128),
-        ForeignKey("upstream_resource_contracts.contract_id", ondelete="RESTRICT"),
+        ForeignKey(
+            "upstream_resource_contracts.contract_id",
+            ondelete="RESTRICT",
+            name="fk_upstream_contract_revision_contract",
+        ),
         nullable=False,
     )
     revision_number: Mapped[int] = mapped_column(Integer, nullable=False)

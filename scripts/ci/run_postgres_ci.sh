@@ -93,5 +93,4 @@ python -m pytest -q \
   tests/integration/test_scheduler_lease_postgres.py \
   tests/integration/test_whole_book_replan_postgres.py \
   tests/integration/test_db_timeouts_postgres.py \
-  tests/integration/test_retention_migration_postgres.py \
   tests/unit/test_retention_policy.py
