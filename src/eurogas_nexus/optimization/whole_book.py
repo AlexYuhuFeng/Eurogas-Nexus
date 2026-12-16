@@ -182,12 +182,23 @@ class Outflow:
 
 
 @dataclass(frozen=True, slots=True)
+class MarketTranche:
+    """One price/volume level on a hub orderbook ladder (for multi-tranche slippage)."""
+
+    price: float
+    volume_mwh: float
+
+
+@dataclass(frozen=True, slots=True)
 class Market:
     """A hub the desk can trade at on ``day``: sell at ``bid``, buy at ``ask``, each side to
     its limit (zero closes that side).
 
     ``fee_per_mwh`` is what trading one MWh costs on either side (exchange, clearing and
     broker fees): a purchase costs the ask plus the fee, a sale brings the bid less the fee.
+    Optional ``bid_tranches`` (descending price) and ``ask_tranches`` (ascending price) model
+    piecewise-linear orderbook depth slippage when L2 ladder depth is recorded; when omitted,
+    the single flat ``bid``/``ask`` up to ``max_sell_mwh``/``max_buy_mwh`` applies.
     """
 
     node: str
@@ -198,18 +209,44 @@ class Market:
     max_sell_mwh: float
     label: str = ""
     fee_per_mwh: float = 0.0
+    bid_tranches: tuple[MarketTranche, ...] = ()
+    ask_tranches: tuple[MarketTranche, ...] = ()
 
     @property
     def buy_cost(self) -> float:
-        """What one MWh bought here costs: the ask and the fee to trade."""
+        """What one MWh bought at top-of-book costs: the ask and the fee to trade."""
 
-        return self.ask + self.fee_per_mwh
+        top = self.ask_tranches[0].price if self.ask_tranches else self.ask
+        return top + self.fee_per_mwh
 
     @property
     def sell_value(self) -> float:
-        """What one MWh sold here brings: the bid less the fee to trade."""
+        """What one MWh sold at top-of-book brings: the bid less the fee to trade."""
 
-        return self.bid - self.fee_per_mwh
+        top = self.bid_tranches[0].price if self.bid_tranches else self.bid
+        return top - self.fee_per_mwh
+
+    @property
+    def total_buy_mwh(self) -> float:
+        if self.ask_tranches:
+            return sum(tr.volume_mwh for tr in self.ask_tranches)
+        return self.max_buy_mwh
+
+    @property
+    def total_sell_mwh(self) -> float:
+        if self.bid_tranches:
+            return sum(tr.volume_mwh for tr in self.bid_tranches)
+        return self.max_sell_mwh
+
+    @property
+    def worst_buy_cost(self) -> float:
+        worst = self.ask_tranches[-1].price if self.ask_tranches else self.ask
+        return worst + self.fee_per_mwh
+
+    @property
+    def worst_sell_value(self) -> float:
+        worst = self.bid_tranches[-1].price if self.bid_tranches else self.bid
+        return worst - self.fee_per_mwh
 
 
 @dataclass(frozen=True, slots=True)
@@ -938,7 +975,9 @@ class _Run:
 
     def __init__(self, book: Book) -> None:
         self.book = book
-        self.has_markets = any(m.max_buy_mwh > 0 or m.max_sell_mwh > 0 for m in book.markets)
+        self.has_markets = any(
+            m.total_buy_mwh > 0 or m.total_sell_mwh > 0 for m in book.markets
+        )
         self.has_bookable = any(
             link.level == "capacity" and link.capacity_mwh > 0 for link in book.links
         ) or any(store.level == "capacity" and store.maximum_mwh > 0 for store in book.stores)
@@ -1321,6 +1360,23 @@ class _Run:
             elif hold.target == "inflow":
                 split[f"in:{hold.day}:{hold.target_id}"] = hold.mwh
         by_id = {arc.arc_id: arc for arc in arcs}
+        # Multi-tranche market holds: distribute held quantity across best-priced tranches.
+        for hold in holds:
+            if hold.target not in ("buy", "sell"):
+                continue
+            prefix = f"{hold.target}:{hold.day}:{hold.target_id}#t"
+            tranches = sorted(
+                (arc for arc in arcs if arc.arc_id.startswith(prefix)),
+                key=lambda a: int(a.arc_id.rsplit("#t", 1)[1]),
+            )
+            if not tranches:
+                continue
+            wanted.pop(f"{hold.target}:{hold.day}:{hold.target_id}", None)
+            rem = hold.mwh
+            for tr_arc in tranches:
+                take = min(max(rem, 0.0), tr_arc.upper)
+                wanted[tr_arc.arc_id] = take
+                rem -= take
         for arc_id, mwh in split.items():
             base, above = by_id.get(arc_id), by_id.get(arc_id + _ABOVE)
             if base is None:
@@ -1526,7 +1582,20 @@ class _Run:
                 at = self.worth.get(item.day, 1.0)
                 held_to = self.limit_at.get((item.day, item.node))
                 account = "source" if held_to is None else f"account:{held_to}"
-                if item.max_buy_mwh > 0:
+                if item.ask_tranches:
+                    for t_idx, tr in enumerate(item.ask_tranches):
+                        if tr.volume_mwh > 0:
+                            arcs.append(
+                                Arc(
+                                    f"buy:{item.day}:{item.node}#t{t_idx}",
+                                    account,
+                                    _hub(item.day, item.node),
+                                    0.0,
+                                    tr.volume_mwh,
+                                    (tr.price + item.fee_per_mwh) * at + _COMMITMENT_BIAS,
+                                )
+                            )
+                elif item.max_buy_mwh > 0:
                     arcs.append(
                         Arc(
                             f"buy:{item.day}:{item.node}",
@@ -1537,7 +1606,20 @@ class _Run:
                             item.buy_cost * at + _COMMITMENT_BIAS,
                         )
                     )
-                if item.max_sell_mwh > 0:
+                if item.bid_tranches:
+                    for t_idx, tr in enumerate(item.bid_tranches):
+                        if tr.volume_mwh > 0:
+                            arcs.append(
+                                Arc(
+                                    f"sell:{item.day}:{item.node}#t{t_idx}",
+                                    _hub(item.day, item.node),
+                                    "sink" if held_to is None else account,
+                                    0.0,
+                                    tr.volume_mwh,
+                                    -(tr.price - item.fee_per_mwh) * at + _COMMITMENT_BIAS,
+                                )
+                            )
+                elif item.max_sell_mwh > 0:
                     arcs.append(
                         Arc(
                             f"sell:{item.day}:{item.node}",
@@ -1550,8 +1632,8 @@ class _Run:
                     )
                 if held_to is not None:
                     sides = open_to.setdefault(held_to, [0.0, 0.0])
-                    sides[0] += item.max_buy_mwh
-                    sides[1] += item.max_sell_mwh
+                    sides[0] += item.total_buy_mwh
+                    sides[1] += item.total_sell_mwh
             for held_to, (buys, sells) in sorted(open_to.items()):
                 limit = book.limits[held_to]
                 bought = buys if limit.most_bought_mwh is None else limit.most_bought_mwh
@@ -1854,21 +1936,46 @@ class _Run:
                     )
                 )
         for item in sorted(book.markets, key=lambda x: (x.day, x.node)):
-            buy, sell = flow(f"buy:{item.day}:{item.node}"), flow(f"sell:{item.day}:{item.node}")
+            if item.ask_tranches:
+                buy = 0.0
+                buy_money = 0.0
+                for t_idx, tr in enumerate(item.ask_tranches):
+                    q = flow(f"buy:{item.day}:{item.node}#t{t_idx}")
+                    if q:
+                        buy += q
+                        buy_money += q * tr.price
+                buy_price = buy_money / buy if buy > 0.0 else item.ask
+            else:
+                buy = flow(f"buy:{item.day}:{item.node}")
+                buy_money = buy * item.ask
+                buy_price = item.ask
+            if item.bid_tranches:
+                sell = 0.0
+                sell_money = 0.0
+                for t_idx, tr in enumerate(item.bid_tranches):
+                    q = flow(f"sell:{item.day}:{item.node}#t{t_idx}")
+                    if q:
+                        sell += q
+                        sell_money += q * tr.price
+                sell_price = sell_money / sell if sell > 0.0 else item.bid
+            else:
+                sell = flow(f"sell:{item.day}:{item.node}")
+                sell_money = sell * item.bid
+                sell_price = item.bid
             label = item.label or item.node
             financing += (
-                sell * (item.bid - item.fee_per_mwh) - buy * (item.ask + item.fee_per_mwh)
+                (sell_money - sell * item.fee_per_mwh) - (buy_money + buy * item.fee_per_mwh)
             ) * late.get(item.day, 0.0)
             if buy:
                 plans[item.day].buys.append((item.node, _quantity(buy)))
-                bought += buy * item.ask
+                bought += buy_money
                 fees += buy * item.fee_per_mwh
-                action_rows.append(("buy", item.node, label, item.day, buy, item.ask))
+                action_rows.append(("buy", item.node, label, item.day, buy, buy_price))
             if sell:
                 plans[item.day].sells.append((item.node, _quantity(sell)))
-                sold += sell * item.bid
+                sold += sell_money
                 fees += sell * item.fee_per_mwh
-                action_rows.append(("sell", item.node, label, item.day, sell, item.bid))
+                action_rows.append(("sell", item.node, label, item.day, sell, sell_price))
         for item in sorted(book.links, key=lambda x: (x.day, x.link_id)):
             moved = flow(_link_arc(item)) + flow(_link_arc(item) + _ABOVE)
             if not moved:
@@ -2715,10 +2822,10 @@ def _cash_out_prices(book: Book) -> dict[tuple[date, str], tuple[float | None, f
         long_price, short_price = item.long_price, item.short_price
         market = quoted.get((item.day, item.node))
         if market is not None:
-            if long_price is not None and long_price >= market.sell_value:
-                long_price = max(market.sell_value - _CASH_OUT_STEP, 0.0)
-            if short_price is not None and short_price <= market.buy_cost:
-                short_price = market.buy_cost + _CASH_OUT_STEP
+            if long_price is not None and long_price >= market.worst_sell_value:
+                long_price = max(market.worst_sell_value - _CASH_OUT_STEP, 0.0)
+            if short_price is not None and short_price <= market.worst_buy_cost:
+                short_price = market.worst_buy_cost + _CASH_OUT_STEP
         prices[(item.day, item.node)] = (long_price, short_price)
     return prices
 
@@ -2748,9 +2855,9 @@ def _cash_out_planned(
             value = item.value_per_mwh
             dearest[item.day] = max(dearest.get(item.day, value), value)
     for item in book.markets:
-        if item.max_buy_mwh > 0:
+        if item.total_buy_mwh > 0:
             cheapest[item.day] = min(cheapest.get(item.day, item.buy_cost), item.buy_cost)
-        if item.max_sell_mwh > 0:
+        if item.total_sell_mwh > 0:
             dearest[item.day] = max(dearest.get(item.day, item.sell_value), item.sell_value)
     planned: dict[tuple[date, str], tuple[float, float]] = {}
     # A price that has to move is moved to within half a step past the figure it must clear,
@@ -2869,6 +2976,24 @@ def _validate(book: Book) -> None:
         number(item.fee_per_mwh, f"market {item.node} fee to trade")
         if item.bid > item.ask:
             raise ValueError(f"market {item.node}: bid above ask")
+        prev_bid = math.inf
+        for tr in item.bid_tranches:
+            number(tr.price, f"market {item.node} bid tranche price", negative=True)
+            number(tr.volume_mwh, f"market {item.node} bid tranche volume")
+            if tr.price > prev_bid:
+                raise ValueError(f"market {item.node}: bid_tranches must descend in price")
+            prev_bid = tr.price
+        prev_ask = -math.inf
+        for tr in item.ask_tranches:
+            number(tr.price, f"market {item.node} ask tranche price", negative=True)
+            number(tr.volume_mwh, f"market {item.node} ask tranche volume")
+            if tr.price < prev_ask:
+                raise ValueError(f"market {item.node}: ask_tranches must ascend in price")
+            prev_ask = tr.price
+        top_bid = item.bid_tranches[0].price if item.bid_tranches else item.bid
+        top_ask = item.ask_tranches[0].price if item.ask_tranches else item.ask
+        if top_bid > top_ask:
+            raise ValueError(f"market {item.node}: top bid tranche above top ask tranche")
     unique([(item.node, item.day) for item in book.markets], "market on one gas day")
     for item in book.cash_out:
         named(item.node, "node")
