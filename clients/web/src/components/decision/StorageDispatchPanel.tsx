@@ -25,6 +25,7 @@ import type { StorageDispatchResultDTO } from "@/api/client";
 import { PanelHelp } from "@/components/ui/PanelHelp";
 import { serverWarningText } from "@/app/warningLabel";
 import { enumLabel } from "@/app/model/enumLabels";
+import { parsePastedCurve } from "@/app/model/curvePaste";
 import { StorageExtrinsicSection } from "./StorageExtrinsicSection";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -76,6 +77,8 @@ export function StorageDispatchPanel({ t, assessment, record }: StorageDispatchP
     ...contractOptions(contracts.filter((contract) => contract.resource_type === "STORAGE")).filter((option) => !masters.some((master) => master.id === option.id)),
   ];
   const [prefilled, setPrefilled] = useState<StorageDispatchDraft | null>(null);
+  const [pasteText, setPasteText] = useState("");
+  const [pasteErrors, setPasteErrors] = useState<string[]>([]);
   const { draft, updateDraft, readiness, result, busy, error, runId, recorded } = assessment;
   // A blocker is said once the user has started, not on an untouched form.
   const [touched, setTouched] = useState(false);
@@ -116,6 +119,16 @@ export function StorageDispatchPanel({ t, assessment, record }: StorageDispatchP
       periods: current.periods.map((period, position) =>
         position === index ? { ...period, ...patch } : period,
       ),
+    }));
+  }
+
+  function applyPastedCurve(): void {
+    const parsed = parsePastedCurve(pasteText, MAX_STORAGE_PERIODS);
+    setPasteErrors(parsed.errors);
+    if (parsed.periods.length === 0) return;
+    edit((current) => ({
+      ...current,
+      periods: parsed.periods,
     }));
   }
 
@@ -183,7 +196,7 @@ export function StorageDispatchPanel({ t, assessment, record }: StorageDispatchP
           rowKey={(index) => `period-${index}`}
           density="compact"
           columns={[
-            { id: "period", header: t("decision.dispatch.period"), rowHeader: true, value: (index) => t("decision.dispatch.period_n", { n: index + 1 }) },
+            { id: "period", header: t("decision.dispatch.period"), rowHeader: true, value: (index) => draft.periods[index].periodId.trim() || t("decision.dispatch.period_n", { n: index + 1 }) },
             { id: "price", header: t("decision.dispatch.market_price"), render: (index) => (
               <input aria-label={t("decision.dispatch.market_price")} type="text" inputMode="decimal" value={draft.periods[index].marketPrice} onChange={(event) => updatePeriod(index, { marketPrice: event.target.value })} />
             ) },
@@ -215,6 +228,40 @@ export function StorageDispatchPanel({ t, assessment, record }: StorageDispatchP
             {t("decision.dispatch.remove_period")}
           </button>
         </div>
+        <details className="limit-warnings" data-curve-paste="true">
+          <summary>{t("decision.dispatch.paste_curve")}</summary>
+          <p className="muted">{t("decision.dispatch.paste_curve_hint", { max: MAX_STORAGE_PERIODS })}</p>
+          <span className="decision-assessment-field">
+            <label className="field-label" htmlFor="dispatch-curve-paste">
+              {t("decision.dispatch.paste_curve_label")}
+            </label>
+            <textarea
+              id="dispatch-curve-paste"
+              rows={4}
+              placeholder={t("decision.dispatch.paste_curve_placeholder")}
+              value={pasteText}
+              onChange={(event) => {
+                setPasteText(event.target.value);
+                if (pasteErrors.length > 0) setPasteErrors([]);
+              }}
+            />
+          </span>
+          <div className="decision-assessment-actions">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={pasteText.trim().length === 0}
+              onClick={applyPastedCurve}
+            >
+              {t("decision.dispatch.apply_pasted_curve")}
+            </Button>
+          </div>
+          {pasteErrors.length > 0 && (
+            <p className="strategy-error" role="alert">
+              {pasteErrors.join(" ")}
+            </p>
+          )}
+        </details>
 
         {/* The page's action lives with the fields it uses, never in the tab row (UX_REFERENCE rule 26). */}
         <div className="decision-assessment-actions decision-assessment-run">

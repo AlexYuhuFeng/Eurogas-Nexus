@@ -1,0 +1,199 @@
+"""SRE Quant Bulkhead Executor for isolating heavy compute jobs (Rule 5 compliant).
+
+Uses Python stdlib ``concurrent.futures.ThreadPoolExecutor`` + ``threading.Lock``
+with strict admission control (``max_workers + max_queued``) so heavy LSMC, MILP,
+and VaR calculations cannot starve low-latency API/SSE traffic or exhaust memory.
+Zero external queue/broker infrastructure required.
+"""
+
+from __future__ import annotations
+
+import math
+import threading
+import time
+from collections import deque
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
+from typing import Any, TypeVar
+
+T = TypeVar("T")
+
+
+class BulkheadFullError(RuntimeError):
+    """Raised immediately when the quant bulkhead's worker and queue slots are full."""
+
+
+@dataclass(frozen=True)
+class BulkheadStats:
+    """Point-in-time health and latency snapshot of a ``QuantBulkheadExecutor``."""
+
+    max_workers: int
+    max_queued: int
+    active: int
+    queued: int
+    completed: int
+    failed: int
+    rejected: int
+    p95_ms: float
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "max_workers": self.max_workers,
+            "max_queued": self.max_queued,
+            "active": self.active,
+            "queued": self.queued,
+            "completed": self.completed,
+            "failed": self.failed,
+            "rejected": self.rejected,
+            "p95_ms": self.p95_ms,
+        }
+
+
+def _percentile_ms(samples: list[float], pct: float) -> float:
+    if not samples:
+        return 0.0
+    ordered = sorted(samples)
+    if len(ordered) == 1:
+        return ordered[0]
+    rank = max(0, min(len(ordered) - 1, math.ceil((pct / 100.0) * len(ordered)) - 1))
+    return ordered[rank]
+
+
+class QuantBulkheadExecutor:
+    """Bounded worker + queue bulkhead isolating heavy quant workloads from API traffic."""
+
+    def __init__(
+        self,
+        max_workers: int = 2,
+        max_queued: int = 8,
+        *,
+        thread_name_prefix: str = "quant-bulkhead",
+        latency_window: int = 256,
+    ) -> None:
+        if isinstance(max_workers, bool) or max_workers < 1:
+            raise ValueError(f"max_workers must be >= 1, got {max_workers}")
+        if isinstance(max_queued, bool) or max_queued < 0:
+            raise ValueError(f"max_queued must be >= 0, got {max_queued}")
+        if isinstance(latency_window, bool) or latency_window < 1:
+            raise ValueError(f"latency_window must be >= 1, got {latency_window}")
+
+        self._max_workers = max_workers
+        self._max_queued = max_queued
+        self._capacity = max_workers + max_queued
+        self._lock = threading.Lock()
+        self._active = 0
+        self._queued = 0
+        self._completed = 0
+        self._failed = 0
+        self._rejected = 0
+        self._durations_ms: deque[float] = deque(maxlen=latency_window)
+        self._shutdown = False
+        self._pool = ThreadPoolExecutor(
+            max_workers=max_workers,
+            thread_name_prefix=thread_name_prefix,
+        )
+
+    def submit(
+        self,
+        job_name: str,
+        fn: Callable[..., T],
+        *args: Any,
+        **kwargs: Any,
+    ) -> Future[T]:
+        """Submit ``fn`` to the bounded quant pool or raise ``BulkheadFullError`` immediately."""
+
+        if not isinstance(job_name, str) or not job_name.strip():
+            raise ValueError("job_name must be a non-empty string")
+
+        with self._lock:
+            if self._shutdown:
+                raise RuntimeError("QuantBulkheadExecutor has been shut down")
+            if self._active + self._queued >= self._capacity:
+                self._rejected += 1
+                raise BulkheadFullError(
+                    f"Quant bulkhead full (active={self._active}, queued={self._queued}, "
+                    f"capacity={self._capacity}); rejected job {job_name!r}"
+                )
+            self._queued += 1
+
+            def _run_guarded() -> T:
+                with self._lock:
+                    self._queued -= 1
+                    self._active += 1
+                t0 = time.perf_counter()
+                succeeded = False
+                try:
+                    result = fn(*args, **kwargs)
+                    succeeded = True
+                    return result
+                finally:
+                    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                    with self._lock:
+                        self._active -= 1
+                        self._durations_ms.append(elapsed_ms)
+                        if succeeded:
+                            self._completed += 1
+                        else:
+                            self._failed += 1
+
+            try:
+                return self._pool.submit(_run_guarded)
+            except Exception:
+                self._queued -= 1
+                raise
+
+    def run(
+        self,
+        job_name: str,
+        fn: Callable[..., T],
+        *args: Any,
+        timeout_seconds: float | None = None,
+        **kwargs: Any,
+    ) -> T:
+        """Submit ``fn`` and block up to ``timeout_seconds`` for its result."""
+
+        future = self.submit(job_name, fn, *args, **kwargs)
+        try:
+            return future.result(timeout=timeout_seconds)
+        except TimeoutError:
+            if future.cancel():
+                with self._lock:
+                    self._queued = max(0, self._queued - 1)
+            raise
+
+    def stats(self) -> BulkheadStats:
+        """Return a thread-safe snapshot of active, queued, completed, rejected, and p95 ms."""
+
+        with self._lock:
+            p95 = _percentile_ms(list(self._durations_ms), 95.0)
+            return BulkheadStats(
+                max_workers=self._max_workers,
+                max_queued=self._max_queued,
+                active=self._active,
+                queued=self._queued,
+                completed=self._completed,
+                failed=self._failed,
+                rejected=self._rejected,
+                p95_ms=p95,
+            )
+
+    def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
+        """Stop accepting new jobs and shut down the underlying worker pool."""
+
+        with self._lock:
+            self._shutdown = True
+        self._pool.shutdown(wait=wait, cancel_futures=cancel_futures)
+
+    def __enter__(self) -> QuantBulkheadExecutor:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.shutdown(wait=True)
+
+
+__all__ = [
+    "BulkheadFullError",
+    "BulkheadStats",
+    "QuantBulkheadExecutor",
+]
