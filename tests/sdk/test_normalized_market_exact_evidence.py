@@ -238,7 +238,7 @@ def test_installed_smoke_summary_requires_market_contract_counts(
         "status": "passed",
         "sdk_origin": "site-packages/eurogas_nexus_sdk/__init__.py",
         "module_count": 3,
-        "python_version": "3.11.9",
+        "python_version": "3.13.18",
         "typed_validation_case_count": 2,
         "typed_error_fields": ["billing_start", "valuation_date"],
         "sdk_version": "0.5.0",

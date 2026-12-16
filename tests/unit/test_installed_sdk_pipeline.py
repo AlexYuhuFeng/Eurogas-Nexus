@@ -181,7 +181,7 @@ def test_smoke_origin_path_escape_is_rejected(tmp_path: Path) -> None:
         "status": "passed",
         "sdk_origin": relative.as_posix(),
         "sdk_version": "0.5.0",
-        "python_version": "3.11.12",
+        "python_version": "3.13.18",
         "module_count": 2,
         "typed_validation_case_count": 2,
         "typed_error_fields": ["billing_start", "valuation_date"],
