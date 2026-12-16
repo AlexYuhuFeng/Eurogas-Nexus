@@ -76,7 +76,7 @@
     }
   },
   "ci_acceptance": {
-    "policy": "Read-only GitHub API contract for G1 (PILOT-B2). The validator queries only api.github.com, only for this repository and workflow path, at the full release commit; required job names are exactly the names the Actions API reports for the workflow file. G1 requires the base CI jobs plus the hosted leaf jobs of the reusable native build-only workflow (Windows x64, Linux x64, Linux ARM64) the reusable installed-wheel SDK workflow (Windows x64, Linux x64), and the internal numerical weather-model workflow. Numerical CI proves fitted computation, not shipped scientific dependencies or model accuracy. The native and SDK callers run on main-branch pushes, pull requests and manual CI; missing, skipped, failed or pending hosted leaves stay failures. Review-only conditional evidence such as the push-only Python license texts remains outside the release gate by design. This binds the source commit's CI run, not acceptance of the packaged artifact or image.",
+    "policy": "Read-only GitHub API contract for G1 (PILOT-B2). The validator queries only api.github.com, only for this repository and workflow path, at the full release commit; required job names are exactly the names the Actions API reports for the workflow file. G1 requires the base CI jobs plus the hosted leaf jobs of the reusable installed-wheel SDK workflow (Windows x64, Linux x64) and the internal numerical weather-model workflow. Numerical CI proves fitted computation, not shipped scientific dependencies or model accuracy. The SDK caller runs on main-branch pushes, pull requests and manual CI; missing, skipped, failed or pending hosted leaves stay failures. Review-only conditional evidence such as the push-only Python license texts remains outside the release gate by design. This binds the source commit's CI run, not acceptance of the packaged artifact or image.",
     "repository": "AlexYuhuFeng/EurogasNexus",
     "api_host": "api.github.com",
     "workflow_path": ".github/workflows/ci.yml",
@@ -148,43 +148,6 @@
       "producers": [
         "web",
         "dry-run"
-      ]
-    },
-    {
-      "id": "G5",
-      "name": "Desktop packaging",
-      "type": "internal",
-      "required_for": "all",
-      "evidence": "desktop-packaging.json",
-      "subject_kind": "artifact",
-      "not_applicable_allowed": false,
-      "producers": [
-        "assemble",
-        "dry-run"
-      ]
-    },
-    {
-      "id": "G6",
-      "name": "Installer smoke",
-      "type": "internal",
-      "required_for": "stable",
-      "evidence": "windows-installer-smoke.json",
-      "subject_kind": "artifact",
-      "not_applicable_allowed": false,
-      "producers": [
-        "sign-windows"
-      ]
-    },
-    {
-      "id": "G7",
-      "name": "Upgrade smoke",
-      "type": "internal",
-      "required_for": "stable",
-      "evidence": "upgrade-smoke.json",
-      "subject_kind": "artifact",
-      "not_applicable_allowed": false,
-      "producers": [
-        "sign-windows"
       ]
     },
     {

@@ -25,13 +25,10 @@ SECRET_FILENAMES = {".env", ".pfx", ".p12", ".pem", ".key", "id_rsa", "private.k
 def expected_artifacts(context: dict) -> list[str]:
     version = context["release_version"].lstrip("v")
     return [
-        f"Eurogas-Nexus-Client-{version}-windows-x64-setup.exe",
-        f"Eurogas-Nexus-Client-{version}-linux-x64.deb",
-        f"Eurogas-Nexus-Client-{version}-linux-arm64.deb",
         f"Eurogas-Nexus-Server-{version}.zip",
         f"eurogas-nexus-web-{version}.tar.gz",
         f"eurogas-nexus-sboms-{version}.tar.gz",
-        # The one-PC installation (deploy/small-desk); appended so earlier positions hold.
+        # The one-PC installation (deploy/small-desk).
         f"eurogas-nexus-small-desk-{version}.tar.gz",
         "release-manifest.json",
         "SHA256SUMS",
@@ -72,16 +69,10 @@ def validate(
         errors.append("SHA256SUMS does not contain the final release-manifest.json hash")
 
     actual = {path.name: path for path in artifacts_dir.iterdir() if path.is_file()}
+    _ = allow_missing_platform_artifacts  # retained for CLI compatibility after desktop retirement
     for expected in expected_artifacts(context):
         if expected not in actual:
-            if allow_missing_platform_artifacts and expected in {
-                f"Eurogas-Nexus-Client-{context['release_version'].lstrip('v')}-linux-x64.deb",
-                f"Eurogas-Nexus-Client-{context['release_version'].lstrip('v')}-linux-arm64.deb",
-                f"Eurogas-Nexus-Client-{context['release_version'].lstrip('v')}-windows-x64-setup.exe",
-            }:
-                warnings.append(f"platform artifact not present in local dry-run: {expected}")
-            else:
-                errors.append(f"expected release artifact missing: {expected}")
+            errors.append(f"expected release artifact missing: {expected}")
 
     for item in manifest["artifacts"]:
         path = artifacts_dir / item["path"]

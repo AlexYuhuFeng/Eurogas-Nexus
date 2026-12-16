@@ -551,11 +551,11 @@ def test_matching_env_version_is_ignored_and_bundle_identity_wins(tmp_path: Path
 @requires_windows_powershell
 def test_source_checkout_invocation_resolves_development_version(tmp_path: Path) -> None:
     checkout = tmp_path / "checkout"
-    (checkout / "clients" / "desktop" / "src-tauri").mkdir(parents=True)
+    (checkout / "clients" / "web").mkdir(parents=True)
     (checkout / "pyproject.toml").write_text(
         '[project]\nname = "test"\nversion = "0.9.9"\n', encoding="utf-8"
     )
-    (checkout / "clients" / "desktop" / "src-tauri" / "tauri.conf.json").write_text(
+    (checkout / "clients" / "web" / "package.json").write_text(
         json.dumps({"version": "0.9.9"}), encoding="utf-8"
     )
     for relative in (

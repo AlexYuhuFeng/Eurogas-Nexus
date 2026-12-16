@@ -282,7 +282,6 @@ def test_stable_gate_fails_closed_on_external_gaps(tmp_path: Path) -> None:
         "python-tests",
         "postgres-migration",
         "web-build",
-        "desktop-packaging",
         "security-tests",
         "vulnerability-scan",
         "sbom",
@@ -301,8 +300,9 @@ def test_stable_gate_fails_closed_on_external_gaps(tmp_path: Path) -> None:
     assert failed
     pending = {row["id"] for row in rows if row["state"] == "PENDING_EXTERNAL"}
     assert {"G15", "G16", "G18"} <= pending
-    # Code signing is the deploying firm's decision, not a release gate.
-    assert not any(row["id"] == "G17" for row in rows)
+    # Retired Tauri desktop gates (G5/G6/G7) and firm-side code signing (G17) are absent.
+    gate_ids = {row["id"] for row in rows}
+    assert gate_ids.isdisjoint({"G5", "G6", "G7", "G17"})
 
 
 def test_release_artifact_names_follow_contract() -> None:
@@ -314,17 +314,16 @@ def test_release_artifact_names_follow_contract() -> None:
         build_run_number=7,
     )
     names = expected_artifacts(context)
-    assert names[0] == (
-        f"Eurogas-Nexus-Client-{CORE}-preview.7.033df92a856e-windows-x64-setup.exe"
-    )
-    assert "linux-x64" in names[1]
-    assert "linux-arm64" in names[2]
-    assert not any(name.endswith(".dmg") for name in names)
-    assert names[3] == (
-        f"Eurogas-Nexus-Server-{CORE}-preview.7.033df92a856e.zip"
-    )
-    assert names[4] == f"eurogas-nexus-web-{CORE}-preview.7.033df92a856e.tar.gz"
-    assert names[6] == f"eurogas-nexus-small-desk-{CORE}-preview.7.033df92a856e.tar.gz"
+    # Tauri desktop installers (.exe / .deb / .dmg) are retired: Web + API + SDK only.
+    assert not any(name.endswith((".exe", ".deb", ".dmg")) for name in names)
+    assert names == [
+        f"Eurogas-Nexus-Server-{CORE}-preview.7.033df92a856e.zip",
+        f"eurogas-nexus-web-{CORE}-preview.7.033df92a856e.tar.gz",
+        f"eurogas-nexus-sboms-{CORE}-preview.7.033df92a856e.tar.gz",
+        f"eurogas-nexus-small-desk-{CORE}-preview.7.033df92a856e.tar.gz",
+        "release-manifest.json",
+        "SHA256SUMS",
+    ]
 
 
 def test_beta_publishes_a_prerelease_like_rc_with_both_linux_architectures() -> None:
