@@ -1,6 +1,6 @@
 """A disrupted cargo or pipeline supply re-optimised across the book (LNG-3).
 
-Builds the book's portfolio from what the firm holds (``domain/lng/disruption.py`` does the
+Builds the book's portfolio from what the firm holds (``domain/lng/disruption/`` does the
 optimising):
 
 * cargoes of the book still at sea or discharging (``lng_cargoes``), each at the slot it holds

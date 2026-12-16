@@ -1,7 +1,7 @@
 """LNG-3: what a disruption re-optimisation needs beyond the cargo and its slot, and its record.
 
 Migration ``0086_lng_disruption`` (ADR Decision 36). The engine is
-``domain/lng/disruption.py``; the reads and the one write are
+``domain/lng/disruption/``; the reads and the one write are
 ``application/lng_disruption.py``.
 
 * ``lng_slot_terms``: a held regas slot's product terms (slot length in gas days, storage

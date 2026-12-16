@@ -1,4 +1,4 @@
-"""Audit of the disruption engine's arithmetic (domain/lng/disruption.py)."""
+"""Audit of the disruption engine's arithmetic (domain/lng/disruption/)."""
 
 from __future__ import annotations
 
