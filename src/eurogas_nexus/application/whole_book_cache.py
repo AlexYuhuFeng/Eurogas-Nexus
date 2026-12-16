@@ -104,15 +104,21 @@ def solve_cached(
 
     from eurogas_nexus.application import whole_book_run
 
+    effective_budget = budget if budget is not None else budget_seconds
+    effective_start = started if started is not None else start
+    budget_spent = (
+        effective_budget is not None
+        and effective_start is not None
+        and (whole_book_run._time.perf_counter() - effective_start) >= effective_budget
+    )
+
     key = whole_book_run.inputs_digest(composed)
-    hit = cache.get(key)
+    hit = None if budget_spent else cache.get(key)
     if hit is not None:
         if dataclasses.is_dataclass(hit) and hasattr(hit, "composed"):
             return dataclasses.replace(hit, composed=composed)
         return hit
 
-    effective_budget = budget if budget is not None else budget_seconds
-    effective_start = started if started is not None else start
     solve_fn = whole_book_run.solve
     params = inspect.signature(solve_fn).parameters
     kwargs: dict[str, object] = {}

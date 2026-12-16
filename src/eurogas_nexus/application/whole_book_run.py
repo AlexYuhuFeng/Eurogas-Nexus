@@ -3431,18 +3431,21 @@ def rerun(
         if composed.empty:
             live.resolve_failures(session, now=moment)
             return {"status": "empty"}
-        from eurogas_nexus.application.whole_book_cache import (
-            default_whole_book_cache,
-            solve_cached,
-        )
+        if trigger != "manual" and budget is None:
+            from eurogas_nexus.application.whole_book_cache import (
+                default_whole_book_cache,
+                solve_cached,
+            )
 
-        solved = solve_cached(
-            composed,
-            cache=default_whole_book_cache(),
-            read_ms=read_ms,
-            started=started,
-            budget=budget,
-        )
+            solved = solve_cached(
+                composed,
+                cache=default_whole_book_cache(),
+                read_ms=read_ms,
+                started=started,
+                budget=budget,
+            )
+        else:
+            solved = solve(composed, read_ms=read_ms, started=started, budget=budget)
     except (ValueError, NotSolved) as exc:
         # Kept as a failed attempt; the plan in force stays the last good one.
         return live.failed(session, exc, composed=composed, trigger=trigger, now=moment)

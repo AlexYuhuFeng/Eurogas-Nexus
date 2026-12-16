@@ -159,15 +159,23 @@ def test_solve_cached_matches_canonical_solve_signature_and_rebinds_composed(mon
     reset_default_whole_book_cache()
     cache = default_whole_book_cache(max_entries=4)
 
-    first = solve_cached(c1, cache=cache, read_ms=12.5, started=1.0, budget=30.0)
-    second = solve_cached(c2, cache=cache, read_ms=8.0, started=2.0, budget=30.0)
+    import time
+
+    now_pc = time.perf_counter()
+    first = solve_cached(c1, cache=cache, read_ms=12.5, started=now_pc, budget=30.0)
+    second = solve_cached(c2, cache=cache, read_ms=8.0, started=now_pc, budget=30.0)
 
     assert len(seen_kwargs) == 1
-    assert seen_kwargs[0] == {"read_ms": 12.5, "started": 1.0, "budget": 30.0}
+    assert seen_kwargs[0] == {"read_ms": 12.5, "started": now_pc, "budget": 30.0}
     assert first.composed is c1
     assert second.composed is c2  # Rebound to fresh Composed, never holding stale session
     assert second.result is first.result
     assert cache.stats().hits == 1
+
+    # An already-spent budget must bypass cache so BudgetSpent is never masked.
+    spent = solve_cached(c2, cache=cache, read_ms=121_000.0, started=now_pc - 121.0, budget=30.0)
+    assert spent is not None
+    assert len(seen_kwargs) == 2
     reset_default_whole_book_cache()
 
 
