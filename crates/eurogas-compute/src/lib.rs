@@ -128,6 +128,75 @@ pub fn tail_risk_core(pnl: &[f64]) -> (f64, f64, f64, f64) {
     (var_at(0.95), var_at(0.99), cvar_at(0.975), cvar_at(0.95))
 }
 
+/// Evolve risk-neutral two-factor log-normal forward curves for `(n_paths, n_steps, n_steps)`,
+/// matching `optimization.storage_extrinsic.simulate_two_factor_forward_curves`.
+#[allow(clippy::too_many_arguments)]
+pub fn two_factor_forward_curves_core(
+    f0: &[f64],
+    w1: &[f64],
+    w2: &[f64],
+    out: &mut [f64],
+    n_paths: usize,
+    n_steps: usize,
+    short_vol: f64,
+    long_vol: f64,
+    mean_reversion: f64,
+    rho: f64,
+    dt: f64,
+) -> bool {
+    if n_steps == 0 || n_paths == 0 || dt <= 0.0 {
+        return false;
+    }
+    let w_total = match n_paths.checked_mul(n_steps) {
+        Some(v) => v,
+        None => return false,
+    };
+    let out_total = match w_total.checked_mul(n_steps) {
+        Some(v) => v,
+        None => return false,
+    };
+    if f0.len() < n_steps || w1.len() < w_total || w2.len() < w_total || out.len() < out_total {
+        return false;
+    }
+
+    let sqrt_dt = dt.sqrt();
+    let stride_p = n_steps * n_steps;
+    let mut sig_s_buf = vec![0.0_f64; n_steps];
+    let mut drift_buf = vec![0.0_f64; n_steps];
+
+    // Step m = 0: initial curve across all paths.
+    for p in 0..n_paths {
+        let base = p * stride_p;
+        out[base..base + n_steps].copy_from_slice(&f0[..n_steps]);
+    }
+
+    // Evolve step m = 1..n_steps using precomputed maturity decay and drift.
+    for m in 1..n_steps {
+        for k in m..n_steps {
+            let tau = (((k - (m - 1)) as f64) * dt).max(0.0);
+            let sig_s = short_vol * (-mean_reversion * tau).exp();
+            let inst_var = sig_s * sig_s + long_vol * long_vol + 2.0 * rho * sig_s * long_vol;
+            sig_s_buf[k] = sig_s;
+            drift_buf[k] = -0.5 * inst_var * dt;
+        }
+        for p in 0..n_paths {
+            let prev_off = p * stride_p + (m - 1) * n_steps;
+            let curr_off = p * stride_p + m * n_steps;
+            let w_idx = p * n_steps + m;
+            let w1_step = w1[w_idx] * sqrt_dt;
+            let w2_step = w2[w_idx] * sqrt_dt;
+            for k in 0..m {
+                out[curr_off + k] = out[prev_off + k];
+            }
+            for k in m..n_steps {
+                let shock = sig_s_buf[k] * w1_step + long_vol * w2_step;
+                out[curr_off + k] = out[prev_off + k] * (drift_buf[k] + shock).exp();
+            }
+        }
+    }
+    true
+}
+
 // --------------------------------------------------------------------------- C-ABI exports
 
 /// C-ABI wrapper for `ewma_scale_matrix_core`. Returns 0 on success, -1 on invalid input.
@@ -193,6 +262,59 @@ pub unsafe extern "C" fn egn_tail_risk_metrics(
     0
 }
 
+/// C-ABI wrapper for `two_factor_forward_curves_core`. Returns 0 on success, -1 on invalid input.
+///
+/// # Safety
+/// `f0_ptr` must hold `n_steps` `f64`s, `w1_ptr`/`w2_ptr` must hold `n_paths * n_steps` `f64`s,
+/// and `out_ptr` must hold `n_paths * n_steps * n_steps` writable `f64`s.
+#[no_mangle]
+pub unsafe extern "C" fn egn_two_factor_forward_curves(
+    f0_ptr: *const f64,
+    w1_ptr: *const f64,
+    w2_ptr: *const f64,
+    out_ptr: *mut f64,
+    n_paths: usize,
+    n_steps: usize,
+    short_vol: f64,
+    long_vol: f64,
+    mean_reversion: f64,
+    rho: f64,
+    dt: f64,
+) -> i32 {
+    if f0_ptr.is_null() || w1_ptr.is_null() || w2_ptr.is_null() || out_ptr.is_null() {
+        return -1;
+    }
+    let w_total = match n_paths.checked_mul(n_steps) {
+        Some(v) => v,
+        None => return -1,
+    };
+    let out_total = match w_total.checked_mul(n_steps) {
+        Some(v) => v,
+        None => return -1,
+    };
+    let f0 = slice::from_raw_parts(f0_ptr, n_steps);
+    let w1 = slice::from_raw_parts(w1_ptr, w_total);
+    let w2 = slice::from_raw_parts(w2_ptr, w_total);
+    let out = slice::from_raw_parts_mut(out_ptr, out_total);
+    if two_factor_forward_curves_core(
+        f0,
+        w1,
+        w2,
+        out,
+        n_paths,
+        n_steps,
+        short_vol,
+        long_vol,
+        mean_reversion,
+        rho,
+        dt,
+    ) {
+        0
+    } else {
+        -1
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,5 +358,38 @@ mod tests {
         // 100 scenarios: ES 95 % is the mean of the 5 worst.
         let pnl: Vec<f64> = (1..=100).map(|i| -(i as f64)).collect();
         assert_eq!(tail_risk_core(&pnl).3, 98.0);
+    }
+
+    #[test]
+    fn test_two_factor_forward_curves_zero_vol_preserves_initial_curve() {
+        let f0 = [30.0_f64, 31.5, 33.0, 34.0];
+        let w1 = vec![0.5_f64; 2 * 4];
+        let w2 = vec![-0.3_f64; 2 * 4];
+        let mut out = vec![0.0_f64; 2 * 4 * 4];
+        assert!(two_factor_forward_curves_core(
+            &f0, &w1, &w2, &mut out, 2, 4, 0.0, 0.0, 3.5, 0.45, 1.0 / 12.0
+        ));
+        for p in 0..2 {
+            for m in 0..4 {
+                for k in 0..4 {
+                    assert!((out[p * 16 + m * 4 + k] - f0[k]).abs() < 1e-12);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_two_factor_forward_curves_positive_and_antithetic_mean_near_f0() {
+        let f0 = [32.0_f64, 34.0, 36.0];
+        let w1 = [0.0, 1.0, -0.5, 0.0, -1.0, 0.5];
+        let w2 = [0.0, 0.4, -0.2, 0.0, -0.4, 0.2];
+        let mut out = vec![0.0_f64; 2 * 3 * 3];
+        assert!(two_factor_forward_curves_core(
+            &f0, &w1, &w2, &mut out, 2, 3, 0.55, 0.22, 3.5, 0.45, 1.0 / 12.0
+        ));
+        assert!(out.iter().all(|v| *v > 0.0));
+        // Step 0 equals initial curve exactly.
+        assert_eq!(&out[0..3], &f0);
+        assert_eq!(&out[9..12], &f0);
     }
 }

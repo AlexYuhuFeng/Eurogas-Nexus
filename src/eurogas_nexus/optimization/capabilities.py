@@ -1,7 +1,10 @@
 """Explicit mathematical boundaries for the supported engines."""
 
 
-def engine_catalog():
+from __future__ import annotations
+
+
+def engine_catalog() -> list[dict[str, object]]:
     return [
         {
             "engine": "resource-pool-commercial",

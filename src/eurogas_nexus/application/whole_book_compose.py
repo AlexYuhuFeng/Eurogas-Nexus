@@ -621,7 +621,7 @@ def compose_route_links(
 
     rows: dict[str, list] = {}
 
-    def rows_for(product: str):
+    def rows_for(product: str) -> list[Any]:
         if product not in rows:
             rows[product] = tariff_rows(session, product=product)
         return rows[product]
@@ -633,7 +633,7 @@ def compose_route_links(
     points = _run._point_index()
     costs: dict[tuple[str, str], Any] = {}
 
-    def cost(source: str, target: str):
+    def cost(source: str, target: str) -> Any:
         if (source, target) not in costs:
             try:
                 costs[(source, target)] = marginal_route_cost(
