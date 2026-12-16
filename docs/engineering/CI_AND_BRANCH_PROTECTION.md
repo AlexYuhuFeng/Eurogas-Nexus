@@ -6,7 +6,7 @@
 |---|---|
 | validate | required check; passes only when `validate checks`, every `validate tests` shard and `validate rust compute kernel` passed (on a docs-only pull request: the checks and the documentation-reading tests) |
 | validate checks | ruff, markdown links, config contract, env templates, toolchain agreement, config preflight, lock completeness, both load smokes, MCP handshake, API import; once per run, docs-only changes included |
-| validate tests (unit / api-security / rest) | the whole of `tests/` in three shards, each `pytest -q -n auto` (pytest-xdist, one worker per CPU); `rest` is `tests` minus the other shards' directories, so a new test directory is never left out |
+| validate tests (unit-1 / unit-2 / api-security / rest) | the whole of `tests/` in four shards, each `pytest -q -n auto` (pytest-xdist, one worker per CPU); `tests/unit` is split deterministically into two balanced shards via `scripts/ci/select_test_shard.py`, and `rest` is `tests` minus the other shards' directories, so a new test file or directory is never left out |
 | validate rust compute kernel | builds the optional Rust compute kernel (`crates/eurogas-compute`, ADR Decision 43) with `cargo build --release --locked` against its committed `Cargo.lock` (zero crates), runs `cargo test --locked`, then the kernel parity tests with `EUROGAS_EXPECT_RUST_KERNEL=1`, under which a parity test fails unless the Rust library is the loaded backend (in the test shards there is no library, so those tests skip) |
 | Dependency licence & CVE audit | fail-closed licence policy over Python, the web npm lock and the Rust compute kernel crate graph; pip-audit |
 | PostgreSQL integration | migrations and DB-backed tests against PostgreSQL 16 |

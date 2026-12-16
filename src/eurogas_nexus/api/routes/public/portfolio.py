@@ -931,8 +931,15 @@ def post_pnl_explain(request: Request, body: PnlExplainRequest) -> dict:
             out[(h.strip().upper(), t.strip())] = float(v)
         return out
 
+    from eurogas_nexus.application.quant_bulkhead import (
+        BulkheadFullError,
+        default_quant_bulkhead,
+    )
+
     try:
-        breakdown = compute_pnl_explain(
+        breakdown = default_quant_bulkhead().run(
+            "pnl-explain",
+            compute_pnl_explain,
             prior_positions=[PositionSnapshotLeg(**p.model_dump()) for p in body.prior_positions],
             prior_prices=_parse_curve(body.prior_prices),
             today_prices=_parse_curve(body.today_prices),
@@ -943,6 +950,12 @@ def post_pnl_explain(request: Request, body: PnlExplainRequest) -> dict:
             imbalances=[PhysicalImbalanceLeg(**i.model_dump()) for i in body.imbalances],
             actual_total_pnl=body.actual_total_pnl,
         )
+    except BulkheadFullError as exc:
+        raise HTTPException(
+            status_code=503,
+            headers={"Retry-After": "2"},
+            detail={"code": "quant_bulkhead_full", "message": str(exc)},
+        ) from exc
     except ValueError as exc:
         raise HTTPException(
             status_code=422, detail={"error_code": "pnl_explain_invalid", "message": str(exc)}
@@ -974,12 +987,25 @@ class MarginStressRequest(BaseModel):
 def post_margin_stress(request: Request, body: MarginStressRequest) -> dict:
     """Clearinghouse Initial Margin (IM) & Variation Margin (VM) liquidity stress report."""
 
+    from eurogas_nexus.application.quant_bulkhead import (
+        BulkheadFullError,
+        default_quant_bulkhead,
+    )
     from eurogas_nexus.domain.risk.margin_stress import ClearedPosition, compute_margin_stress
 
-    report = compute_margin_stress(
-        positions=[ClearedPosition(**p.model_dump()) for p in body.positions],
-        posted_collateral=body.posted_collateral,
-        available_liquidity=body.available_liquidity,
-        reporting_currency=body.reporting_currency,
-    )
+    try:
+        report = default_quant_bulkhead().run(
+            "margin-stress",
+            compute_margin_stress,
+            positions=[ClearedPosition(**p.model_dump()) for p in body.positions],
+            posted_collateral=body.posted_collateral,
+            available_liquidity=body.available_liquidity,
+            reporting_currency=body.reporting_currency,
+        )
+    except BulkheadFullError as exc:
+        raise HTTPException(
+            status_code=503,
+            headers={"Retry-After": "2"},
+            detail={"code": "quant_bulkhead_full", "message": str(exc)},
+        ) from exc
     return _env(report.as_dict(), request, source="margin-stress", warnings=[])

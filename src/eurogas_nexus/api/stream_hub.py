@@ -266,6 +266,51 @@ class StreamHub:
                         target=self._listen_wake, name="nexus-stream-wake", daemon=True
                     )
                     self._pubsub_thread.start()
+                elif self._can_listen_postgres():
+                    self._pubsub_thread = threading.Thread(
+                        target=self._listen_pg_wake,
+                        name="nexus-stream-pg-wake",
+                        daemon=True,
+                    )
+                    self._pubsub_thread.start()
+
+    @staticmethod
+    def _can_listen_postgres() -> bool:
+        from eurogas_nexus.db.session import resolve_database_url
+
+        url = (resolve_database_url() or "").strip().lower()
+        return url.startswith("postgresql")
+
+    def _listen_pg_wake(self) -> None:
+        """Zero-infra PostgreSQL LISTEN wake fallback when Valkey is not configured."""
+        from sqlalchemy import create_engine
+        from sqlalchemy.pool import NullPool
+
+        from eurogas_nexus.db.pg_notify import LIVE_WAKE_CHANNEL, listen_pg_channel
+        from eurogas_nexus.db.session import resolve_database_url
+
+        while self.open_streams() > 0:
+            url = resolve_database_url()
+            if not url or not url.strip().lower().startswith("postgresql"):
+                return
+            engine = None
+            try:
+                engine = create_engine(url, poolclass=NullPool, future=True)
+                ran = listen_pg_channel(
+                    engine,
+                    LIVE_WAKE_CHANNEL,
+                    lambda _ch, _payload: self.poll_soon(broadcast=False),
+                    should_continue=lambda: self.open_streams() > 0,
+                    poll_timeout_seconds=0.5,
+                )
+                if not ran or self.open_streams() == 0:
+                    return
+            except Exception:  # noqa: BLE001 - best-effort wake only; polling stays authoritative
+                time.sleep(PUBSUB_RECONNECT_SECONDS)
+            finally:
+                if engine is not None:
+                    with contextlib.suppress(Exception):
+                        engine.dispose()
 
     def _listen_wake(self) -> None:
         """Listen for cross-worker Valkey wake and live-quote PubSub events."""

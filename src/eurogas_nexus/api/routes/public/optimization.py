@@ -590,6 +590,10 @@ def optimize_storage_extrinsic(body: StorageExtrinsicRequest, request: Request) 
 
     _require_scheduling_optimize(request)
     _reject_runtime_decision(body.decision_context, "storage-extrinsic")
+    from eurogas_nexus.application.quant_bulkhead import (
+        BulkheadFullError,
+        default_quant_bulkhead,
+    )
     from eurogas_nexus.optimization.storage_extrinsic import StorageSolveNotOptimal
     from eurogas_nexus.optimization.storage_extrinsic_request import (
         storage_extrinsic_result_dict,
@@ -598,7 +602,17 @@ def optimize_storage_extrinsic(body: StorageExtrinsicRequest, request: Request) 
     )
 
     try:
-        result = value_storage_extrinsic_request(body)
+        result = default_quant_bulkhead().run(
+            "storage-extrinsic",
+            value_storage_extrinsic_request,
+            body,
+        )
+    except BulkheadFullError as exc:
+        raise HTTPException(
+            status_code=503,
+            headers={"Retry-After": "2"},
+            detail={"code": "quant_bulkhead_full", "message": str(exc)},
+        ) from exc
     except StorageSolveNotOptimal as exc:
         # A dispatch the solver did not finish or could not meet: named, never a 500.
         raise HTTPException(

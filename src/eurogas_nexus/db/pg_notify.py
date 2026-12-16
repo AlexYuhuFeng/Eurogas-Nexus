@@ -122,10 +122,94 @@ def notify_live_topic(
     return True
 
 
+def drain_pg_notifications(
+    dbapi_conn: Any, *, timeout_seconds: float = 1.0
+) -> list[tuple[str, str]]:
+    """Wait up to ``timeout_seconds`` for PostgreSQL NOTIFY messages on an autocommit connection.
+
+    Uses ``select.select`` on the underlying socket when available (``pg8000`` exposes ``_usock``)
+    so idle listening issues zero database queries. Returns ``[(channel, payload), ...]``.
+    """
+
+    import select
+
+    sock = getattr(dbapi_conn, "_usock", None)
+    if sock is not None and hasattr(sock, "fileno"):
+        readable, _, _ = select.select([sock], [], [], max(0.0, float(timeout_seconds)))
+        if not readable:
+            return []
+
+    cursor = dbapi_conn.cursor()
+    try:
+        cursor.execute("SELECT 1")
+        cursor.fetchall()
+    finally:
+        cursor.close()
+
+    queue = getattr(dbapi_conn, "notifications", None)
+    if not queue:
+        return []
+    out: list[tuple[str, str]] = []
+    while queue:
+        item = queue.popleft() if hasattr(queue, "popleft") else queue.pop(0)
+        if len(item) >= 3:
+            out.append((str(item[1]), str(item[2])))
+        elif len(item) == 2:
+            out.append((str(item[0]), str(item[1])))
+    return out
+
+
+def listen_pg_channel(
+    engine: Any,
+    channel: str,
+    on_notify: Any,
+    *,
+    stop_event: Any = None,
+    should_continue: Any = None,
+    poll_timeout_seconds: float = 1.0,
+) -> bool:
+    """Listen on a PostgreSQL ``LISTEN`` channel until stopped or connection drops.
+
+    Returns ``False`` immediately if ``engine`` is not PostgreSQL; returns ``True`` when stopped
+    cleanly. Never executes unvalidated identifiers (channel is strictly checked first).
+    """
+
+    valid_channel = validate_channel_name(channel)
+    dialect_name = getattr(getattr(engine, "dialect", None), "name", "") or ""
+    if dialect_name != "postgresql":
+        return False
+
+    raw_conn = engine.raw_connection()
+    try:
+        dbapi_conn = getattr(raw_conn, "driver_connection", raw_conn)
+        if hasattr(dbapi_conn, "autocommit"):
+            dbapi_conn.autocommit = True
+        cursor = dbapi_conn.cursor()
+        try:
+            cursor.execute(f"LISTEN {valid_channel}")
+        finally:
+            cursor.close()
+
+        while (stop_event is None or not stop_event.is_set()) and (
+            should_continue is None or should_continue()
+        ):
+            events = drain_pg_notifications(dbapi_conn, timeout_seconds=poll_timeout_seconds)
+            for ch, payload in events:
+                on_notify(ch, payload)
+        return True
+    finally:
+        try:
+            raw_conn.close()
+        except Exception:  # noqa: BLE001 - best-effort cleanup
+            pass
+
+
 __all__ = [
     "LIVE_WAKE_CHANNEL",
     "MAX_NOTIFY_PAYLOAD_BYTES",
+    "drain_pg_notifications",
     "encode_notify_payload",
+    "listen_pg_channel",
     "notify_live_topic",
     "validate_channel_name",
 ]

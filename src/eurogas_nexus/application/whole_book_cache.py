@@ -86,17 +86,92 @@ def solve_cached(
     composed: Composed,
     *,
     cache: WholeBookSolveCache,
+    read_ms: float = 0.0,
+    started: float | None = None,
+    budget: float | None = None,
     budget_seconds: float | None = None,
     start: float | None = None,
 ) -> Solved:
-    """Solve ``composed`` with deterministic LRU reuse keyed on ``inputs_digest``."""
+    """Solve ``composed`` with deterministic LRU reuse keyed on ``inputs_digest``.
 
-    from eurogas_nexus.application.whole_book_run import inputs_digest, solve
+    Accepts both ``whole_book_run.solve``'s canonical ``(read_ms, started, budget)`` parameters
+    and the legacy ``(budget_seconds, start)`` aliases. On a cache hit, returns a shallow copy
+    bound to the caller's ``composed`` so no stale database session is ever reused across runs.
+    """
 
-    key = inputs_digest(composed)
-    hit = cache.get(key)
+    import dataclasses
+    import inspect
+
+    from eurogas_nexus.application import whole_book_run
+
+    effective_budget = budget if budget is not None else budget_seconds
+    effective_start = started if started is not None else start
+    budget_spent = (
+        effective_budget is not None
+        and effective_start is not None
+        and (whole_book_run._time.perf_counter() - effective_start) >= effective_budget
+    )
+
+    key = whole_book_run.inputs_digest(composed)
+    hit = None if budget_spent else cache.get(key)
     if hit is not None:
+        if dataclasses.is_dataclass(hit) and hasattr(hit, "composed"):
+            return dataclasses.replace(hit, composed=composed)
         return hit
-    solved = solve(composed, budget_seconds=budget_seconds, start=start)
+
+    solve_fn = whole_book_run.solve
+    params = inspect.signature(solve_fn).parameters
+    kwargs: dict[str, object] = {}
+    if "read_ms" in params:
+        kwargs["read_ms"] = read_ms
+    if "budget" in params:
+        kwargs["budget"] = effective_budget
+    elif "budget_seconds" in params:
+        kwargs["budget_seconds"] = effective_budget
+    if "started" in params:
+        kwargs["started"] = effective_start
+    elif "start" in params:
+        kwargs["start"] = effective_start
+
+    solved = solve_fn(composed, **kwargs)
     cache.put(key, solved)
     return solved
+
+
+_DEFAULT_CACHE_LOCK = Lock()
+_DEFAULT_CACHE: WholeBookSolveCache | None = None
+_DEFAULT_CACHE_PID: int | None = None
+
+
+def default_whole_book_cache(*, max_entries: int = 32) -> WholeBookSolveCache:
+    """Return the process-wide fork-safe LRU cache for complete whole-book solves."""
+
+    import os
+
+    global _DEFAULT_CACHE, _DEFAULT_CACHE_PID
+    pid = os.getpid()
+    with _DEFAULT_CACHE_LOCK:
+        if _DEFAULT_CACHE is None or _DEFAULT_CACHE_PID != pid:
+            _DEFAULT_CACHE = WholeBookSolveCache(max_entries=max_entries)
+            _DEFAULT_CACHE_PID = pid
+        return _DEFAULT_CACHE
+
+
+def reset_default_whole_book_cache() -> None:
+    """Clear and reset the process-wide whole-book solve cache (for tests)."""
+
+    global _DEFAULT_CACHE, _DEFAULT_CACHE_PID
+    with _DEFAULT_CACHE_LOCK:
+        if _DEFAULT_CACHE is not None:
+            _DEFAULT_CACHE.clear()
+        _DEFAULT_CACHE = None
+        _DEFAULT_CACHE_PID = None
+
+
+__all__ = [
+    "CacheStats",
+    "WholeBookSolveCache",
+    "default_whole_book_cache",
+    "reset_default_whole_book_cache",
+    "solve_cached",
+]

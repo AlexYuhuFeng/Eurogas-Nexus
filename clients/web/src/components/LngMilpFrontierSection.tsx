@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { optimizeLngFleetMilp } from "@/api/client";
 import type { LngMilpOptimizeResultDTO } from "@/api/quantApi";
+import { extractHubPrices } from "@/app/model/curvePaste";
 import { displayNumber } from "@/app/time/displayTime";
 import { plainDecimal } from "@/app/time/valueFormat";
 import { Button, DataGrid, EvidenceBlock } from "@/components/ui";
@@ -39,6 +40,7 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
   const [loadedMwh, setLoadedMwh] = useState("1000000");
   const [ttfPrice, setTtfPrice] = useState("");
   const [nbpPrice, setNbpPrice] = useState("");
+  const [pasteText, setPasteText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<LngMilpOptimizeResultDTO | null>(null);
@@ -55,6 +57,20 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
     if (chosen.delivered_mwh !== null && Number.isFinite(chosen.delivered_mwh) && chosen.delivered_mwh > 0) {
       setLoadedMwh(plainDecimal(Math.round(chosen.delivered_mwh), 0));
     }
+    setError(null);
+  }
+
+  function applyPastedHubPrices(): void {
+    const parsed = extractHubPrices(pasteText);
+    const nextTtf = parsed.pricesByHub.TTF;
+    const nextNbp = parsed.pricesByHub.NBP;
+    if (!nextTtf && !nextNbp) {
+      setError(parsed.errors[0] ?? t("quant.lng_milp.paste_missing_hubs"));
+      return;
+    }
+    if (nextTtf) setTtfPrice(nextTtf);
+    if (nextNbp) setNbpPrice(nextNbp);
+    setPasteText("");
     setError(null);
   }
 
@@ -154,6 +170,18 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
           <input id="milp-nbp-price" type="text" inputMode="decimal" placeholder="EUR/MWh" value={nbpPrice} onChange={(e) => setNbpPrice(e.target.value)} />
         </span>
       </div>
+      <div className="decision-assessment-grid">
+        <span className="decision-assessment-field">
+          <label className="field-label" htmlFor="milp-paste-prices">{t("quant.lng_milp.paste_label")}</label>
+          <textarea
+            id="milp-paste-prices"
+            rows={2}
+            placeholder={t("quant.lng_milp.paste_placeholder")}
+            value={pasteText}
+            onChange={(e) => setPasteText(e.target.value)}
+          />
+        </span>
+      </div>
       <div className="decision-assessment-actions">
         {cargoes.length > 0 && (
           <Button
@@ -165,6 +193,14 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
             {t("quant.lng_milp.use_board_cargo")}
           </Button>
         )}
+        <Button
+          variant="quiet"
+          size="sm"
+          disabled={busy || !pasteText.trim()}
+          onClick={applyPastedHubPrices}
+        >
+          {t("quant.lng_milp.paste_apply")}
+        </Button>
         <Button variant="secondary" disabled={busy} loading={busy} onClick={() => void runMilp()}>
           {t("quant.lng_milp.run")}
         </Button>

@@ -93,6 +93,9 @@ def upsert_market_quotes(session: Session, rows: list[dict]) -> int:
         for row in payload:
             session.merge(MarketQuoteRecord(**row))
     session.flush()
+    from eurogas_nexus.db.pg_notify import notify_live_topic
+
+    notify_live_topic(session, "quotes")
     return len(rows)
 
 
