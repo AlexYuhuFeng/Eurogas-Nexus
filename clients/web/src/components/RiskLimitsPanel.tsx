@@ -7,6 +7,7 @@ import { formatMoney, formatQuantity, splitList } from "@/app/model/riskLimitsMo
 import { FigureProvenance } from "./FigureProvenance";
 import { ReportExport } from "./ReportExport";
 import { WhyButton } from "./WhyButton";
+import { RiskQuantStressSection } from "./RiskQuantStressSection";
 import { MethodNote } from "./MethodNote";
 import { MarksAsOf, marksRowAttributes } from "./MarksAsOf";
 import { DataGrid, Instant, StatusBadge, type DataGridColumn, type StatusTone, UpdatingMark } from "@/components/ui";
@@ -239,6 +240,8 @@ export function RiskLimitsPanel({ t }: { t: Translate }) {
           <ul>{warnings.map((warning) => <li key={warning}>{serverWarningText(warning, t)}</li>)}</ul>
         </details>
       )}
+
+      <RiskQuantStressSection t={t} />
 
       <p className="limit-actions muted" data-limits-source="etrm">
         {t("limits.from_etrm")}{" "}

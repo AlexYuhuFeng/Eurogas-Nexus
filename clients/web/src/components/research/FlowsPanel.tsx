@@ -21,6 +21,7 @@ import { formatGasDay } from "@/app/time/timeFormat";
 import { DataGrid, EmptyState, Skeleton, StatusBadge, type DataGridColumn } from "@/components/ui";
 import { Chart, PercentileStrip, Sparkline, formatSigned, type ChartData } from "@/components/ui/charts";
 import { CountryMultiples } from "./CountryMultiples";
+import { ItpReconcileSection } from "./ItpReconcileSection";
 import { historyLabel } from "@/app/model/historyLabel";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -211,6 +212,7 @@ export function FlowsPanel({ t, language }: { t: Translate; language: string }) 
         t={t}
       />
       <SupplyShares t={t} />
+      <ItpReconcileSection t={t} />
     </section>
   );
 }

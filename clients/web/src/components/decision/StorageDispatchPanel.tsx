@@ -25,6 +25,7 @@ import type { StorageDispatchResultDTO } from "@/api/client";
 import { PanelHelp } from "@/components/ui/PanelHelp";
 import { serverWarningText } from "@/app/warningLabel";
 import { enumLabel } from "@/app/model/enumLabels";
+import { StorageExtrinsicSection } from "./StorageExtrinsicSection";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -335,6 +336,7 @@ export function StorageDispatchPanel({ t, assessment, record }: StorageDispatchP
           )}
         </section>
       )}
+      <StorageExtrinsicSection t={t} draft={draft} canRun={readiness.canRun} />
     </>
   );
 }
