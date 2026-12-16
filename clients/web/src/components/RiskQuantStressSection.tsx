@@ -80,7 +80,10 @@ export function RiskQuantStressSection({ t }: RiskQuantStressSectionProps) {
 
   return (
     <details className="limit-warnings" data-quant-panel="risk-pnl-margin-stress">
-      <summary>{t("quant.risk.title")}</summary>
+      <summary>
+        {t("quant.risk.title")}{" "}
+        <StatusBadge tone="info">{t("quant.risk.etrm_boundary_badge")}</StatusBadge>
+      </summary>
       <p className="muted">{t("quant.risk.note")}</p>
       <div className="decision-assessment-grid">
         <span className="decision-assessment-field">

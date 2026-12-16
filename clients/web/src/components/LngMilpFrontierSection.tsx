@@ -7,8 +7,14 @@ import { Button, DataGrid, EvidenceBlock } from "@/components/ui";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
+export interface LngMilpBoardCargoSummary {
+  readonly cargo_id: string;
+  readonly delivered_mwh: number | null;
+}
+
 interface LngMilpFrontierSectionProps {
   readonly t: Translate;
+  readonly cargoes?: readonly LngMilpBoardCargoSummary[];
 }
 
 function num(raw: string): number | null {
@@ -27,7 +33,8 @@ function eur(value: number | null | undefined): string {
  * Calls `POST /api/lng/milp/optimize` on explicit trader-supplied cargo & terminal inputs.
  * Advisory only (`AGENTS.md` Rule 8).
  */
-export function LngMilpFrontierSection({ t }: LngMilpFrontierSectionProps) {
+export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSectionProps) {
+  const [selectedBoardCargoId, setSelectedBoardCargoId] = useState("");
   const [cargoId, setCargoId] = useState("CARGO-1");
   const [loadedMwh, setLoadedMwh] = useState("1000000");
   const [ttfPrice, setTtfPrice] = useState("");
@@ -35,6 +42,21 @@ export function LngMilpFrontierSection({ t }: LngMilpFrontierSectionProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<LngMilpOptimizeResultDTO | null>(null);
+
+  const effectiveBoardCargoId =
+    selectedBoardCargoId && cargoes.some((item) => item.cargo_id === selectedBoardCargoId)
+      ? selectedBoardCargoId
+      : (cargoes[0]?.cargo_id ?? "");
+
+  function applyBoardCargo(targetCargoId: string): void {
+    const chosen = cargoes.find((item) => item.cargo_id === targetCargoId);
+    if (!chosen) return;
+    setCargoId(chosen.cargo_id);
+    if (chosen.delivered_mwh !== null && Number.isFinite(chosen.delivered_mwh) && chosen.delivered_mwh > 0) {
+      setLoadedMwh(plainDecimal(Math.round(chosen.delivered_mwh), 0));
+    }
+    setError(null);
+  }
 
   async function runMilp(): Promise<void> {
     const vol = num(loadedMwh);
@@ -95,6 +117,25 @@ export function LngMilpFrontierSection({ t }: LngMilpFrontierSectionProps) {
     <details className="limit-warnings" data-quant-panel="lng-milp-frontier">
       <summary>{t("quant.lng_milp.title")}</summary>
       <p className="muted">{t("quant.lng_milp.note")}</p>
+      {cargoes.length > 0 && (
+        <div className="decision-assessment-grid">
+          <span className="decision-assessment-field">
+            <label className="field-label" htmlFor="milp-board-cargo">{t("quant.lng_milp.board_cargo")}</label>
+            <select
+              id="milp-board-cargo"
+              value={effectiveBoardCargoId}
+              onChange={(e) => setSelectedBoardCargoId(e.target.value)}
+            >
+              {cargoes.map((item) => (
+                <option key={item.cargo_id} value={item.cargo_id}>
+                  {item.cargo_id}
+                  {item.delivered_mwh !== null ? ` (${displayNumber(Math.round(item.delivered_mwh), { maximumFractionDigits: 0 })} MWh)` : ""}
+                </option>
+              ))}
+            </select>
+          </span>
+        </div>
+      )}
       <div className="decision-assessment-grid">
         <span className="decision-assessment-field">
           <label className="field-label" htmlFor="milp-cargo-id">{t("quant.lng_milp.cargo_id")}</label>
@@ -114,6 +155,16 @@ export function LngMilpFrontierSection({ t }: LngMilpFrontierSectionProps) {
         </span>
       </div>
       <div className="decision-assessment-actions">
+        {cargoes.length > 0 && (
+          <Button
+            variant="quiet"
+            size="sm"
+            disabled={busy || !effectiveBoardCargoId}
+            onClick={() => applyBoardCargo(effectiveBoardCargoId)}
+          >
+            {t("quant.lng_milp.use_board_cargo")}
+          </Button>
+        )}
         <Button variant="secondary" disabled={busy} loading={busy} onClick={() => void runMilp()}>
           {t("quant.lng_milp.run")}
         </Button>

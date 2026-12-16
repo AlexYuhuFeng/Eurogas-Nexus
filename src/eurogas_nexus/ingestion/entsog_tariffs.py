@@ -519,10 +519,11 @@ def persist_entsog_tariffs(
     )
     from eurogas_nexus.application.tariff_book import record_register_rows
     from eurogas_nexus.application.tso_tariff_entries import retire_superseded_entries
+    from eurogas_nexus.db.bulk_upsert import bulk_upsert_rows
 
     with session.begin_nested():
-        stored = [session.merge(TsoTariffRecord(**row)) for row in rows]
-        session.flush()
+        bulk_upsert_rows(session, TsoTariffRecord, rows)
+        stored = [TsoTariffRecord(**row) for row in rows]
         # An administrator's entry for a leg ENTSOG now publishes steps aside.
         retired = retire_superseded_entries(session) if rows else 0
         # TAR-1: a changed figure becomes a new tariff version and one ``tariff.changed``

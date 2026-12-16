@@ -413,7 +413,13 @@ export function CargoBoard({ t, language, canRecordHedges, onOpenNetback }: { t:
         canRecordHedges={canRecordHedges}
         onSaved={board.refresh}
       />
-      <LngMilpFrontierSection t={t} />
+      <LngMilpFrontierSection
+        t={t}
+        cargoes={lines.map((line) => ({
+          cargo_id: line.cargo_id,
+          delivered_mwh: line.delivered_mwh ?? null,
+        }))}
+      />
     </section>
   );
 }
