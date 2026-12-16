@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, Index, Integer, String, Text
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Float, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from eurogas_nexus.db.base import Base
@@ -69,6 +69,10 @@ class MarketQuoteRecord(Base):
     settlement_price: Mapped[float | None] = mapped_column(Float, nullable=True)
     prior_settlement_price: Mapped[float | None] = mapped_column(Float, nullable=True)
     open_interest_mwh: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Portable sub-microsecond & burst ordering metadata (100% managed-Postgres/SQLite safe;
+    # int64 Unix epoch nanoseconds + monotonic venue sequence number when delivered by feed).
+    venue_ts_ns: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    venue_sequence_num: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
 class MarketTradeRecord(Base):

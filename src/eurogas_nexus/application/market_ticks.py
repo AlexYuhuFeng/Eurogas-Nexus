@@ -197,9 +197,51 @@ def _depth(value: Any, label: str) -> float | None:
     return round(depth, 6)
 
 
+def _when_with_ns(value: Any, field: str, explicit_ns: Any = None) -> tuple[datetime, int | None]:
+    """Parse exchange timestamp, preserving nanosecond precision when supplied."""
+
+    from eurogas_nexus.domain.market.feed_integrity import parse_nanosecond_timestamp
+
+    if explicit_ns is not None and not isinstance(explicit_ns, bool):
+        try:
+            ns_int = int(explicit_ns)
+            dt_from_ns, parsed_ns = parse_nanosecond_timestamp(ns_int)
+        except (TypeError, ValueError) as exc:
+            raise FeedError(f"{field}_ns must be a valid int64 Unix epoch nanosecond") from exc
+        if value is None:
+            return dt_from_ns, parsed_ns
+        return _when(value, field), parsed_ns
+
+    if isinstance(value, str):
+        text = value.strip()
+        # Preserve 7–9 fractional second digits (sub-microsecond) when present with explicit TZ.
+        has_tz = text.endswith("Z") or ("+" in text[10:] or "-" in text[10:])
+        if "." in text and has_tz:
+            try:
+                dt, parsed_ns = parse_nanosecond_timestamp(text)
+                return dt, parsed_ns
+            except ValueError:
+                pass
+    return _when(value, field), None
+
+
+def _parse_seq_num(value: Any) -> int | None:
+    if value is None or value == "" or isinstance(value, bool):
+        return None
+    try:
+        seq = int(value)
+    except (TypeError, ValueError):
+        return None
+    return seq if seq >= 0 else None
+
+
 def quote_row(source_system: str, simulated: bool, tick: dict[str, Any],
               received: datetime) -> dict[str, Any]:
-    observed = _when(tick.get("exchange_time") or tick.get("timestamp"), "exchange_time")
+    observed, venue_ts_ns = _when_with_ns(
+        tick.get("exchange_time") or tick.get("timestamp"),
+        "exchange_time",
+        explicit_ns=tick.get("exchange_time_ns"),
+    )
     hub, code, period, tenor = _period(tick.get("hub"), tick.get("product"), observed)
     label = f"{hub} {code}"
     check_not_future(observed, received, label=label)
@@ -218,7 +260,13 @@ def quote_row(source_system: str, simulated: bool, tick: dict[str, Any],
     venue = _venue(source_system)
     instrument_id = f"{venue.upper().replace(' ', '-')}-{hub}-{period.label}"[:128]
     sequence = str(tick.get("sequence") or "")
-    identity = f"{source_system}|{hub}|{period.label}|{observed.isoformat()}|{sequence}"
+    venue_sequence_num = _parse_seq_num(tick.get("sequence"))
+    identity = (
+        f"{source_system}|{hub}|{period.label}|{observed.isoformat()}|"
+        f"{venue_ts_ns if venue_ts_ns is not None else ''}|{sequence}"
+        if venue_ts_ns is not None
+        else f"{source_system}|{hub}|{period.label}|{observed.isoformat()}|{sequence}"
+    )
     trade_count = tick.get("trade_count")
     metadata = {
         "source_family": source_system.removesuffix("_Sim"),
@@ -271,6 +319,8 @@ def quote_row(source_system: str, simulated: bool, tick: dict[str, Any],
         "settlement_price": session["settlement"],
         "prior_settlement_price": session["prior_settlement"],
         "open_interest_mwh": _size(hub, tick.get("open_interest"), hours),
+        "venue_ts_ns": venue_ts_ns,
+        "venue_sequence_num": venue_sequence_num,
         "metadata_json": metadata,
     }
 
