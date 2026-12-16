@@ -15,10 +15,31 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-#: The rules apply to migrations after this one; older migrations are not rewritten, and
-#: the ones that built an index on a large table inside the transaction are listed, with
-#: what that meant for an operator, in the contract test.
-RULES_FROM_REVISION = "0094_option_settlements"
+#: The rules apply to every migration after this one, the v1.0 baseline (which creates its
+#: tables empty, so building their indexes blocks nothing).
+RULES_FROM_REVISION = "0001_v1_0_baseline"
+
+#: The v1.0 baseline replaced revisions ``0001_m2_baseline`` .. ``0114_quote_ordering_and_brin``
+#: before general availability (owner, 2026-12-16). A database stamped with the last of them
+#: holds the baseline's schema and only needs its stamp moved.
+BASELINE_REVISION = "0001_v1_0_baseline"
+SQUASHED_HEAD_REVISION = "0114_quote_ordering_and_brin"
+
+
+def unknown_revision_message(current: str) -> str:
+    """What an operator does with a database stamped at a revision this release does not have."""
+
+    if current == SQUASHED_HEAD_REVISION:
+        return (
+            f"The database is at {current}, which the v1.0 baseline replaced: its schema is the "
+            f"baseline's. Mark it with `alembic stamp {BASELINE_REVISION}` (as the schema owner, "
+            "after a backup) and run the upgrade again."
+        )
+    return (
+        f"The database is at revision {current}, which this release does not have. A database "
+        f"from before the v1.0 baseline must first reach {SQUASHED_HEAD_REVISION} with the "
+        f"release before it, then be stamped {BASELINE_REVISION}."
+    )
 
 REVERSIBILITY_VALUES = ("reversible", "conditional", "no-op", "irreversible")
 
@@ -209,12 +230,15 @@ def _end_leftover_transaction(connection: Any) -> None:
 
 
 __all__ = [
+    "BASELINE_REVISION",
     "DEFAULT_LOCK_TIMEOUT",
     "DEFAULT_STATEMENT_TIMEOUT",
     "LARGE_TABLES",
     "REVERSIBILITY_VALUES",
     "RULES_FROM_REVISION",
+    "SQUASHED_HEAD_REVISION",
     "create_index_nonblocking",
     "drop_index_nonblocking",
     "migration_timeouts",
+    "unknown_revision_message",
 ]

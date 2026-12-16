@@ -37,8 +37,9 @@ pytestmark = pytest.mark.skipif(
     not _URL.startswith("postgresql"),
     reason="set EUROGAS_NEXUS_TEST_TIMESCALE_URL to a PostgreSQL server with TimescaleDB",
 )
+#: The v1.0 baseline: its ``_timescale()`` step is the optional conversion (formerly 0093).
 MIGRATION = Path(__file__).resolve().parents[2] / "alembic" / "versions" / (
-    "0093_timescale_optional.py"
+    "0001_v1_0_baseline.py"
 )
 PLANNED = [plan.table for plan in timescale.HYPERTABLE_PLANS]
 
@@ -70,7 +71,7 @@ def engine() -> Iterator[sa.Engine]:
 
 
 def _migration():
-    spec = importlib.util.spec_from_file_location("ts_0093_timescale_optional", MIGRATION)
+    spec = importlib.util.spec_from_file_location("ts_baseline_timescale", MIGRATION)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -100,7 +101,7 @@ def test_off_leaves_the_tables_plain_even_where_the_extension_is_installed(engin
     migration = _migration()
     with engine.begin() as connection:
         migration.op = Operations(MigrationContext.configure(connection))
-        migration.upgrade()
+        migration._timescale()
         assert _hypertables_or_none(connection) == {}
         # The image's template database may already hold the extension.
         assert timescale.state(connection) in ("available", "installed")
@@ -111,7 +112,7 @@ def test_auto_converts_the_three_tables_and_a_second_run_changes_nothing(engine,
     migration = _migration()
     with engine.begin() as connection:
         migration.op = Operations(MigrationContext.configure(connection))
-        migration.upgrade()
+        migration._timescale()
         assert _hypertables(connection) == dict.fromkeys(PLANNED, True)
         assert timescale.state(connection) == "active"
         for plan in timescale.HYPERTABLE_PLANS:
@@ -122,9 +123,6 @@ def test_auto_converts_the_three_tables_and_a_second_run_changes_nothing(engine,
         again = timescale.apply(connection, mode="require")
         assert again.converted == [] and sorted(again.already) == sorted(PLANNED)
         assert again.failed == {}
-        # The downgrade leaves the hypertables (a conversion is not reversed by a migration).
-        migration.downgrade()
-        assert _hypertables(connection) == dict.fromkeys(PLANNED, True)
         # The observation tables, the outbox and the audit log stay plain.
         assert not set(timescale.SKIPPED_TABLES) & set(_hypertables(connection))
 

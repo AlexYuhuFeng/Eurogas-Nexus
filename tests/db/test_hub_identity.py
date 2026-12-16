@@ -1,18 +1,15 @@
-"""Migration 0091: rows stored under a hub's other name move to its registry code."""
+"""Rows stored under a hub's other name move to its registry code (``db.hub_identity``)."""
 
 from __future__ import annotations
 
-import importlib.util
 from datetime import UTC, datetime
-from pathlib import Path
 
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 import eurogas_nexus.db.models  # noqa: F401  (registers every table)
 from eurogas_nexus.db.base import Base
+from eurogas_nexus.db.hub_identity import canonicalize_hub_identity
 from eurogas_nexus.db.models import (
     MarketObservationRecord,
     MarketQuoteRecord,
@@ -20,17 +17,7 @@ from eurogas_nexus.db.models import (
 )
 from eurogas_nexus.db.models.reference_network import ReferenceMarketHub
 
-ROOT = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 11, 26, 9, tzinfo=UTC)
-
-
-def _migration():
-    spec = importlib.util.spec_from_file_location(
-        "m0091", ROOT / "alembic" / "versions" / "0091_hub_one_identity.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def _filled(model, **values):
@@ -71,8 +58,7 @@ def test_gtf_and_vtp_rows_move_to_the_registry_code(tmp_path):
         session.commit()
 
     with engine.begin() as connection:
-        with Operations.context(MigrationContext.configure(connection)):
-            _migration().upgrade()
+        canonicalize_hub_identity(connection)
 
     with Session(engine) as session:
         quotes = {row.quote_id: row for row in session.query(MarketQuoteRecord)}

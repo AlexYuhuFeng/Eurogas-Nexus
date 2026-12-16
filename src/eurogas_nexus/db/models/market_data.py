@@ -13,7 +13,7 @@ from sqlalchemy import (
     PrimaryKeyConstraint,
     String,
     Text,
-    false,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -32,12 +32,17 @@ class MarketDataLicenceRecord(Base):
     valid_to: Mapped[date | None] = mapped_column(Date, nullable=True)
     offices: Mapped[list | None] = mapped_column(JSON, nullable=True)
     seats: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    contract_reference: Mapped[str] = mapped_column(String(128), nullable=False, default="")
-    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    contract_reference: Mapped[str] = mapped_column(
+        String(128),
+        nullable=False,
+        default="",
+        server_default="",
+    )
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     #: Whether the licence permits derived figures to be redistributed outside the firm (a
     #: shareable market report). Unknown is no (migration 0064).
     redistribution_allowed: Mapped[bool | None] = mapped_column(
-        Boolean, nullable=True, server_default=false()
+        Boolean, nullable=True, server_default=text("false")
     )
     updated_by: Mapped[str] = mapped_column(String(128), nullable=False)
     updated_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

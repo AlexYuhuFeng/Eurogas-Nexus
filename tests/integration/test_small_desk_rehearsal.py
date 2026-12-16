@@ -46,7 +46,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "{revision}"
-down_revision = "0096_retention_by_class"
+down_revision = "0001_v1_0_baseline"
 branch_labels = None
 depends_on = None
 reversibility = "{kind}"

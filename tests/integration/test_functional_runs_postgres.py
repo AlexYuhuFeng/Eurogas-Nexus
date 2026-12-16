@@ -4,9 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event
 
 import pytest
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
-from sqlalchemy import func, inspect, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from eurogas_nexus.application import functional_runs as service
@@ -17,7 +15,6 @@ from eurogas_nexus.db.repositories.identity import create_identity_principal
 from eurogas_nexus.db.repositories.jobs import cancel_job
 from eurogas_nexus.security.identity import AuthenticatedPrincipal
 from tests.api.test_nwe_balance_scenario import scenario
-from tests.db.test_demand_rest_schema import _migration
 from tests.db.test_demand_rest_schema import postgres_migration_engine as postgres_migration_engine
 
 
@@ -48,23 +45,6 @@ def store(engine):
         )
         session.commit()
     return sessionmaker(engine), actor
-
-
-def test_native_migration_round_trip(engine):
-    tables = [t for t in Base.metadata.sorted_tables if not t.name.startswith("functional_")]
-    Base.metadata.create_all(engine, tables=tables)
-    migration = _migration("0059_functional_runs.py")
-    with engine.begin() as connection:
-        with Operations.context(MigrationContext.configure(connection)):
-            migration.upgrade()
-            assert {"functional_runs", "functional_models", "functional_dependencies"}.issubset(
-                inspect(connection).get_table_names()
-            )
-            migration.downgrade()
-            assert not any(
-                n.startswith("functional_") for n in inspect(connection).get_table_names()
-            )
-            migration.upgrade()
 
 
 def test_concurrent_idempotency_creates_one_run_and_one_job(store):

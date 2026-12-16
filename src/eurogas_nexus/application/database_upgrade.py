@@ -152,6 +152,10 @@ def build_plan(engine, config) -> UpgradePlan:
         tables = [
             name for name in inspect(connection).get_table_names() if name != "alembic_version"
         ]
+    if current is not None and current not in {s.revision for s in scripts.walk_revisions()}:
+        from eurogas_nexus.db.migration_rules import unknown_revision_message
+
+        raise RuntimeError(unknown_revision_message(current))
     pending: list[PendingRevision] = []
     if current != head:
         for script in reversed(list(scripts.iterate_revisions(head, current))):

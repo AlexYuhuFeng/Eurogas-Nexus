@@ -17,9 +17,8 @@ def test_required_table_registry_exists_and_is_importable() -> None:
 def test_registry_introduced_in_matches_known_migrations() -> None:
     from eurogas_nexus.db.registry import REQUIRED_TABLES
 
-    revisions = {t.introduced_in for t in REQUIRED_TABLES}
-    assert "0001_m2_baseline" in revisions
-    assert "0002_m4_create_ingestion_runs" in revisions
+    known = {path.stem for path in (ROOT / "alembic" / "versions").glob("*.py")}
+    assert {t.introduced_in for t in REQUIRED_TABLES} <= known
 
 
 def test_required_table_names_returns_ordered_list() -> None:

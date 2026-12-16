@@ -43,18 +43,14 @@ def test_release_start_refuses_an_old_schema_and_says_what_to_run(
     assert "ignored in trial and release" in out
     assert "upgrade_database.py upgrade --operator" in out
     # Every pending revision with whether it can be undone, in run order.
-    assert out.index("  0001_m2_baseline") < out.index("  0094_option_settlements")
-    assert "0040_strategy_owner_sharing" in out
-    assert "no: going back means restoring the backup" in out
+    assert "  0001_v1_0_baseline" in out
+    assert "can be undone: yes, unless data recorded since would be lost" in out
 
 
 def test_plan_changes_nothing_and_exits_zero(empty_sqlite, capsys) -> None:
     assert upgrade_database.main(["plan"]) == 0
-    # Every revision of the chain is pending on an empty store (0095 is the security hardening,
-    # 0096 the retention by data class, 0097 the deal capture, 0098 the deal position source,
-    # 0099 removes the strategy laboratory, 0100 the watched publications,
-    # 0112 the AI call records, 0113 their audio figures, 0114 quote ordering & BRIN index).
-    assert "pending revisions : 114" in capsys.readouterr().out
+    # Every revision of the chain is pending on an empty store: the v1.0 baseline.
+    assert "pending revisions : 1," in capsys.readouterr().out
 
 
 def test_upgrade_needs_confirmation_in_a_script(empty_sqlite, monkeypatch, capsys) -> None:
@@ -87,30 +83,39 @@ def test_plan_json_lists_each_revision_with_its_declaration(empty_sqlite, capsys
     payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert payload["empty_store"] is True and payload["up_to_date"] is False
     by_revision = {item["revision"]: item["reversibility"] for item in payload["pending"]}
-    assert by_revision["0040_strategy_owner_sharing"] == "irreversible"
-    assert by_revision["0096_retention_by_class"] == "conditional"
-    assert by_revision["0099_remove_strategy_laboratory"] == "irreversible"
-    # Decision evidence and consent withdrawals: refused while held (audit EN-02).
-    assert by_revision["0101_regas_auction_cases"] == "conditional"
-    assert by_revision["0102_publisher_consents"] == "conditional"
+    # The baseline's downgrade refuses while any table holds a row (audit EN-02).
+    assert by_revision == {"0001_v1_0_baseline": "conditional"}
 
 
 def test_revisions_to_undo_walks_down_from_the_current_revision(empty_sqlite) -> None:
     config = database_upgrade.alembic_config(empty_sqlite)
-    undo = database_upgrade.revisions_to_undo(
-        config, "0099_remove_strategy_laboratory", "0093_timescale_optional"
-    )
-    assert [item.revision for item in undo] == [
-        "0099_remove_strategy_laboratory", "0098_deal_position_source", "0097_deal_capture",
-        "0096_retention_by_class",
-        "0095_security_hardening", "0094_option_settlements",
-    ]
-    assert database_upgrade.revisions_to_undo(config, "0093_timescale_optional",
-                                               "0093_timescale_optional") == []
+    undo = database_upgrade.revisions_to_undo(config, "0001_v1_0_baseline", "base")
+    assert [item.revision for item in undo] == ["0001_v1_0_baseline"]
+    assert database_upgrade.revisions_to_undo(config, "0001_v1_0_baseline",
+                                               "0001_v1_0_baseline") == []
+
+
+def test_a_database_at_the_squashed_head_is_told_to_move_its_stamp(empty_sqlite) -> None:
+    from sqlalchemy import create_engine, text
+
+    engine = create_engine(empty_sqlite)
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32))"))
+        connection.execute(
+            text("INSERT INTO alembic_version VALUES ('0114_quote_ordering_and_brin')")
+        )
+    config = database_upgrade.alembic_config(empty_sqlite)
+    with pytest.raises(RuntimeError, match="alembic stamp 0001_v1_0_baseline"):
+        database_upgrade.build_plan(engine, config)
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE alembic_version SET version_num = '0040_old'"))
+    with pytest.raises(RuntimeError, match="first reach 0114_quote_ordering_and_brin"):
+        database_upgrade.build_plan(engine, config)
+    engine.dispose()
 
 
 def test_downgrade_needs_confirmation_in_a_script(empty_sqlite, monkeypatch, capsys) -> None:
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
-    assert upgrade_database.main(["downgrade", "--to", "0093_timescale_optional",
+    assert upgrade_database.main(["downgrade", "--to", "base",
                                   "--operator", "Ops"]) == 2
     assert "pass --yes" in capsys.readouterr().out

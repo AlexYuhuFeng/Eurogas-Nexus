@@ -34,6 +34,8 @@ _IN_FLIGHT = "owned by in-flight work (out of scope of this change)"
 #: (module path under src/eurogas_nexus, enclosing function/class/assignment) -> reason the
 #: literal there deliberately differs from the registry. Every entry needs a reason.
 ALLOWED: dict[tuple[str, str], str] = {
+    ("db/hub_identity.py", "RENAMED"):
+        "other names to registry codes, frozen as the 2026-11-26 data correction applied them",
     ("application/spreads_board.py", "MAJOR_HUBS"):
         "display subset: the majors the spreads board always shows",
     ("application/reports/sections.py", "ZONE_EIC_HUBS"):

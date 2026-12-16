@@ -41,7 +41,7 @@ def test_alembic_baseline_files_exist() -> None:
     assert (ROOT / "alembic.ini").is_file()
     assert (ROOT / "alembic" / "env.py").is_file()
     assert (ROOT / "alembic" / "script.py.mako").is_file()
-    assert (ROOT / "alembic" / "versions" / "0001_m2_baseline.py").is_file()
+    assert (ROOT / "alembic" / "versions" / "0001_v1_0_baseline.py").is_file()
 
 
 def test_parse_env_bool_rejects_invalid_value() -> None:

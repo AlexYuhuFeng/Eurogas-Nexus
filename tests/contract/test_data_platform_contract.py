@@ -193,11 +193,9 @@ def test_analysis_snapshot_model_and_migration_are_registered() -> None:
     assert "analysis_snapshots" in Base.metadata.tables
     assert "analysis_snapshots" in required_table_names()
 
-    migration = ROOT / "alembic" / "versions" / "0034_analysis_snapshots.py"
+    migration = ROOT / "alembic" / "versions" / "0001_v1_0_baseline.py"
     text = migration.read_text(encoding="utf-8")
     assert migration.is_file()
-    assert 'revision: str = "0034_analysis_snapshots"' in text
-    assert 'down_revision: str | None = "0033_market_obs_order_indexes"' in text
     for token in (
         '"snapshot_id"',
         '"as_of_utc"',
@@ -215,17 +213,6 @@ def test_analysis_snapshot_model_and_migration_are_registered() -> None:
         '"content_hash"',
     ):
         assert token in text, token
-
-
-def test_analysis_snapshot_migration_states_backward_compatibility() -> None:
-    text = (ROOT / "alembic" / "versions" / "0034_analysis_snapshots.py").read_text(
-        encoding="utf-8"
-    )
-    assert "Backward compatibility" in text
-    assert "Expand-only and non-destructive" in text
-    # Non-destructive: no drop of a pre-existing table or column.
-    assert "drop_table" not in text.split("def downgrade", 1)[0]
-    assert 'op.drop_table("analysis_snapshots")' in text
 
 
 def test_new_paths_have_declared_permissions() -> None:

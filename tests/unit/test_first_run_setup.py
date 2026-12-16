@@ -6,14 +6,10 @@ flow instead of silently missing from it; an entry without EN and ZH words fails
 
 from __future__ import annotations
 
-import importlib.util
 import json
 from pathlib import Path
 
 import pytest
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
-from sqlalchemy import create_engine, inspect
 
 from eurogas_nexus.application import first_run_setup as setup
 from eurogas_nexus.domain.connectors.registry import connector_manifests
@@ -85,23 +81,3 @@ def test_every_entry_page_and_connection_has_words_in_both_languages():
                      f"setup.how.{item['connection']}"]
     missing = sorted({key for key in keys if key not in en or key not in zh})
     assert missing == [], missing
-
-
-def test_migration_0066_up_down_and_model_match():
-    from eurogas_nexus.db.models import InstallationSetupRecord
-
-    spec = importlib.util.spec_from_file_location(
-        "tests.migration_0068", ROOT / "alembic/versions/0068_installation_setup.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    assert module.down_revision == "0067_opportunities"
-    engine = create_engine("sqlite+pysqlite:///:memory:", future=True)
-    with engine.begin() as connection:
-        module.op = Operations(MigrationContext.configure(connection=connection))
-        module.upgrade()
-        columns = {c["name"] for c in inspect(connection).get_columns("installation_setup")}
-        assert columns == set(InstallationSetupRecord.__table__.columns.keys())
-        assert "key" not in " ".join(columns)  # never a key
-        module.downgrade()
-        assert "installation_setup" not in inspect(connection).get_table_names()

@@ -194,9 +194,14 @@ class EtrmBookingRecord(Base):
     trade_date: Mapped[date] = mapped_column(Date, nullable=False)
     trade_time_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True),
                                                             nullable=True)
-    trader: Mapped[str] = mapped_column(String(128), nullable=False, default="")
-    counterparty: Mapped[str] = mapped_column(String(160), nullable=False, default="")
-    venue: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    trader: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
+    counterparty: Mapped[str] = mapped_column(
+        String(160),
+        nullable=False,
+        default="",
+        server_default="",
+    )
+    venue: Mapped[str] = mapped_column(String(32), nullable=False, default="", server_default="")
     #: The venue's trade id, where the ETRM carries it.
     venue_reference: Mapped[str | None] = mapped_column(String(128), nullable=True)
     #: The Nexus trade id (deal key) the ETRM carries in its external reference field.

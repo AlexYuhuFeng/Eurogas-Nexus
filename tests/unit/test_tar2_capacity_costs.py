@@ -7,9 +7,7 @@ Every figure here is made up; the shapes are the registers' own.
 
 from __future__ import annotations
 
-import importlib.util
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine
@@ -32,11 +30,9 @@ from eurogas_nexus.db.models import (
     LngTerminalOperatorTermsRecord,
     MarketEventRecord,
     OrganisationSettingRecord,
-    TariffVersionRecord,
 )
 from tests.unit.test_tariff_book import entsog_row, lng_row
 
-ROOT = Path(__file__).resolve().parents[2]
 T0 = datetime(2026, 11, 20, 9, tzinfo=UTC)
 AS_OF = datetime(2026, 11, 25, 12, tzinfo=UTC)
 
@@ -443,38 +439,6 @@ def test_resolve_interest_rate_bank_then_benchmark(session):
 
 
 # ------------------------------------------------------------------- migration
-
-
-def test_0088_adds_bookings_and_the_tariff_year_and_downgrades():
-    from alembic.migration import MigrationContext
-    from alembic.operations import Operations
-    from sqlalchemy import inspect
-
-
-    path = ROOT / "alembic" / "versions" / "0088_tar2_capacity_bookings.py"
-    spec = importlib.util.spec_from_file_location("m0088", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    assert (module.revision, module.down_revision) == (
-        "0088_tar2_capacity_bookings", "0086_lng_disruption"
-    )
-    engine = create_engine("sqlite+pysqlite:///:memory:", future=True)
-    with engine.begin() as connection:
-        TariffVersionRecord.__table__.create(connection)
-        connection.exec_driver_sql("ALTER TABLE tariff_versions DROP COLUMN tariff_year")
-        module.op = Operations(MigrationContext.configure(connection=connection))
-        module.upgrade()
-        inspector = inspect(connection)
-        columns = {c["name"] for c in inspector.get_columns("capacity_bookings")}
-        # 0105_beach_delivery adds the beach contract's stage columns on top of 0088's.
-        beach = {"contract_id", "stage_key", "booked_by", "booked_at_utc", "recorded_by",
-                 "confirmed_by", "confirmed_at_utc", "confirmation_reference", "simulated"}
-        assert columns == set(CapacityBookingRecord.__table__.columns.keys()) - beach
-        assert "tariff_year" in {c["name"] for c in inspector.get_columns("tariff_versions")}
-        module.downgrade()
-        inspector = inspect(connection)
-        assert "capacity_bookings" not in inspector.get_table_names()
-        assert "tariff_year" not in {c["name"] for c in inspector.get_columns("tariff_versions")}
 
 
 def test_lng4_demurrage_fx_takes_the_firms_order_by_default_and_a_chosen_source_as_chosen(

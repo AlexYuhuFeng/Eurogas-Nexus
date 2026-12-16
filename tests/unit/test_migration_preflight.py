@@ -12,7 +12,6 @@ exactly there).
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
@@ -30,15 +29,6 @@ def test_the_preflight_reports_the_head_instead_of_crashing(monkeypatch, capsys)
     from eurogas_nexus.release.constants import DB_SCHEMA_REVISION
 
     assert preflight.alembic_head() == DB_SCHEMA_REVISION
-
-    # A docstring line that starts with "revision" must not be read as the assignment: this is
-    # the exact shape that used to raise IndexError.
-    source = (
-        Path(preflight.ROOT) / "alembic" / "versions" / "0035_decision_cases.py"
-    ).read_text(encoding="utf-8")
-    assert any(
-        line.strip().startswith("revision.") for line in source.splitlines()
-    ), "the regression fixture moved: no docstring line starts with 'revision.' any more"
 
 
 def test_the_preflight_without_a_database_reports_rather_than_fails(monkeypatch, capsys) -> None:

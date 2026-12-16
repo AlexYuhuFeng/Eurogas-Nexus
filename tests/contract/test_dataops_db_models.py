@@ -2,32 +2,8 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from eurogas_nexus.db.models import IngestionRunRecord
 from eurogas_nexus.db.registry import get_metadata, list_required_tables
-
-ROOT = Path(__file__).resolve().parents[2]
-
-
-def test_data_operations_migration_chains_to_shadow_runtime() -> None:
-    migration = ROOT / "alembic" / "versions" / "0028_data_operations_v1.py"
-    text = migration.read_text(encoding="utf-8")
-
-    assert migration.is_file()
-    assert 'revision: str = "0028_data_operations_v1"' in text
-    assert 'down_revision: str | None = "0027_shadow_runtime_v1"' in text
-    for token in [
-        '"source_runtime_states"',
-        '"ingestion_run_issues"',
-        '"data_operations_heartbeat"',
-        '"trigger_type"',
-        '"scheduled_for_utc"',
-        '"error_category"',
-        '"adapter_version"',
-        '"lineage_refs"',
-    ]:
-        assert token in text
 
 
 def test_data_operations_tables_are_metadata_and_required_registry() -> None:

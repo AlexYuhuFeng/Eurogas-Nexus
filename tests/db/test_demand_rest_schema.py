@@ -2,18 +2,14 @@
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 import sqlalchemy as sa
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from sqlalchemy import create_engine, select
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import IntegrityError
@@ -104,12 +100,9 @@ def engine() -> Iterator[sa.Engine]:
 
 
 @pytest.fixture
-def migration_engine() -> Iterator[sa.Engine]:
-    active = create_engine("sqlite+pysqlite:///:memory:")
-    try:
+def session(engine: sa.Engine) -> Iterator[Session]:
+    with Session(engine) as active:
         yield active
-    finally:
-        active.dispose()
 
 
 @pytest.fixture
@@ -165,12 +158,6 @@ def postgres_migration_engine() -> Iterator[sa.Engine]:
         admin.dispose()
 
 
-@pytest.fixture
-def session(engine: sa.Engine) -> Iterator[Session]:
-    with Session(engine) as active:
-        yield active
-
-
 def _reject(session: Session, key: str, **overrides) -> None:
     session.add(NationalGasActualDemandRecord(**_values(key, **overrides)))
     with pytest.raises(IntegrityError):
@@ -178,41 +165,8 @@ def _reject(session: Session, key: str, **overrides) -> None:
     session.rollback()
 
 
-def _migration(filename: str) -> ModuleType:
-    path = ROOT / "alembic" / "versions" / filename
-    spec = importlib.util.spec_from_file_location(f"test_{path.stem}", path)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def _run(connection: sa.Connection, module: ModuleType, operation: str) -> None:
-    module.op = Operations(MigrationContext.configure(connection))
-    getattr(module, operation)()
-
-
-def _upgrade_to_0043(connection: sa.Connection) -> ModuleType:
-    _run(
-        connection,
-        _migration("0042_national_gas_actual_demand.py"),
-        "upgrade",
-    )
-    evidence = _migration("0043_national_gas_rest_evidence.py")
-    _run(connection, evidence, "upgrade")
-    return evidence
-
-
 def _reflected(engine_or_connection, table_name: str = "national_gas_actual_demand"):
     return sa.Table(table_name, sa.MetaData(), autoload_with=engine_or_connection)
-
-
-def test_0043_revision_ancestry_is_preserved():
-    migration = _migration("0043_national_gas_rest_evidence.py")
-
-    assert migration.revision == "0043_national_gas_rest_evidence"
-    assert migration.down_revision == "0042_national_gas_actual_demand"
 
 
 def test_model_defaults_are_csv_and_not_blank(session: Session):
@@ -286,215 +240,3 @@ def test_source_format_allowlist_and_rest_provenance_requirement(session: Sessio
         "request_id": "req-1",
         "source": "national-gas-rest",
     }
-
-
-def test_migration_upgrade_preserves_csv_row_and_adds_defaults(
-    migration_engine: sa.Engine,
-):
-    with migration_engine.begin() as connection:
-        _run(
-            connection,
-            _migration("0042_national_gas_actual_demand.py"),
-            "upgrade",
-        )
-        legacy = _reflected(connection)
-        connection.execute(legacy.insert().values(**_values("legacy")))
-        before = (
-            connection.execute(
-                select(legacy).where(legacy.c.record_id == "ngd-legacy")
-            )
-            .mappings()
-            .one()
-        )
-
-        _run(
-            connection,
-            _migration("0043_national_gas_rest_evidence.py"),
-            "upgrade",
-        )
-        upgraded = _reflected(connection)
-        after = (
-            connection.execute(
-                select(upgraded).where(upgraded.c.record_id == "ngd-legacy")
-            )
-            .mappings()
-            .one()
-        )
-
-    for column in legacy.c:
-        assert after[column.name] == before[column.name]
-    assert after["source_format"] == "CSV"
-    assert after["value_is_blank"] == 0
-    assert after["rest_provenance"] is None
-
-
-def test_migration_downgrade_refuses_rest_and_blank_evidence(
-    migration_engine: sa.Engine,
-):
-    with migration_engine.begin() as connection:
-        evidence = _upgrade_to_0043(connection)
-        table = _reflected(connection)
-        connection.execute(
-            table.insert().values(
-                **_values(
-                    "rest",
-                    source_format="REST",
-                    rest_provenance={"source": "rest"},
-                )
-            )
-        )
-        connection.execute(
-            table.insert().values(
-                **_values("blank", value_text="", value_is_blank=True)
-            )
-        )
-        before_count = connection.scalar(
-            select(sa.func.count()).select_from(table)
-        )
-
-        with pytest.raises(RuntimeError, match="REST or blank-value"):
-            _run(connection, evidence, "downgrade")
-
-        assert (
-            connection.scalar(select(sa.func.count()).select_from(table))
-            == before_count
-            == 2
-        )
-        columns = {
-            column["name"]
-            for column in sa.inspect(connection).get_columns(
-                "national_gas_actual_demand"
-            )
-        }
-        assert {"source_format", "rest_provenance", "value_is_blank"} <= columns
-
-
-def test_migration_downgrade_without_rest_or_blank_preserves_csv(
-    migration_engine: sa.Engine,
-):
-    with migration_engine.begin() as connection:
-        evidence = _upgrade_to_0043(connection)
-        table = _reflected(connection)
-        connection.execute(table.insert().values(**_values("csv")))
-        before = (
-            connection.execute(
-                select(table).where(table.c.record_id == "ngd-csv")
-            )
-            .mappings()
-            .one()
-        )
-
-        _run(connection, evidence, "downgrade")
-
-        columns = {
-            column["name"]
-            for column in sa.inspect(connection).get_columns(
-                "national_gas_actual_demand"
-            )
-        }
-        assert not {"source_format", "rest_provenance", "value_is_blank"} & columns
-
-        downgraded = _reflected(connection)
-        after = (
-            connection.execute(
-                select(downgraded).where(downgraded.c.record_id == "ngd-csv")
-            )
-            .mappings()
-            .one()
-        )
-
-    for column in downgraded.c:
-        assert after[column.name] == before[column.name]
-    assert after["value_text"] == "176.708"
-
-
-def test_postgres_upgrade_and_downgrade_execute(
-    postgres_migration_engine: sa.Engine,
-):
-    with postgres_migration_engine.begin() as connection:
-        evidence = _migration("0043_national_gas_rest_evidence.py")
-        _run(
-            connection,
-            _migration("0042_national_gas_actual_demand.py"),
-            "upgrade",
-        )
-        legacy = _reflected(connection)
-        connection.execute(legacy.insert().values(**_values("pg-csv")))
-
-        _run(connection, evidence, "upgrade")
-        upgraded = _reflected(connection)
-        stored = (
-            connection.execute(
-                select(upgraded).where(upgraded.c.record_id == "ngd-pg-csv")
-            )
-            .mappings()
-            .one()
-        )
-        assert stored["value_text"] == "176.708"
-        assert stored["source_format"] == "CSV"
-        assert stored["value_is_blank"] is False
-        assert stored["rest_provenance"] is None
-
-        checks = {
-            constraint["name"]
-            for constraint in sa.inspect(connection).get_check_constraints(
-                "national_gas_actual_demand"
-            )
-        }
-        assert {
-            "ck_ng_actual_demand_source_format",
-            "ck_ng_actual_demand_rest_provenance",
-            "ck_ng_actual_demand_value_text",
-        } <= checks
-        indexes = {
-            index["name"]
-            for index in sa.inspect(connection).get_indexes(
-                "national_gas_actual_demand"
-            )
-        }
-        assert {
-            "ix_national_gas_actual_demand_series_gas_day",
-            "ix_national_gas_actual_demand_published_utc",
-        } <= indexes
-
-        connection.execute(
-            upgraded.insert().values(
-                **_values(
-                    "pg-rest",
-                    source_format="REST",
-                    rest_provenance={"source": "rest"},
-                )
-            )
-        )
-        with pytest.raises(RuntimeError, match="REST or blank-value"):
-            _run(connection, evidence, "downgrade")
-
-        still_upgraded = _reflected(connection)
-        assert (
-            connection.scalar(select(sa.func.count()).select_from(still_upgraded))
-            == 2
-        )
-
-        connection.execute(
-            sa.delete(still_upgraded).where(
-                still_upgraded.c.record_id == "ngd-pg-rest"
-            )
-        )
-        _run(connection, evidence, "downgrade")
-
-        downgraded = _reflected(connection)
-        columns = {
-            column["name"]
-            for column in sa.inspect(connection).get_columns(
-                "national_gas_actual_demand"
-            )
-        }
-        assert not {"source_format", "rest_provenance", "value_is_blank"} & columns
-        preserved = (
-            connection.execute(
-                select(downgraded).where(downgraded.c.record_id == "ngd-pg-csv")
-            )
-            .mappings()
-            .one()
-        )
-        assert preserved["value_text"] == "176.708"

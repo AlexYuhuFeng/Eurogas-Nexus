@@ -34,8 +34,9 @@ pytestmark = pytest.mark.skipif(
     not _URL.startswith("postgresql"),
     reason="set EUROGAS_NEXUS_TEST_POSTGRES_URL to a PostgreSQL server without TimescaleDB",
 )
+#: The v1.0 baseline: its ``_timescale()`` step is the optional conversion (formerly 0093).
 MIGRATION = Path(__file__).resolve().parents[2] / "alembic" / "versions" / (
-    "0093_timescale_optional.py"
+    "0001_v1_0_baseline.py"
 )
 
 _CATALOGUE_SQL = """
@@ -98,7 +99,7 @@ def _catalogue(connection) -> list[tuple[str, str]]:
 
 
 def _migration():
-    spec = importlib.util.spec_from_file_location("pg_0093_timescale_optional", MIGRATION)
+    spec = importlib.util.spec_from_file_location("pg_baseline_timescale", MIGRATION)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -111,9 +112,7 @@ def test_the_migration_is_a_no_op_without_the_extension(engine, monkeypatch, mod
     with engine.begin() as connection:
         before = _catalogue(connection)
         migration.op = Operations(MigrationContext.configure(connection))
-        migration.upgrade()
-        assert _catalogue(connection) == before
-        migration.downgrade()
+        migration._timescale()
         assert _catalogue(connection) == before
         assert timescale.state(connection) == "absent"
         assert not timescale.is_active(connection)
@@ -127,7 +126,7 @@ def test_require_stops_the_migration_and_changes_nothing(engine, monkeypatch):
     with pytest.raises(timescale.TimescaleRequiredError, match="not installed"):
         with engine.begin() as connection:
             migration.op = Operations(MigrationContext.configure(connection))
-            migration.upgrade()
+            migration._timescale()
     with engine.connect() as connection:
         assert _catalogue(connection) == before
 
