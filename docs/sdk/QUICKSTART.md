@@ -11,7 +11,7 @@ install downloads about 60 MB of packages.
 
 ## What you need
 
-- Python 3.11 or later (`python3.11 --version`).
+- Python 3.13 or later (`python3.13 --version`).
 - A checkout of this repository, or the source archive of your release.
 - No database server, no Docker and no internet access after the install. The demo store is
   a local SQLite file.
@@ -21,7 +21,7 @@ install downloads about 60 MB of packages.
 From the repository root:
 
 ```bash
-python3.11 -m venv .venv
+python3.13 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 python -m pip install -e .
 ```

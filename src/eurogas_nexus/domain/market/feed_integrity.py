@@ -28,9 +28,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Generic, Literal, TypeVar
-
-T = TypeVar("T")
+from typing import Any, Literal
 
 _NS_PER_SEC = 1_000_000_000
 _MIN_EPOCH_NS = 0  # 1970-01-01T00:00:00Z
@@ -394,7 +392,7 @@ class FeedIntegrityGuard:
 
 
 @dataclass(frozen=True, slots=True)
-class StampedUpdate(Generic[T]):
+class StampedUpdate[T]:
     """One snapshot row or concurrent live-stream update stamped with monotonic ordering."""
 
     series_key: str
@@ -404,7 +402,7 @@ class StampedUpdate(Generic[T]):
 
 
 @dataclass(frozen=True, slots=True)
-class StitchedStreamState(Generic[T]):
+class StitchedStreamState[T]:
     """Gap-free, duplicate-free state stitched from a snapshot and concurrent live stream."""
 
     state: Mapping[str, StampedUpdate[T]]
@@ -415,7 +413,7 @@ class StitchedStreamState(Generic[T]):
     sequence_gap_detected: bool
 
 
-def stitch_snapshot_and_stream(
+def stitch_snapshot_and_stream[T](
     snapshot_rows: Sequence[StampedUpdate[T]],
     buffered_stream: Sequence[StampedUpdate[T]],
     *,

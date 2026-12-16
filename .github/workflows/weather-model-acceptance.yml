@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 env:
-  PYTHON_VERSION: "3.11.12"
+  PYTHON_VERSION: "3.13.18"
 
 jobs:
   weather-model-numerical:
@@ -74,7 +74,7 @@ jobs:
 
       - name: Verify canonical Python
         run: >-
-          python -c "import sys; assert sys.version_info[:3] == (3, 11, 12),
+          python -c "import sys; assert sys.version_info[:3] == (3, 13, 18),
           sys.version; print(sys.version)"
 
       - name: Install hash-pinned base and build locks
@@ -147,7 +147,7 @@ jobs:
           import xml.etree.ElementTree as ET
           from pathlib import Path
 
-          NUMPY_HASH = "8cba086a43d54ca804ce711b2a940b16e452807acebe7852ff327f1ecd49b0d4"
+          NUMPY_HASH = "11e06aa0af8c0f05104d56450d6093ee639e15f24ecf62d417329d06e522e017"
           root = Path("artifacts/weather-model-ci")
           junit_dir = root / "junit"
           required_modules = {

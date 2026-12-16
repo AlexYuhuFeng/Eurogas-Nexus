@@ -11,14 +11,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TypeVar
 
 from eurogas_nexus.domain.monitoring.freshness import (
     FreshnessStatus,
     evaluate_freshness,
 )
-
-T = TypeVar("T")
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,7 +87,7 @@ def policy_for_source(source_system: str) -> SourceOperationPolicy:
     return SourceOperationPolicy(source_system=(source_system or "").strip() or "UNKNOWN")
 
 
-def run_with_retry(
+def run_with_retry[T](
     source_system: str,
     operation: Callable[[], T],
     *,

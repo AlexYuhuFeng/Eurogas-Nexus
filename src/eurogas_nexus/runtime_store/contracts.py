@@ -7,10 +7,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any, Generic, Protocol, TypeVar
-
-T = TypeVar("T")
-
+from typing import Any, Protocol
 
 # ---------------------------------------------------------------------------
 # Research-safe result envelope
@@ -18,7 +15,7 @@ T = TypeVar("T")
 
 
 @dataclass(frozen=True)
-class ResultEnvelope(Generic[T]):
+class ResultEnvelope[T]:
     """Research-safe result envelope with required metadata fields.
 
     Every runtime-store read that surfaces research data must wrap its payload

@@ -148,12 +148,12 @@ and **Valkey** for multi-worker API scaling (`compose.scale.yaml`).
 
 ## Develop
 
-Pinned toolchains (`.python-version`, `.nvmrc`, `rust-toolchain.toml`): Python `3.11.12`
-(3.11+ required), Node.js `24.13.1`, PostgreSQL 16 for the full path (a SQLite file is enough
+Pinned toolchains (`.python-version`, `.nvmrc`, `rust-toolchain.toml`): Python `3.13.18`
+(3.13+ required), Node.js `24.13.1`, PostgreSQL 16 for the full path (a SQLite file is enough
 for the SDK quickstart's demo desk), Rust `1.94.0` only to build the optional compute kernel (`crates/eurogas-compute`).
 
 ```bash
-python3.11 -m venv .venv && source .venv/bin/activate
+python3.13 -m venv .venv && source .venv/bin/activate
 # CI-identical hash-locked install (or `python -m pip install -e ".[dev]"`):
 python -m pip install --require-hashes -r requirements-build.lock -r requirements.lock
 python -m pip install --no-deps --no-build-isolation -e .

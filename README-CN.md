@@ -119,10 +119,10 @@ flowchart LR
 
 ## 开发
 
-固定工具链（`.python-version`、`.nvmrc`、`rust-toolchain.toml`）：Python `3.11.12`（需 3.11+）、Node.js `24.13.1`、PostgreSQL 16；仅构建可选的计算内核（`crates/eurogas-compute`）时需要 Rust `1.94.0`。
+固定工具链（`.python-version`、`.nvmrc`、`rust-toolchain.toml`）：Python `3.13.18`（需 3.13+）、Node.js `24.13.1`、PostgreSQL 16；仅构建可选的计算内核（`crates/eurogas-compute`）时需要 Rust `1.94.0`。
 
 ```bash
-python3.11 -m venv .venv && source .venv/bin/activate
+python3.13 -m venv .venv && source .venv/bin/activate
 # 推荐使用与 CI 一致的哈希锁定安装（或使用 `python -m pip install -e ".[dev]"`）：
 python -m pip install --require-hashes -r requirements-build.lock -r requirements.lock
 python -m pip install --no-deps --no-build-isolation -e .

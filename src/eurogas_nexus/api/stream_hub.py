@@ -230,7 +230,7 @@ class StreamHub:
         with self._lock:
             return len(self._subs)
 
-    async def stream(self, state: StreamState) -> AsyncGenerator[str, None]:
+    async def stream(self, state: StreamState) -> AsyncGenerator[str]:
         """The connection's events, as the poller hands them over."""
 
         sub = self.subscribe(state)

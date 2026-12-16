@@ -22,7 +22,7 @@ Release-time dependency resolution is not allowed to float.
 ## Build environment
 
 - Runners: `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`.
-- Toolchains: Python `3.11.12`, Node `24.13.1`, Rust `1.94.0`
+- Toolchains: Python `3.13.18`, Node `24.13.1`, Rust `1.94.0`
   (`rust-toolchain.toml`; no `rustup install stable`).
 - Every release action is pinned to a full commit SHA; the reviewed major
   version is kept in an adjacent comment.

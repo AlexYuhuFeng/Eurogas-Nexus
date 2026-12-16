@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
-from typing import Annotated, Literal, TypeVar
+from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
@@ -66,10 +66,9 @@ class DeskReplay(BaseModel):
     alternatives: tuple[Alternative, ...] = ()
 
 
-EvidenceRow = TypeVar("EvidenceRow", bound=Evidence)
-
-
-def _visible(records: tuple[EvidenceRow, ...], cutoff: datetime) -> tuple[EvidenceRow, ...]:
+def _visible[EvidenceRow: Evidence](
+    records: tuple[EvidenceRow, ...], cutoff: datetime
+) -> tuple[EvidenceRow, ...]:
     revisions: dict[tuple[str, int], EvidenceRow] = {}
     for record in records:
         if record.available_at > cutoff:

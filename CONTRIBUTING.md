@@ -43,7 +43,7 @@ Use synthetic, public, or explicitly provenance-labelled preview data only.
 
 Pinned toolchains (verified by `python scripts/ci/check_toolchain_versions.py`):
 
-- **Python**: `3.11.12` (`.python-version`)
+- **Python**: `3.13.18` (`.python-version`)
 - **Node.js**: `24.13.1` (`.nvmrc`)
 - **Rust**: `1.94.0` (`rust-toolchain.toml`, required only to build the optional compute kernel in `crates/eurogas-compute`)
 
@@ -62,7 +62,7 @@ npm --prefix clients/web ci
 ### macOS / Linux shell
 
 ```bash
-python3.11 -m venv .venv
+python3.13 -m venv .venv
 . .venv/bin/activate
 # Recommended CI-identical hash-locked install:
 python -m pip install --require-hashes -r requirements-build.lock -r requirements.lock

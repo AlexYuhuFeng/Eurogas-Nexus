@@ -181,7 +181,7 @@ def test_release_actions_are_pinned_to_full_commit_shas() -> None:
 def test_release_toolchains_and_locks_are_pinned() -> None:
     text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert 'NODE_VERSION: "24.13.1"' in text
-    assert 'PYTHON_VERSION: "3.11.12"' in text
+    assert 'PYTHON_VERSION: "3.13.18"' in text
     assert 'RUST_TOOLCHAIN: "1.94.0"' in text
     assert "rustup toolchain install stable" not in text
     assert "npm ci" in text
