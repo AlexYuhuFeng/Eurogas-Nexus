@@ -43,7 +43,6 @@ EVIDENCE_GATE_IDS = {
     "python-tests": "G2",
     "postgres-migration": "G3",
     "web-build": "G4",
-    "desktop-packaging": "G5",
     "vulnerability-scan": "G9",
     "sbom": "G10",
     "provenance": "G11",
@@ -165,7 +164,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--channel", choices=["preview", "beta", "rc", "stable"], default="preview")
     parser.add_argument("--output-dir", default="release-assets")
     parser.add_argument("--build-web", action="store_true")
-    parser.add_argument("--build-desktop", action="store_true")
     parser.add_argument("--build-container", action="store_true")
     parser.add_argument(
         "--image-digest",

@@ -43,7 +43,7 @@ if ($EnableSimulatedPrices) {
 $BundleRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..")).Path
 $ReleaseIdentityPath = Join-Path $BundleRoot "release-identity.json"
 $SourceDevelopmentMarker = Join-Path $BundleRoot "pyproject.toml"
-$SourceTauriConfigPath = Join-Path $BundleRoot "clients\desktop\src-tauri\tauri.conf.json"
+$SourceWebPackagePath = Join-Path $BundleRoot "clients\web\package.json"
 
 function Assert-IdentityText([object]$Value, [string]$Name, [string]$Pattern) {
     if ($Value -isnot [string] -or $Value -notmatch $Pattern) {
@@ -117,8 +117,8 @@ function Resolve-ReleaseIdentity {
         }
         return $identity
     }
-    if ((Test-Path -LiteralPath $SourceDevelopmentMarker) -and (Test-Path -LiteralPath $SourceTauriConfigPath)) {
-        $config = Get-Content -LiteralPath $SourceTauriConfigPath -Raw | ConvertFrom-Json
+    if ((Test-Path -LiteralPath $SourceDevelopmentMarker) -and (Test-Path -LiteralPath $SourceWebPackagePath)) {
+        $config = Get-Content -LiteralPath $SourceWebPackagePath -Raw | ConvertFrom-Json
         $version = if ($env:EUROGAS_NEXUS_VERSION) { $env:EUROGAS_NEXUS_VERSION } else { [string]$config.version }
         if ($version -notmatch "^\d+\.\d+\.\d+$") {
             throw "Release identity conflict: source-development version '$version' is not X.Y.Z."

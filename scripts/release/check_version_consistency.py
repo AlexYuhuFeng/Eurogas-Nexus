@@ -27,10 +27,6 @@ PY_ASSIGNMENT = re.compile(
     r'^(?P<name>APPLICATION_VERSION|APPLICATION_DISPLAY_VERSION|DEFAULT_RELEASE_CHANNEL)'
     r'\s*=\s*"(?P<value>[^"]+)"\s*$'
 )
-CARGO_PACKAGE_RE = re.compile(
-    r'^\[\[package\]\]\s*\nname\s*=\s*"eurogas-nexus-desktop"\s*\nversion\s*=\s*"([^"]+)"',
-    re.MULTILINE,
-)
 
 
 def canonical_identity() -> SemVer:
@@ -176,11 +172,6 @@ def _surface_current(surface: dict) -> str:
         if match is None:
             raise RuntimeError(f"version not found in {surface['path']}")
         return match.group(1)
-    if kind == "cargo-lock":
-        match = CARGO_PACKAGE_RE.search(text)
-        if match is None:
-            raise RuntimeError(f"eurogas-nexus-desktop not found in {surface['path']}")
-        return match.group(1)
     raise RuntimeError(f"unknown surface kind {kind}")
 
 
@@ -210,16 +201,6 @@ def _write_surface(surface: dict, value: str) -> None:
                 text,
                 count=1,
                 flags=re.MULTILINE,
-            ),
-            encoding="utf-8",
-        )
-        return
-    if kind == "cargo-lock":
-        path.write_text(
-            CARGO_PACKAGE_RE.sub(
-                f'[[package]]\nname = "eurogas-nexus-desktop"\nversion = "{value}"',
-                text,
-                count=1,
             ),
             encoding="utf-8",
         )
