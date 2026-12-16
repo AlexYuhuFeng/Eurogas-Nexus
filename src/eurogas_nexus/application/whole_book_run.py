@@ -2094,26 +2094,29 @@ def _compose(session, *, now: datetime, demo_desk: bool | None, horizon_days: in
                     entry["taken"] += float(item.mwh)
                     entry["worst"] = item
         # A scheduled import and export that pair up on a held route are that route's flow.
+        by_day_hub_dir_kind: dict[
+            tuple[date, str, str, str], list[tuple[date, str, str, str]]
+        ] = {}
+        by_ref: dict[str, list[tuple[date, str, str, str]]] = {}
+        for key, entry in merged.items():
+            by_day_hub_dir_kind.setdefault(
+                (key[0], key[2], key[3], entry["line"].kind), []
+            ).append(key)
+            by_ref.setdefault(key[1], []).append(key)
         dropped: set[tuple[date, str, str, str]] = set()
         for route in held_routes:
+            from_hub = route["from_hub"]
+            to_hub = route["to_hub"]
             for day in days:
                 exports = [
                     key
-                    for key, entry in merged.items()
-                    if key[0] == day
-                    and key[2] == route["from_hub"]
-                    and key[3] == _OUT
-                    and entry["line"].kind == "export"
-                    and key not in dropped
+                    for key in by_day_hub_dir_kind.get((day, from_hub, _OUT, "export"), ())
+                    if key not in dropped
                 ]
                 imports = [
                     key
-                    for key, entry in merged.items()
-                    if key[0] == day
-                    and key[2] == route["to_hub"]
-                    and key[3] == _IN
-                    and entry["line"].kind == "import"
-                    and key not in dropped
+                    for key in by_day_hub_dir_kind.get((day, to_hub, _IN, "import"), ())
+                    if key not in dropped
                 ]
                 sent = sum(merged[key]["mwh"] for key in exports)
                 received = sum(merged[key]["mwh"] for key in imports)
@@ -2134,8 +2137,8 @@ def _compose(session, *, now: datetime, demo_desk: bool | None, horizon_days: in
         for cargo_id, contract in sorted(cargoes.contracts.items()):
             own = [
                 key
-                for key in merged
-                if key[1] == f"contract:{contract.contract_id}" and key not in dropped
+                for key in by_ref.get(f"contract:{contract.contract_id}", ())
+                if key not in dropped
             ]
             if own and cargoes.sends_out(cargo_id):
                 dropped.update(own)
@@ -3428,7 +3431,18 @@ def rerun(
         if composed.empty:
             live.resolve_failures(session, now=moment)
             return {"status": "empty"}
-        solved = solve(composed, read_ms=read_ms, started=started, budget=budget)
+        from eurogas_nexus.application.whole_book_cache import (
+            default_whole_book_cache,
+            solve_cached,
+        )
+
+        solved = solve_cached(
+            composed,
+            cache=default_whole_book_cache(),
+            read_ms=read_ms,
+            started=started,
+            budget=budget,
+        )
     except (ValueError, NotSolved) as exc:
         # Kept as a failed attempt; the plan in force stays the last good one.
         return live.failed(session, exc, composed=composed, trigger=trigger, now=moment)

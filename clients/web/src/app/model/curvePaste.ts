@@ -174,3 +174,28 @@ export function parsePastedCurve(raw: string, maxPeriods: number): PastedCurveRe
 
   return { periods, errors };
 }
+
+export interface PastedHubPricesResult {
+  readonly pricesByHub: Record<string, string>;
+  readonly errors: string[];
+}
+
+/**
+ * Parse pasted Excel / CSV two-column hub price rows (e.g. `TTF\t36.40\nNBP\t35.10`)
+ * into an uppercase hub-code -> validated price string map.
+ */
+export function extractHubPrices(raw: string, maxRows = 32): PastedHubPricesResult {
+  const parsed = parsePastedCurve(raw, maxRows);
+  const pricesByHub: Record<string, string> = {};
+  for (const row of parsed.periods) {
+    const code = row.periodId.trim().toUpperCase();
+    if (code) {
+      pricesByHub[code] = row.marketPrice;
+    }
+  }
+  const errors = [...parsed.errors];
+  if (Object.keys(pricesByHub).length === 0 && errors.length === 0) {
+    errors.push("No labelled hub price rows (e.g. TTF, 36.40) found.");
+  }
+  return { pricesByHub, errors };
+}

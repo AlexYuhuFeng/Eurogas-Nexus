@@ -1257,6 +1257,10 @@ def optimize_lng_fleet(body: LngMilpOptimizeBody, request: Request) -> dict:
     never books berths, diverts ships or executes hedges.
     """
 
+    from eurogas_nexus.application.quant_bulkhead import (
+        BulkheadFullError,
+        default_quant_bulkhead,
+    )
     from eurogas_nexus.domain.lng.milp_optimizer import (
         LngCargoInput,
         LngTerminalInput,
@@ -1267,33 +1271,44 @@ def optimize_lng_fleet(body: LngMilpOptimizeBody, request: Request) -> dict:
 
     _actor(request, Permission.PORTFOLIO_READ)
     try:
-        result = optimize_lng_fleet_milp(
-            cargoes=[LngCargoInput(**c.model_dump()) for c in body.cargoes],
-            terminals=[
-                LngTerminalInput(
-                    terminal_id=t.terminal_id,
-                    hub=t.hub,
-                    hub_price_eur_mwh=t.hub_price_eur_mwh,
-                    regas_tariff_eur_mwh=t.regas_tariff_eur_mwh,
-                    tank_capacity_mwh=t.tank_capacity_mwh,
-                    initial_tank_mwh=t.initial_tank_mwh,
-                    max_sendout_mwh_per_day=t.max_sendout_mwh_per_day,
-                    berth_turnaround_days=t.berth_turnaround_days,
-                    heel_min_mwh=t.heel_min_mwh,
-                    available_arrival_days=(
-                        tuple(t.available_arrival_days)
-                        if t.available_arrival_days is not None
-                        else None
-                    ),
-                )
-                for t in body.terminals
-            ],
-            voyage_options=[VoyageSpeedOption(**v.model_dump()) for v in body.voyage_options],
+        cargoes = [LngCargoInput(**c.model_dump()) for c in body.cargoes]
+        terminals = [
+            LngTerminalInput(
+                terminal_id=t.terminal_id,
+                hub=t.hub,
+                hub_price_eur_mwh=t.hub_price_eur_mwh,
+                regas_tariff_eur_mwh=t.regas_tariff_eur_mwh,
+                tank_capacity_mwh=t.tank_capacity_mwh,
+                initial_tank_mwh=t.initial_tank_mwh,
+                max_sendout_mwh_per_day=t.max_sendout_mwh_per_day,
+                berth_turnaround_days=t.berth_turnaround_days,
+                heel_min_mwh=t.heel_min_mwh,
+                available_arrival_days=(
+                    tuple(t.available_arrival_days)
+                    if t.available_arrival_days is not None
+                    else None
+                ),
+            )
+            for t in body.terminals
+        ]
+        voyage_options = [VoyageSpeedOption(**v.model_dump()) for v in body.voyage_options]
+        result = default_quant_bulkhead().run(
+            "lng-milp-optimize",
+            optimize_lng_fleet_milp,
+            cargoes=cargoes,
+            terminals=terminals,
+            voyage_options=voyage_options,
             horizon_days=body.horizon_days,
             max_anchorage_wait_days=body.max_anchorage_wait_days,
             must_deliver_all=body.must_deliver_all,
             eur_usd_fx=body.eur_usd_fx,
         )
+    except BulkheadFullError as exc:
+        raise HTTPException(
+            status_code=503,
+            headers={"Retry-After": "2"},
+            detail={"code": "quant_bulkhead_full", "message": str(exc)},
+        ) from exc
     except ValueError as exc:
         raise HTTPException(
             status_code=422,

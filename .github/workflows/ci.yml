@@ -188,11 +188,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - shard: unit
-            paths: tests/unit
+          - shard: unit-1
+            shard_root: tests/unit
+            shard_index: "0"
+            shard_count: "2"
+            paths: ""
+          - shard: unit-2
+            shard_root: tests/unit
+            shard_index: "1"
+            shard_count: "2"
+            paths: ""
           - shard: api-security
+            shard_root: ""
+            shard_index: ""
+            shard_count: ""
             paths: tests/api tests/security
           - shard: rest
+            shard_root: ""
+            shard_index: ""
+            shard_count: ""
             paths: tests --ignore=tests/unit --ignore=tests/api --ignore=tests/security
 
     steps:
@@ -217,9 +231,21 @@ jobs:
 
       - name: Tests
         env:
+          SHARD_ROOT: ${{ matrix.shard_root }}
+          SHARD_INDEX: ${{ matrix.shard_index }}
+          SHARD_COUNT: ${{ matrix.shard_count }}
           SHARD_PATHS: ${{ matrix.paths }}
-        # SHARD_PATHS is word-split on purpose: it is a list of paths and --ignore options.
-        run: pytest -q -n auto $SHARD_PATHS
+        # Either run the deterministic round-robin file slice of SHARD_ROOT, or word-split
+        # SHARD_PATHS (which holds directory paths and --ignore options).
+        run: |
+          if [ -n "$SHARD_ROOT" ]; then
+            mapfile -t files < <(python scripts/ci/select_test_shard.py --root "$SHARD_ROOT" --shard-index "$SHARD_INDEX" --shard-count "$SHARD_COUNT")
+            echo "Running ${#files[@]} test files in shard ${SHARD_INDEX}/${SHARD_COUNT} of ${SHARD_ROOT}"
+            test "${#files[@]}" -gt 0
+            pytest -q -n auto "${files[@]}"
+          else
+            pytest -q -n auto $SHARD_PATHS
+          fi
 
   validate-docs-tests:
     # A docs-only pull request skips the full suite, but many contract tests read documentation

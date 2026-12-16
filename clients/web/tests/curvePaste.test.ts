@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { parsePastedCurve } from "../src/app/model/curvePaste.ts";
+import { extractHubPrices, parsePastedCurve } from "../src/app/model/curvePaste.ts";
 
 test("parses Excel tab-separated Period and Price rows and skips header + blank lines", () => {
   const raw = [
@@ -118,4 +118,17 @@ test("StorageDispatchPanel wires parsePastedCurve and TopBarStatus renders data-
   const topbar = readFileSync(new URL("../src/components/TopBarStatus.tsx", import.meta.url), "utf8");
   assert.match(topbar, /data-feed-health=\{feedHealth\}/);
   assert.match(topbar, /export function feedHealthState\(/);
+});
+
+test("extractHubPrices maps Excel hub rows to uppercase hub keys and LngMilpFrontierSection wires it", () => {
+  const res = extractHubPrices("Hub\tPrice\nttf\t€ 36.40\nNBP, 35.10 EUR/MWh");
+  assert.deepEqual(res.errors, []);
+  assert.deepEqual(res.pricesByHub, { TTF: "36.40", NBP: "35.10" });
+
+  const unlabelled = extractHubPrices("36.40\n35.10");
+  assert.deepEqual(unlabelled.pricesByHub, {});
+  assert.ok(unlabelled.errors.length > 0);
+
+  const milp = readFileSync(new URL("../src/components/LngMilpFrontierSection.tsx", import.meta.url), "utf8");
+  assert.match(milp, /extractHubPrices\(pasteText\)/);
 });

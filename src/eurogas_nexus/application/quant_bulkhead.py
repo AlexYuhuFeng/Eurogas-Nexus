@@ -192,8 +192,47 @@ class QuantBulkheadExecutor:
         self.shutdown(wait=True)
 
 
+_DEFAULT_LOCK = threading.Lock()
+_DEFAULT_BULKHEAD: QuantBulkheadExecutor | None = None
+_DEFAULT_PID: int | None = None
+
+
+def default_quant_bulkhead(
+    *, max_workers: int = 4, max_queued: int = 16
+) -> QuantBulkheadExecutor:
+    """Return the process-wide fork-safe quant bulkhead protecting interactive API/SSE traffic."""
+
+    import os
+
+    global _DEFAULT_BULKHEAD, _DEFAULT_PID
+    pid = os.getpid()
+    with _DEFAULT_LOCK:
+        if _DEFAULT_BULKHEAD is None or _DEFAULT_PID != pid or _DEFAULT_BULKHEAD._shutdown:
+            _DEFAULT_BULKHEAD = QuantBulkheadExecutor(
+                max_workers=max_workers,
+                max_queued=max_queued,
+                thread_name_prefix="quant-api-bulkhead",
+            )
+            _DEFAULT_PID = pid
+        return _DEFAULT_BULKHEAD
+
+
+def reset_default_quant_bulkhead(*, wait: bool = True) -> None:
+    """Shut down and clear the process-wide quant bulkhead (intended for tests/shutdown)."""
+
+    global _DEFAULT_BULKHEAD, _DEFAULT_PID
+    with _DEFAULT_LOCK:
+        existing = _DEFAULT_BULKHEAD
+        _DEFAULT_BULKHEAD = None
+        _DEFAULT_PID = None
+    if existing is not None:
+        existing.shutdown(wait=wait)
+
+
 __all__ = [
     "BulkheadFullError",
     "BulkheadStats",
     "QuantBulkheadExecutor",
+    "default_quant_bulkhead",
+    "reset_default_quant_bulkhead",
 ]
