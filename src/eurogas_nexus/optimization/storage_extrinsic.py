@@ -224,7 +224,6 @@ def simulate_two_factor_forward_curves(
 
     # Round to even count for exact antithetic pairing.
     half = (n_paths + 1) // 2
-    actual_paths = half * 2
 
     rng = np.random.default_rng(seed)
     z1_half = rng.standard_normal((half, n_steps))
@@ -237,30 +236,18 @@ def simulate_two_factor_forward_curves(
     w1 = z1
     w2 = rho * z1 + sqrt_one_minus_rho2 * z2_indep
 
-    dt = params.dt_years
-    sqrt_dt = math.sqrt(dt)
-    curves = np.empty((actual_paths, n_steps, n_steps), dtype=np.float64)
-    current = np.broadcast_to(f0[None, :], (actual_paths, n_steps)).copy()
+    from eurogas_nexus.compute_kernel import two_factor_forward_curves_fast
 
-    # Step 0: observe today's initial curve before step 0 shock, or step 0 is first delivery.
-    # For k >= m, apply incremental shocks from m-1 -> m (at m=0 curve equals f0).
-    curves[:, 0, :] = current
-    k_idx = np.arange(n_steps, dtype=np.float64)
-    for m in range(1, n_steps):
-        # Time-to-maturity from step m-1 to delivery k >= m.
-        tau = np.maximum(0.0, (k_idx[m:] - (m - 1)) * dt)
-        decay = np.exp(-params.mean_reversion * tau)
-        sig_s = params.short_vol * decay
-        sig_l = params.long_vol
-        inst_var = sig_s * sig_s + sig_l * sig_l + 2.0 * rho * sig_s * sig_l
-        drift = -0.5 * inst_var * dt
-        shock = (
-            sig_s[None, :] * (w1[:, m : m + 1] * sqrt_dt)
-            + sig_l * (w2[:, m : m + 1] * sqrt_dt)
-        )
-        current[:, m:] = current[:, m:] * np.exp(drift[None, :] + shock)
-        curves[:, m, :] = current
-
+    curves = two_factor_forward_curves_fast(
+        f0,
+        w1,
+        w2,
+        short_vol=params.short_vol,
+        long_vol=params.long_vol,
+        mean_reversion=params.mean_reversion,
+        rho=rho,
+        dt=params.dt_years,
+    )
     return curves[:n_paths]
 
 

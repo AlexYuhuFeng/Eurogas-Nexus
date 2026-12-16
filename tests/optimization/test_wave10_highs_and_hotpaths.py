@@ -54,6 +54,9 @@ def test_storage_highs_365_day_speed_and_continuous_accuracy() -> None:
         for day in range(365)
     ]
 
+    # Warm up lazy SciPy/HiGHS imports so parallel xdist workers time the solve itself.
+    optimize_storage_dispatch(facility, periods)
+
     started = time.perf_counter()
     result = optimize_storage_dispatch(facility, periods)
     elapsed_ms = (time.perf_counter() - started) * 1000.0

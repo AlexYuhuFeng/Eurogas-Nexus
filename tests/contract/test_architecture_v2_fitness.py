@@ -774,8 +774,8 @@ FORBIDDEN_LAYER_IMPORTS: dict[str, frozenset[str]] = {
     ),
     "db": frozenset({"api", "application", "cli", "mcp", "llm", "optimization"}),
     "security": frozenset({"api", "application", "cli", "mcp", "llm", "ingestion", "optimization"}),
-    # The solvers see only the domain's types and the core.
-    "optimization": _PRODUCT_PACKAGES - {"optimization", "core", "domain"},
+    # The solvers see only the domain's types, the pure numerical compute_kernel, and the core.
+    "optimization": _PRODUCT_PACKAGES - {"optimization", "core", "domain", "compute_kernel"},
     # The core (configuration, logging, preflight) sits under every other package.
     "core": _PRODUCT_PACKAGES - {"core", "version"},
     # The LLM adapter calls a provider; it decides nothing about the product.

@@ -585,6 +585,10 @@ jobs:
         working-directory: clients/web
         run: npm run check:bundle
 
+      - name: Lint Web TypeScript (AST)
+        working-directory: clients/web
+        run: npm run lint:ts
+
       - name: Test Web client
         working-directory: clients/web
         run: npm run test

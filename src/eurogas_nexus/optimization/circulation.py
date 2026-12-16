@@ -48,7 +48,7 @@ def solve_circulation(arcs: list[Arc], checkpoint: Callable[[], None] = lambda: 
     balance = [0.0] * n
     links = {}
 
-    def add(u, v, capacity, cost):
+    def add(u: int, v: int, capacity: float, cost: float) -> tuple[int, int]:
         index = len(graph[u])
         graph[u].append([v, len(graph[v]), capacity, cost])
         graph[v].append([u, index, 0.0, -cost])
@@ -139,7 +139,11 @@ def solve_circulation(arcs: list[Arc], checkpoint: Callable[[], None] = lambda: 
     }
 
 
-def _augment(graph, path, amount):
+def _augment(
+    graph: list[list[list[float | int]]],
+    path: list[tuple[int, int]],
+    amount: float,
+) -> None:
     for u, i in path:
         v, reverse, _, _ = graph[u][i]
         graph[u][i][2] -= amount

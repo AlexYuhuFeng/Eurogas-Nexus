@@ -9,7 +9,7 @@ outside this circulation model and explicitly rejected, not approximated away.
 
 from collections.abc import Callable
 from datetime import date, timedelta
-from typing import Literal
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -81,7 +81,7 @@ class JointRequest(StrictModel):
     currency: RunCurrency | None = None
 
     @model_validator(mode="after")
-    def valid_constraints(self):
+    def valid_constraints(self) -> Self:
         if any(b - a != timedelta(days=1) for a, b in zip(self.days, self.days[1:], strict=False)):
             raise ValueError("joint horizon must contain consecutive ordered days")
         for items, field in (

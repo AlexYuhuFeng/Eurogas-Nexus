@@ -28,12 +28,17 @@ from eurogas_nexus.compute_kernel import (
     ewma_scale_matrix_fast,
     reset_kernel_cache,
     tail_risk_fast,
+    two_factor_forward_curves_fast,
 )
 from eurogas_nexus.domain.lng.milp_optimizer import delivered_energy_after_boil_off
 from eurogas_nexus.domain.risk.curve_var import (
     DEFAULT_EWMA_LAMBDA,
     ewma_scale_matrix,
     tail_risk_metrics,
+)
+from eurogas_nexus.optimization.storage_extrinsic import (
+    TwoFactorCurveParams,
+    simulate_two_factor_forward_curves,
 )
 from tests.support.rust_kernel import (
     EXPECT_RUST_KERNEL_ENV,
@@ -212,3 +217,82 @@ def test_the_expectation_fails_when_the_library_is_missing(
     finally:
         monkeypatch.undo()
         reset_kernel_cache()
+
+
+@pytest.mark.parametrize(
+    ("n_paths", "n_steps", "short_vol", "long_vol", "mean_reversion", "rho", "dt"),
+    [
+        (256, 12, 0.55, 0.25, 3.0, 0.35, 1.0 / 12.0),
+        (512, 24, 0.80, 0.30, 4.5, -0.4, 1.0 / 12.0),
+        (64, 1, 0.55, 0.25, 3.0, 0.35, 1.0 / 12.0),
+        (128, 12, 0.0, 0.0, 3.0, 0.0, 1.0 / 12.0),
+    ],
+)
+def test_two_factor_forward_curves_match_numpy_reference(
+    rust_backend: str,
+    n_paths: int,
+    n_steps: int,
+    short_vol: float,
+    long_vol: float,
+    mean_reversion: float,
+    rho: float,
+    dt: float,
+) -> None:
+    rng = np.random.default_rng(n_paths * 100 + n_steps)
+    f0 = np.linspace(32.0, 46.5, n_steps, dtype=np.float64)
+    w1 = rng.standard_normal((n_paths, n_steps))
+    w2 = rng.standard_normal((n_paths, n_steps))
+
+    native = two_factor_forward_curves_fast(
+        f0,
+        w1,
+        w2,
+        short_vol=short_vol,
+        long_vol=long_vol,
+        mean_reversion=mean_reversion,
+        rho=rho,
+        dt=dt,
+        force_numpy=False,
+    )
+    reference = two_factor_forward_curves_fast(
+        f0,
+        w1,
+        w2,
+        short_vol=short_vol,
+        long_vol=long_vol,
+        mean_reversion=mean_reversion,
+        rho=rho,
+        dt=dt,
+        force_numpy=True,
+    )
+
+    assert native.shape == reference.shape == (n_paths, n_steps, n_steps)
+    assert np.allclose(native, reference, rtol=1e-12, atol=1e-12)
+
+
+def test_simulate_two_factor_forward_curves_uses_rust_parity(
+    rust_backend: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    f0 = [30.0 + 1.5 * i for i in range(12)]
+    vol = TwoFactorCurveParams(
+        short_vol=0.60,
+        long_vol=0.22,
+        mean_reversion=3.5,
+        correlation=0.4,
+        dt_years=1.0 / 12.0,
+    )
+    native = simulate_two_factor_forward_curves(f0, vol, n_paths=128, seed=42)
+
+    real_fast = compute_kernel.two_factor_forward_curves_fast
+
+    def _force_numpy(*args: object, **kwargs: object) -> np.ndarray:
+        kwargs["force_numpy"] = True
+        return real_fast(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(compute_kernel, "two_factor_forward_curves_fast", _force_numpy)
+    reference = simulate_two_factor_forward_curves(f0, vol, n_paths=128, seed=42)
+
+    assert native.shape == reference.shape == (128, 12, 12)
+    assert np.allclose(native, reference, rtol=1e-12, atol=1e-12)
+
