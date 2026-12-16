@@ -10,6 +10,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 
 from eurogas_nexus.api.csv_export import report_response
 from eurogas_nexus.api.dependencies.row_entitlement import current_principal
@@ -949,8 +950,18 @@ def _compute_nwe_balance(*, days: int, history_days: int, format: str):
     )
 
 
+class ItpReconcileRequest(BaseModel):
+    """Request payload for bilateral cross-border ITP entry/exit flow reconciliation."""
+
+    edges: list[dict[str, Any]] = Field(default_factory=list)
+    records: list[dict[str, Any]] = Field(default_factory=list)
+    start_day: str | None = None
+    end_day: str | None = None
+    strict: bool = False
+
+
 @router.post("/api/fundamentals/itp-reconcile")
-def post_itp_reconcile(body: dict[str, Any]) -> dict[str, Any]:
+def post_itp_reconcile(body: ItpReconcileRequest) -> dict[str, Any]:
     """Run bilateral cross-border ITP flow reconciliation, H/L-gas split & MAD anomaly checks."""
 
     from collections import defaultdict
@@ -994,11 +1005,11 @@ def post_itp_reconcile(body: dict[str, Any]) -> dict[str, Any]:
                 ),
                 max_discrepancy_pct=float(e.get("max_discrepancy_pct", 5.0)),
             )
-            for e in body.get("edges", [])
+            for e in body.edges
         ]
         channel_series: dict[PointOperatorKey, dict[date, float]] = defaultdict(dict)
         days: list[date] = []
-        for r in body.get("records", []):
+        for r in body.records:
             key = PointOperatorKey(
                 point_key=str(r["point_key"]),
                 operator_key=str(r["operator_key"]),
@@ -1010,16 +1021,16 @@ def post_itp_reconcile(body: dict[str, Any]) -> dict[str, Any]:
         if not edges:
             raise ValueError("edges must be a non-empty list of EdgeSpec definitions")
         start_day = (
-            date.fromisoformat(str(body["start_day"]))
-            if body.get("start_day")
+            date.fromisoformat(str(body.start_day))
+            if body.start_day
             else (min(days) if days else date.today())
         )
         end_day = (
-            date.fromisoformat(str(body["end_day"]))
-            if body.get("end_day")
+            date.fromisoformat(str(body.end_day))
+            if body.end_day
             else (max(days) if days else start_day)
         )
-        strict = bool(body.get("strict", False))
+        strict = bool(body.strict)
         reconciled = reconcile_edge_flows(
             channel_series,
             edges,

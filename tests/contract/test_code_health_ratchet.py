@@ -42,7 +42,7 @@ _PYTHON_FILE_CEILINGS: dict[str, int] = {
     "src/eurogas_nexus/application/reports/sections.py": 1756,
     "src/eurogas_nexus/application/research/weather_demand_inputs.py": 1518,
     "src/eurogas_nexus/application/tariff_book.py": 1833,
-    "src/eurogas_nexus/application/whole_book_run.py": 3883,
+    "src/eurogas_nexus/application/whole_book_run.py": 3235,
     "src/eurogas_nexus/core/config_contract.py": 2272,
     "src/eurogas_nexus/db/repositories/ecmwf_forecasts.py": 2320,
     "src/eurogas_nexus/db/repositories/route_cost.py": 1849,
@@ -77,7 +77,6 @@ _PYTHON_FUNC_CEILINGS: dict[str, int] = {
         "::run_weather_demand_runtime"
     ): 343,
     "src/eurogas_nexus/application/whole_book_add_cargo.py::resolve": 456,
-    "src/eurogas_nexus/application/whole_book_run.py::_compose": 947,
     "src/eurogas_nexus/db/repositories/ecmwf_forecasts.py::_validate_archive_evidence": 404,
     "src/eurogas_nexus/domain/glossary.py::baseline_glossary_terms": 326,
     "src/eurogas_nexus/domain/glossary_desk.py::desk_glossary_terms": 507,
@@ -90,7 +89,7 @@ _PYTHON_FUNC_CEILINGS: dict[str, int] = {
 
 #: Grandfathered Web TS/TSX files above WEB_FILE_LINE_LIMIT (burn-down ceilings).
 _WEB_FILE_CEILINGS: dict[str, int] = {
-    "clients/web/src/api/client.ts": 2917,
+    "clients/web/src/api/client.ts": 2308,
     "clients/web/src/api/types/lng.ts": 1443,
     "clients/web/src/api/types/portfolio.ts": 2009,
     "clients/web/src/app/model/tickerItems.ts": 1317,

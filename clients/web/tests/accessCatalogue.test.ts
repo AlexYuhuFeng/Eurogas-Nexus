@@ -114,7 +114,7 @@ test("the catalogues are rendered as rows, including a role that grants nothing"
 
 test("the Access Center uses the declared catalogue and key calls, not ad-hoc ones", () => {
   const panel = readWebSource("components/AccessCenter.tsx");
-  const client = readWebSource("api/client.ts");
+  const client = `${readWebSource("api/client.ts")}\n${readWebSource("api/accessApi.ts")}`;
 
   // The three calls that had no caller, and the DTO the scope read needed to stop being an open
   // record: the surface offers what the deployment declares, not whatever string is typed.

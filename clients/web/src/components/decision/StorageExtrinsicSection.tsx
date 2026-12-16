@@ -78,7 +78,6 @@ export function StorageExtrinsicSection({ t, draft, canRun }: StorageExtrinsicSe
         return {
           period_id: period.periodId.trim() || `P${idx + 1}`,
           market_price_gbp_mwh: px,
-          period_length_days: 30,
         };
       })
       .filter((row): row is NonNullable<typeof row> => row !== null);
@@ -91,29 +90,28 @@ export function StorageExtrinsicSection({ t, draft, canRun }: StorageExtrinsicSe
     setBusy(true);
     setError(null);
     try {
+      const clampedPaths = Math.max(16, Math.min(256, Math.round(nPaths)));
       const response = await valueStorageExtrinsic({
         facility: {
-          facility_id: draft.facilityId.trim() || "STORAGE-1",
           initial_inventory_mwh: init,
-          min_inventory_mwh: minInv,
-          max_inventory_mwh: maxInv,
-          max_injection_mwh_per_period: maxInj,
-          max_withdrawal_mwh_per_period: maxWd,
+          minimum_inventory_mwh: minInv,
+          maximum_inventory_mwh: maxInv,
+          maximum_injection_mwh: maxInj,
+          maximum_withdrawal_mwh: maxWd,
           injection_cost_gbp_mwh: injCost,
           withdrawal_cost_gbp_mwh: wdCost,
           injection_efficiency: injEff,
           withdrawal_efficiency: wdEff,
-          terminal_min_inventory_mwh: termInv,
+          terminal_inventory_mwh: termInv,
         },
         periods,
         curve_params: {
-          sigma_short: sigS,
-          sigma_long: sigL,
-          n_paths: Math.max(10, Math.min(200, Math.round(nPaths))),
-          seed: 42,
+          short_vol: sigS,
+          long_vol: sigL,
         },
-        compute_greeks: computeGreeks,
-        compute_lsmc: true,
+        lsmc_paths: clampedPaths,
+        rolling_intrinsic_paths: Math.min(64, clampedPaths),
+        seed: 42,
       });
       setResult(response.data);
     } catch (err) {
@@ -124,11 +122,13 @@ export function StorageExtrinsicSection({ t, draft, canRun }: StorageExtrinsicSe
   }
 
   const currency = result?.currency ?? "GBP";
-  const greekRows = Object.keys(result?.deltas_by_period ?? {}).map((periodId) => ({
-    period_id: periodId,
-    delta: result?.deltas_by_period?.[periodId] ?? 0,
-    gamma: result?.gammas_by_period?.[periodId] ?? 0,
-  }));
+  const greekRows = computeGreeks
+    ? Object.keys(result?.deltas_by_period ?? {}).map((periodId) => ({
+        period_id: periodId,
+        delta: result?.deltas_by_period?.[periodId] ?? 0,
+        gamma: result?.gammas_by_period?.[periodId] ?? 0,
+      }))
+    : [];
 
   return (
     <section className="workspace-panel span-3" data-quant-panel="storage-extrinsic">
