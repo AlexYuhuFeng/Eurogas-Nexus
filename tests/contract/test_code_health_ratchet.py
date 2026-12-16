@@ -42,7 +42,7 @@ _PYTHON_FILE_CEILINGS: dict[str, int] = {
     "src/eurogas_nexus/application/reports/sections.py": 1756,
     "src/eurogas_nexus/application/research/weather_demand_inputs.py": 1518,
     "src/eurogas_nexus/application/tariff_book.py": 1833,
-    "src/eurogas_nexus/application/whole_book_run.py": 3235,
+    "src/eurogas_nexus/application/whole_book_run.py": 1662,
     "src/eurogas_nexus/core/config_contract.py": 2272,
     "src/eurogas_nexus/db/repositories/ecmwf_forecasts.py": 2320,
     "src/eurogas_nexus/db/repositories/route_cost.py": 1849,
