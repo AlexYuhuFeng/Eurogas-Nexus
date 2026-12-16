@@ -1748,9 +1748,9 @@ BUILDERS: dict[str, Callable[[Ctx], SectionResult]] = {
 # The portfolio and outlook sections live in their own module (it reads this one's helpers).
 from eurogas_nexus.application.reports import portfolio as _portfolio  # noqa: E402
 
-BUILDERS.update(_portfolio.BUILDERS)
+BUILDERS.update(getattr(_portfolio, "BUILDERS", {}))
 
 # The answer bar's hypothetical cargo ("Open as report").
 from eurogas_nexus.application.reports import cargo_section as _cargo  # noqa: E402
 
-BUILDERS.update(_cargo.BUILDERS)
+BUILDERS.update(getattr(_cargo, "BUILDERS", {}))

@@ -30,49 +30,69 @@ def test_the_test_shards_together_run_the_whole_suite() -> None:
     matrix = job["strategy"]["matrix"]["include"]
     assert job["strategy"]["fail-fast"] is False
 
-    *named, rest = matrix
+    named_entries = [entry for entry in matrix if entry.get("shard_root") != "tests"]
+    rest_entries = [entry for entry in matrix if entry.get("shard_root") == "tests"]
+    assert len(rest_entries) >= 1, "Expected catch-all shard(s) rooted at 'tests'"
+
     named_paths: set[str] = set()
-    sharded_roots: dict[str, list[tuple[int, int]]] = {}
-    for entry in named:
+    sharded_roots: dict[str, list[tuple[int, int, tuple[str, ...]]]] = {}
+    covered_all: list[str] = []
+
+    for entry in named_entries:
         shard_root = str(entry.get("shard_root") or "").strip()
+        ignores = tuple(shlex.split(str(entry.get("shard_ignores") or "")))
         if shard_root:
             sharded_roots.setdefault(shard_root, []).append(
-                (int(entry["shard_index"]), int(entry["shard_count"]))
+                (int(entry["shard_index"]), int(entry["shard_count"]), ignores)
             )
             named_paths.add(shard_root)
         else:
-            named_paths.update(shlex.split(entry["paths"]))
-
-    # Every sharded root must cover indices 0..N-1 completely and disjointly.
-    for shard_root, specs in sharded_roots.items():
-        counts = {count for _, count in specs}
-        assert len(counts) == 1, (shard_root, specs)
-        total = next(iter(counts))
-        assert sorted(idx for idx, _ in specs) == list(range(total))
-        all_root_files = sorted(
-            p.relative_to(ROOT).as_posix()
-            for p in (ROOT / shard_root).rglob("test_*.py")
-            if p.is_file()
-        )
-        covered: list[str] = []
-        for idx in range(total):
-            covered.extend(
-                Path(p).relative_to(ROOT).as_posix()
-                for p in select_shard_files(
-                    ROOT / shard_root, shard_index=idx, shard_count=total
+            for path in shlex.split(entry["paths"]):
+                named_paths.add(path)
+                covered_all.extend(
+                    p.relative_to(ROOT).as_posix()
+                    for p in sorted((ROOT / path).rglob("test_*.py"))
+                    if p.is_file()
                 )
-            )
-        assert sorted(covered) == all_root_files
-        assert len(covered) == len(set(covered))
 
-    rest_args = shlex.split(rest["paths"])
-    # The last shard is everything the others do not name, so a new directory is never orphaned.
-    assert rest_args[0] == "tests"
-    ignored = {arg.removeprefix("--ignore=") for arg in rest_args[1:]}
-    assert all(arg.startswith("--ignore=") for arg in rest_args[1:])
-    assert ignored == named_paths
+    for entry in rest_entries:
+        ignores = tuple(shlex.split(str(entry.get("shard_ignores") or "")))
+        assert set(ignores) == named_paths, (entry, named_paths)
+        sharded_roots.setdefault("tests", []).append(
+            (int(entry["shard_index"]), int(entry["shard_count"]), ignores)
+        )
+
     for path in named_paths:
         assert path.startswith("tests/") and (ROOT / path).is_dir(), path
+
+    # Every sharded root (including the catch-all `tests` rest shards) must cover 0..N-1
+    # completely and disjointly.
+    for shard_root, specs in sharded_roots.items():
+        counts = {count for _, count, _ in specs}
+        assert len(counts) == 1, (shard_root, specs)
+        ignore_sets = {ignores for _, _, ignores in specs}
+        assert len(ignore_sets) == 1, (shard_root, specs)
+        total = next(iter(counts))
+        ignores = next(iter(ignore_sets))
+        assert sorted(idx for idx, _, _ in specs) == list(range(total))
+        for idx in range(total):
+            covered_all.extend(
+                Path(p).relative_to(ROOT).as_posix()
+                for p in select_shard_files(
+                    ROOT / shard_root,
+                    shard_index=idx,
+                    shard_count=total,
+                    ignore=tuple(ROOT / ig for ig in ignores),
+                )
+            )
+
+    all_suite_files = sorted(
+        p.relative_to(ROOT).as_posix()
+        for p in (ROOT / "tests").rglob("test_*.py")
+        if p.is_file()
+    )
+    assert sorted(covered_all) == all_suite_files
+    assert len(covered_all) == len(set(covered_all))
 
     tests_step = next(step for step in job["steps"] if step.get("name") == "Tests")
     assert "pytest -q -n auto" in tests_step["run"]
@@ -81,6 +101,7 @@ def test_the_test_shards_together_run_the_whole_suite() -> None:
         "SHARD_ROOT": "${{ matrix.shard_root }}",
         "SHARD_INDEX": "${{ matrix.shard_index }}",
         "SHARD_COUNT": "${{ matrix.shard_count }}",
+        "SHARD_IGNORES": "${{ matrix.shard_ignores }}",
         "SHARD_PATHS": "${{ matrix.paths }}",
     }
 

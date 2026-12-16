@@ -1394,4 +1394,8 @@ def strategies(ctx: Ctx) -> SectionResult:
 BUILDERS = {"pf_supply": supply, "pf_trades": trades, "pf_pnl": pnl, "pf_outlook": outlook,
             "pf_lng": lng, "pf_strategies": strategies}
 
+from eurogas_nexus.application.reports import sections as _sections  # noqa: E402
+
+_sections.BUILDERS.update(BUILDERS)
+
 __all__ = ["BUILDERS", "read"]

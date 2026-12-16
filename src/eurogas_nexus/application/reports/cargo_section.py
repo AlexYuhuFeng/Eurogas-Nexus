@@ -199,3 +199,7 @@ def cargo_hypothetical(ctx: Ctx) -> SectionResult:
 
 
 BUILDERS = {KEY: cargo_hypothetical}
+
+from eurogas_nexus.application.reports import sections as _sections  # noqa: E402
+
+_sections.BUILDERS.update(BUILDERS)

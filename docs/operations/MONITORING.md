@@ -18,6 +18,8 @@ reachable through the public HTTPS gateway (the shipped gateways answer `/metric
 | `eurogas_db_statement_timeouts_total`, `eurogas_db_connections_lost_total` | Statements the database cancelled after their time limit (answered 503 `runtime_db_timeout`), and connections dropped because the database stopped answering (`src/eurogas_nexus/api/middleware/database_failure.py`) |
 | `eurogas_stream_connections{topic}` | Open live-update connections (quotes, alerts, opportunities ...) |
 | `eurogas_stream_polls_total`, `eurogas_stream_poll_seconds_total`, `eurogas_stream_poll_failures_total`, `eurogas_stream_refused_total` | The live-update pollers (one per API process): polls, time spent in them, polls that could not reach the store, streams refused over the per-caller cap |
+| `eurogas_quant_bulkhead_jobs_total{job,outcome}`, `eurogas_quant_bulkhead_duration_seconds{job}`, `eurogas_quant_bulkhead_active`, `eurogas_quant_bulkhead_queued` | Quant compute bulkhead admission, active/queued depth, and execution latency per solver job (`completed`, `failed`, `rejected`) |
+| `eurogas_whole_book_cache_events_total{outcome}` | Whole-book solve LRU cache outcomes (`hit`, `miss`, `stored`, `skipped_partial`) |
 | `eurogas_source_freshness_seconds{source_id}`, `eurogas_source_stale_after_seconds{source_id}` | How old each enabled source's data is, and the age its own freshness rule calls stale |
 | `eurogas_source_consecutive_failures`, `eurogas_source_stale`, `eurogas_source_enabled`, `eurogas_source_scheduler_overdue`, `eurogas_source_certification_state` | Per-source health |
 | `eurogas_ingestion_runs_total`, `eurogas_ingestion_failures_total`, `eurogas_ingestion_failures_last_hour{source_id}` | Ingestion outcomes |
@@ -135,8 +137,10 @@ response bodies, credentials. Values that look like credentials (a password in a
 ## Tracing (optional, off by default)
 
 `EUROGAS_NEXUS_OTEL_ENABLED=1` makes each API request one OpenTelemetry server span
-(`GET /api/market/curves/{hub}`, status code, request id) and adds `trace_id` to its log
-lines. The OpenTelemetry packages are not part of the shipped image: install
+(`GET /api/market/curves/{hub}`, status code, request id), emits child spans for quant
+bulkhead jobs (`quant.bulkhead.run`) and cached whole-book solves
+(`quant.whole_book.solve_cached`), and adds `trace_id` to its log lines. The OpenTelemetry
+packages are not part of the shipped image: install
 `opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http` into a derived image (both
 Apache-2.0) and set the standard `OTEL_EXPORTER_OTLP_ENDPOINT` (and `OTEL_SERVICE_NAME` if you
 like). With the setting on and the packages missing, the API starts, logs one warning and

@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from typing import Any
 
 _LOG = logging.getLogger("eurogas_nexus.tracing")
@@ -72,6 +74,36 @@ def tracer() -> Any:
     return _TRACER
 
 
+@contextmanager
+def _active_span(
+    active_tracer: Any,
+    name: str,
+    attributes: Mapping[str, Any] | None,
+) -> Iterator[Any]:
+    with active_tracer.start_as_current_span(name) as span:
+        if attributes and hasattr(span, "set_attribute"):
+            for key, value in attributes.items():
+                if isinstance(value, (str, int, float, bool)):
+                    span.set_attribute(str(key), value)
+        yield span
+
+
+def start_span(
+    name: str,
+    attributes: Mapping[str, Any] | None = None,
+) -> AbstractContextManager[Any]:
+    """Start a child OpenTelemetry span when tracing is active; zero-cost no-op otherwise.
+
+    Only scalar attributes (``str``, ``int``, ``float``, ``bool``) are attached so raw
+    payloads, headers, or credentials are never emitted to a trace backend.
+    """
+
+    active_tracer = _TRACER
+    if active_tracer is None:
+        return nullcontext(None)
+    return _active_span(active_tracer, name, attributes)
+
+
 def current_trace_id() -> str | None:
     if _TRACER is None:
         return None
@@ -92,4 +124,11 @@ def reset_for_tests() -> None:
     _STATE["initialised"] = False
 
 
-__all__ = ["current_trace_id", "initialise", "reset_for_tests", "tracer", "tracing_requested"]
+__all__ = [
+    "current_trace_id",
+    "initialise",
+    "reset_for_tests",
+    "start_span",
+    "tracer",
+    "tracing_requested",
+]

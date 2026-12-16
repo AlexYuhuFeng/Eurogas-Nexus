@@ -87,11 +87,6 @@ addopts = ["--import-mode=importlib"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-# `.automation/` is the earlier autonomous-development harness, kept in the tree as history
-# rather than as product code (it is neither accepted nor reverted by the architecture
-# programme). Linting it would report hundreds of style findings in scripts nobody maintains
-# and drown the findings that matter in `src/`, `tests/` and `scripts/`.
-#
 # The `.dnx-*` entries are local dependency targets (hash-locked installs, a throwaway target
 # used to verify the locked install sequence, a build-tool target, a local npm, an embedded
 # PostgreSQL and its data directory, and captured test evidence). They are Git-ignored, but ruff
@@ -105,12 +100,12 @@ target-version = "py311"
 # `ruff check .` went red with thousands of findings inside third-party packages, and
 # each time the fix was to append one more name. A glob cannot be forgotten.
 exclude = [
-    ".automation",
     ".dnx-*",
 ]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "W", "D301", "D417"]
+# T10: forbid leftover debugger breakpoints; S307: forbid eval(); S506: forbid unsafe yaml.load().
+select = ["E", "F", "I", "B", "UP", "W", "D301", "D417", "T10", "S307", "S506"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
