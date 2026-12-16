@@ -7,11 +7,13 @@
 # notice/source-offer obligations for customer redistribution remain OPEN
 # (tracked in GitHub issue #121).
 #
-# Exact artifact, from .local-runtime/delivery-20261029-numpy/manifest.json:
-#   numpy-2.3.5-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+# Exact artifact (the cp313 wheel of the release first reviewed as the cp311 wheel in
+# .local-runtime/delivery-20261029-numpy/manifest.json; re-pinned for the canonical
+# Python 3.13 move, hash from the PyPI release metadata of numpy 2.3.5):
+#   numpy-2.3.5-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
 #   Requires-Dist: []  (empty; the --no-deps install is therefore exact)
 # This lock is installed only by .github/workflows/weather-model-acceptance.yml
 # with --require-hashes --only-binary=:all: --no-deps. It is not referenced by
 # requirements.lock, requirements-runtime.lock, pyproject.toml, or any image.
 numpy==2.3.5 \
-    --hash=sha256:8cba086a43d54ca804ce711b2a940b16e452807acebe7852ff327f1ecd49b0d4
+    --hash=sha256:11e06aa0af8c0f05104d56450d6093ee639e15f24ecf62d417329d06e522e017

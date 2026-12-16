@@ -314,7 +314,7 @@ async def _event_stream(
     initial_cursor: Cursor,
     guard: RowGuard | None = None,
     notices: tuple[tuple[str, FetchNotices], ...] = (),
-) -> AsyncGenerator[str, None]:
+) -> AsyncGenerator[str]:
     """The connection's events: rows after the cursor and notices, from the process's poller.
 
     Database unavailability emits an explicit warning event (never a silent
@@ -1335,7 +1335,7 @@ async def _live_stream(
     resumed: bool,
     guard: StreamGuard | None,
     outbox_after: str | None = None,
-) -> AsyncGenerator[str, None]:
+) -> AsyncGenerator[str]:
     """The subscribed topics' ``change`` notices, from the process's poller.
 
     Market events come from the outbox (``market_events``, through ``change_feed``); what the

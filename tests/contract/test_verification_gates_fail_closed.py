@@ -85,7 +85,7 @@ CASES = (
         "a workflow version edited away from the canonical file",
         ".github/workflows/ci.yml",
         lambda text: text.replace(
-            'PYTHON_VERSION: "3.11.12"', 'PYTHON_VERSION: "3.12.0"'
+            'PYTHON_VERSION: "3.13.18"', 'PYTHON_VERSION: "3.12.0"'
         ),
         "canonical value is",
         "check_toolchain_versions.py",

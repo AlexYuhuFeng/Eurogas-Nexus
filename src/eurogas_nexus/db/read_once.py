@@ -16,11 +16,9 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, TypeVar
+from typing import Any
 
 from eurogas_nexus.security.portfolio_scope import current_principal_ids, current_scope
-
-T = TypeVar("T")
 
 _READS: ContextVar[dict[tuple[Any, ...], Any] | None] = ContextVar("read_once", default=None)
 
@@ -40,7 +38,7 @@ def reads_once() -> Iterator[None]:
         _READS.reset(token)
 
 
-def once(session: Any, name: str, key: tuple[Any, ...], compute: Callable[[], T]) -> T:
+def once[T](session: Any, name: str, key: tuple[Any, ...], compute: Callable[[], T]) -> T:
     """``compute()``, or inside :func:`reads_once` the answer it gave for the same session,
     read, key, book scope and caller."""
 

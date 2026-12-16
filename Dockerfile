@@ -28,7 +28,7 @@ COPY clients/web/ ./
 RUN npm run build
 
 # --- Stage 2: the project wheel from hash-pinned build dependencies --------------------
-FROM python:3.11-alpine@sha256:03c8e956bf1eee7763faf3a9fbb24b3ff9c0496cc2dbc5bcb0d6ac1f6268a287 AS builder
+FROM python:3.13-alpine@sha256:45931069a444ca8586114b55e61868fea391bef37b12e01c456863a313b55e84 AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -48,7 +48,7 @@ COPY packages ./packages
 RUN python -m pip wheel --no-deps --no-build-isolation . --wheel-dir /wheels
 
 # --- Stage 3: runtime -------------------------------------------------------------------
-FROM python:3.11-alpine@sha256:03c8e956bf1eee7763faf3a9fbb24b3ff9c0496cc2dbc5bcb0d6ac1f6268a287
+FROM python:3.13-alpine@sha256:45931069a444ca8586114b55e61868fea391bef37b12e01c456863a313b55e84
 
 # One thread per process for NumPy's BLAS, OpenMP and HiGHS: several threads per operation
 # stall a risk read when the machine is busy (docs/operations/API_SERVING_AND_SHARED_CACHE.md,

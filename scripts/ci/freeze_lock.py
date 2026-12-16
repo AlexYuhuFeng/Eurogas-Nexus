@@ -6,7 +6,7 @@ Writes three locks from the sources of truth:
 - ``requirements-runtime.lock`` runtime dependencies only
 - ``requirements-build.lock``   build-system dependencies only
 
-All locks target the minimum supported Python (3.11), use universal
+All locks target the minimum supported Python (3.13), use universal
 cross-platform hashes, and must be installed with ``--require-hashes``.
 
 Usage:
@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-LOCK_PYTHON = "3.11"
+LOCK_PYTHON = "3.13"
 
 _LOCKS: tuple[tuple[str, list[str]], ...] = (
     (

@@ -20,10 +20,10 @@ metadata (`research_only`, `human_review_required`).
 
 The SDK ships inside the `eurogas-nexus` distribution; there is no separate SDK package.
 Install the wheel delivered with your release, in its own virtual environment, with
-Python 3.11 or later:
+Python 3.13 or later:
 
 ```bash
-python3.11 -m venv .venv
+python3.13 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 python -m pip install eurogas_nexus-1.0.0b1-py3-none-any.whl
 ```

@@ -28,7 +28,7 @@ DOCKERFILE = ROOT / "deploy" / "runtime" / "Dockerfile.api"
 COLLECTOR = "scripts/release/collect_python_license_texts.py"
 EVIDENCE_DIR = "/usr/share/licenses/eurogas-nexus/python-license-texts"
 LOCK_NAME = "requirements-runtime.lock"
-BASE_IMAGE = "python:3.11-alpine"
+BASE_IMAGE = "python:3.13-alpine"
 DIGEST = "0" * 64
 FROM_RE = re.compile(r"^FROM (.+)$", re.MULTILINE)
 

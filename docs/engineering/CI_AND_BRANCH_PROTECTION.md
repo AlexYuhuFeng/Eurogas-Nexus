@@ -87,7 +87,7 @@ What only hosted CI runs, and therefore can still fail after a green local gate:
 | Hosted only | Why it is not in the gate | Reproduce locally |
 |---|---|---|
 | `tests/api`, `domain`, `ingestion`, `integration` (without a database), `db`, `uat` in `validate` | about a third of the suite's time | `pytest -q -n auto tests/<dir>` |
-| A clean Python 3.11.12 installed from the locks | a developer venv has other versions and extra packages | `python3.11 -m venv v && v/bin/pip install --require-hashes -r requirements-build.lock -r requirements.lock` |
+| A clean Python 3.13.18 installed from the locks | a developer venv has other versions and extra packages | `python3.13 -m venv v && v/bin/pip install --require-hashes -r requirements-build.lock -r requirements.lock` |
 | PostgreSQL integration and the weather-model job (which runs the same `run_postgres_ci.sh` first) | needs PostgreSQL 16 | `docker run postgres:16`, then `scripts/ci/run_postgres_ci.sh` with `RUNTIME_STORE_DATABASE_URL` pointing at that scratch database only |
 | The Rust compute kernel parity against a built library | the gate builds no Rust; without a library the parity tests skip | `cargo build --release --locked` in `crates/eurogas-compute`, then `EUROGAS_EXPECT_RUST_KERNEL=1 pytest -q tests/optimization/test_rust_compute_kernel_parity.py` |
 | Python licence text evidence | needs the runtime lock installed into a clean venv of the canonical Python | the job's two steps in `ci.yml`, with `python3.11` |
