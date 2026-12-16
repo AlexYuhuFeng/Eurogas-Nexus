@@ -581,6 +581,10 @@ jobs:
         working-directory: clients/web
         run: npm run build
 
+      - name: Check Web cold-boot bundle budget
+        working-directory: clients/web
+        run: npm run check:bundle
+
       - name: Test Web client
         working-directory: clients/web
         run: npm run test

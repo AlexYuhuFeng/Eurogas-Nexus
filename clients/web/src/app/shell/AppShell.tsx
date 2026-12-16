@@ -1,12 +1,10 @@
 import type { CargoHypotheticalDTO } from "@/api/client";
 import type { CargoQuestion } from "@/app/answer/cargoQuestion";
 import { cargoReportParams, requestFromQuestion, studyPrefill } from "@/app/model/cargoHypothetical";
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
-import { CommandPalette } from "@/components/CommandPalette";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { InspectorPanel } from "@/components/InspectorPanel";
 import { RestrictedSurface } from "@/components/RestrictedSurface";
 import { SignInScreen } from "@/components/SignInScreen";
-import { MfaEnrolment } from "@/components/MfaEnrolment";
 import { WorkspaceTopBar } from "@/components/WorkspaceTopBar";
 import { PanelWindowHeader } from "@/components/PanelWindowHeader";
 import { ShellTicker } from "@/components/ShellTicker";
@@ -56,9 +54,18 @@ import { layoutWorkspacePage } from "@/app/context/viewPreference";
 import { requestProblemReport } from "@/app/model/supportReport";
 import { useCompactWidth } from "@/app/shell/useShellLayout";
 import { useWideContent } from "@/app/shell/useWideContent";
-import { FirstRunSetupGate } from "@/components/FirstRunSetup";
 import { ToastHost } from "@/components/ui/Toast";
 import { showToast } from "@/components/ui/toastStore";
+
+const CommandPalette = lazy(() =>
+  import("@/components/CommandPalette").then((m) => ({ default: m.CommandPalette })),
+);
+const MfaEnrolment = lazy(() =>
+  import("@/components/MfaEnrolment").then((m) => ({ default: m.MfaEnrolment })),
+);
+const FirstRunSetupGate = lazy(() =>
+  import("@/components/FirstRunSetup").then((m) => ({ default: m.FirstRunSetupGate })),
+);
 import {
   openMultiMonitorLayout,
   popOutWorkspace,
@@ -77,7 +84,7 @@ import { useDeskSelection } from "@/stores/deskSelection";
 import { useTimePreferenceStore } from "@/stores/timePreference";
 import { invalidateReads, setReadCacheScope, useCachedRead } from "@/app/data/readCache";
 import { operationsTimelineKey, readOperationsTimeline } from "@/app/data/landingPrefetch";
-import { operationsEntryPoints } from "@/app/model/operationsModel";
+import { operationsEntryPoints } from "@/app/model/operationsEntryPoints";
 import { CARGO_BOARD_KEY, readCargoBoard } from "@/app/hooks/useCargoBoard";
 import { api as apiClient, onApiWrite } from "@/api/client";
 import { boardContracts, gasDayOf } from "@/app/model/traderBoardModel";
@@ -173,7 +180,11 @@ export function AppShell({ controller }: AppShellProps) {
   // The policy requires a second factor this person has not set up: the server answers
   // nothing else until they enrol (security review H6), so the shell shows only the enrolment.
   if (api.mfaEnrolmentRequired) {
-    return <MfaEnrolment t={t} onDone={() => void api.finishMfaEnrolment()} onSignOut={() => void api.signOut()} />;
+    return (
+      <Suspense fallback={null}>
+        <MfaEnrolment t={t} onDone={() => void api.finishMfaEnrolment()} onSignOut={() => void api.signOut()} />
+      </Suspense>
+    );
   }
 
   return <AuthenticatedShell controller={controller} />;
@@ -588,19 +599,23 @@ function AuthenticatedShell({ controller }: AuthenticatedShellProps) {
       <DeskBriefDialog language={i18n.language} t={t} />
 
       {/* The first administrator's welcome flow (first-run setup); admins only, skippable. */}
-      <FirstRunSetupGate
-        currentUser={currentUser}
-        t={t}
-        onNavigate={(destination) => {
-          navigation.openWorkspace(destination.page);
-          if (destination.view) {
-            const url = new URL(window.location.href);
-            url.search = viewToSearch(url.search, destination.page, destination.view);
-            window.history.replaceState(window.history.state, "", url);
-            window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
-          }
-        }}
-      />
+      {currentUser?.permissions.includes("identity.manage") && (
+        <Suspense fallback={null}>
+          <FirstRunSetupGate
+            currentUser={currentUser}
+            t={t}
+            onNavigate={(destination) => {
+              navigation.openWorkspace(destination.page);
+              if (destination.view) {
+                const url = new URL(window.location.href);
+                url.search = viewToSearch(url.search, destination.page, destination.view);
+                window.history.replaceState(window.history.state, "", url);
+                window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       <ShellCommandPalette
         palette={palette}
@@ -685,27 +700,30 @@ function ShellCommandPalette({ palette, glossary, permissions, language, streami
     window.history.replaceState(window.history.state, "", url);
     window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
   };
+  if (!palette.open) return null;
   return (
-    <CommandPalette
-      open={palette.open}
-      query={palette.query}
-      results={palette.results}
-      activeIndex={palette.activeIndex}
-      unavailable={palette.unavailable}
-      labelFor={(command) => paletteLabel(command, t)}
-      reasonFor={(command) => paletteUnavailableReasonKey(command, palette.availability)}
-      t={t}
-      onQueryChange={palette.setQuery}
-      onMove={palette.move}
-      onRunActive={palette.runActive}
-      onRun={palette.run}
-      onClose={() => palette.setOpen(false)}
-      answerBar={answerBar}
-      onAnswerOpen={openAnswerTarget}
-      onOpenReport={openAskedReport}
-      onOpenCargoStudy={openCargoStudy}
-      onOpenCargoReport={openCargoReport}
-    />
+    <Suspense fallback={null}>
+      <CommandPalette
+        open={palette.open}
+        query={palette.query}
+        results={palette.results}
+        activeIndex={palette.activeIndex}
+        unavailable={palette.unavailable}
+        labelFor={(command) => paletteLabel(command, t)}
+        reasonFor={(command) => paletteUnavailableReasonKey(command, palette.availability)}
+        t={t}
+        onQueryChange={palette.setQuery}
+        onMove={palette.move}
+        onRunActive={palette.runActive}
+        onRun={palette.run}
+        onClose={() => palette.setOpen(false)}
+        answerBar={answerBar}
+        onAnswerOpen={openAnswerTarget}
+        onOpenReport={openAskedReport}
+        onOpenCargoStudy={openCargoStudy}
+        onOpenCargoReport={openCargoReport}
+      />
+    </Suspense>
   );
 }
 

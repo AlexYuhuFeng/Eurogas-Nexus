@@ -901,15 +901,7 @@ export function capacityLines(timeline: OperationsTimelineDTO | null | undefined
 }
 
 /** The entry points and capacity facilities the timeline names, for the palette (review T5). */
-export function operationsEntryPoints(timeline: OperationsTimelineDTO | null | undefined): string[] {
-  const out = new Set<string>();
-  for (const hub of timeline?.hubs ?? []) {
-    for (const row of hub.rows) if (row.group === "entry" && row.point && row.point.toUpperCase() !== hub.hub.toUpperCase()) out.add(row.point);
-    for (const booking of hub.capacity ?? []) if (booking.facility_name) out.add(booking.facility_name);
-  }
-  for (const booking of timeline?.unpaired_capacity ?? []) if (booking.facility_name) out.add(booking.facility_name);
-  return [...out].sort();
-}
+export { operationsEntryPoints } from "./operationsEntryPoints.ts";
 
 /* ------------------------------------------------------------------ trades */
 
