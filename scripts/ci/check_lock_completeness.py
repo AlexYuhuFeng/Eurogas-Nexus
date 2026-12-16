@@ -3,7 +3,7 @@
 CI job installs from.
 
 Hosted CI installs only from the hash-pinned locks into a clean canonical Python
-(``.python-version``, 3.11.12 on the runners). A developer's virtualenv has whatever was
+(``.python-version``, 3.13.18 on the runners). A developer's virtualenv has whatever was
 installed into it over time, so a dependency added to ``pyproject.toml`` and never locked, or
 locked behind an environment marker that excludes the canonical interpreter, passes every
 local test and fails on the runner (``ModuleNotFoundError``) or in the license evidence job

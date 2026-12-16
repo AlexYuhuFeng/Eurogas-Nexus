@@ -32,11 +32,7 @@ concurrency:
 
 env:
   NODE_VERSION: "24.13.1"
-  PYTHON_VERSION: "3.11.12"
-  # CPython 3.11 security releases after 3.11.9 are source-only: actions/setup-python has no
-  # Windows build of 3.11.12. Windows jobs use the last 3.11 with an official Windows build;
-  # same minor version, so the requirements locks (resolved for 3.11) still apply.
-  PYTHON_VERSION_WINDOWS: "3.11.9"
+  PYTHON_VERSION: "3.13.18"
   RUST_TOOLCHAIN: "1.94.0"
 
 jobs:

@@ -4,13 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Any, Generic, TypeVar
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from eurogas_nexus_sdk import _http
-
-T = TypeVar("T")
 
 
 class ResponseMeta(BaseModel):
@@ -33,7 +31,7 @@ def _to_record(item: Any) -> dict[str, Any]:
 
 
 @dataclass(frozen=True, slots=True)
-class SdkResult(Generic[T]):
+class SdkResult[T]:
     """Typed SDK data plus backend lineage and warning metadata."""
 
     data: T

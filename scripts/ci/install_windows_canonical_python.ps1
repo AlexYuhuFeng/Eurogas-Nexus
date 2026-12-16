@@ -7,9 +7,9 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$ExpectedPythonVersion = '3.11.12'
-$ExpectedSha256 = 'f794b1e74349a989d1b9a466d2207527d4e16a36c92a1277802458293bc4be31'
-$ArchiveUrl = 'https://github.com/astral-sh/python-build-standalone/releases/download/20250529/cpython-3.11.12%2B20250529-x86_64-pc-windows-msvc-install_only_stripped.tar.gz'
+$ExpectedPythonVersion = '3.13.18'
+$ExpectedSha256 = 'a70ce55205f261e3157a6768ddfc08dd71c86568a34bc61acdae22027e16d72a'
+$ArchiveUrl = 'https://github.com/astral-sh/python-build-standalone/releases/download/20261210/cpython-3.13.18%2B20261210-x86_64-pc-windows-msvc-install_only_stripped.tar.gz'
 
 $repositoryRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $canonicalVersionPath = Join-Path $repositoryRoot '.python-version'
@@ -19,7 +19,7 @@ if (-not (Test-Path -LiteralPath $canonicalVersionPath -PathType Leaf)) {
 
 $canonicalVersion = (Get-Content -LiteralPath $canonicalVersionPath -Raw).Trim()
 if ($canonicalVersion -cne $ExpectedPythonVersion) {
-    throw 'canonical Python version is not the reviewed 3.11.12 Windows asset'
+    throw 'canonical Python version is not the reviewed 3.13.18 Windows asset'
 }
 
 $runnerTemp = [Environment]::GetEnvironmentVariable('RUNNER_TEMP')
@@ -87,7 +87,7 @@ if ($versionExitCode -ne 0) {
     throw "python --version failed with exit code $versionExitCode"
 }
 if ($versionOutput -cne "Python $ExpectedPythonVersion") {
-    throw 'installed Python version is not exactly 3.11.12'
+    throw 'installed Python version is not exactly 3.13.18'
 }
 
 Add-Content -LiteralPath $githubPath -Value $pythonHome -Encoding utf8

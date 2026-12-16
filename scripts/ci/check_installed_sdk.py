@@ -766,7 +766,7 @@ def _validate_smoke_summary(
     python_version = summary.get("python_version")
     _check(
         isinstance(python_version, str)
-        and re.fullmatch(r"3\.11\.\d{1,2}", python_version) is not None,
+        and re.fullmatch(r"3\.13\.\d{1,2}", python_version) is not None,
         "smoke",
         "python_version_not_canonical",
     )

@@ -40,7 +40,7 @@ pytestmark = pytest.mark.skipif(
     reason="needs Docker and NEXUS_REHEARSAL_IMAGE (the customer image built from this tree)",
 )
 
-SITE = "/usr/local/lib/python3.11/site-packages/eurogas_nexus/release/constants.py"
+SITE = "/usr/local/lib/python3.13/site-packages/eurogas_nexus/release/constants.py"
 MIGRATION = '''"""Small-desk rehearsal: a {kind} change (test image only)."""
 import sqlalchemy as sa
 from alembic import op

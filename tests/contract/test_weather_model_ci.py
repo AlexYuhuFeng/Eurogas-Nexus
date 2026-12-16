@@ -27,7 +27,7 @@ CI = ROOT / ".github" / "workflows" / "ci.yml"
 LOCK = ROOT / "requirements-scientific-ci.lock"
 PG_SCRIPT = ROOT / "scripts" / "ci" / "run_postgres_ci.sh"
 
-NUMPY_HASH = "8cba086a43d54ca804ce711b2a940b16e452807acebe7852ff327f1ecd49b0d4"
+NUMPY_HASH = "11e06aa0af8c0f05104d56450d6093ee639e15f24ecf62d417329d06e522e017"
 CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 SETUP_PYTHON = "actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1"
 UPLOAD_ARTIFACT = "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"
@@ -145,7 +145,7 @@ def _run_gate(
         "GITHUB_RUN_ID": "1",
         "GITHUB_RUN_ATTEMPT": "1",
         "RUNNER_OS": "Linux",
-        "PYTHON_VERSION": "3.11.12",
+        "PYTHON_VERSION": "3.13.18",
     }
     return subprocess.run(
         [sys.executable, "-"],
@@ -164,7 +164,7 @@ def test_science_lock_is_exactly_the_approved_numpy_wheel() -> None:
     assert requirements == ["numpy=="], f"science lock must contain only NumPy: {requirements}"
     assert "numpy==2.3.5" in text
     assert (
-        "numpy-2.3.5-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+        "numpy-2.3.5-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
         in text
     )
     assert f"--hash=sha256:{NUMPY_HASH}" in text
@@ -191,7 +191,7 @@ def test_workflow_is_read_only_pinned_and_has_no_source_input() -> None:
     job = _single_job(document)
     assert job["runs-on"] == "ubuntu-24.04"
     assert job["timeout-minutes"] <= 20
-    assert document["env"]["PYTHON_VERSION"] == "3.11.12"
+    assert document["env"]["PYTHON_VERSION"] == "3.13.18"
 
     uses = _uses(job)
     assert set(uses) == {CHECKOUT, SETUP_PYTHON, UPLOAD_ARTIFACT}

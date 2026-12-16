@@ -24,7 +24,7 @@ env:
   # and `scripts/ci/check_toolchain_versions.py` fails the build when any of the
   # five places disagree. Six hard-coded copies of the Python version used to sit
   # throughout this file, so bumping a toolchain meant finding them all.
-  PYTHON_VERSION: "3.11.12"
+  PYTHON_VERSION: "3.13.18"
   NODE_VERSION: "24.13.1"
   RUST_TOOLCHAIN: "1.94.0"
 
