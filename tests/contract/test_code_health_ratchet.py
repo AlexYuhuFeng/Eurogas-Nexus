@@ -49,7 +49,7 @@ _PYTHON_FILE_CEILINGS: dict[str, int] = {
     "src/eurogas_nexus/domain/research/lng_cargo_economics.py": 1726,
     "src/eurogas_nexus/ingestion/gie_transport.py": 1701,
     "src/eurogas_nexus/optimization/storage_extrinsic.py": 1629,
-    "src/eurogas_nexus/optimization/whole_book.py": 3204,
+    "src/eurogas_nexus/optimization/whole_book.py": 1742,
 }
 
 #: Grandfathered Python functions/methods above PYTHON_FUNC_LINE_LIMIT (burn-down ceilings).
@@ -82,7 +82,6 @@ _PYTHON_FUNC_CEILINGS: dict[str, int] = {
     "src/eurogas_nexus/domain/opportunities/locational.py::price": 340,
     "src/eurogas_nexus/domain/risk/curve_var.py::compute_full_curve_var": 453,
     "src/eurogas_nexus/domain/route_cost/portfolio_network.py::compose_portfolio_network": 341,
-    "src/eurogas_nexus/optimization/whole_book.py::_arcs": 436,
 }
 
 #: Grandfathered Web TS/TSX files above WEB_FILE_LINE_LIMIT (burn-down ceilings).
