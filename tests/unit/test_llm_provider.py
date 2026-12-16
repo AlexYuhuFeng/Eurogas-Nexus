@@ -238,7 +238,10 @@ def test_preflight_lists_the_endpoints_in_order_without_showing_a_key():
     assert info.index("primary=") < info.index("fallback=")
     assert "fallback-model-id" in info and "secret-value-never-shown" not in info
     assert [item.code for item in findings[1:]] == ["ai_provider_receives_nothing", "ai_dictation"]
-    assert findings[-1].message == "dictation is off: no endpoint names a speech model"
+    assert (
+        findings[-1].message
+        == "dictation is off: no endpoint names a speech model or a speech API"
+    )
     environ["EUROGAS_NEXUS_AI_PROVIDER_DATA"] = "fallback=public"
     assert [item.code for item in _check_ai_providers(environ)] == ["ai_providers", "ai_dictation"]
     del environ["EUROGAS_NEXUS_LLM_FALLBACK_BASE_URL"]
@@ -258,8 +261,10 @@ def test_preflight_lists_the_speech_endpoints_without_failing_start_up():
     }
     findings = {item.code: item for item in _check_ai_providers(environ)}
     message = findings["ai_dictation"].message
-    assert message == ("dictation (speech to text) in order: speech=CONFIGURED speech-model-id, "
-                       "primary=CONFIGURED primary-speech-id")
+    assert message == (
+        "dictation (speech to text) in order: speech=CONFIGURED speech-model-id (openai), "
+        "primary=CONFIGURED primary-speech-id (openai)"
+    )
     assert all(item.severity != "error" for item in findings.values())
     assert "secret-value-never-shown" not in str(list(findings.values()))
     environ["EUROGAS_NEXUS_LLM_SPEECH_BASE_URL"] = "http://speech.example.test/v1"

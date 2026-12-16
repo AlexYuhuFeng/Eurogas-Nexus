@@ -38,8 +38,8 @@ MODEL_HOST_MARKERS = (
     "/audio/transcriptions",
     "/tools/asr",
 )
-#: Declarations, not calls: the configuration contract names the default endpoint.
-HOST_DECLARATIONS = frozenset({"core/config_contract.py"})
+#: Declarations, not calls: config modules that name default endpoints/paths and send nothing.
+HOST_DECLARATIONS = frozenset({"core/config_contract.py", "core/llm_endpoint.py"})
 
 
 def _outside(path: Path) -> str | None:
@@ -86,16 +86,17 @@ def test_only_the_entry_point_reaches_a_model() -> None:
 
 
 def test_the_endpoint_configuration_module_sends_nothing() -> None:
-    """``llm/provider.py`` may be imported anywhere only because it opens no connection."""
+    """``llm/provider.py`` and ``core/llm_endpoint.py`` open no outbound connections."""
 
-    tree = ast.parse((SRC / "llm" / "provider.py").read_text(encoding="utf-8"))
-    imported = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imported |= {alias.name.split(".")[0] for alias in node.names}
-        elif isinstance(node, ast.ImportFrom):
-            imported.add((node.module or "").split(".")[0])
-    assert not imported & {"httpx", "requests", "urllib3", "socket", "http"}
+    for rel in ("llm/provider.py", "core/llm_endpoint.py"):
+        tree = ast.parse((SRC / rel).read_text(encoding="utf-8"))
+        imported = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported |= {alias.name.split(".")[0] for alias in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                imported.add((node.module or "").split(".")[0])
+        assert not imported & {"httpx", "requests", "urllib3", "socket", "http"}, rel
 
 
 def test_the_entry_point_is_what_features_call() -> None:
