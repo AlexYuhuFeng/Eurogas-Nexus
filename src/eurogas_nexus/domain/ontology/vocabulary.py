@@ -337,7 +337,7 @@ class ActionKindCategory(StrEnum):
 # These finite vocabularies name the weather evidence, demand targets and
 # degree-day features consumed by the pure weather-to-demand research core.
 # They are gas/data semantics, not research-lifecycle states, so their canonical
-# home is this ontology vocabulary. ``domain/research/weather_demand.py`` imports
+# home is this ontology vocabulary. ``domain/research/weather_demand/`` imports
 # and re-exports these exact classes, preserving existing public imports, enum
 # identity and serialized values.
 
