@@ -4,18 +4,15 @@
  * waited in the same lane queue as the page's background refreshes.
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
+import { executableClientScript } from "./clientScriptHarness.ts";
 
 interface Call { url: string; method: string; resolve: () => void; signal?: AbortSignal }
 let clock = 1_000_000;
 
 function loadClient() {
-  const source = readFileSync(new URL("../src/api/client.ts", import.meta.url), "utf8")
-    .replace("import.meta.env.VITE_EUROGAS_API_BASE_URL", "undefined");
-  const executable = stripTypeScriptTypes(source).replace(/^export\s+/gm, "");
+  const executable = executableClientScript();
   const calls: Call[] = [];
   class FakeDate extends Date { static override now() { return clock; } }
   const sandbox: Record<string, unknown> = {

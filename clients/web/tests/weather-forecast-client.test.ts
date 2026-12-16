@@ -1,13 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
-
-const CLIENT_SOURCE = readFileSync(
-  new URL("../src/api/client.ts", import.meta.url),
-  "utf8",
-);
+import { executableClientScript } from "./clientScriptHarness.ts";
 
 const SAMPLE_READING = {
   observation_id: "obs-1",
@@ -50,10 +44,7 @@ function clientHarness() {
   let nextResponse: Response | Error = jsonResponse({ data: [], meta: SAMPLE_META });
   const calls: Array<{ url: URL; init: RequestInit | undefined }> = [];
 
-  const withoutAliasImport = CLIENT_SOURCE.replace("import.meta.env.VITE_EUROGAS_API_BASE_URL", "undefined");
-
-  const executable = stripTypeScriptTypes(withoutAliasImport)
-    .replace(/^export\s+/gm, "");
+  const executable = executableClientScript();
 
   const sandbox: Record<string, unknown> = {
     AbortController,

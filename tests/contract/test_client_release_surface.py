@@ -29,9 +29,12 @@ def _read_application_source() -> str:
 
 
 def _read_api_client_source() -> str:
-    """Read the API transport client and its modular domain DTO type modules."""
+    """Read the API transport client, its extracted API modules, and domain DTO type modules."""
 
-    paths = [WEB_SRC / "api" / "client.ts", *sorted((WEB_SRC / "api" / "types").glob("*.ts"))]
+    paths = [
+        *sorted((WEB_SRC / "api").glob("*.ts")),
+        *sorted((WEB_SRC / "api" / "types").glob("*.ts")),
+    ]
     return "\n".join(path.read_text(encoding="utf-8") for path in paths)
 
 

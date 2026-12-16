@@ -108,35 +108,36 @@ export interface LngMilpOptimizeResultDTO {
 
 export interface StorageExtrinsicRequestDTO {
   facility: {
-    facility_id: string;
     initial_inventory_mwh: number;
-    min_inventory_mwh: number;
-    max_inventory_mwh: number;
-    max_injection_mwh_per_period: number;
-    max_withdrawal_mwh_per_period: number;
-    injection_cost_gbp_mwh: number;
-    withdrawal_cost_gbp_mwh: number;
+    minimum_inventory_mwh: number;
+    maximum_inventory_mwh: number;
+    maximum_injection_mwh: number;
+    maximum_withdrawal_mwh: number;
     injection_efficiency?: number;
     withdrawal_efficiency?: number;
-    terminal_min_inventory_mwh?: number;
-    terminal_inventory_value_gbp_mwh?: number;
+    injection_cost_gbp_mwh?: number;
+    withdrawal_cost_gbp_mwh?: number;
+    terminal_inventory_mwh?: number | null;
+    ratchet_segments?: Array<Record<string, unknown>>;
   };
   periods: Array<{
     period_id: string;
     market_price_gbp_mwh: number;
-    period_length_days?: number;
   }>;
   curve_params?: {
-    sigma_short?: number;
-    kappa?: number;
-    sigma_long?: number;
-    rho?: number;
-    n_paths?: number;
-    seed?: number;
+    short_vol?: number;
+    long_vol?: number;
+    mean_reversion?: number;
+    correlation?: number;
+    dt_years?: number;
+    discount_rate?: number;
   };
-  currency?: string;
-  compute_greeks?: boolean;
-  compute_lsmc?: boolean;
+  lsmc_paths?: number;
+  rolling_intrinsic_paths?: number;
+  inventory_grid_points?: number;
+  seed?: number;
+  decision_context?: "SANDBOX_SCENARIO" | "RUNTIME_DECISION";
+  currency?: string | null;
 }
 
 export interface StorageExtrinsicResultDTO {
@@ -259,6 +260,9 @@ export interface ItpReconcileRequestDTO {
     gas_day: string;
     value_gwh_d: number;
   }>;
+  start_day?: string;
+  end_day?: string;
+  strict?: boolean;
 }
 
 export interface ItpReconciledEdgeDayDTO {

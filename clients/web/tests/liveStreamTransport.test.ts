@@ -5,15 +5,13 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
+import { executableClientScript } from "./clientScriptHarness.ts";
 
 /** The client's predicate, loaded from its source as readLanes.test.ts loads the read lanes. */
 function loadPredicate(): (apiBase: string, apiToken: string) => boolean {
-  const source = readFileSync(new URL("../src/api/client.ts", import.meta.url), "utf8")
-    .replace("import.meta.env.VITE_EUROGAS_API_BASE_URL", "undefined");
-  const executable = stripTypeScriptTypes(source).replace(/^export\s+/gm, "");
+  const executable = executableClientScript();
   const sandbox: Record<string, unknown> = {
     AbortController, URL, URLSearchParams, console, DOMException, setTimeout, clearTimeout,
     localStorage: { getItem: () => null, removeItem: () => undefined, setItem: () => undefined },

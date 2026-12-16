@@ -1,15 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
+import { executableClientScript } from "./clientScriptHarness.ts";
 import { loadWorkspaceEndpoint } from "../src/stores/workspaceLoading.ts";
 
 /** The client's read lanes, loaded from its source as the other client tests load it. */
 function loadLanes(): { acquireReadLane: (signal?: AbortSignal) => Promise<() => void>; MAX_READS_IN_FLIGHT: number } {
-  const source = readFileSync(new URL("../src/api/client.ts", import.meta.url), "utf8")
-    .replace("import.meta.env.VITE_EUROGAS_API_BASE_URL", "undefined");
-  const executable = stripTypeScriptTypes(source).replace(/^export\s+/gm, "");
+  const executable = executableClientScript();
   const sandbox: Record<string, unknown> = {
     AbortController, URL, URLSearchParams, console, DOMException, setTimeout, clearTimeout,
     localStorage: { getItem: () => null, removeItem: () => undefined, setItem: () => undefined },

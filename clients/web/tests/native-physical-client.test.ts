@@ -1,13 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
-
-const CLIENT_SOURCE = readFileSync(
-  new URL("../src/api/client.ts", import.meta.url),
-  "utf8",
-);
+import { executableClientScript } from "./clientScriptHarness.ts";
 
 const NATIVE_RATE_KEYS = [
   "value_text",
@@ -143,10 +137,7 @@ function clientHarness() {
     "eurogas.settings.operator_principal": "reviewer@example.test",
   };
 
-  const withoutAliasImport = CLIENT_SOURCE.replace("import.meta.env.VITE_EUROGAS_API_BASE_URL", "undefined");
-
-  const executable = stripTypeScriptTypes(withoutAliasImport)
-    .replace(/^export\s+/gm, "");
+  const executable = executableClientScript();
 
   const sandbox: Record<string, unknown> = {
     AbortController,
