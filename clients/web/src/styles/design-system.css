@@ -3430,6 +3430,7 @@
   @media (max-width: 719px) {
     .topbar-status-label { display: none; }
     .topbar-status-short { display: inline; }
+    .topbar-feed-health { display: none; }
   }
 
   .topbar-status-panel {
@@ -3634,6 +3635,10 @@
     min-width: 44px;
     min-height: var(--ds-control-touch);
     justify-content: center;
+  }
+
+  [data-width-class="compact"] .topbar-feed-health {
+    display: none;
   }
 
   .topbar-drawer-backdrop {

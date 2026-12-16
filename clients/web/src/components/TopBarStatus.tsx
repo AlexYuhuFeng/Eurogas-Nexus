@@ -29,13 +29,14 @@ import { dataProblemCount } from "@/app/model/dataProblems";
 import { useLiveStatus } from "@/app/hooks/useLive";
 import { useRefreshingSince } from "@/app/data/viewFreshness";
 import { dataPill, type PillPart } from "@/components/ui/dataPillModel";
-import { clockSkewLevel, useConnection } from "@/app/data/connection";
+import { clockSkewLevel, screenFreshnessOf, useConnection, type ConnectionState } from "@/app/data/connection";
 
 export { dataProblemCount };
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 export type DataHealth = "ok" | "attention" | "down" | "checking";
+export type FeedHealthState = "LIVE" | "RECONNECTING" | "STALE";
 
 /** Opens the status panel from elsewhere in the shell (the inline notice's "Details"). */
 export const OPEN_DATA_STATUS_EVENT = "eurogas:open-data-status";
@@ -46,6 +47,37 @@ export function dataHealth(sourceSummary: SourceSummary, storeState: string, loa
   if (storeState === "unavailable" || sourceSummary.viewState === "unavailable") return "down";
   if (storeState !== "ready" || sourceSummary.viewState !== "ready") return "attention";
   return "ok";
+}
+
+/** Pure feed-heartbeat state derived from connection, live stream, and figure freshness. */
+export function feedHealthState({
+  connection,
+  liveState,
+  freshnessCurrent,
+  health,
+  staleCount,
+  delayedSources,
+}: {
+  connection: Pick<ConnectionState, "browserOnline" | "serverReachable">;
+  liveState: string;
+  freshnessCurrent: boolean;
+  health: DataHealth;
+  staleCount: number;
+  delayedSources: number;
+}): FeedHealthState {
+  if (
+    !connection.browserOnline ||
+    !connection.serverReachable ||
+    health === "down" ||
+    liveState === "offline" ||
+    liveState === "connecting"
+  ) {
+    return "RECONNECTING";
+  }
+  if (!freshnessCurrent || liveState === "stale" || staleCount > 0 || delayedSources > 0) {
+    return "STALE";
+  }
+  return "LIVE";
 }
 
 /**
@@ -157,6 +189,21 @@ export function TopBarStatus({
   const name = count > 0 ? `${label} (${t("status.indicator_count", { count })})` : label;
   // 30 s to 2 min of clock skew: a small mark beside the pill, its words on hover (B9).
   const connection = useConnection();
+  const freshness = screenFreshnessOf(connection, live, nowMs);
+  const feedHealth = feedHealthState({
+    connection,
+    liveState: live.state,
+    freshnessCurrent: freshness.current,
+    health,
+    staleCount,
+    delayedSources,
+  });
+  const feedHealthBadge =
+    feedHealth === "LIVE"
+      ? { tone: "ok" as const, label: t("status.feed_health.live"), detail: t("status.feed_health.detail.live") }
+      : feedHealth === "RECONNECTING"
+        ? { tone: "watch" as const, label: t("status.feed_health.reconnecting"), detail: t("status.feed_health.detail.reconnecting") }
+        : { tone: "stale" as const, label: t("status.feed_health.stale"), detail: t("status.feed_health.detail.stale") };
   const skewMark = clockSkewLevel(connection) === "marker"
     ? t((connection.clockSkewMs ?? 0) > 0 ? "connection.clock_ahead" : "connection.clock_behind", { seconds: Math.round(Math.abs(connection.clockSkewMs ?? 0) / 1000) })
     : null;
@@ -167,6 +214,7 @@ export function TopBarStatus({
       className={`topbar-status is-${shown} is-pill-${pill.tone}`}
       data-topbar-status={shown}
       data-pill-state={pill.state}
+      data-feed-health={feedHealth}
       data-problem-count={count}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -192,6 +240,11 @@ export function TopBarStatus({
         <span className="topbar-status-short" aria-hidden="true">{say(pill.short)}</span>
         {count > 0 ? <span className="topbar-status-count" aria-hidden="true">{count}</span> : null}
       </button>
+      <span className="topbar-feed-health" data-feed-health={feedHealth} title={feedHealthBadge.detail}>
+        <StatusBadge tone={feedHealthBadge.tone} title={feedHealthBadge.detail}>
+          {feedHealthBadge.label}
+        </StatusBadge>
+      </span>
       {skewMark ? <span className="topbar-clock-skew" role="img" aria-label={skewMark} title={skewMark} data-clock-skew="marker">◷</span> : null}
       {open && (
         <div id="topbar-status-panel" className="topbar-status-panel" role="dialog" aria-label={t("status.panel_title")}>
