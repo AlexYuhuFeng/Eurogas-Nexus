@@ -1628,11 +1628,22 @@ def _plan_and_store(context: _Context, rows: list[_Row], report: ImportReport, *
 
 
 def _store_deals(context: _Context, rows: list[_Row], report: ImportReport, write: bool):
+    from eurogas_nexus.db.bulk_upsert import bulk_upsert_rows
     from eurogas_nexus.db.models import ScreenOrderObservationRecord as Model
 
     session = context.session
+    keys = [row.key for row in rows]
+    existing: dict[str, Any] = {}
+    for start in range(0, len(keys), 500):
+        chunk = keys[start : start + 500]
+        for held in (
+            session.query(Model).filter(Model.order_observation_id.in_(chunk)).all()
+        ):
+            existing[held.order_observation_id] = held
+
+    to_upsert: list[dict[str, Any]] = []
     for row in rows:
-        held = session.get(Model, row.key)
+        held = existing.get(row.key)
         if row.action == "remove":
             if held is None:
                 report.unchanged += 1
@@ -1644,13 +1655,16 @@ def _store_deals(context: _Context, rows: list[_Row], report: ImportReport, writ
         if held is None:
             report.created += 1
             if write:
-                session.add(Model(**row.values))
+                to_upsert.append(row.values)
         elif _same(held, row.values, ignore=("source_reference",)):
             report.unchanged += 1
         else:
             report.updated += 1
             if write:
-                session.merge(Model(**row.values))
+                to_upsert.append(row.values)
+
+    if write and to_upsert:
+        bulk_upsert_rows(session, Model, to_upsert)
 
 
 def _store_bookings(context: _Context, rows: list[_Row], report: ImportReport, write: bool):

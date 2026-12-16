@@ -145,13 +145,13 @@ def upsert_simulated_market_observations(
         observed_at_utc=observed_at,
         source_systems=source_systems,
     )
-    for row in rows:
-        session.merge(MarketObservationRecord(**row))
-
+    from eurogas_nexus.db.bulk_upsert import bulk_upsert_rows
     from eurogas_nexus.db.repositories.market_intelligence import (
         scan_and_persist_intraday_opportunities,
         upsert_market_quotes,
     )
+
+    bulk_upsert_rows(session, MarketObservationRecord, rows)
 
     quote_rows = generate_simulated_market_quotes(
         observed_at_utc=observed_at,
@@ -161,20 +161,21 @@ def upsert_simulated_market_observations(
 
     counts = Counter(row["source_system"] for row in rows)
     bucket = _tick_bucket(observed_at)
-    for source_system, row_count in sorted(counts.items()):
-        session.merge(
-            IngestionRunRecord(
-                run_id=f"sim-{source_system.lower().replace('_', '-')}-{bucket}",
-                source_name=source_system,
-                status="succeeded",
-                started_at_utc=observed_at,
-                finished_at_utc=observed_at,
-                notes=(
-                    f"records={row_count}; source={source_system}; "
-                    "simulated_market_prices; normalized=market_observations"
-                ),
-            )
-        )
+    run_rows = [
+        {
+            "run_id": f"sim-{source_system.lower().replace('_', '-')}-{bucket}",
+            "source_name": source_system,
+            "status": "succeeded",
+            "started_at_utc": observed_at,
+            "finished_at_utc": observed_at,
+            "notes": (
+                f"records={row_count}; source={source_system}; "
+                "simulated_market_prices; normalized=market_observations"
+            ),
+        }
+        for source_system, row_count in sorted(counts.items())
+    ]
+    bulk_upsert_rows(session, IngestionRunRecord, run_rows)
     session.flush()
     scan_summary = scan_and_persist_intraday_opportunities(
         session,

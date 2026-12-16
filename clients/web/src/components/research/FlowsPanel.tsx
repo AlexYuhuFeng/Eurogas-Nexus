@@ -212,7 +212,14 @@ export function FlowsPanel({ t, language }: { t: Translate; language: string }) 
         t={t}
       />
       <SupplyShares t={t} />
-      <ItpReconcileSection t={t} />
+      <ItpReconcileSection
+        t={t}
+        landings={data.landings.map((row) => ({
+          code: row.code,
+          name: row.name,
+          flow_7d_gwh_d: row.flow_7d_gwh_d ?? null,
+        }))}
+      />
     </section>
   );
 }

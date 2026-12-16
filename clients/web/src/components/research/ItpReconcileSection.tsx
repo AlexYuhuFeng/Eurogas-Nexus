@@ -1,13 +1,21 @@
 import { useState } from "react";
 import { reconcileItpFlows } from "@/api/client";
 import type { ItpReconcileResultDTO } from "@/api/quantApi";
+import { displayNumber } from "@/app/time/displayTime";
 import { plainDecimal } from "@/app/time/valueFormat";
 import { Button, DataGrid, StatusBadge } from "@/components/ui";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
+export interface ItpLandingFlowSummary {
+  readonly code: string;
+  readonly name: string;
+  readonly flow_7d_gwh_d: number | null;
+}
+
 interface ItpReconcileSectionProps {
   readonly t: Translate;
+  readonly landings?: readonly ItpLandingFlowSummary[];
 }
 
 function num(raw: string): number | null {
@@ -20,13 +28,30 @@ function num(raw: string): number | null {
  * Calls `POST /api/fundamentals/itp-reconcile` to compare upstream vs. downstream TSO reports.
  * Advisory only (`AGENTS.md` Rule 8).
  */
-export function ItpReconcileSection({ t }: ItpReconcileSectionProps) {
+export function ItpReconcileSection({ t, landings = [] }: ItpReconcileSectionProps) {
+  const liveLandings = landings.filter(
+    (item): item is ItpLandingFlowSummary & { readonly flow_7d_gwh_d: number } =>
+      item.flow_7d_gwh_d !== null && Number.isFinite(item.flow_7d_gwh_d) && item.flow_7d_gwh_d >= 0,
+  );
+  const [selectedLandingCode, setSelectedLandingCode] = useState("");
   const [gasDay, setGasDay] = useState("2026-11-15");
   const [upstreamFlow, setUpstreamFlow] = useState("");
   const [downstreamFlow, setDownstreamFlow] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ItpReconcileResultDTO | null>(null);
+
+  const effectiveLandingCode =
+    selectedLandingCode && liveLandings.some((item) => item.code === selectedLandingCode)
+      ? selectedLandingCode
+      : (liveLandings[0]?.code ?? "");
+
+  function loadSelectedLandingFlow(code: string): void {
+    const chosen = liveLandings.find((item) => item.code === code);
+    if (!chosen) return;
+    setUpstreamFlow(plainDecimal(chosen.flow_7d_gwh_d, 2));
+    setError(null);
+  }
 
   async function runReconcile(): Promise<void> {
     const up = num(upstreamFlow);
@@ -73,6 +98,24 @@ export function ItpReconcileSection({ t }: ItpReconcileSectionProps) {
     <details className="limit-warnings" data-quant-panel="itp-reconcile">
       <summary>{t("quant.itp.title")}</summary>
       <p className="muted">{t("quant.itp.note")}</p>
+      {liveLandings.length > 0 && (
+        <div className="decision-assessment-grid">
+          <span className="decision-assessment-field">
+            <label className="field-label" htmlFor="itp-landing-source">{t("quant.itp.landing_source")}</label>
+            <select
+              id="itp-landing-source"
+              value={effectiveLandingCode}
+              onChange={(e) => setSelectedLandingCode(e.target.value)}
+            >
+              {liveLandings.map((item) => (
+                <option key={item.code} value={item.code}>
+                  {item.name} ({displayNumber(item.flow_7d_gwh_d, { maximumFractionDigits: 1 })} GWh/d)
+                </option>
+              ))}
+            </select>
+          </span>
+        </div>
+      )}
       <div className="decision-assessment-grid">
         <span className="decision-assessment-field">
           <label className="field-label" htmlFor="itp-gas-day">{t("quant.itp.gas_day")}</label>
@@ -88,6 +131,16 @@ export function ItpReconcileSection({ t }: ItpReconcileSectionProps) {
         </span>
       </div>
       <div className="decision-assessment-actions">
+        {liveLandings.length > 0 && (
+          <Button
+            variant="quiet"
+            size="sm"
+            disabled={busy || !effectiveLandingCode}
+            onClick={() => loadSelectedLandingFlow(effectiveLandingCode)}
+          >
+            {t("quant.itp.load_landing_flow")}
+          </Button>
+        )}
         <Button variant="secondary" disabled={busy} loading={busy} onClick={() => void runReconcile()}>
           {t("quant.itp.run")}
         </Button>
