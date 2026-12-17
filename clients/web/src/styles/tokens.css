@@ -189,17 +189,13 @@
   --ds-on-brand-2: #b9c4d6;
   --ds-on-brand-3: #7f8ca3;
   --ds-scrim: rgb(15 15 20 / 42%);
-  /* Map layers & fallback network canvas, plus WCAG-AA route-state badge surfaces. */
+  /* Map layers & fallback network canvas. */
   --ds-map-pipeline: #4b5563;
   --ds-map-route: #111827;
   --ds-map-hub: #0f766e;
   --ds-map-lng: #7c3aed;
   --ds-map-interconnector: #f97316;
   --ds-map-standard: #0ea5e9;
-  --ds-badge-ink: #ffffff;
-  --ds-badge-allocated-bg: #0f766e;
-  --ds-badge-candidate-bg: #0369a1;
-  --ds-badge-blocked-bg: #92400e;
   /* The live map's own grounds and marks (MapLibre paints literal colours, so app/mapPalette.ts
      repeats these values by name and tests/mapPalette.test.ts holds it to this file). A generic
      network point is neutral because blue on the map means the firm's own positions; context
@@ -290,10 +286,6 @@
   --ds-map-lng: #a78bfa;
   --ds-map-interconnector: #fb923c;
   --ds-map-standard: #38bdf8;
-  --ds-badge-ink: #ffffff;
-  --ds-badge-allocated-bg: #115e59;
-  --ds-badge-candidate-bg: #075985;
-  --ds-badge-blocked-bg: #b45309;
   --ds-map-water: #0b1220;
   --ds-map-land: #18181b;
   --ds-map-node: #94a3b8;

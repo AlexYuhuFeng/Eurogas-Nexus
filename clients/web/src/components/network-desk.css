@@ -350,7 +350,6 @@
   }
 
   /* The book's own panels in the Our book tab: in flow, not rails beside a map. */
-  .workspace-network .network-book-tab .network-route-ladder,
   .network-book-tab .map-book-panel {
     position: static;
     inset: auto;

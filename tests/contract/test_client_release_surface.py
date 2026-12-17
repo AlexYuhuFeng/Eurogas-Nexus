@@ -738,8 +738,6 @@ def test_web_client_network_page_shows_complete_resource_pool_path_ladder() -> N
     assert ".line-swatch.verified" in css
     assert ".line-swatch.indicative" in css
     assert ".resource-pool-allocation-summary" in css
-    assert ".resource-route-status-legend" in css
-    assert ".resource-route-state-pill" in css
     assert "buildVisibleMapNetworkLines" in map_component
     assert 'id: "verified-pipeline-lines"' in map_component
     assert 'id: "indicative-route-lines"' in map_component
@@ -753,9 +751,6 @@ def test_web_client_network_page_shows_complete_resource_pool_path_ladder() -> N
     assert en["home.capacity_utilization"] == "Capacity utilization"
     assert en["home.required_tso_access"] == "Required TSO access"
     assert en["home.pnl_per_day"] == "PnL/day"
-    assert en["home.route_state.allocated"] == "Allocated"
-    assert en["home.route_state.candidate"] == "Candidate"
-    assert en["home.route_state.blocked"] == "Blocked"
     assert en["home.path_unavailable"].startswith("No saved resource")
     assert en["map.visual_legend"] == "Map legend"
     assert en["map.verified_pipeline_lines"] == "Verified line geometry"
