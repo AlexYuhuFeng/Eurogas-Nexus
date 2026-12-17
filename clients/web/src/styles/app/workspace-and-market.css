@@ -103,8 +103,7 @@
    them, so the labels fell back to UA styling and wrapped per glyph on narrow
    viewports - visible with space-less Mandarin labels at 390px. Keep every label
    on one line and let the scrollable container carry the overflow. */
-.access-view-tabs,
-.agents-task-tabs {
+.access-view-tabs {
   display: flex;
   min-width: 0;
   align-items: flex-end;
@@ -113,14 +112,12 @@
   scrollbar-width: none;
 }
 
-.access-view-tabs::-webkit-scrollbar,
-.agents-task-tabs::-webkit-scrollbar {
+.access-view-tabs::-webkit-scrollbar {
   display: none;
 }
 
 .workspace-page-tabs button,
-.access-view-tabs button,
-.agents-task-tabs button {
+.access-view-tabs button {
   flex: 0 0 auto;
   min-height: var(--ds-control);
   border: 0;
@@ -135,21 +132,18 @@
 }
 
 .workspace-page-tabs button:hover,
-.access-view-tabs button:hover,
-.agents-task-tabs button:hover {
+.access-view-tabs button:hover {
   color: var(--ds-text-1);
 }
 
 .workspace-page-tabs button.active,
-.access-view-tabs button.active,
-.agents-task-tabs button.active {
+.access-view-tabs button.active {
   border-bottom-color: var(--ds-ink);
   color: var(--ds-text-1);
 }
 
 .workspace-page-tabs button:focus-visible,
-.access-view-tabs button:focus-visible,
-.agents-task-tabs button:focus-visible {
+.access-view-tabs button:focus-visible {
   border-color: var(--ds-accent);
   outline: 2px solid color-mix(in srgb, var(--ds-accent) 18%, transparent);
   outline-offset: 2px;
@@ -212,119 +206,22 @@
   line-height: 1.55;
 }
 
-.efet-section-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.efet-section {
-  display: grid;
-  min-width: 0;
-  gap: 8px;
-  border: 1px solid var(--ds-border);
-  border-radius: var(--ds-radius-md);
-  background: var(--ds-bg);
-  padding: 12px;
-}
-
-.efet-section.span-2 {
-  grid-column: span 2;
-}
-
-.efet-section label {
-  display: grid;
-  min-width: 0;
-  gap: 5px;
-  color: var(--ds-text-2);
-  font-size: var(--ds-text-sm);
-  font-weight: 600;
-}
-
-.efet-section input {
-  width: 100%;
-  min-width: 0;
-}
-
 .contract-intake-workbench {
   align-items: start;
 }
 
-.contract-upload-zone,
-.contract-manual-editor,
 .contract-detail-preview {
   min-width: 0;
-}
-
-.contract-upload-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.contract-upload-actions > span {
-  min-width: min(320px, 100%);
-  color: var(--ds-text-3);
-  font-size: var(--ds-text-sm);
-  line-height: 18px;
-}
-
-.contract-source-evidence,
-.contract-warning-stack {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 12px;
-}
-
-.contract-source-evidence strong,
-.contract-warning-stack span {
-  border: 1px solid var(--ds-border);
-  border-radius: var(--ds-radius-pill);
-  background: var(--ds-bg);
-  color: var(--ds-text-2);
-  font-size: var(--ds-text-xs);
-  font-weight: 600;
-  line-height: 16px;
-  padding: 4px 8px;
-}
-
-.contract-warning-stack span {
-  border-color: color-mix(in srgb, var(--ds-status-watch) 24%, transparent);
-  background: color-mix(in srgb, var(--ds-status-watch) 10%, transparent);
-  color: var(--ds-status-watch);
 }
 
 .contract-detail-preview .metric-grid {
   margin-top: 0;
 }
 
-.efet-clause-map {
-  align-items: start;
-}
-
-.beach-delivery-strip {
-  border-color: color-mix(in srgb, var(--ds-accent) 22%, transparent);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--ds-accent) 7%, transparent), transparent 70%),
-    var(--ds-bg);
-}
-
 .cockpit-app .action-row button.secondary-button {
   border-color: var(--ds-border);
   background: var(--ds-surface);
   color: var(--ds-text-1);
-}
-
-.contract-action-row {
-  flex-wrap: wrap;
-}
-
-.contract-action-row > span {
-  color: var(--ds-text-3);
-  font-size: var(--ds-text-sm);
-  line-height: 1.4;
 }
 
 .contract-library-panel {
@@ -686,27 +583,6 @@
   text-align: right;
 }
 
-.contract-source-view,
-.contract-impact-view {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  min-height: 420px;
-}
-
-.contract-source-view {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.contract-content-band {
-  min-width: 0;
-  border-right: 1px solid var(--ds-border);
-  padding: 20px;
-}
-
-.contract-content-band.span-2 {
-  grid-column: span 2;
-}
-
 .contract-support-note {
   color: var(--ds-text-3);
   font-size: var(--ds-text-xs);
@@ -788,35 +664,6 @@
   text-align: right;
 }
 
-.contract-impact-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0;
-  margin-top: 16px;
-  border-top: 1px solid var(--ds-border);
-}
-
-.contract-impact-grid > div {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-  border-right: 1px solid var(--ds-border);
-  border-bottom: 1px solid var(--ds-border);
-  padding: 14px;
-}
-
-.contract-impact-grid span {
-  color: var(--ds-text-3);
-  font-size: var(--ds-text-xs);
-}
-
-.contract-impact-grid strong {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--ds-text-1);
-  font-size: var(--ds-text-base);
-}
-
 .contract-library-view {
   /* Single source of truth for the library's shared column tracks, inherited by the header and
      every row. The header must never hold a competing list, or header cells drift away from their
@@ -848,15 +695,6 @@
   background: color-mix(in srgb, var(--ds-accent) 5%, transparent);
 }
 
-.contract-boundary-note {
-  border-top: 1px solid var(--ds-border);
-  background: var(--ds-bg);
-  color: var(--ds-text-3);
-  font-size: var(--ds-text-xs);
-  line-height: 1.4;
-  padding: 9px 16px;
-}
-
 @media (max-width: 1240px) {
   .contract-command-strip {
     grid-template-columns: minmax(220px, 0.8fr) minmax(380px, 1.5fr);
@@ -885,8 +723,7 @@
     grid-template-columns: 1fr;
   }
 
-  .contract-command-facts,
-  .contract-impact-grid {
+  .contract-command-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -896,9 +733,7 @@
     overflow-x: auto;
   }
 
-  .contract-terms-layout,
-  .contract-source-view,
-  .contract-impact-view {
+  .contract-terms-layout {
     grid-template-columns: 1fr;
   }
 
@@ -923,13 +758,6 @@
     grid-template-columns: 1fr;
   }
 
-  .contract-content-band,
-  .contract-content-band.span-2 {
-    grid-column: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--ds-border);
-  }
-
   .contract-library-header {
     display: none;
   }
@@ -941,8 +769,7 @@
 
 @media (max-width: 600px) {
   .contract-command-facts,
-  .contract-field-grid,
-  .contract-impact-grid {
+  .contract-field-grid {
     grid-template-columns: 1fr;
   }
 
@@ -980,7 +807,6 @@
   }
 
   .contract-clause-editor,
-  .contract-content-band,
   .contract-library-view {
     padding: 14px;
   }
@@ -1208,33 +1034,14 @@
   font-weight: 600;
 }
 
-.market-terminal-note,
-.market-region-list small {
+.market-terminal-note {
   color: var(--ds-text-3);
   font-size: var(--ds-text-xs);
   line-height: 1.35;
 }
 
-.market-terminal-row.header,
-.market-region-list small {
+.market-terminal-row.header {
   font-family: var(--ds-font-ui);
-}
-
-.market-ticker-meta {
-  display: flex;
-  min-width: 0;
-  gap: 6px;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.market-ticker-meta .market-source-pill {
-  min-width: 0;
-  max-width: 65%;
-  overflow: hidden;
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .market-price-delta {
@@ -1311,41 +1118,8 @@
   margin: 10px 0 0;
 }
 
-.market-region-comparison,
 .market-source-quality {
   align-self: stretch;
-}
-
-.market-region-list {
-  display: grid;
-  gap: 8px;
-}
-
-.market-region-list div {
-  display: grid;
-  grid-template-columns: 48px 1fr;
-  gap: 2px 10px;
-  align-items: center;
-  border: 1px solid var(--ds-border);
-  border-radius: var(--ds-radius-sm);
-  background: var(--ds-bg);
-  padding: 9px 10px;
-}
-
-.market-region-list span {
-  color: var(--ds-text-1);
-  font-weight: 600;
-}
-
-.market-region-list strong {
-  color: var(--ds-text-1);
-  font-size: var(--ds-text-md);
-  text-align: right;
-}
-
-.market-region-list small {
-  grid-column: 2;
-  text-align: right;
 }
 
 .market-fx-table .data-table-row {
@@ -1461,28 +1235,6 @@
 }
 
 .review-decision-needs_attention {
-  color: var(--ds-status-watch);
-}
-
-.stream-status-badge {
-  align-items: center;
-  border-radius: var(--ds-radius-sm);
-  display: inline-flex;
-  font-size: var(--ds-text-xs);
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  line-height: 18px;
-  padding: 2px 8px;
-  white-space: nowrap;
-}
-
-.stream-status-badge.stream-live {
-  background: var(--ds-status-ok-soft);
-  color: var(--ds-positive);
-}
-
-.stream-status-badge.stream-fallback {
-  background: var(--ds-status-watch-soft);
   color: var(--ds-status-watch);
 }
 

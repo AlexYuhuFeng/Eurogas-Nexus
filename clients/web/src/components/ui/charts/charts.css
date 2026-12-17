@@ -564,8 +564,7 @@
 
 /* Screens that hold charts: charts stack with one gap, the panel holds no other chrome. */
 @layer ds-components {
-  .price-charts,
-  .today-chart-panel {
+  .price-charts {
     display: grid;
     gap: var(--ds-space-4);
     min-width: 0;

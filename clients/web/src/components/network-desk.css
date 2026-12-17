@@ -350,8 +350,6 @@
   }
 
   /* The book's own panels in the Our book tab: in flow, not rails beside a map. */
-  .workspace-network .network-book-tab .network-resource-rail,
-  .workspace-network .network-book-tab .network-decision-rail,
   .workspace-network .network-book-tab .network-route-ladder,
   .network-book-tab .map-book-panel {
     position: static;
@@ -362,10 +360,6 @@
     max-height: none;
     overflow: visible;
     box-shadow: none;
-  }
-
-  .workspace-network .network-book-tab .network-rail-view {
-    overflow: visible;
   }
 
   /* A list row's quiet mark on the map. */
@@ -546,7 +540,6 @@
     }
 
     .workspace-network .network-desk:not(.is-fullscreen) .network-map-column .map-situation-compact,
-    .workspace-network .network-desk:not(.is-fullscreen) .network-map-column .map-info-chip,
     .workspace-network .network-desk:not(.is-fullscreen) .network-map-column .maplibregl-ctrl-bottom-left,
     .workspace-network .network-desk:not(.is-fullscreen) .network-map-column .maplibregl-ctrl-bottom-right {
       bottom: calc(var(--network-sheet-peek) + var(--ds-space-2));

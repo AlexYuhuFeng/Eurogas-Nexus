@@ -366,9 +366,7 @@ def test_web_client_matches_design_reference_cockpit() -> None:
     assert "mobile-cockpit-qa" in css
     assert "grid-template-areas" in css
     assert "topbar-controls" in css
-    assert "max-height: min(44vh, 360px)" in css
     assert "Resource-pool home cleanup" in css
-    assert ".workspace-network .map-price-strip" in css
     assert "source-runtime-panel" in app_and_components
     assert "map-data-panel" in network_workspace
     assert "map-network-state" in network_workspace
@@ -739,14 +737,9 @@ def test_web_client_network_page_shows_complete_resource_pool_path_ladder() -> N
     assert ".map-visual-legend" in css
     assert ".line-swatch.verified" in css
     assert ".line-swatch.indicative" in css
-    assert "resource-path-card" in css
     assert ".resource-pool-allocation-summary" in css
     assert ".resource-route-status-legend" in css
-    assert ".resource-path-allocation-evidence" in css
-    assert ".resource-path-recommendation-evidence" in css
-    assert ".resource-path-capacity-warning" in css
     assert ".resource-route-state-pill" in css
-    assert "max-height: min(42vh, 380px)" in css
     assert "buildVisibleMapNetworkLines" in map_component
     assert 'id: "verified-pipeline-lines"' in map_component
     assert 'id: "indicative-route-lines"' in map_component
@@ -827,7 +820,6 @@ def test_network_workspace_is_map_first_with_non_overlapping_rails_and_ladder() 
         assert gone not in css
     assert "position: static" in css
     assert "grid-auto-flow: column" in css
-    assert ".cockpit-app .workspace-topbar-only.has-map-search" in css
     assert 'grid-template-areas: "workspace task search" "context context topbar-controls"' in css
     assert en["network.map_column_label"] == "European gas map"
     assert en["network.rail_decision"] == "Decision"
@@ -908,8 +900,6 @@ def test_web_client_map_renders_resource_paths_as_route_segments_not_direct_line
     assert ".fallback-flow.segmented.corridor" in css
     assert ".fallback-flow.segmented.indicative-highlight" in css
     assert ".fallback-edge.indicative-route" in css
-    assert ".resource-path-geometry.warning" in css
-    assert ".resource-path-geometry-notice" in css
     assert ".map-visual-legend" in css
     assert ".line-swatch.verified" in css
     assert ".line-swatch.indicative" in css
@@ -1280,8 +1270,6 @@ def test_web_client_mobile_topbar_constrains_controls_to_viewport() -> None:
     assert "flex-wrap: wrap" in css
     assert "minmax(0, 1fr)" in css
     assert 'grid-template-areas: "workspace" "context-disclosure"' in css
-    assert 'grid-template-areas: "workspace" "task" "search" "context-disclosure"' in css
-    assert ".topbar-context-disclosure" in css
 
 
 def test_web_client_resource_pool_options_are_backend_owned() -> None:

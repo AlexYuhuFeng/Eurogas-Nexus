@@ -174,7 +174,6 @@ test("the search collapses to its icon at compact width on the shell's breakpoin
   ]) {
     assert.equal(app.includes(stale), false, stale);
   }
-  assert.match(app, /@media \(max-width: 719px\) \{\s*\.cockpit-app \.workspace-topbar-only\.has-map-search/);
 });
 
 test("the top bar shows who is signed in once, on the account menu", () => {

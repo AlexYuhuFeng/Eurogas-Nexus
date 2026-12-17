@@ -506,18 +506,6 @@
 }
 
 /* Editable access grants stay within their existing table cells. */
-.access-grant-editor {
-  display: grid;
-  gap: 0.25rem;
-  min-width: 0;
-}
-.access-grant-editor select {
-  width: 100%;
-  min-width: 0;
-}
-.access-grant-editor > span {
-  font-size: var(--ds-text-sm);
-}
 
 /* Grant actions must remain reachable within narrow access table cells. */
 .data-table-row.six > .access-row-actions {

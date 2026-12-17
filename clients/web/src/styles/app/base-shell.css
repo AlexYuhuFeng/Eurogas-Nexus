@@ -140,18 +140,6 @@ input {
   gap: 8px;
 }
 
-.map-price-strip {
-  position: absolute;
-  z-index: 3;
-  top: 62px;
-  left: 16px;
-  right: 16px;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(120px, 1fr));
-  gap: 8px;
-}
-
-.map-price-strip div,
 .map-alert {
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-md);
@@ -161,7 +149,6 @@ input {
   padding: 8px 10px;
 }
 
-.map-price-strip span,
 .map-alert span {
   display: block;
   color: var(--ds-text-2);
@@ -169,7 +156,6 @@ input {
   font-weight: 600;
 }
 
-.map-price-strip strong,
 .map-alert strong {
   display: block;
   margin-top: 2px;
@@ -369,28 +355,6 @@ input {
   opacity: 0.78;
 }
 
-.map-alert-stack {
-  position: absolute;
-  z-index: 3;
-  right: 16px;
-  bottom: 16px;
-  display: grid;
-  width: min(360px, 40vw);
-  gap: 8px;
-}
-
-.sidebar {
-  display: flex;
-  width: min(380px, 38vw);
-  min-width: 320px;
-  flex-direction: column;
-  gap: 12px;
-  overflow-y: auto;
-  border-left: 1px solid var(--ds-border);
-  background: var(--ds-surface);
-  padding: 12px;
-}
-
 .panel {
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-md);
@@ -466,7 +430,6 @@ input {
 }
 
 .economics-grid label,
-.live-mark-row label,
 .glossary-controls label,
 .settings-panel label {
   display: grid;
@@ -477,7 +440,6 @@ input {
 }
 
 .economics-grid input,
-.live-mark-row input,
 .glossary-panel input,
 .settings-panel select {
   min-height: var(--ds-control);
@@ -490,7 +452,6 @@ input {
 }
 
 .action-row,
-.live-mark-row,
 .context-shortcuts {
   display: flex;
   align-items: center;
@@ -541,11 +502,6 @@ input {
   border-top: 1px solid var(--ds-border);
   padding-top: 10px;
   margin-top: 10px;
-}
-
-.positioning-panel .option-row.live {
-  border-left: 3px solid var(--ds-map-interconnector);
-  padding-left: 8px;
 }
 
 .option-row {
@@ -600,13 +556,6 @@ input {
   font-weight: 600;
 }
 
-.context-chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.context-chip-row span,
 .context-facts span {
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-pill);
@@ -620,28 +569,6 @@ input {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-}
-
-.context-record-list {
-  display: grid;
-  gap: 6px;
-}
-
-.context-record-list div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 8px;
-  border: 1px solid var(--ds-border);
-  border-radius: var(--ds-radius-sm);
-  padding: 7px;
-}
-
-.context-record-list small {
-  grid-column: 1 / -1;
-  color: var(--ds-text-2);
-  font-size: var(--ds-text-xs);
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .glossary-row button,
