@@ -475,7 +475,7 @@ def _check(gas_day: date, group: Group, hours: float, cuts: list[CutoffFact],
         next_cut = next((c for c in cuts if c.key != "gas_day_end"), None)
     deadline_en, deadline_zh = _deadline_words(next_cut)
 
-    def add(kind, mwh, gap, en, zh, next_en, next_zh, trade_ids=(), refs=(), **figures):
+    def add(kind, mwh, gap, en, zh, next_en, next_zh, trade_ids=(), refs=(), **figures) -> None:
         group.breaks.append(Break(kind, hub, group.point, cpty, abs(mwh), gap, en, zh,
                                   next_en, next_zh, tuple(trade_ids), tuple(refs), figures))
 

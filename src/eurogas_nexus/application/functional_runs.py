@@ -174,7 +174,7 @@ def submit(
         return found, False
 
 
-def execute(factory, run_id):
+def execute(factory, run_id) -> None:
     """Claim once, calculate outside locks, then atomically publish job + result."""
     with factory() as session:
         row = session.scalar(
@@ -203,7 +203,7 @@ def execute(factory, run_id):
     started = time.monotonic()
     last_check = -1.0
 
-    def checkpoint():
+    def checkpoint() -> None:
         nonlocal last_check
         elapsed = time.monotonic() - started
         if elapsed > limit:
@@ -355,7 +355,7 @@ def run_pending(factory, limit=10):
     return len(ids)
 
 
-def record_dependencies(session, run_id, versions):
+def record_dependencies(session, run_id, versions) -> None:
     from eurogas_nexus.db.models.functional import FunctionalDependencyRecord
 
     for reference, version in versions.items():

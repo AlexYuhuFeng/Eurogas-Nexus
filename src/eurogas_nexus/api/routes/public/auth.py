@@ -13,7 +13,7 @@ static deployment API token (SDK/CLI compatibility).
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -37,6 +37,9 @@ from eurogas_nexus.security.oidc import (
     oidc_configured,
 )
 from eurogas_nexus.security.rate_limit import require_auth_rate_limit
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 SESSION_COOKIE = "eurogas_session"
 OIDC_VERIFIER_COOKIE = "eurogas_oidc_verifier"
@@ -745,13 +748,13 @@ def _require_db() -> None:
         )
 
 
-def _session():
+def _session() -> Session:
     from eurogas_nexus.db.session import get_session_factory
 
     return get_session_factory()()
 
 
-def _sqlalchemy_error_type():
+def _sqlalchemy_error_type() -> type[Exception]:
     from sqlalchemy.exc import SQLAlchemyError
 
     return SQLAlchemyError

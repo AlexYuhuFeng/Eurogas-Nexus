@@ -172,7 +172,7 @@ def _write_content(session, row, candidate: Candidate, assessment: Assessment) -
     return payload
 
 
-def _write_version(session, row, payload: dict[str, Any], snapshot_id: str, now: datetime):
+def _write_version(session, row, payload: dict[str, Any], snapshot_id: str, now: datetime) -> None:
     from eurogas_nexus.db.models import OpportunityVersionRecord
 
     version = session.get(OpportunityVersionRecord, (row.opportunity_id, row.version))

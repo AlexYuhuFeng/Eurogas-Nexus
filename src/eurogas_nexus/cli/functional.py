@@ -6,7 +6,7 @@ from pathlib import Path
 from eurogas_nexus_sdk.functional import OPERATIONS, operate
 
 
-def register(subparsers):
+def register(subparsers) -> None:
     parser = subparsers.add_parser(
         "functional", help="Submit, inspect and replay functional tasks."
     )

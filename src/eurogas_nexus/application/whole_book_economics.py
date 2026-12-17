@@ -296,7 +296,9 @@ class _TradeFees:
     A hub with no fee held is traded at its quote and named; a fee is never estimated.
     """
 
-    def __init__(self, session, money: _Money, hub_books: Mapping[str, Mapping[str, float]]):
+    def __init__(
+        self, session, money: _Money, hub_books: Mapping[str, Mapping[str, float]]
+    ) -> None:
         self._session, self._money = session, money
         self._books = {
             hub: sorted(found, key=lambda book: (-found[book], book))

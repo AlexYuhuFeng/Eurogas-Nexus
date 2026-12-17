@@ -17,6 +17,10 @@ from __future__ import annotations
 import argparse
 import getpass
 import sys
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 
 def _actor() -> str:
@@ -26,7 +30,7 @@ def _actor() -> str:
         return "cli:operator"
 
 
-def _session():
+def _session() -> Session:
     from eurogas_nexus.db.session import get_session_factory, resolve_database_url
 
     if resolve_database_url() is None:

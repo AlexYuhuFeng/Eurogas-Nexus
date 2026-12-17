@@ -20,7 +20,7 @@ persona grants nothing here.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -28,6 +28,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from eurogas_nexus.domain.opportunities.model import Lane, OpportunityType
 from eurogas_nexus.security.authorization import Permission, authorize
 from eurogas_nexus.security.identity import AuthenticatedPrincipal, legacy_public_token_principal
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 router = APIRouter(tags=["opportunities"])
 
@@ -50,7 +53,7 @@ def _require(request: Request, permission: Permission) -> AuthenticatedPrincipal
     return principal
 
 
-def _session():
+def _session() -> Session:
     from eurogas_nexus.db.session import get_session_factory, resolve_database_url
 
     if resolve_database_url() is None:

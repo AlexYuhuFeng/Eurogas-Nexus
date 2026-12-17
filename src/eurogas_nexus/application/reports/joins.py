@@ -390,7 +390,7 @@ def since(results: dict, raws: dict, start: date) -> tuple[list, list]:
         held = [d for d in series if d <= day]
         return (max(held), series[max(held)]) if held else (None, None)
 
-    def add(key, section, label, series, unit, sim, state):
+    def add(key, section, label, series, unit, sim, state) -> None:
         if not series:
             return
         last = max(series)

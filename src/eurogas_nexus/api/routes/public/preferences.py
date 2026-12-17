@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -41,6 +41,9 @@ from eurogas_nexus.security.workspace import (
     validate_job_workspaces,
     validate_personal_workspace,
 )
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 MERGED_SETTINGS = frozenset(
     {
@@ -115,7 +118,7 @@ def effective_workspace_for(principal) -> EffectiveWorkspace:
         return workspace_for(principal, {})
 
 
-def _session():
+def _session() -> Session:
     from eurogas_nexus.db.session import get_session_factory, resolve_database_url
 
     if resolve_database_url() is None:

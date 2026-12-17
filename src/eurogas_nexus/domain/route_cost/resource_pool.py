@@ -628,7 +628,7 @@ class _ResidualArc:
 
     __slots__ = ("target", "reverse_index", "capacity", "unit_cost")
 
-    def __init__(self, target: int, reverse_index: int, capacity: float, unit_cost: float):
+    def __init__(self, target: int, reverse_index: int, capacity: float, unit_cost: float) -> None:
         self.target = target
         self.reverse_index = reverse_index
         self.capacity = capacity
