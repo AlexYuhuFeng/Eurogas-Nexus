@@ -11,6 +11,10 @@
 #      ~/.ssh or SSH agent, and it cannot be asked for a password;
 #   4. the child is started with the push/merge deny rules.
 set -euo pipefail
+# Git exports repository-local variables (GIT_DIR, GIT_INDEX_FILE, ...) to the hooks it runs,
+# and the pre-push hook runs this test. Left set, the scratch `git init` below would act on the
+# caller's repository instead (from a worktree it re-initialised it as bare). Clear them all.
+for name in $(git rev-parse --local-env-vars); do unset "$name"; done
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 scratch="$(mktemp -d)"
