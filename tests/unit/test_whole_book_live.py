@@ -19,6 +19,7 @@ from eurogas_nexus.application import whole_book_run as whole_book
 from eurogas_nexus.db.base import Base
 from eurogas_nexus.db.models import MarketEventDeliveryRecord
 from eurogas_nexus.domain.market_events import MarketEvent
+from tests.support.whole_book_patch import replace_in_run
 
 NOW = datetime(2026, 11, 17, 9, 42, tzinfo=UTC)
 
@@ -54,9 +55,9 @@ class Book:
         self.stored: list[dict] = []
         self.during_solve = None
         composed = SimpleNamespace(empty=False)
-        monkeypatch.setattr(whole_book, "compose", lambda session, **kw: composed)
-        monkeypatch.setattr(whole_book, "solve", self.solve)
-        monkeypatch.setattr(whole_book, "store", self.store)
+        replace_in_run(monkeypatch, "compose", lambda session, **kw: composed)
+        replace_in_run(monkeypatch, "solve", self.solve)
+        replace_in_run(monkeypatch, "store", self.store)
 
     def solve(self, composed, **kw):
         self.solves += 1
@@ -201,7 +202,7 @@ def test_a_store_that_fails_puts_the_batch_back_with_the_outbox_backoff(
     def broken(session, solved, **kw):
         raise RuntimeError("the store went away")
 
-    monkeypatch.setattr(whole_book, "store", broken)
+    replace_in_run(monkeypatch, "store", broken)
     _publish(factory, 2)
     summaries = live.drain(factory, now_utc=NOW, clock=lambda: NOW)
     assert summaries[0]["failed"] == 2
@@ -318,8 +319,8 @@ def _not_solved(book: Book, monkeypatch, message: str = "whole-book run not solv
         book.solves += 1
         raise NotSolved(message)
 
-    monkeypatch.setattr(whole_book, "solve", refuse)
-    monkeypatch.setattr(whole_book, "inputs_digest", lambda composed: "inputs-1")
+    replace_in_run(monkeypatch, "solve", refuse)
+    replace_in_run(monkeypatch, "inputs_digest", lambda composed: "inputs-1")
 
 
 def test_a_re_plan_the_solver_refuses_is_kept_as_a_failed_row_and_the_batch_is_done(
@@ -359,7 +360,7 @@ def test_the_same_failure_on_the_same_inputs_is_counted_in_place_not_a_row_per_t
     assert rows[0].output_snapshot["count"] == 4
     assert rows[0].output_snapshot["last_at_utc"] == (NOW + timedelta(minutes=3)).isoformat()
     # Other inputs are another row; another reason too.
-    monkeypatch.setattr(whole_book, "inputs_digest", lambda composed: "inputs-2")
+    replace_in_run(monkeypatch, "inputs_digest", lambda composed: "inputs-2")
     _publish(factory, 1, start=10, at=NOW + timedelta(minutes=5))
     live.drain(factory, now_utc=NOW + timedelta(minutes=5))
     assert len(_failed_rows(factory)) == 2
@@ -371,7 +372,7 @@ def test_failed_rows_stay_bounded_while_the_inputs_move_every_tick(factory, monk
     ticks = live.MAX_OPEN_FAILURES + 5
     for minute in range(ticks):
         at = NOW + timedelta(minutes=minute)
-        monkeypatch.setattr(whole_book, "inputs_digest", lambda composed, m=minute: f"in-{m}")
+        replace_in_run(monkeypatch, "inputs_digest", lambda composed, m=minute: f"in-{m}")
         _publish(factory, 1, start=minute, at=at)
         live.drain(factory, now_utc=at, clock=lambda at=at: at)
     rows = _failed_rows(factory)
@@ -387,7 +388,7 @@ def test_an_exception_reading_the_book_is_kept_with_its_class_only_and_retried(
     def broken(session, **kw):
         raise RuntimeError("password=secret in a connection string")
 
-    monkeypatch.setattr(whole_book, "compose", broken)
+    replace_in_run(monkeypatch, "compose", broken)
     _publish(factory, 2)
     summaries = live.drain(factory, now_utc=NOW, clock=lambda: NOW)
     assert summaries[0]["failed"] == 2
@@ -428,7 +429,7 @@ def test_a_good_re_plan_closes_the_failures_and_the_read_says_when_it_was_stale(
     assert view["last_attempt_reason"] == "NotSolved: whole-book run not solved: Infeasible"
     assert view["failed_attempts"] == 2
 
-    monkeypatch.setattr(whole_book, "solve", book.solve)
+    replace_in_run(monkeypatch, "solve", book.solve)
     _publish(factory, 1, start=9, at=NOW + timedelta(minutes=4))
     live.drain(factory, now_utc=NOW + timedelta(minutes=4))
     with factory() as session:

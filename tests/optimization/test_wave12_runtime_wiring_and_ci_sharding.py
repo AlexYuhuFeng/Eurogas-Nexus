@@ -31,6 +31,7 @@ from eurogas_nexus.db.pg_notify import (
 from eurogas_nexus.optimization.whole_book import Book, Inflow, Outflow
 from scripts.ci.select_test_shard import main as select_shard_main
 from scripts.ci.select_test_shard import select_shard_files
+from tests.support.whole_book_patch import replace_in_run
 
 
 def test_select_test_shard_partitions_tests_unit_completely_and_balanced() -> None:
@@ -155,7 +156,7 @@ def test_solve_cached_matches_canonical_solve_signature_and_rebinds_composed(mon
         seen_kwargs.append({"read_ms": read_ms, "started": started, "budget": budget})
         return _FakeSolved(composed=composed, result=SimpleNamespace(ok=True), late={})
 
-    monkeypatch.setattr(whole_book_run, "solve", canonical_solve)
+    replace_in_run(monkeypatch, "solve", canonical_solve)
     reset_default_whole_book_cache()
     cache = default_whole_book_cache(max_entries=4)
 

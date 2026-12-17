@@ -15,6 +15,7 @@ from eurogas_nexus.application.quant_bulkhead import BulkheadFullError, QuantBul
 from eurogas_nexus.application.whole_book_cache import WholeBookSolveCache, solve_cached
 from eurogas_nexus.core import tracing
 from scripts.ci.select_test_shard import select_shard_files
+from tests.support.whole_book_patch import replace_in_run
 
 
 class _FakeSpan:
@@ -147,7 +148,6 @@ class _DummySolved:
 def test_whole_book_cache_emits_prometheus_metrics_and_otel_spans(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from eurogas_nexus.application import whole_book_run
 
     fake = _FakeTracer()
     monkeypatch.setattr(tracing, "_TRACER", fake)
@@ -172,8 +172,8 @@ def test_whole_book_cache_emits_prometheus_metrics_and_otel_spans(
             value=100.0 + calls,
         )
 
-    monkeypatch.setattr(whole_book_run, "inputs_digest", _fake_digest)
-    monkeypatch.setattr(whole_book_run, "solve", _fake_solve)
+    replace_in_run(monkeypatch, "inputs_digest", _fake_digest)
+    replace_in_run(monkeypatch, "solve", _fake_solve)
 
     before = process_metrics.render()
     miss_p = 'eurogas_whole_book_cache_events_total{outcome="miss"} '

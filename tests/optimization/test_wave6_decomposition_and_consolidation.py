@@ -31,25 +31,22 @@ from eurogas_nexus.optimization.legacy_bridge import (
 from eurogas_nexus.optimization.models import SaleOption, SupplyResource
 from eurogas_nexus.optimization.resource_pool import optimize_resource_pool
 from eurogas_nexus.optimization.whole_book import Book, Inflow, Outflow
+from tests.support.whole_book_patch import replace_in_run
 
 
 def test_whole_book_run_preserves_all_reexports() -> None:
-    """Extracted economics & digest symbols remain identically bound on whole_book_run."""
+    """Economics & digest symbols callers read through whole_book_run stay identically bound.
+
+    whole_book_run re-exports only names its callers read through it (Wave 19A); that every
+    such read resolves is checked across the repository by
+    tests/contract/test_whole_book_facades.py."""
 
     for sym in (
         "_Money",
-        "_TradeFees",
-        "_Financing",
-        "_minimum_gain",
-        "_Notes",
         "_span",
         "_day_spans",
         "_digest",
         "CURRENCY",
-        "PRICE_BASES",
-        "TRADE_FEE_KEY",
-        "FINANCING_KEY",
-        "CARBON_KEY",
         "MINIMUM_GAIN_KEY",
     ):
         assert getattr(whole_book_run, sym) is getattr(whole_book_economics, sym)
@@ -95,7 +92,7 @@ def test_whole_book_solve_cache_hits_evicts_and_skips_partial(monkeypatch) -> No
             late={"endings": [{"contract": "c1"}]} if budget_seconds == 0.01 else {},
         )
 
-    monkeypatch.setattr(whole_book_run, "solve", fake_solve)
+    replace_in_run(monkeypatch, "solve", fake_solve)
 
     cache = WholeBookSolveCache(max_entries=1)
     # 1. Partial/budgeted solve is NOT cached.

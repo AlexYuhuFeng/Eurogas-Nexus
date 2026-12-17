@@ -41,6 +41,7 @@ from eurogas_nexus.db.models import (
 )
 from eurogas_nexus.db.repositories.optimization import persist_optimization_run
 from eurogas_nexus.domain.market_events import MarketEvent
+from tests.support.whole_book_patch import replace_in_run
 
 _POSTGRES_URL = os.environ.get("EUROGAS_NEXUS_TEST_POSTGRES_URL") or os.environ.get(
     "RUNTIME_STORE_DATABASE_URL", ""
@@ -118,7 +119,7 @@ def test_two_drainers_at_once_plan_once_and_every_delivery_is_processed_once(
     factory = sessionmaker(engine)
     composed = SimpleNamespace(empty=False)
     solves: list[str] = []
-    monkeypatch.setattr(whole_book, "compose", lambda session, **kw: composed)
+    replace_in_run(monkeypatch, "compose", lambda session, **kw: composed)
 
     def slow_solve(composed, **kw):
         solves.append(threading.current_thread().name)
@@ -134,8 +135,8 @@ def test_two_drainers_at_once_plan_once_and_every_delivery_is_processed_once(
         )
         return {"status": "recorded", "notified": False}
 
-    monkeypatch.setattr(whole_book, "solve", slow_solve)
-    monkeypatch.setattr(whole_book, "store", store)
+    replace_in_run(monkeypatch, "solve", slow_solve)
+    replace_in_run(monkeypatch, "store", store)
     _publish(factory, 30)
 
     start = threading.Barrier(DRAINERS)

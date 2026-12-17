@@ -34,6 +34,7 @@ from eurogas_nexus.db.models import (
 )
 from eurogas_nexus.optimization.whole_book import optimise
 from tests.integration.whole_book_pricing import month_priced  # noqa: F401
+from tests.support.whole_book_patch import replace_in_run
 
 ROOT = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 11, 17, 9, 42, tzinfo=UTC)
@@ -538,7 +539,7 @@ def test_a_delivery_at_the_storage_hub_is_met_from_stock_or_bought(engine, monke
         _schedule_line(session, "cegh-offtake", "out", "customer_offtake", "Vienna offtake", 800.0)
         settled = optimise(whole_book.compose(session, now=NOW).book)
         # From here the book is read with no cash-out price held for any hub.
-        monkeypatch.setattr(whole_book, "_cash_out", lambda *_args: ([], []))
+        replace_in_run(monkeypatch, "_cash_out", lambda *_args: ([], []))
         composed = whole_book.compose(session, now=NOW)
         result = optimise(composed.book)
         kept = whole_book.rerun(session, trigger="book.changed book:gas-days", now=NOW)
@@ -1763,7 +1764,7 @@ def test_the_stored_plan_follows_the_book_when_what_it_asks_is_unchanged(
 
     # An LNG cargo at a hub with no bid or ask held changes the open quantities and the lines
     # but not what the plan asks of a person: the ask is held fixed here, the book is moved.
-    monkeypatch.setattr(whole_book, "plan_digest", lambda *args, **kwargs: "the-same-ask")
+    replace_in_run(monkeypatch, "plan_digest", lambda *args, **kwargs: "the-same-ask")
     with Session(engine) as session:
         _deliver(session)
         first = _runs(session)[-1]
