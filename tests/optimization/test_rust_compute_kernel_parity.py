@@ -1,9 +1,12 @@
 """Rust compute kernel parity with the engines' own NumPy code, on the shapes the engines use.
 
-``crates/eurogas-compute`` (ADR Decision 43) is an optional native build of three inner loops:
-the EWMA volatility filter and the tail metrics of ``domain.risk.curve_var`` and the compounded
-boil-off of ``domain.lng.milp_optimizer``. ``eurogas_nexus.compute_kernel`` dispatches to it when
-the shared library is built and to NumPy otherwise, and promises identical figures either way.
+``crates/eurogas-compute`` (ADR Decision 43) is an optional native build of inner loops: the
+EWMA volatility filter and the tail metrics of ``domain.risk.curve_var``, the compounded boil-off
+of ``domain.lng.milp_optimizer``, the two-factor forward-curve simulation, and the storage LSMC's
+backward and valuation steps (``optimization.storage_extrinsic._run_lsmc``, Wave 20A; these are
+checked for exact equality, as they repeat NumPy's operations in NumPy's order).
+``eurogas_nexus.compute_kernel`` dispatches to it when the shared library is built and to NumPy
+otherwise, and promises identical figures either way.
 
 These tests compare the Rust results with the engine functions themselves (not with the
 kernel's ``force_numpy`` path, which calls the same functions) on inputs shaped as the engines
@@ -23,9 +26,14 @@ import numpy as np
 import pytest
 
 import eurogas_nexus.compute_kernel as compute_kernel
+import eurogas_nexus.optimization.storage_extrinsic as storage_extrinsic
+import eurogas_nexus.optimization.storage_lsmc as storage_lsmc
 from eurogas_nexus.compute_kernel import (
+    LsmcMoveTable,
     boil_off_delivered_fast,
     ewma_scale_matrix_fast,
+    lsmc_backward_step_rust,
+    lsmc_forward_step_rust,
     reset_kernel_cache,
     tail_risk_fast,
     two_factor_forward_curves_fast,
@@ -35,6 +43,11 @@ from eurogas_nexus.domain.risk.curve_var import (
     DEFAULT_EWMA_LAMBDA,
     ewma_scale_matrix,
     tail_risk_metrics,
+)
+from eurogas_nexus.optimization.storage import (
+    StorageFacility,
+    StoragePeriod,
+    StorageRatchetSegment,
 )
 from eurogas_nexus.optimization.storage_extrinsic import (
     TwoFactorCurveParams,
@@ -296,3 +309,112 @@ def test_simulate_two_factor_forward_curves_uses_rust_parity(
     assert native.shape == reference.shape == (128, 12, 12)
     assert np.allclose(native, reference, rtol=1e-12, atol=1e-12)
 
+
+
+# --- Storage LSMC (Wave 20A): the backward step and the valuation step of ``_run_lsmc`` ---
+
+
+#: Shapes the engine runs: an aligned store, a lossy one with costs and an end inventory (whose
+#: grid is refined), and one under rate ratchets.
+_FACILITIES = {
+    "aligned": StorageFacility(0, 0, 4_000, 100, 100),
+    "lossy": StorageFacility(
+        500, 0, 2_000, 100, 120,
+        injection_efficiency=0.98, withdrawal_efficiency=0.99,
+        injection_cost_gbp_mwh=0.3, withdrawal_cost_gbp_mwh=0.2, terminal_inventory_mwh=500,
+    ),
+    "ratchet": StorageFacility(
+        0, 0, 1_000, 100, 100,
+        ratchet_segments=(
+            StorageRatchetSegment(0, 100, 50),
+            StorageRatchetSegment(500, 100, 100),
+            StorageRatchetSegment(1_000, 50, 100),
+        ),
+        terminal_inventory_mwh=0,
+    ),
+}
+
+
+def _assert_identical(native: np.ndarray, reference: np.ndarray) -> None:
+    np.testing.assert_allclose(native, reference, rtol=1e-11, atol=1e-11)
+    # Same operations in the same order: not close, equal.
+    assert np.array_equal(native, reference)
+
+
+@pytest.mark.parametrize("facility_name", sorted(_FACILITIES))
+@pytest.mark.parametrize("n_paths", [512, 1024, 2048])
+def test_lsmc_backward_step_matches_the_engine(
+    rust_backend: str, facility_name: str, n_paths: int
+) -> None:
+    facility = _FACILITIES[facility_name]
+    grid, _ = storage_extrinsic.lsmc_inventory_grid(facility, 41)
+    moves = storage_lsmc._lsmc_move_tables(facility, grid)
+    rng = np.random.default_rng(n_paths)
+    spot = 30.0 * np.exp(rng.normal(0.0, 0.4, n_paths))
+    regressed = rng.normal(0.0, 5_000.0, (n_paths, grid.size))
+    disc_next = regressed + rng.normal(0.0, 500.0, (n_paths, grid.size))
+    native = lsmc_backward_step_rust(
+        spot, regressed, disc_next, LsmcMoveTable(moves), c_wd=0.2, c_inj=0.3
+    )
+    assert native is not None
+    reference = storage_lsmc._lsmc_backward_step(
+        spot, regressed, disc_next, moves, np.arange(n_paths), 0.2, 0.3
+    )
+    _assert_identical(native, reference)
+
+
+def test_lsmc_backward_step_breaks_ties_like_argmax(rust_backend: str) -> None:
+    # Flat continuation and zero spot: every move of a level is worth the same; the first wins.
+    facility = _FACILITIES["aligned"]
+    grid, _ = storage_extrinsic.lsmc_inventory_grid(facility, 41)
+    moves = storage_lsmc._lsmc_move_tables(facility, grid)
+    spot = np.zeros(16)
+    flat = np.ones((16, grid.size))
+    native = lsmc_backward_step_rust(spot, flat, flat, LsmcMoveTable(moves), c_wd=0.0, c_inj=0.0)
+    assert native is not None
+    _assert_identical(
+        native,
+        storage_lsmc._lsmc_backward_step(spot, flat, flat, moves, np.arange(16), 0.0, 0.0),
+    )
+
+
+def _run_lsmc(facility_name: str, n_paths: int, *, native: bool, monkeypatch) -> tuple:
+    facility = _FACILITIES[facility_name]
+    grid, _ = storage_extrinsic.lsmc_inventory_grid(facility, 41)
+    periods = [StoragePeriod(f"P{i:02d}", 30.0 + 5.0 * np.sin(i / 3.0)) for i in range(24)]
+    rng = np.random.default_rng(11)
+    regression = 30.0 * np.exp(rng.normal(0.0, 0.3, (n_paths, 24)))
+    valuation = 30.0 * np.exp(rng.normal(0.0, 0.3, (n_paths, 24)))
+    if not native:
+        monkeypatch.setattr(storage_extrinsic, "lsmc_backward_step_rust", lambda *a, **k: None)
+        monkeypatch.setattr(storage_extrinsic, "lsmc_forward_step_rust", lambda *a, **k: False)
+    value, per_path = storage_extrinsic._run_lsmc(
+        facility, periods, regression, valuation, dt_years=1 / 12, discount_rate=0.03, grid=grid
+    )
+    monkeypatch.undo()
+    return value, per_path
+
+
+@pytest.mark.parametrize("facility_name", sorted(_FACILITIES))
+@pytest.mark.parametrize("n_paths", [512, 2048])
+def test_the_whole_lsmc_valuation_is_identical_with_the_kernel(
+    rust_backend: str, facility_name: str, n_paths: int, monkeypatch
+) -> None:
+    native_value, native_paths = _run_lsmc(
+        facility_name, n_paths, native=True, monkeypatch=monkeypatch
+    )
+    numpy_value, numpy_paths = _run_lsmc(
+        facility_name, n_paths, native=False, monkeypatch=monkeypatch
+    )
+    assert native_value == numpy_value
+    _assert_identical(native_paths, numpy_paths)
+
+
+def test_lsmc_forward_step_refuses_arrays_it_cannot_update_in_place(rust_backend: str) -> None:
+    grid = np.array([0.0, 1.0])
+    with pytest.raises(ValueError, match="contiguous float64"):
+        lsmc_forward_step_rust(
+            np.zeros((2, 1)), np.zeros(2), np.zeros((2, 2)), grid,
+            np.zeros(2, dtype=np.float32), np.zeros(2),
+            eta_inj=1.0, eta_wd=1.0, c_wd=0.0, c_inj=0.0, discount=1.0,
+        )
