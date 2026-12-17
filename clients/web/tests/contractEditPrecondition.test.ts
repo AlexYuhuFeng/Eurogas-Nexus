@@ -36,6 +36,7 @@ import {
   draftExpectedEditToken,
   type ContractDraft,
 } from "../src/app/model/contractDraftModel.ts";
+import { readStoreSource } from "./support/webSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -374,7 +375,7 @@ test("failed and stale saves fold nothing into the draft and never clear dirty",
   assert.ok(guardAt > 0 && guardAt < foldAt, "the null guard must precede the fold");
   assert.ok(clearAt > foldAt, "dirty is cleared only after the fold decided it");
 
-  const store = readWebSource("stores/api.ts");
+  const store = readStoreSource();
   // A stale identity generation answers null before any readback or state commit ...
   assert.ok(
     (store.match(/if \(!followUpReadIsCurrent\(requestGeneration\)\) return null;/g)?.length ?? 0) >= 2,
@@ -417,7 +418,7 @@ test("editor transitions clear the previous save's store notice", () => {
   assert.ok(beginAt > 0 && clearAt > beginAt, "the transition helper clears the store notice");
   // ... and that action clears both the message and the conflict flag, while releasing any
   // save still in flight from publishing its own notice on the new draft.
-  const store = readWebSource("stores/api.ts");
+  const store = readStoreSource();
   const clearAction = store.slice(
     store.indexOf("clearContractSaveFeedback: () => {"),
     store.indexOf("saveDraftContract: async"),

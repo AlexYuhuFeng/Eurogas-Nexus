@@ -24,6 +24,7 @@ import {
   snapshotContextFrom,
   snapshotContextValues,
 } from "../src/app/model/analysisSnapshotModel.ts";
+import { readClientSource, readStoreSource } from "./support/webSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -132,8 +133,8 @@ test("recording needs a runtime database, something to freeze, and no run in fli
 });
 
 test("the store records through the platform and reads the list back", () => {
-  const store = readWebSource("stores/api.ts");
-  const client = readWebSource("api/client.ts");
+  const store = readStoreSource();
+  const client = readClientSource();
 
   assert.match(
     client,

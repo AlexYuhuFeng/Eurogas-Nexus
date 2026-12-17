@@ -12,6 +12,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { readClientSource, readStoreSource } from "./support/webSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -23,8 +24,8 @@ function readLocale(name: "en" | "zh"): Record<string, string> {
 
 const component = readWebSource("components/SourceCenter.tsx");
 const controller = readWebSource("app/hooks/useSourceCenterController.ts");
-const store = readWebSource("stores/api.ts");
-const client = readWebSource("api/client.ts");
+const store = readStoreSource();
+const client = readClientSource();
 
 test("the connection-test control is driven by the backend capability", () => {
   assert.ok(

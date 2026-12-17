@@ -34,6 +34,7 @@ import {
   type NominationDraft,
   type StorageDispatchDraft,
 } from "../src/app/model/optimizationAssessmentModel.ts";
+import { readClientSource } from "./support/webSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -264,7 +265,7 @@ test("the panels are assessments, and each starts its own run beside its inputs"
   const dispatchPanel = readWebSource("components/decision/StorageDispatchPanel.tsx");
   const workspace = readWebSource("components/DecisionWorkspace.tsx");
   const hook = readWebSource("app/model/useOptimizationAssessment.ts");
-  const client = readWebSource("api/client.ts");
+  const client = readClientSource();
 
   // The three calls that had no consumer, typed, through the loader seam.
   assert.match(client, /optimizeNominationWindow: \(body: NominationWindowRequestDTO\)/);

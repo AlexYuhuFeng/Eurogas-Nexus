@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from eurogas_nexus.db.registry import list_required_tables
+from tests.support.web_sources import read_client_source
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -54,9 +55,7 @@ def test_web_refreshes_db_backed_decisions_every_ten_seconds() -> None:
         / "hooks"
         / "useWorkspaceRuntime.ts"
     ).read_text(encoding="utf-8")
-    api_client = (
-        ROOT / "clients" / "web" / "src" / "api" / "client.ts"
-    ).read_text(encoding="utf-8")
+    api_client = read_client_source()
 
     assert "MARKET_REFRESH_INTERVAL_MS = 10_000" in hook
     assert "setInterval" in hook

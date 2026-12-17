@@ -42,6 +42,7 @@ import {
   visibleDays,
   type SheetWords,
 } from "../src/app/model/operationsModel.ts";
+import { readOperationsScreenSource } from "./support/webSource.ts";
 
 const D0 = "2026-12-03";
 const D1 = "2026-12-04";
@@ -459,7 +460,7 @@ test("quantities: native unit, true minus, signed into the hub", () => {
 });
 
 test("the screen: a simulated figure carries its mark, no empty sentence while reading, no ISO date, nothing sent", () => {
-  const source = readFileSync(new URL("../src/components/operations/OperationsScreen.tsx", import.meta.url), "utf8");
+  const source = readOperationsScreenSource();
   // Every quantity cell that can be simulated draws the mark.
   assert.match(source, /cell\.simulated && pills \? <SimTag/);
   assert.match(source, /summary\.simulated && pills \? <SimTag/);
@@ -477,7 +478,7 @@ test("right after sign-in the three areas' landing reads are read into the cache
   const prefetch = readFileSync(new URL("../src/app/data/landingPrefetch.ts", import.meta.url), "utf8");
   const controller = readFileSync(new URL("../src/app/hooks/useAppController.ts", import.meta.url), "utf8");
   const opportunities = readFileSync(new URL("../src/components/opportunities/OpportunitiesScreen.tsx", import.meta.url), "utf8");
-  const operations = readFileSync(new URL("../src/components/operations/OperationsScreen.tsx", import.meta.url), "utf8");
+  const operations = readOperationsScreenSource();
   const book = readFileSync(new URL("../src/components/MarketPositioningWorkspace.tsx", import.meta.url), "utf8");
   // Started once per signed-in principal, not after the workspace batch.
   assert.match(controller, /prefetchLandings\(useApiStore\.getState\(\)\.currentUser\?\.permissions\);\n\s*\}, \[warmPrincipal\]\);/);
@@ -497,7 +498,7 @@ test("right after sign-in the three areas' landing reads are read into the cache
 });
 
 test("found in use: a passed deadline names its zone, a stale timeline states its age once, the sheet copies as a table", () => {
-  const source = readFileSync(new URL("../src/components/operations/OperationsScreen.tsx", import.meta.url), "utf8");
+  const source = readOperationsScreenSource();
   const en = JSON.parse(readFileSync(new URL("../src/i18n/en.json", import.meta.url), "utf8")) as Record<string, string>;
   // "passed 13:00" named no zone; the passed line says when in the hub's zone.
   assert.match(source, /line\.passed \? \(figure \? words\.passed\(figure\.at\) : ""\)/);
@@ -525,7 +526,7 @@ test("Ctrl K: 'instruction sheet' opens the sheet, 'capacity' and an entry point
   assert.equal(easington?.target.modeTask, "gasday");
   // The shell writes the parameter; the screen follows it and clears it.
   const shell = readFileSync(new URL("../src/app/shell/AppShell.tsx", import.meta.url), "utf8");
-  const screen = readFileSync(new URL("../src/components/operations/OperationsScreen.tsx", import.meta.url), "utf8");
+  const screen = readOperationsScreenSource();
   assert.match(shell, /url\.searchParams\.set\("ops_open", command\.target\.ops\)/);
   assert.match(screen, /if \(wanted === "sheet"\) setDrawer\(\{ kind: "sheet" \}\)/);
 });
@@ -616,7 +617,7 @@ test("R9: one counterparty names the trade row; several are counted", () => {
 });
 
 test("R1, R7, R11: rows are never clipped, the pager names its days, and the screen re-reads every 30 s", () => {
-  const source = readFileSync(new URL("../src/components/operations/OperationsScreen.tsx", import.meta.url), "utf8");
+  const source = readOperationsScreenSource();
   const css = readFileSync(new URL("../src/components/operations/operations.css", import.meta.url), "utf8");
   assert.match(source, /OPERATIONS_POLL_MS = 30_000/);
   assert.match(source, /ops\.days\.prev_n/);

@@ -20,6 +20,7 @@ import {
   quoteStaleAfterSeconds,
   sameSeriesAsNewest,
 } from "../src/app/model/boardQuote.ts";
+import { readStoreSource } from "./support/webSource.ts";
 
 const read = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
 
@@ -141,7 +142,7 @@ test("QA-R-05: the Updated stamp is never later than the server received or read
     "2026-11-24T14:00:00.000Z",
   );
   assert.equal(latestUpdateStamp([], "2026-11-24T14:10:00Z"), null);
-  assert.match(read("stores/api.ts"), /latestUpdateStamp\(/);
+  assert.match(readStoreSource(), /latestUpdateStamp\(/);
 });
 
 test("a tick move compares quotes of one series only, never two contracts or sources", () => {

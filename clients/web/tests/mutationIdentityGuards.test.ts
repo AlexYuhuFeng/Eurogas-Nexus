@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { IdentityReadCoordinator } from "../src/stores/workspaceLoading.ts";
+import { readStoreSource } from "./support/webSource.ts";
 
-const store = readFileSync(new URL("../src/stores/api.ts", import.meta.url), "utf8");
+const store = readStoreSource();
 
 const MUTATIONS = [
   "saveProviderCredential",
@@ -36,7 +37,7 @@ test("mutation responses are committed only for their identity generation", () =
     const body = actionBody(name);
     assert.match(
       body,
-      /if \(logoutInProgress\) return/,
+      /if \(storeRuntime\.logoutInProgress\) return/,
       `${name} needs a logout guard`,
     );
     assert.equal(

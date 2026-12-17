@@ -32,6 +32,7 @@ import type {
   ProjectionSliceDTO,
   ReviewContextProjectionDTO,
 } from "../src/api/client.ts";
+import { readStoreSource } from "./support/webSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -214,7 +215,7 @@ test("the decisions slice is the anchor, so a missing review is not an empty one
 });
 
 test("the review lane is on demand, gated, coalesced and retryable", () => {
-  const store = readWebSource("stores/api.ts");
+  const store = readStoreSource();
   const coordinator = readWebSource("stores/workspaceLoading.ts");
 
   // On demand: the review read is its own action, not part of the workspace batch.

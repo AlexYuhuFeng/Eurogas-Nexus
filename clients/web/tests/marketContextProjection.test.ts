@@ -30,6 +30,7 @@ import type {
   MarketContextProjectionDTO,
   ProjectionSliceDTO,
 } from "../src/api/client.ts";
+import { readStoreSource } from "./support/webSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -196,9 +197,9 @@ test("an absent projection is not usable and yields no readings", () => {
 });
 
 test("the market lane reads the projection instead of joining five endpoints", () => {
-  const store = readWebSource("stores/api.ts");
+  const store = readStoreSource();
   const start = store.indexOf("refreshMarketData: async () =>");
-  const end = store.indexOf("fetchMe: async () =>", start);
+  const end = store.indexOf("\n  },\n", start);
   assert.ok(start > 0 && end > start, "market refresh lane found");
   const lane = store.slice(start, end);
 
@@ -240,7 +241,7 @@ test("the market lane reads the projection instead of joining five endpoints", (
 });
 
 test("a failed market read stays retryable and re-derives every slice it feeds", () => {
-  const store = readWebSource("stores/api.ts");
+  const store = readStoreSource();
 
   // The projection is retry-only: an initial workspace load must not request it a
   // second time, but the bounded retry control must still be able to re-read it -

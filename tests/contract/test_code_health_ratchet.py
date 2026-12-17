@@ -84,7 +84,6 @@ _PYTHON_FUNC_CEILINGS: dict[str, int] = {
 
 #: Grandfathered Web TS/TSX files above WEB_FILE_LINE_LIMIT (burn-down ceilings).
 _WEB_FILE_CEILINGS: dict[str, int] = {
-    "clients/web/src/api/client.ts": 2308,
     "clients/web/src/api/types/lng.ts": 1443,
     "clients/web/src/api/types/portfolio.ts": 2009,
     "clients/web/src/app/model/tickerItems.ts": 1317,
@@ -92,11 +91,9 @@ _WEB_FILE_CEILINGS: dict[str, int] = {
     "clients/web/src/components/MarketTerminal.tsx": 1261,
     "clients/web/src/components/NetworkWorkspace.tsx": 1244,
     "clients/web/src/components/SourceCenter.tsx": 1012,
-    "clients/web/src/components/operations/OperationsScreen.tsx": 1654,
     "clients/web/src/components/opportunities/OpportunitiesScreen.tsx": 1296,
     "clients/web/src/components/research/CargoStudy.tsx": 1258,
     "clients/web/src/components/ui/charts/Chart.tsx": 1111,
-    "clients/web/src/stores/api.ts": 2827,
 }
 
 _WEB_ANY_RE = re.compile(r"(?::\s*any\b|\bas\s+any\b|<any>)")

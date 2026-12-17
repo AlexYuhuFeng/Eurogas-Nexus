@@ -24,6 +24,7 @@ import { BOARD_HUBS, boardContracts, buildBoard } from "../src/app/model/traderB
 import { AUTHENTICATED_AUTH_STATE, DEFAULT_WORKSPACE_READ_TIMEOUT_MS, MARKET_READ_TIMEOUT_MS } from "../src/stores/workspaceLoading.ts";
 import { MARKET_SOURCES_SAFETY_MS, marketReadWantsSources } from "../src/stores/workspaceReadScope.ts";
 import { closeApiStoreHarness, deferred, loadApiStore, settle } from "./support/apiStoreHarness.ts";
+import { readStoreSource } from "./support/webSource.ts";
 
 after(closeApiStoreHarness);
 
@@ -239,7 +240,7 @@ test("a sources notice marks the source list due before the market re-read (and 
   const runtime = readFileSync(new URL("../src/app/hooks/useWorkspaceRuntime.ts", import.meta.url), "utf8");
   assert.match(runtime, /noteMarketSourcesChanged\(\);\s*readMarket\(\);/);
   assert.match(runtime, /useLiveTopics\(\["sources"\], readMarketAndSources/);
-  const store = readFileSync(new URL("../src/stores/api.ts", import.meta.url), "utf8");
-  assert.match(store, /let marketSourcesDue = true;/);
+  const store = readStoreSource();
+  assert.match(store, /marketSourcesDue: true,/);
   assert.match(store, /const sourcesPromise = readSources \? loadWorkspaceEndpoint\(api\.sources, options\) : null;/);
 });

@@ -6,12 +6,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { readOperationsScreenSource } from "./support/webSource.ts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const PIECES = ["WholeBookPanel", "WholeBookSteps", "WholeBookWhatIf", "WholeBookBilateral"].map((name) => read(`../src/components/operations/${name}.tsx`));
 
 test("Gas days shows the plan at every width, above the flows on a desktop", () => {
-  const screen = read("../src/components/operations/OperationsScreen.tsx");
+  const screen = readOperationsScreenSource();
   assert.match(screen, /const planPanel = <WholeBookPanel t=\{t\} language=\{i18n\.language\} nowMs=\{nowMs\} \/>/);
   const from = screen.indexOf('{layout === "phone" ? (');
   const layouts = screen.slice(from, screen.indexOf("<Drawer\n", from));

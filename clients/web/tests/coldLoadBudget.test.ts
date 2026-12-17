@@ -22,6 +22,7 @@ import test, { after } from "node:test";
 
 import { closeApiStoreHarness, loadApiStore, settle } from "./support/apiStoreHarness.ts";
 import { AUTHENTICATED_AUTH_STATE } from "../src/stores/workspaceLoading.ts";
+import { readStoreSource } from "./support/webSource.ts";
 
 after(closeApiStoreHarness);
 
@@ -101,7 +102,7 @@ test("the landing reads after sign-in: within budget, the board's three share it
 });
 
 test("the stream's price notices do not re-read the source list while live (market lane)", () => {
-  const store = readFileSync(new URL("../src/stores/api.ts", import.meta.url), "utf8");
+  const store = readStoreSource();
   assert.match(store, /const readSources = marketSourcesWanted\(Date\.now\(\)\);/);
   // The live price path patches quotes in place; the snapshot is re-read on a gap, never per tick.
   const runtime = readFileSync(new URL("../src/app/hooks/useWorkspaceRuntime.ts", import.meta.url), "utf8");

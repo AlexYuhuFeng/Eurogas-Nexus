@@ -19,6 +19,7 @@ import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
 
 import { closeApiStoreHarness, loadApiStore } from "./support/apiStoreHarness.ts";
+import { readClientSource } from "./support/webSource.ts";
 
 const originalWindow = (globalThis as { window?: unknown }).window;
 (globalThis as { window?: unknown }).window = { location: { origin: "http://localhost:3000" } };
@@ -177,7 +178,7 @@ test("the single-revision read scopes both ids as encoded path segments", async 
 });
 
 test("the transport is declared once, read-only and arithmetic-free", () => {
-  const clientSource = readFileSync(new URL("../src/api/client.ts", import.meta.url), "utf8");
+  const clientSource = readClientSource();
 
   // One spelling of each route path: no second reader can drift from the type.
   assert.equal(

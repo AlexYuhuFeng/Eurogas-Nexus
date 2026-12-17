@@ -23,10 +23,10 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from apps.api.main import app
+from tests.support.web_sources import read_client_source
 
 ROOT = Path(__file__).resolve().parents[2]
 HARNESS = ROOT / "scripts" / "uat" / "browser_workflow_smoke.mjs"
-WEB_CLIENT = ROOT / "clients" / "web" / "src" / "api" / "client.ts"
 WEB_SRC = ROOT / "clients" / "web" / "src" / "components"
 
 #: The one probe path this repair replaced; it was never a declared route.
@@ -226,7 +226,7 @@ def test_the_contracts_probe_reads_the_upstream_terms_the_client_reads() -> None
     # The probe is the surface's own read, not a privileged one: the client lane that fills the
     # portfolio pool asks for the same path. The client composes it against its own base URL, so
     # the `/api` prefix the probe needs is not part of the literal the client declares.
-    client = WEB_CLIENT.read_text(encoding="utf-8")
+    client = read_client_source()
     client_path = probes["contracts"].removeprefix("/api")
     assert client_path.startswith("/"), "the probe names an absolute public path"
     assert f'"{client_path}"' in client
@@ -250,7 +250,7 @@ def test_the_orders_probe_reads_the_projection_the_client_lane_reads() -> None:
         for target in probes.values()
     ), "no probe compares an aggregate summary with a surface's rows"
 
-    client = WEB_CLIENT.read_text(encoding="utf-8")
+    client = read_client_source()
     client_path = PORTFOLIO_PROJECTION.removeprefix("/api")
     assert f'"{client_path}"' in client
 
@@ -402,9 +402,7 @@ def test_the_review_probe_compares_the_decision_ids_the_projection_serves() -> N
     probes = _declared_probes()
     assert probes["review"] == REVIEW_PROJECTION
     assert REVIEW_PROJECTION in _served_get_paths()
-    assert f'"{REVIEW_PROJECTION.removeprefix("/api")}"' in WEB_CLIENT.read_text(
-        encoding="utf-8"
-    )
+    assert f'"{REVIEW_PROJECTION.removeprefix("/api")}"' in read_client_source()
 
     review_groups = [group for workspace, group in _declared_groups() if workspace == "review"]
     assert len(review_groups) == 1, "the review surface declares one scoped comparison"
@@ -469,7 +467,7 @@ def test_the_glossary_probe_compares_the_term_ids_the_route_serves() -> None:
     # surface's own list bound (40 terms) cannot cut off the five the probe compares.
     client_path = probes["glossary"].removeprefix("/api").split("?", 1)[0]
     assert client_path == "/glossary"
-    assert f'"{client_path}"' in WEB_CLIENT.read_text(encoding="utf-8")
+    assert f'"{client_path}"' in read_client_source()
 
     domain = GLOSSARY_DOMAIN.read_text(encoding="utf-8")
     assert '"term_id": self.term_id' in domain, (
@@ -511,7 +509,7 @@ def test_the_sources_probe_compares_the_registry_ids_the_catalog_renders() -> No
     # the whole static registry (no page parameter the probe could disagree with).
     client_path = probes["sources"].removeprefix("/api")
     assert client_path == "/sources"
-    assert f'"{client_path}"' in WEB_CLIENT.read_text(encoding="utf-8")
+    assert f'"{client_path}"' in read_client_source()
     route = SOURCE_ROUTE.read_text(encoding="utf-8")
     assert "registered_sources()" in route, "the route serves the registry the group compares"
 
@@ -616,7 +614,7 @@ def test_the_market_probe_reads_the_projection_the_market_lane_reads() -> None:
         for target in probes.values()
     ), "no probe reads an endpoint the market lane does not call"
 
-    client = WEB_CLIENT.read_text(encoding="utf-8")
+    client = read_client_source()
     assert f'"{MARKET_PROJECTION.removeprefix("/api")}"' in client
 
     # The projection serves the price sources the board displays: the L1 quotes and the
@@ -803,7 +801,7 @@ def test_the_capacity_probe_compares_the_board_with_both_of_its_reads() -> None:
 
     # The refused route is one of the two reads the board joins, and it is the client lane's own
     # read: both paths are declared by the client the surface uses.
-    client = WEB_CLIENT.read_text(encoding="utf-8")
+    client = read_client_source()
     for lane in ("/physical/flows", "/physical/capacity"):
         assert f'"{lane}"' in client, f"the board's {lane} read is the client lane's own"
     assert "const CAPACITY_READ_ROUTE = /\\/api\\/physical\\/capacity(\\?.*)?$/;" in harness
@@ -909,7 +907,7 @@ def test_the_live_capture_runner_reads_the_market_route_the_app_serves() -> None
     assert captured, "the live capture runner still declares the projection it captures"
     assert captured.group("path") == MARKET_PROJECTION
     assert captured.group("path") in _served_get_paths()
-    assert f'"{MARKET_PROJECTION.removeprefix("/api")}"' in WEB_CLIENT.read_text(encoding="utf-8")
+    assert f'"{MARKET_PROJECTION.removeprefix("/api")}"' in read_client_source()
 
     route = RUNNER_MARKET_ROUTE.search(source)
     assert route, "the live capture runner still declares the route it navigates"

@@ -19,8 +19,10 @@ export function executableClientScript(): string {
       .replace("import.meta.env.VITE_EUROGAS_API_BASE_URL", "undefined");
     const stripped = stripTypeScriptTypes(raw);
 
+    // A local import or re-export (`export { a } from "./requestParams"`) inlines its module; the
+    // names are then plain declarations of the one script.
     const body = stripped.replace(
-      /^import\s+[\s\S]*?\s+from\s+["']\.\/([^"']+)["'];?\s*$/gm,
+      /^(?:import\s+[\s\S]*?|export\s*\{[^}]*\})\s+from\s+["']\.\/([^"']+)["'];?\s*$/gm,
       (_full, target: string) => {
         loadModule(target);
         return "";

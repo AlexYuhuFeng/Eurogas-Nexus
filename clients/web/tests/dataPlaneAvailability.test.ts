@@ -22,6 +22,7 @@ import {
 } from "../src/app/model/dataPlaneStatus.ts";
 import { degradedSlices, sliceReadings } from "../src/app/model/marketContextModel.ts";
 import type { MarketContextProjectionDTO } from "../src/api/client.ts";
+import { readStoreSource } from "./support/webSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -153,7 +154,7 @@ test("a runtime status beside stale or missing market slices never reads as over
  * label vocabulary already renders as "Runtime data availability unknown".
  */
 test("the store reports an unread runtime status as unknown, not as unavailable", () => {
-  const store = readWebSource("stores/api.ts");
+  const store = readStoreSource();
   assert.match(store, /dataStatus: "unknown" \| "runtime" \| "delayed" \| "partial" \| "unavailable";/);
   assert.match(store, /dataStatus: "unknown",/);
   assert.match(store, /workspaceLoading: false,/);

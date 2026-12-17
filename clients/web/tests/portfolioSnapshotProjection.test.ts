@@ -33,6 +33,7 @@ import type {
   PortfolioSnapshotProjectionDTO,
   ProjectionSliceDTO,
 } from "../src/api/client.ts";
+import { readStoreSource } from "./support/webSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -257,7 +258,7 @@ test("both projection surfaces read through one shared implementation", () => {
 });
 
 test("the portfolio lane reads one projection instead of three endpoints", () => {
-  const store = readWebSource("stores/api.ts");
+  const store = readStoreSource();
   const loaders = /function workspaceLoaders\([\s\S]*?\n\}/.exec(store)?.[0] ?? "";
   assert.ok(loaders.length > 0, "workspace loaders found");
 

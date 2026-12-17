@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { readStoreSource } from "./support/webSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
 }
 
-const store = readWebSource("stores/api.ts");
+const store = readStoreSource();
 
 /**
  * The four user-triggered follow-up reads the register names under
@@ -37,8 +38,8 @@ test("a follow-up read answer is only written back for the identity that asked",
 
     // A read started while signing out never leaves the client.
     assert.ok(
-      body.indexOf("if (logoutInProgress) return;") > -1 &&
-        body.indexOf("if (logoutInProgress) return;") < body.indexOf("set("),
+      body.indexOf("if (storeRuntime.logoutInProgress) return;") > -1 &&
+        body.indexOf("if (storeRuntime.logoutInProgress) return;") < body.indexOf("set("),
       `${label}: expected a logout guard before any state write`,
     );
 
@@ -77,7 +78,7 @@ test("a follow-up read answer is only written back for the identity that asked",
 test("currency means both an open session and an unchanged identity generation", () => {
   assert.match(
     store,
-    /function followUpReadIsCurrent\(generation: number\): boolean \{\n {2}return !logoutInProgress && identityReadCoordinator\.isCurrent\(generation\);\n\}/,
+    /function followUpReadIsCurrent\(generation: number\): boolean \{\n {2}return !storeRuntime\.logoutInProgress && identityReadCoordinator\.isCurrent\(generation\);\n\}/,
   );
   // Dropping a stale answer must not strand the loading flag: every path that
   // invalidates the generation also resets the identity-scoped slices, and that
