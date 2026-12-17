@@ -91,6 +91,42 @@ def _load_rust_lib() -> ctypes.CDLL | None:
                     ctypes.c_double,
                 ]
                 lib.egn_two_factor_forward_curves.restype = ctypes.c_int
+            if hasattr(lib, "egn_lsmc_backward_step"):
+                lib.egn_lsmc_backward_step.argtypes = [
+                    ctypes.POINTER(ctypes.c_double),
+                    ctypes.POINTER(ctypes.c_double),
+                    ctypes.POINTER(ctypes.c_double),
+                    ctypes.c_size_t,
+                    ctypes.c_size_t,
+                    ctypes.POINTER(ctypes.c_size_t),
+                    ctypes.POINTER(ctypes.c_double),
+                    ctypes.POINTER(ctypes.c_double),
+                    ctypes.POINTER(ctypes.c_size_t),
+                    ctypes.POINTER(ctypes.c_size_t),
+                    ctypes.POINTER(ctypes.c_double),
+                    ctypes.c_double,
+                    ctypes.c_double,
+                    ctypes.POINTER(ctypes.c_double),
+                ]
+                lib.egn_lsmc_backward_step.restype = ctypes.c_int
+            if hasattr(lib, "egn_lsmc_forward_step"):
+                lib.egn_lsmc_forward_step.argtypes = [
+                    ctypes.POINTER(ctypes.c_double),
+                    ctypes.c_size_t,
+                    ctypes.c_size_t,
+                    ctypes.POINTER(ctypes.c_double),
+                    ctypes.POINTER(ctypes.c_double),
+                    ctypes.POINTER(ctypes.c_double),
+                    ctypes.c_size_t,
+                    ctypes.c_double,
+                    ctypes.c_double,
+                    ctypes.c_double,
+                    ctypes.c_double,
+                    ctypes.c_double,
+                    ctypes.POINTER(ctypes.c_double),
+                    ctypes.POINTER(ctypes.c_double),
+                ]
+                lib.egn_lsmc_forward_step.restype = ctypes.c_int
 
             _LIB_CACHE = lib
             return lib
@@ -259,3 +295,125 @@ def two_factor_forward_curves_fast(
         current[:, m:] = current[:, m:] * np.exp(drift[None, :] + shock)
         curves[:, m, :] = current
     return curves
+
+
+class LsmcMoveTable:
+    """A storage LSMC's candidate moves per grid level, flattened once for the native kernel.
+
+    Level ``g`` owns ``offsets[g]:offsets[g + 1]`` of the move arrays: the injected and withdrawn
+    volumes and the target's interpolation (``lo``, ``hi``, ``wt``) on the inventory grid.
+    """
+
+    def __init__(
+        self,
+        moves: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
+    ) -> None:
+        counts = [int(inj.size) for inj, *_ in moves]
+        self.levels = len(moves)
+        offsets = np.concatenate(([0], np.cumsum(counts)))
+        self.offsets = np.ascontiguousarray(offsets, dtype=np.uintp)
+        self.inj = np.ascontiguousarray(np.concatenate([m[0] for m in moves]), dtype=np.float64)
+        self.wdr = np.ascontiguousarray(np.concatenate([m[1] for m in moves]), dtype=np.float64)
+        self.lo = np.ascontiguousarray(np.concatenate([m[2] for m in moves]), dtype=np.uintp)
+        self.hi = np.ascontiguousarray(np.concatenate([m[3] for m in moves]), dtype=np.uintp)
+        self.wt = np.ascontiguousarray(np.concatenate([m[4] for m in moves]), dtype=np.float64)
+
+
+def lsmc_backward_step_rust(
+    spot: np.ndarray,
+    regressed: np.ndarray,
+    disc_next: np.ndarray,
+    table: LsmcMoveTable,
+    *,
+    c_wd: float,
+    c_inj: float,
+) -> np.ndarray | None:
+    """One storage LSMC backward step in the native kernel, or ``None`` when it is not built.
+
+    The value at every regression path and grid level of the best candidate move (cash plus
+    realised discounted continuation), bit-identical to the NumPy loop in
+    ``optimization/storage_extrinsic.py::_run_lsmc``, which runs when this returns ``None``.
+    """
+
+    lib = _load_rust_lib()
+    if lib is None or not hasattr(lib, "egn_lsmc_backward_step"):
+        return None
+    spot_arr = np.ascontiguousarray(spot, dtype=np.float64)
+    reg_arr = np.ascontiguousarray(regressed, dtype=np.float64)
+    disc_arr = np.ascontiguousarray(disc_next, dtype=np.float64)
+    n_reg = spot_arr.shape[0]
+    if reg_arr.shape != (n_reg, table.levels) or disc_arr.shape != reg_arr.shape:
+        raise ValueError("regressed and disc_next must be (paths, grid levels)")
+    out = np.empty_like(reg_arr)
+    dbl = ctypes.POINTER(ctypes.c_double)
+    size = ctypes.POINTER(ctypes.c_size_t)
+    rc = lib.egn_lsmc_backward_step(
+        spot_arr.ctypes.data_as(dbl),
+        reg_arr.ctypes.data_as(dbl),
+        disc_arr.ctypes.data_as(dbl),
+        n_reg,
+        table.levels,
+        table.offsets.ctypes.data_as(size),
+        table.inj.ctypes.data_as(dbl),
+        table.wdr.ctypes.data_as(dbl),
+        table.lo.ctypes.data_as(size),
+        table.hi.ctypes.data_as(size),
+        table.wt.ctypes.data_as(dbl),
+        float(c_wd),
+        float(c_inj),
+        out.ctypes.data_as(dbl),
+    )
+    return out if rc == 0 else None
+
+
+def lsmc_forward_step_rust(
+    cand: np.ndarray,
+    spot: np.ndarray,
+    continuation: np.ndarray,
+    grid: np.ndarray,
+    inventory: np.ndarray,
+    value: np.ndarray,
+    *,
+    eta_inj: float,
+    eta_wd: float,
+    c_wd: float,
+    c_inj: float,
+    discount: float,
+) -> bool:
+    """One storage LSMC valuation step in the native kernel; ``False`` when it is not built.
+
+    Updates ``inventory`` and ``value`` (contiguous float64, in place) exactly as the NumPy step
+    in ``optimization/storage_extrinsic.py::_run_lsmc`` does, which runs when this is ``False``.
+    """
+
+    lib = _load_rust_lib()
+    if lib is None or not hasattr(lib, "egn_lsmc_forward_step"):
+        return False
+    for array in (inventory, value):
+        if array.dtype != np.float64 or not array.flags.c_contiguous:
+            raise ValueError("inventory and value must be contiguous float64 arrays")
+    cand_arr = np.ascontiguousarray(cand, dtype=np.float64)
+    spot_arr = np.ascontiguousarray(spot, dtype=np.float64)
+    cont_arr = np.ascontiguousarray(continuation, dtype=np.float64)
+    grid_arr = np.ascontiguousarray(grid, dtype=np.float64)
+    n_val, k = cand_arr.shape
+    if cont_arr.shape != (n_val, grid_arr.size) or spot_arr.shape != (n_val,):
+        raise ValueError("continuation must be (paths, grid levels) and spot (paths,)")
+    dbl = ctypes.POINTER(ctypes.c_double)
+    rc = lib.egn_lsmc_forward_step(
+        cand_arr.ctypes.data_as(dbl),
+        n_val,
+        k,
+        spot_arr.ctypes.data_as(dbl),
+        cont_arr.ctypes.data_as(dbl),
+        grid_arr.ctypes.data_as(dbl),
+        grid_arr.size,
+        float(eta_inj),
+        float(eta_wd),
+        float(c_wd),
+        float(c_inj),
+        float(discount),
+        inventory.ctypes.data_as(dbl),
+        value.ctypes.data_as(dbl),
+    )
+    return rc == 0

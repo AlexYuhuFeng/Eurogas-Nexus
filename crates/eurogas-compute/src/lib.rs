@@ -203,6 +203,171 @@ pub fn two_factor_forward_curves_core(
 ///
 /// # Safety
 /// `moves_ptr` and `out_ptr` must point to valid `f64` arrays of length `t_len * k_len`.
+/// One backward step of the storage LSMC (`optimization/storage_extrinsic.py::_run_lsmc`).
+///
+/// For every grid level `g` and regression path `r`, each candidate move `m` of that level
+/// (the flattened tables `inj`, `wdr`, `lo`, `hi`, `wt`, level `g` owning
+/// `offsets[g]..offsets[g + 1]`) is worth its cash `wdr*(S - c_wd) - inj*(S + c_inj)` plus the
+/// regressed continuation interpolated at its target; the best move (the first maximum, or the
+/// first NaN, as `numpy.argmax` picks) is valued with its cash plus the realised discounted
+/// continuation. The operations and their order are NumPy's, so the result is bit-identical.
+/// `regressed`, `disc_next` and `out` are row-major `n_reg x levels`. Returns `false` on a
+/// table that does not fit.
+#[allow(clippy::too_many_arguments)]
+pub fn lsmc_backward_step_core(
+    spot: &[f64],
+    regressed: &[f64],
+    disc_next: &[f64],
+    offsets: &[usize],
+    inj: &[f64],
+    wdr: &[f64],
+    lo: &[usize],
+    hi: &[usize],
+    wt: &[f64],
+    c_wd: f64,
+    c_inj: f64,
+    out: &mut [f64],
+) -> bool {
+    let n_reg = spot.len();
+    if offsets.is_empty() {
+        return false;
+    }
+    let levels = offsets.len() - 1;
+    let cells = match n_reg.checked_mul(levels) {
+        Some(v) => v,
+        None => return false,
+    };
+    let n_moves = offsets[levels];
+    if regressed.len() != cells || disc_next.len() != cells || out.len() != cells {
+        return false;
+    }
+    if inj.len() != n_moves || wdr.len() != n_moves || lo.len() != n_moves || hi.len() != n_moves || wt.len() != n_moves {
+        return false;
+    }
+    for g in 0..levels {
+        if offsets[g] > offsets[g + 1] || offsets[g + 1] > n_moves {
+            return false;
+        }
+    }
+    if lo.iter().chain(hi.iter()).any(|&i| i >= levels) {
+        return false;
+    }
+    for r in 0..n_reg {
+        let spot_sell = spot[r] - c_wd;
+        let spot_buy = spot[r] + c_inj;
+        let row = r * levels;
+        for g in 0..levels {
+            let (start, end) = (offsets[g], offsets[g + 1]);
+            if start == end {
+                return false;
+            }
+            let mut best = start;
+            let mut best_est = f64::NEG_INFINITY;
+            let mut best_cash = 0.0;
+            let mut first = true;
+            for m in start..end {
+                let cash = wdr[m] * spot_sell - inj[m] * spot_buy;
+                let cont = (1.0 - wt[m]) * regressed[row + lo[m]] + wt[m] * regressed[row + hi[m]];
+                let est = cash + cont;
+                if est.is_nan() {
+                    // numpy.argmax returns the first NaN.
+                    best = m;
+                    best_cash = cash;
+                    break;
+                }
+                if first || est > best_est {
+                    best = m;
+                    best_est = est;
+                    best_cash = cash;
+                    first = false;
+                }
+            }
+            let b_wt = wt[best];
+            let realised = (1.0 - b_wt) * disc_next[row + lo[best]] + b_wt * disc_next[row + hi[best]];
+            out[row + g] = best_cash + realised;
+        }
+    }
+    true
+}
+
+/// `numpy.searchsorted(grid, x, side="left")`: the first index whose grid value is `>= x`.
+fn searchsorted_left(grid: &[f64], x: f64) -> usize {
+    grid.partition_point(|&g| g < x)
+}
+
+/// One forward (valuation) step of the storage LSMC (`_run_lsmc`): per valuation path, every
+/// candidate next inventory (`cand`, row-major `n_val x k`, NaN where out of reach and then held)
+/// is worth its cash plus the continuation interpolated on `grid`; the best (first maximum, as
+/// `numpy.argmax`) adds `discount * cash` to `value` and becomes the path's inventory. NumPy's
+/// operations in NumPy's order, so the result is bit-identical. Returns `false` on bad shapes.
+#[allow(clippy::too_many_arguments)]
+pub fn lsmc_forward_step_core(
+    cand: &[f64],
+    k: usize,
+    spot: &[f64],
+    continuation: &[f64],
+    grid: &[f64],
+    eta_inj: f64,
+    eta_wd: f64,
+    c_wd: f64,
+    c_inj: f64,
+    discount: f64,
+    inventory: &mut [f64],
+    value: &mut [f64],
+) -> bool {
+    let n_val = spot.len();
+    let levels = grid.len();
+    if k == 0 || levels == 0 || inventory.len() != n_val || value.len() != n_val {
+        return false;
+    }
+    match (n_val.checked_mul(k), n_val.checked_mul(levels)) {
+        (Some(a), Some(b)) if a == cand.len() && b == continuation.len() => {}
+        _ => return false,
+    }
+    for r in 0..n_val {
+        let inv = inventory[r];
+        let spot_sell = spot[r] - c_wd;
+        let spot_buy = spot[r] + c_inj;
+        let crow = r * levels;
+        let mut best_est = f64::NEG_INFINITY;
+        let mut best_cash = 0.0;
+        let mut best_target = inv;
+        let mut first = true;
+        for m in 0..k {
+            let c = cand[r * k + m];
+            let ok = !c.is_nan();
+            let target = if ok { c } else { inv };
+            let delta = target - inv;
+            let inj = if delta > 1e-9 { delta / eta_inj } else { 0.0 };
+            let wdr = if delta < -1e-9 { -delta * eta_wd } else { 0.0 };
+            let cash = wdr * spot_sell - inj * spot_buy;
+            let cont = if levels == 1 {
+                continuation[crow]
+            } else {
+                let hi = searchsorted_left(grid, target).clamp(1, levels - 1);
+                let lo = hi - 1;
+                let wt = ((target - grid[lo]) / (grid[hi] - grid[lo])).clamp(0.0, 1.0);
+                (1.0 - wt) * continuation[crow + lo] + wt * continuation[crow + hi]
+            };
+            let est = if ok { cash + cont } else { f64::NEG_INFINITY };
+            if est.is_nan() {
+                best_cash = cash;
+                best_target = target;
+                break;
+            }
+            if first || est > best_est {
+                best_est = est;
+                best_cash = cash;
+                best_target = target;
+                first = false;
+            }
+        }
+        value[r] += discount * best_cash;
+        inventory[r] = best_target;
+    }
+    true
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn egn_ewma_scale_matrix(
     moves_ptr: *const f64,
@@ -315,6 +480,103 @@ pub unsafe extern "C" fn egn_two_factor_forward_curves(
     }
 }
 
+#[no_mangle]
+pub unsafe extern "C" fn egn_lsmc_backward_step(
+    spot_ptr: *const f64,
+    regressed_ptr: *const f64,
+    disc_next_ptr: *const f64,
+    n_reg: usize,
+    levels: usize,
+    offsets_ptr: *const usize,
+    inj_ptr: *const f64,
+    wdr_ptr: *const f64,
+    lo_ptr: *const usize,
+    hi_ptr: *const usize,
+    wt_ptr: *const f64,
+    c_wd: f64,
+    c_inj: f64,
+    out_ptr: *mut f64,
+) -> i32 {
+    if spot_ptr.is_null() || regressed_ptr.is_null() || disc_next_ptr.is_null() || offsets_ptr.is_null()
+        || inj_ptr.is_null() || wdr_ptr.is_null() || lo_ptr.is_null() || hi_ptr.is_null()
+        || wt_ptr.is_null() || out_ptr.is_null()
+    {
+        return -1;
+    }
+    let cells = match n_reg.checked_mul(levels) {
+        Some(v) => v,
+        None => return -1,
+    };
+    let offsets = slice::from_raw_parts(offsets_ptr, levels + 1);
+    let n_moves = offsets[levels];
+    let ok = lsmc_backward_step_core(
+        slice::from_raw_parts(spot_ptr, n_reg),
+        slice::from_raw_parts(regressed_ptr, cells),
+        slice::from_raw_parts(disc_next_ptr, cells),
+        offsets,
+        slice::from_raw_parts(inj_ptr, n_moves),
+        slice::from_raw_parts(wdr_ptr, n_moves),
+        slice::from_raw_parts(lo_ptr, n_moves),
+        slice::from_raw_parts(hi_ptr, n_moves),
+        slice::from_raw_parts(wt_ptr, n_moves),
+        c_wd,
+        c_inj,
+        slice::from_raw_parts_mut(out_ptr, cells),
+    );
+    if ok {
+        0
+    } else {
+        -1
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn egn_lsmc_forward_step(
+    cand_ptr: *const f64,
+    n_val: usize,
+    k: usize,
+    spot_ptr: *const f64,
+    continuation_ptr: *const f64,
+    grid_ptr: *const f64,
+    levels: usize,
+    eta_inj: f64,
+    eta_wd: f64,
+    c_wd: f64,
+    c_inj: f64,
+    discount: f64,
+    inventory_ptr: *mut f64,
+    value_ptr: *mut f64,
+) -> i32 {
+    if cand_ptr.is_null() || spot_ptr.is_null() || continuation_ptr.is_null() || grid_ptr.is_null()
+        || inventory_ptr.is_null() || value_ptr.is_null()
+    {
+        return -1;
+    }
+    let (cand_len, cont_len) = match (n_val.checked_mul(k), n_val.checked_mul(levels)) {
+        (Some(a), Some(b)) => (a, b),
+        _ => return -1,
+    };
+    let ok = lsmc_forward_step_core(
+        slice::from_raw_parts(cand_ptr, cand_len),
+        k,
+        slice::from_raw_parts(spot_ptr, n_val),
+        slice::from_raw_parts(continuation_ptr, cont_len),
+        slice::from_raw_parts(grid_ptr, levels),
+        eta_inj,
+        eta_wd,
+        c_wd,
+        c_inj,
+        discount,
+        slice::from_raw_parts_mut(inventory_ptr, n_val),
+        slice::from_raw_parts_mut(value_ptr, n_val),
+    );
+    if ok {
+        0
+    } else {
+        -1
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -391,5 +653,67 @@ mod tests {
         // Step 0 equals initial curve exactly.
         assert_eq!(&out[0..3], &f0);
         assert_eq!(&out[9..12], &f0);
+    }
+
+    #[test]
+    fn test_lsmc_backward_step_takes_the_best_move_and_its_realised_continuation() {
+        // Two paths, two grid levels; level 0 may hold or inject to level 1, level 1 may hold or
+        // withdraw to level 0.
+        let spot = [10.0, 30.0];
+        let regressed = [0.0, 25.0, 0.0, 5.0];
+        let disc_next = [1.0, 20.0, 1.0, 4.0];
+        let offsets = [0, 2, 4];
+        let inj = [0.0, 1.0, 0.0, 0.0];
+        let wdr = [0.0, 0.0, 0.0, 1.0];
+        let lo = [0, 0, 0, 0];
+        let hi = [1, 1, 1, 1];
+        let wt = [0.0, 1.0, 1.0, 0.0];
+        let mut out = [0.0; 4];
+        assert!(lsmc_backward_step_core(&spot, &regressed, &disc_next, &offsets, &inj, &wdr, &lo, &hi, &wt, 0.0, 0.0, &mut out));
+        // Path 0, level 0: hold (0 + 0) or inject at 10 to a continuation of 25 -> inject: -10 + 20.
+        assert_eq!(out[0], 10.0);
+        // Path 1, level 1: hold (5) or sell at 30 into level 0 (30 + 0) -> sell: 30 + 1.
+        assert_eq!(out[3], 31.0);
+    }
+
+    #[test]
+    fn test_lsmc_backward_step_breaks_ties_on_the_first_move_like_argmax() {
+        let spot = [0.0];
+        let regressed = [3.0];
+        let disc_next = [7.0];
+        let offsets = [0, 2];
+        let (inj, wdr, lo, hi, wt) = ([0.0, 0.0], [0.0, 0.0], [0, 0], [0, 0], [0.0, 0.0]);
+        let mut out = [0.0];
+        assert!(lsmc_backward_step_core(&spot, &regressed, &disc_next, &offsets, &inj, &wdr, &lo, &hi, &wt, 1.0, 1.0, &mut out));
+        assert_eq!(out[0], 7.0);
+    }
+
+    #[test]
+    fn test_lsmc_backward_step_refuses_tables_that_do_not_fit() {
+        let mut out = [0.0; 2];
+        assert!(!lsmc_backward_step_core(&[1.0], &[0.0, 0.0], &[0.0, 0.0], &[0, 1, 2], &[0.0, 0.0], &[0.0, 0.0], &[0, 5], &[1, 1], &[0.0, 0.0], 0.0, 0.0, &mut out));
+        assert!(!lsmc_backward_step_core(&[1.0], &[0.0, 0.0], &[0.0, 0.0], &[0, 0, 2], &[0.0, 0.0], &[0.0, 0.0], &[0, 0], &[1, 1], &[0.0, 0.0], 0.0, 0.0, &mut out));
+    }
+
+    #[test]
+    fn test_lsmc_forward_step_moves_to_the_best_reachable_inventory() {
+        // One path at inventory 0, grid 0..2: hold, or inject to 1 (reachable), 2 out of reach.
+        let grid = [0.0, 1.0, 2.0];
+        let cand = [0.0, 1.0, f64::NAN];
+        let continuation = [0.0, 50.0, 100.0];
+        let mut inventory = [0.0];
+        let mut value = [5.0];
+        assert!(lsmc_forward_step_core(&cand, 3, &[10.0], &continuation, &grid, 1.0, 1.0, 0.0, 0.0, 0.5, &mut inventory, &mut value));
+        assert_eq!(inventory[0], 1.0);
+        assert_eq!(value[0], 5.0 + 0.5 * -10.0);
+    }
+
+    #[test]
+    fn test_searchsorted_left_matches_numpy() {
+        let grid = [0.0, 1.0, 2.0];
+        assert_eq!(searchsorted_left(&grid, -1.0), 0);
+        assert_eq!(searchsorted_left(&grid, 1.0), 1);
+        assert_eq!(searchsorted_left(&grid, 1.5), 2);
+        assert_eq!(searchsorted_left(&grid, 9.0), 3);
     }
 }

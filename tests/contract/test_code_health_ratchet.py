@@ -47,7 +47,6 @@ _PYTHON_FILE_CEILINGS: dict[str, int] = {
     "src/eurogas_nexus/db/repositories/route_cost.py": 1849,
     "src/eurogas_nexus/domain/research/lng_cargo_economics.py": 1726,
     "src/eurogas_nexus/ingestion/gie_transport.py": 1701,
-    "src/eurogas_nexus/optimization/storage_extrinsic.py": 1629,
 }
 
 #: Grandfathered Python functions/methods above PYTHON_FUNC_LINE_LIMIT (burn-down ceilings).
