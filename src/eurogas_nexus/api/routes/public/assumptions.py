@@ -19,6 +19,7 @@ Nothing here is an order, a nomination or an instruction.
 from __future__ import annotations
 
 from datetime import date
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -33,6 +34,9 @@ from eurogas_nexus.domain.valuation.assumptions import (
 from eurogas_nexus.domain.valuation.firm_marks import FirmMarkError, validate_firm_mark
 from eurogas_nexus.security.authorization import Permission, authorize
 from eurogas_nexus.security.identity import AuthenticatedPrincipal, legacy_public_token_principal
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 router = APIRouter(tags=["assumptions"])
 
@@ -73,7 +77,7 @@ def _require_risk_function(principal: AuthenticatedPrincipal) -> None:
         raise HTTPException(status_code=403, detail=refusal)
 
 
-def _session():
+def _session() -> Session:
     from eurogas_nexus.db.session import get_session_factory, resolve_database_url
 
     if resolve_database_url() is None:

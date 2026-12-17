@@ -531,7 +531,7 @@ def time_rows(holdings: Holdings, hub: str, carry: Mapping[str, Any] | None) -> 
     currency = None
     out: list[dict[str, Any]] = []
 
-    def add(key: str, label: str, near, far, *, spec=None, extra=None):
+    def add(key: str, label: str, near, far, *, spec=None, extra=None) -> None:
         nonlocal currency
         if near is None or far is None:
             out.append({"key": key, "label": label, "available": False, **(extra or {})})

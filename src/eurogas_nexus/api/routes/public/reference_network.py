@@ -234,7 +234,7 @@ def _session_or_none():
     return get_session_factory()()
 
 
-def _sqlalchemy_error_type():
+def _sqlalchemy_error_type() -> type[Exception]:
     from sqlalchemy.exc import SQLAlchemyError
 
     return SQLAlchemyError

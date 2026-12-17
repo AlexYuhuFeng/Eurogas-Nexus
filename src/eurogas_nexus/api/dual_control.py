@@ -29,7 +29,7 @@ import hashlib
 import json
 import os
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from fastapi import HTTPException, Request
@@ -71,6 +71,9 @@ from eurogas_nexus.security.dual_control_policy import (  # noqa: E402, F401 - r
     assert_dual_control_setting_allowed,
 )
 
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
 
 def break_glass_allowed() -> bool:
     """Whether single-admin break-glass is enabled.
@@ -99,7 +102,7 @@ def _ids(principal: Any) -> set[str]:
                              getattr(principal, "name", None)) if v}
 
 
-def _session():
+def _session() -> Session:
     from eurogas_nexus.db.session import get_session_factory
 
     return get_session_factory()()

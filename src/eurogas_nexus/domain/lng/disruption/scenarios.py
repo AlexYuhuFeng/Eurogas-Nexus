@@ -414,7 +414,7 @@ def _supply_options(portfolio: Portfolio, supply: Supply, market: Market):
     own = portfolio.slot(supply.slot_id)
     positions: list[dict[str, Any]] = []
 
-    def position(key, words, slot, released=(), swaps=(), note=(), approvals=()):
+    def position(key, words, slot, released=(), swaps=(), note=(), approvals=()) -> None:
         """``approvals``: the requests to the terminals, each a dict with its ``text``."""
 
         positions.append(

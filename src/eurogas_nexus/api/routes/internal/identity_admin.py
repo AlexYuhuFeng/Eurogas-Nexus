@@ -476,7 +476,7 @@ def _identity_error(exc: IdentityAuthError) -> HTTPException:
     )
 
 
-def _sqlalchemy_error_type():
+def _sqlalchemy_error_type() -> type[Exception]:
     from sqlalchemy.exc import SQLAlchemyError
 
     return SQLAlchemyError
