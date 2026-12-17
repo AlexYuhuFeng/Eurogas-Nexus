@@ -25,6 +25,7 @@ import {
   inspectorSubjectsForPage,
   registeredPages,
 } from "../src/app/experience/workspacePatterns.ts";
+import { readGasNetworkMapSource } from "./support/webSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -419,7 +420,7 @@ test("every hand-over goes through one composition-checked builder", () => {
 });
 
 test("the network map hands a clicked node over instead of only popup detail", () => {
-  const map = readWebSource("components/GasNetworkMap.tsx");
+  const map = readGasNetworkMapSource();
   const card = readWebSource("components/MapDetailPanel.tsx");
   const workspace = readWebSource("components/NetworkWorkspace.tsx");
 

@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readGasNetworkMapSource } from "./support/webSource.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const web = resolve(here, "..");
@@ -34,7 +35,7 @@ test("one basemap: OpenStreetMap through OpenFreeMap, with its attribution", asy
   assert.equal(osm.styleUrl?.dark, "https://tiles.openfreemap.org/styles/dark");
   assert.equal(providers.OSM_ATTRIBUTION, "© OpenStreetMap contributors, © OpenMapTiles");
   // The map rewrites the source's credit to the ODbL wording.
-  assert.match(readWebSource("src/components/GasNetworkMap.tsx"), /source\.attribution = OSM_ATTRIBUTION/);
+  assert.match(readGasNetworkMapSource(), /source\.attribution = OSM_ATTRIBUTION/);
 });
 
 test("no endpoint whose terms exclude a commercial product, no second provider", () => {
@@ -68,7 +69,7 @@ test("the outline is the automatic fallback: offline, unreachable, or a China in
   assert.match(outline.sources.land.data, /basemaps\/land-trading-region\.geojson$/);
   assert.ok(readWebSource("public/basemaps/land-trading-region.geojson").includes("Natural Earth"));
   // A style that never arrives falls back, and the map says so (only then).
-  const map = readWebSource("src/components/GasNetworkMap.tsx");
+  const map = readGasNetworkMapSource();
   assert.match(map, /setUnreachableBasemap\(mapTileProvider\.id\)/);
   assert.match(map, /mapTileProviderById\("outline"\)/);
   assert.match(map, /showingOfflineOutline && \(/);
