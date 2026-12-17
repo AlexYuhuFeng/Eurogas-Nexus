@@ -125,9 +125,9 @@ export function RiskQuantStressSection({ t }: RiskQuantStressSectionProps) {
         <EvidenceBlock
           ariaLabel={t("quant.risk.pnl_title")}
           items={[
-            { label: t("quant.risk.curve_parallel"), value: signedMoney(pnl.curve_parallel_pnl, pnl.reporting_currency), detail: t("quant.risk.curve_total") },
-            { label: t("quant.risk.curve_slope"), value: signedMoney(pnl.curve_slope_pnl, pnl.reporting_currency), detail: t("quant.risk.curve_total") },
-            { label: t("quant.risk.explained_total"), value: signedMoney(pnl.explained_total_pnl, pnl.reporting_currency), detail: t("quant.common.advisory_only") },
+            { label: t("quant.risk.curve_parallel"), value: signedMoney(pnl.curve_parallel_shift_pnl, pnl.reporting_currency), detail: t("quant.risk.curve_total") },
+            { label: t("quant.risk.curve_slope"), value: signedMoney(pnl.curve_slope_twist_pnl, pnl.reporting_currency), detail: t("quant.risk.curve_total") },
+            { label: t("quant.risk.explained_total"), value: signedMoney(pnl.explained_pnl, pnl.reporting_currency), detail: t("quant.common.advisory_only") },
           ]}
         />
       )}
@@ -148,7 +148,7 @@ export function RiskQuantStressSection({ t }: RiskQuantStressSectionProps) {
               header: t("limits.status"),
               value: (r) => r.status,
               render: (r) => (
-                <StatusBadge tone={r.status === "LIQUIDITY_BREACH" ? "breach" : r.status === "MARGIN_CALL" ? "watch" : "ok"}>
+                <StatusBadge tone={r.status === "BREACH" ? "breach" : r.status === "WATCH" ? "watch" : "ok"}>
                   {r.status}
                 </StatusBadge>
               ),

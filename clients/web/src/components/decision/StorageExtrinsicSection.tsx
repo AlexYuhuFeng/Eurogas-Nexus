@@ -2,7 +2,6 @@ import { useState } from "react";
 import { valueStorageExtrinsic } from "@/api/client";
 import type { StorageExtrinsicResultDTO } from "@/api/quantApi";
 import { displayNumber } from "@/app/time/displayTime";
-import { plainDecimal } from "@/app/time/valueFormat";
 import { Button, DataGrid, EvidenceBlock } from "@/components/ui";
 import type { StorageDispatchDraft } from "@/app/model/optimizationAssessmentModel";
 
@@ -34,7 +33,6 @@ export function StorageExtrinsicSection({ t, draft, canRun }: StorageExtrinsicSe
   const [sigmaShort, setSigmaShort] = useState("0.45");
   const [sigmaLong, setSigmaLong] = useState("0.18");
   const [paths, setPaths] = useState("40");
-  const [computeGreeks, setComputeGreeks] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<StorageExtrinsicResultDTO | null>(null);
@@ -122,13 +120,7 @@ export function StorageExtrinsicSection({ t, draft, canRun }: StorageExtrinsicSe
   }
 
   const currency = result?.currency ?? "GBP";
-  const greekRows = computeGreeks
-    ? Object.keys(result?.deltas_by_period ?? {}).map((periodId) => ({
-        period_id: periodId,
-        delta: result?.deltas_by_period?.[periodId] ?? 0,
-        gamma: result?.gammas_by_period?.[periodId] ?? 0,
-      }))
-    : [];
+  const hedgeRows = result?.delta_hedge_mwh ?? [];
 
   return (
     <section className="workspace-panel span-3" data-quant-panel="storage-extrinsic">
@@ -148,12 +140,6 @@ export function StorageExtrinsicSection({ t, draft, canRun }: StorageExtrinsicSe
             <label className="field-label" htmlFor="extrinsic-paths">{t("quant.extrinsic.paths")}</label>
             <input id="extrinsic-paths" type="text" inputMode="numeric" value={paths} onChange={(e) => setPaths(e.target.value)} />
           </span>
-          <span className="decision-assessment-field">
-            <label className="field-label">
-              <input type="checkbox" checked={computeGreeks} onChange={(e) => setComputeGreeks(e.target.checked)} />{" "}
-              {t("quant.extrinsic.compute_greeks")}
-            </label>
-          </span>
         </div>
         <div className="decision-assessment-actions">
           <Button variant="secondary" disabled={!canRun || busy} loading={busy} onClick={() => void runExtrinsic()}>
@@ -166,23 +152,22 @@ export function StorageExtrinsicSection({ t, draft, canRun }: StorageExtrinsicSe
             <EvidenceBlock
               ariaLabel={t("quant.extrinsic.title")}
               items={[
-                { label: t("quant.extrinsic.intrinsic"), value: money(result.intrinsic_value, currency), detail: t("quant.extrinsic.intrinsic_help") },
-                { label: t("quant.extrinsic.rolling_intrinsic"), value: money(result.rolling_intrinsic_value, currency), detail: t("quant.extrinsic.ri_help") },
-                { label: t("quant.extrinsic.lsmc"), value: money(result.lsmc_value, currency), detail: t("quant.extrinsic.lsmc_help") },
-                { label: t("quant.extrinsic.extrinsic_premium"), value: money(result.extrinsic_value_ri, currency), detail: t("quant.common.advisory_only") },
+                { label: t("quant.extrinsic.intrinsic"), value: money(result.intrinsic_value_gbp, currency), detail: t("quant.extrinsic.intrinsic_help") },
+                { label: t("quant.extrinsic.rolling_intrinsic"), value: money(result.rolling_intrinsic_value_gbp, currency), detail: t("quant.extrinsic.ri_help") },
+                { label: t("quant.extrinsic.lsmc"), value: money(result.lsmc_total_value_gbp, currency), detail: t("quant.extrinsic.lsmc_help") },
+                { label: t("quant.extrinsic.extrinsic_premium"), value: money(result.extrinsic_rolling_intrinsic_gbp, currency), detail: t("quant.common.advisory_only") },
               ]}
             />
-            {greekRows.length > 0 && (
+            {hedgeRows.length > 0 && (
               <DataGrid
-                id="storage-extrinsic-greeks"
-                label={t("quant.extrinsic.greeks_table")}
-                rows={greekRows}
+                id="storage-extrinsic-delta-hedge"
+                label={t("quant.extrinsic.hedge_table")}
+                rows={hedgeRows}
                 rowKey={(row) => row.period_id}
                 density="compact"
                 columns={[
                   { id: "period", header: t("decision.dispatch.period_id"), rowHeader: true, value: (r) => r.period_id },
-                  { id: "delta", header: t("quant.extrinsic.delta"), unit: "MWh", type: "number", value: (r) => r.delta, format: (v) => displayNumber(Math.round(v as number), { maximumFractionDigits: 0 }) },
-                  { id: "gamma", header: t("quant.extrinsic.gamma"), type: "number", value: (r) => r.gamma, format: (v) => plainDecimal(v as number, 2) },
+                  { id: "net_sell", header: t("quant.extrinsic.net_sell"), unit: "MWh", type: "number", value: (r) => r.net_sell_mwh, format: (v) => displayNumber(Math.round(v as number), { maximumFractionDigits: 0 }) },
                 ]}
               />
             )}

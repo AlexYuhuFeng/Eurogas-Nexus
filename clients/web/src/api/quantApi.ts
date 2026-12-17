@@ -58,52 +58,65 @@ export interface LngMilpAssignmentDTO {
   cargo_id: string;
   terminal_id: string;
   hub: string;
-  speed_knots: number;
-  sailing_days: number;
-  arrival_day: number;
-  wait_days: number;
-  discharge_day: number;
-  loaded_mwh: number;
-  delivered_mwh: number;
-  boil_off_mwh: number;
-  revenue_eur: number;
-  freight_fuel_canal_eur: number;
-  charter_cost_eur: number;
+  speed_mode: string;
+  voyage_days: number;
+  berth_day: number;
+  anchorage_wait_days: number;
+  loaded_energy_mwh: number;
+  delivered_energy_mwh: number;
+  boil_off_lost_mwh: number;
+  voyage_cost_eur: number;
   demurrage_cost_eur: number;
   regas_cost_eur: number;
-  fob_cost_eur: number;
-  carbon_cost_eur?: number;
+  gross_revenue_eur: number;
   net_margin_eur: number;
   netback_eur_mwh: number;
+  carbon_cost_eur: number;
 }
 
 export interface LngMilpSwitchingPriceDTO {
   cargo_id: string;
-  from_terminal: string;
-  to_terminal: string;
-  from_hub: string;
-  to_hub: string;
-  from_netback_eur_mwh: number;
-  to_netback_eur_mwh: number;
-  current_hub_spread_eur_mwh: number;
-  breakeven_spread_eur_mwh: number;
-  breakeven_spread_usd_mmbtu: number;
-  diversion_advantage_eur: number;
-  recommended_destination: string;
+  base_terminal_id: string;
+  base_hub: string;
+  base_hub_price_eur_mwh: number;
+  alternative_terminal_id: string;
+  alternative_hub: string;
+  alternative_hub_price_eur_mwh: number;
+  alternative_speed_mode: string;
+  /** Alternative hub price at which the cargo switches. */
+  switching_price_eur_mwh: number;
+  switching_price_usd_mmbtu: number;
+  /** Switching price minus the base hub price. */
+  switching_spread_eur_mwh: number;
+  /** Switching price minus the alternative hub's current price. */
+  distance_to_switch_eur_mwh: number;
+  delivered_energy_alt_mwh: number;
+  boil_off_delta_mwh: number;
+}
+
+export interface LngMilpTerminalScheduleDTO {
+  terminal_id: string;
+  hub: string;
+  daily_unload_mwh: number[];
+  daily_sendout_mwh: number[];
+  daily_ending_tank_mwh: number[];
+  peak_tank_utilization_pct: number;
 }
 
 export interface LngMilpOptimizeResultDTO {
+  feasible: boolean;
   status: string;
-  solver: string;
-  objective_net_margin_eur: number;
+  total_portfolio_margin_eur: number;
+  total_loaded_mwh: number;
   total_delivered_mwh: number;
-  total_boil_off_mwh: number;
-  total_demurrage_eur: number;
+  total_boil_off_lost_mwh: number;
   assignments: LngMilpAssignmentDTO[];
+  terminal_schedules: LngMilpTerminalScheduleDTO[];
   switching_prices: LngMilpSwitchingPriceDTO[];
-  best_bound_eur?: number | null;
-  mip_gap?: number | null;
-  human_review_required: boolean;
+  solve_ms: number;
+  solver_backend: string;
+  best_bound_eur: number | null;
+  mip_gap: number | null;
 }
 
 export interface StorageExtrinsicRequestDTO {
@@ -140,20 +153,46 @@ export interface StorageExtrinsicRequestDTO {
   currency?: string | null;
 }
 
+export interface StorageExtrinsicDeltaHedgeDTO {
+  period_id: string;
+  net_sell_mwh: number;
+}
+
+/** Money fields are in the run's `currency` (the `_gbp` suffix is historical); `currency` is
+ * null when the request stated none, with `currency_note` saying so. */
 export interface StorageExtrinsicResultDTO {
-  status?: string;
-  intrinsic_value: number;
-  rolling_intrinsic_value: number;
-  lsmc_value: number | null;
-  extrinsic_value_ri: number;
-  extrinsic_value_lsmc: number | null;
-  total_value_ri?: number;
-  total_value_lsmc?: number | null;
-  currency?: string;
-  n_paths?: number;
-  deltas_by_period?: Record<string, number>;
-  gammas_by_period?: Record<string, number>;
-  human_review_required?: boolean;
+  intrinsic_value_gbp: number;
+  rolling_intrinsic_value_gbp: number;
+  lsmc_total_value_gbp: number;
+  extrinsic_rolling_intrinsic_gbp: number;
+  extrinsic_lsmc_gbp: number;
+  extrinsic_value_gbp: number;
+  total_value_gbp: number;
+  extrinsic_share_pct: number;
+  delta_hedge_mwh: StorageExtrinsicDeltaHedgeDTO[];
+  path_value_p10_gbp: number;
+  path_value_p50_gbp: number;
+  path_value_p90_gbp: number;
+  lsmc_paths: number;
+  rolling_intrinsic_paths: number;
+  inventory_grid_points: number;
+  solve_ms: number;
+  rolling_intrinsic_p10_gbp: number;
+  rolling_intrinsic_p50_gbp: number;
+  rolling_intrinsic_p90_gbp: number;
+  rolling_intrinsic_std_error_gbp: number;
+  lsmc_p10_gbp: number;
+  lsmc_p50_gbp: number;
+  lsmc_p90_gbp: number;
+  lsmc_std_error_gbp: number;
+  lsmc_zero_vol_value_gbp: number;
+  lsmc_converged: boolean;
+  lsmc_grid_aligned: boolean;
+  lsmc_inventory_levels: number;
+  headline_method: string;
+  method: string;
+  currency: string | null;
+  currency_note: string;
 }
 
 export interface PnlExplainRequestDTO {
@@ -185,18 +224,33 @@ export interface PnlExplainRequestDTO {
   actual_total_pnl?: number | null;
 }
 
+export interface PnlExplainHubDTO {
+  curve_parallel_shift_pnl: number;
+  curve_slope_twist_pnl: number;
+  gamma_convexity_pnl: number;
+  time_roll_pnl: number;
+  fx_revaluation_pnl: number;
+  fx_cross_term_pnl: number;
+  new_trades_pnl: number;
+  physical_imbalance_pnl: number;
+  total_explained_pnl: number;
+}
+
 export interface PnlExplainResultDTO {
   reporting_currency: string;
-  curve_parallel_pnl: number;
-  curve_slope_pnl: number;
-  curve_total_pnl: number;
+  total_pnl: number;
   new_trades_pnl: number;
-  fx_pnl: number;
-  imbalance_pnl: number;
-  explained_total_pnl: number;
-  actual_total_pnl: number | null;
-  unexplained_residual_pnl: number | null;
-  human_review_required?: boolean;
+  curve_parallel_shift_pnl: number;
+  curve_slope_twist_pnl: number;
+  gamma_convexity_pnl: number;
+  time_roll_pnl: number;
+  fx_revaluation_pnl: number;
+  fx_cross_term_pnl: number;
+  physical_imbalance_pnl: number;
+  explained_pnl: number;
+  unexplained_residual_pnl: number;
+  unexplained_share_pct: number;
+  by_hub: Record<string, PnlExplainHubDTO>;
 }
 
 export interface MarginStressRequestDTO {
@@ -223,18 +277,23 @@ export interface MarginStressScenarioDTO {
   gross_margin_requirement: number;
   net_cash_call: number;
   liquidity_headroom: number;
-  status: string;
+  status: MarginStressStatus;
 }
+
+export type MarginStressStatus = "ADEQUATE" | "WATCH" | "BREACH";
 
 export interface MarginStressResultDTO {
   reporting_currency: string;
   baseline_im: number;
+  baseline_im_by_ccp: Record<string, number>;
   posted_collateral: number;
   available_liquidity: number;
-  worst_case_net_cash_call: number;
-  worst_case_status: string;
+  worst_case_scenario: string;
+  worst_case_net_call: number;
+  worst_case_headroom: number;
+  liquidity_coverage_ratio: number | null;
+  overall_status: MarginStressStatus;
   scenarios: MarginStressScenarioDTO[];
-  human_review_required?: boolean;
 }
 
 export interface ItpReconcileRequestDTO {
@@ -271,16 +330,17 @@ export interface ItpReconciledEdgeDayDTO {
   display_name: string;
   gas_quality: string;
   corridor: string;
+  strategy: string;
   reconciled_gwh_d: number | null;
   reporting_channels: number;
   expected_channels: number;
+  /** The reporting channels' values, keyed `operator:direction`. */
+  channel_values: Record<string, number>;
   bilateral_discrepancy_pct: number | null;
   discrepancy_alert: boolean;
 }
 
 export interface ItpReconcileResultDTO {
-  reconciled_days: ItpReconciledEdgeDayDTO[];
-  alert_count?: number;
-  corridor_totals?: Record<string, number>;
-  gas_quality_totals?: Record<string, number>;
+  rows: ItpReconciledEdgeDayDTO[];
+  count: number;
 }

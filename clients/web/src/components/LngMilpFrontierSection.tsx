@@ -34,6 +34,11 @@ function eur(value: number | null | undefined): string {
  * Calls `POST /api/lng/milp/optimize` on explicit trader-supplied cargo & terminal inputs.
  * Advisory only (`AGENTS.md` Rule 8).
  */
+/** The backend states demurrage per assignment; the board shows their sum. */
+function totalDemurrage(result: LngMilpOptimizeResultDTO): number {
+  return result.assignments.reduce((sum, row) => sum + row.demurrage_cost_eur, 0);
+}
+
 export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSectionProps) {
   const [selectedBoardCargoId, setSelectedBoardCargoId] = useState("");
   const [cargoId, setCargoId] = useState("CARGO-1");
@@ -211,13 +216,13 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
           <EvidenceBlock
             ariaLabel={t("quant.lng_milp.title")}
             items={[
-              { label: t("quant.lng_milp.net_margin"), value: eur(result.objective_net_margin_eur), detail: result.solver },
+              { label: t("quant.lng_milp.net_margin"), value: eur(result.total_portfolio_margin_eur), detail: result.solver_backend },
               {
                 label: t("quant.lng_milp.delivered"),
                 value: `${displayNumber(Math.round(result.total_delivered_mwh), { maximumFractionDigits: 0 })} MWh`,
-                detail: `${t("quant.lng_milp.boil_off")}: ${displayNumber(Math.round(result.total_boil_off_mwh), { maximumFractionDigits: 0 })} MWh`,
+                detail: `${t("quant.lng_milp.boil_off")}: ${displayNumber(Math.round(result.total_boil_off_lost_mwh), { maximumFractionDigits: 0 })} MWh`,
               },
-              { label: t("quant.lng_milp.demurrage"), value: eur(result.total_demurrage_eur), detail: t("quant.common.advisory_only") },
+              { label: t("quant.lng_milp.demurrage"), value: eur(totalDemurrage(result)), detail: t("quant.common.advisory_only") },
             ]}
           />
           {result.switching_prices.length > 0 && (
@@ -225,13 +230,13 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
               id="lng-milp-switching-frontier"
               label={t("quant.lng_milp.switching_table")}
               rows={result.switching_prices}
-              rowKey={(row) => `${row.cargo_id}-${row.from_terminal}-${row.to_terminal}`}
+              rowKey={(row) => `${row.cargo_id}-${row.base_terminal_id}-${row.alternative_terminal_id}-${row.alternative_speed_mode}`}
               density="compact"
               columns={[
-                { id: "route", header: t("quant.lng_milp.pair"), rowHeader: true, value: (r) => `${r.from_terminal} (${r.from_hub}) -> ${r.to_terminal} (${r.to_hub})` },
-                { id: "be_eur", header: t("quant.lng_milp.breakeven_eur"), unit: "EUR/MWh", type: "number", value: (r) => r.breakeven_spread_eur_mwh, format: (v) => plainDecimal(v as number, 3) },
-                { id: "be_usd", header: t("quant.lng_milp.breakeven_usd"), unit: "USD/MMBtu", type: "number", value: (r) => r.breakeven_spread_usd_mmbtu, format: (v) => plainDecimal(v as number, 3) },
-                { id: "rec", header: t("quant.lng_milp.recommended"), value: (r) => r.recommended_destination },
+                { id: "route", header: t("quant.lng_milp.pair"), rowHeader: true, value: (r) => `${r.base_terminal_id} (${r.base_hub}) -> ${r.alternative_terminal_id} (${r.alternative_hub})` },
+                { id: "be_eur", header: t("quant.lng_milp.breakeven_eur"), unit: "EUR/MWh", type: "number", value: (r) => r.switching_spread_eur_mwh, format: (v) => plainDecimal(v as number, 3) },
+                { id: "be_usd", header: t("quant.lng_milp.breakeven_usd"), unit: "USD/MMBtu", type: "number", value: (r) => r.switching_price_usd_mmbtu, format: (v) => plainDecimal(v as number, 3) },
+                { id: "distance", header: t("quant.lng_milp.distance_to_switch"), unit: "EUR/MWh", type: "number", value: (r) => r.distance_to_switch_eur_mwh, format: (v) => plainDecimal(v as number, 3) },
               ]}
             />
           )}
