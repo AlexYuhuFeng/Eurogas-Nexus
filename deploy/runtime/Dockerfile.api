@@ -1,3 +1,14 @@
+# Kernel stage: the optional native compute kernel (ADR Decision 43), built from its own
+# zero-dependency crate with the toolchain rust-toolchain.toml pins. musl links a cdylib
+# statically by default; the runtime image's musl is shared, so the C runtime is too. Rust's
+# standard library also needs libgcc_s (unwinding), which the runtime stage installs.
+FROM rust:1.94.0-alpine@sha256:ff0adc35894eb79586ce752a1b5a9eadc88b938c56d8f2b4b537b6258ff3fa10 AS kernel
+
+WORKDIR /build
+COPY crates/eurogas-compute/Cargo.toml crates/eurogas-compute/Cargo.lock ./
+COPY crates/eurogas-compute/src ./src
+RUN RUSTFLAGS="-C target-feature=-crt-static" cargo build --release --locked --offline
+
 # Build stage: produce the project wheel using hash-pinned build dependencies.
 FROM python:3.13-alpine@sha256:45931069a444ca8586114b55e61868fea391bef37b12e01c456863a313b55e84 AS builder
 
@@ -53,6 +64,18 @@ RUN python -m pip install --no-cache-dir --no-deps --no-index \
     --find-links ./wheels eurogas_nexus \
     && rm -rf ./wheels \
     && python -m pip uninstall --yes setuptools wheel
+
+# The native kernel: the hot numerical loops (EWMA, tail risk, LSMC storage steps) run in it,
+# bit-identical to the NumPy path they replace. It needs the GCC runtime (libgcc_s, GCC Runtime
+# Library Exception; docs/legal/DEPENDENCY_LICENSE_REVIEW.md). The build fails here if the
+# kernel does not load.
+# Optional build-only CA trust for managed proxies; no certificate enters an image layer.
+RUN --mount=type=secret,id=build_ca \
+    if [ -f /run/secrets/build_ca ]; then export SSL_CERT_FILE=/run/secrets/build_ca; fi; \
+    apk add --no-cache libgcc
+COPY --from=kernel /build/target/release/libeurogas_compute.so /usr/local/lib/eurogas-nexus/libeurogas_compute.so
+ENV EUROGAS_COMPUTE_LIB=/usr/local/lib/eurogas-nexus/libeurogas_compute.so
+RUN python -c "from eurogas_nexus.compute_kernel import kernel_backend; b = kernel_backend(); assert b == 'rust_cdylib', b"
 
 COPY alembic.ini ./
 COPY alembic ./alembic
