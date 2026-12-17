@@ -34,6 +34,7 @@ import {
   TRADER_CONTEXT_QUERY_KEYS,
 } from "../src/app/context/contextUrl.ts";
 import { workspaceTaskSearch } from "../src/workspaceNavigation.ts";
+import { readStoreSource } from "./support/storeSource.ts";
 
 function source(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -388,7 +389,7 @@ test("the shell mounts no workspace surface before the backend confirms identity
 });
 
 test("every workspace loader, poll and stream is gated on the identity gate", () => {
-  const store = source("stores/api.ts");
+  const store = readStoreSource();
 
   // Ten gated entry points: six workspace loaders, the task-scoped Analysis Snapshot read the
   // reproducibility picker uses, the day board's nomination-windows read, the snapshot *write* and
@@ -399,7 +400,7 @@ test("every workspace loader, poll and stream is gated on the identity gate", ()
   // sign-out is in flight.
   assert.match(
     store,
-    /function projectionRefetchIsAllowed\(\): boolean \{\s*return !logoutInProgress && isIdentityGateOpen\(useApiStore\.getState\(\)\.authState\);/,
+    /function projectionRefetchIsAllowed\(\): boolean \{\s*return !storeRuntime\.logoutInProgress && isIdentityGateOpen\(apiStore\(\)\.getState\(\)\.authState\);/,
   );
   for (const action of [
     "fetchWorkspace: async",
@@ -463,7 +464,7 @@ test("navigation and context restore nothing protected while unauthenticated", (
 
 test("logout clears client-stored credentials and keeps non-secret preferences", () => {
   const client = source("api/client.ts");
-  const store = source("stores/api.ts");
+  const store = readStoreSource();
 
   const clearBlock = /export function clearStoredAuth\(\): void \{[\s\S]*?\n\}/.exec(client)?.[0];
   assert.ok(clearBlock, "clearStoredAuth must exist");

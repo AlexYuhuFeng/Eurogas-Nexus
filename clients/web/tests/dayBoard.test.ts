@@ -32,6 +32,7 @@ import {
   dayBoardModel,
   dayBoardSummary,
 } from "../src/app/model/dayBoardModel.ts";
+import { readStoreSource } from "./support/storeSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -817,7 +818,7 @@ test("the board adds no primary action and renders no alert list", () => {
 });
 
 test("the store reads the windows on demand, gated, coalesced and recorded", () => {
-  const store = readWebSource("stores/api.ts");
+  const store = readStoreSource();
   const coordinator = readWebSource("stores/workspaceLoading.ts");
   const client = readWebSource("api/client.ts");
 

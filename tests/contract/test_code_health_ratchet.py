@@ -98,7 +98,6 @@ _WEB_FILE_CEILINGS: dict[str, int] = {
     "clients/web/src/components/opportunities/OpportunitiesScreen.tsx": 1296,
     "clients/web/src/components/research/CargoStudy.tsx": 1258,
     "clients/web/src/components/ui/charts/Chart.tsx": 1111,
-    "clients/web/src/stores/api.ts": 2827,
 }
 
 _WEB_ANY_RE = re.compile(r"(?::\s*any\b|\bas\s+any\b|<any>)")

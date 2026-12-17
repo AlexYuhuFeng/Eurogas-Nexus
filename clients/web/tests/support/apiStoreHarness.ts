@@ -9,6 +9,7 @@
  * where the previous test left it: nowhere.
  */
 
+import { readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, type ViteDevServer } from "vite";
@@ -244,6 +245,28 @@ function harnessServer(): Promise<ViteDevServer> {
   return pending;
 }
 
+/**
+ * The store is `stores/api.ts` with the modules split out of it: its runtime (lanes, generations,
+ * sequences), the store handle and the action slices. The load's query string makes `api.ts` a
+ * new instance; these are invalidated so they are re-executed with it, and the module state the
+ * store keeps starts fresh for every load, as it did when it all lived in `api.ts`.
+ */
+function freshStoreModules(vite: ViteDevServer): void {
+  const stores = path.join(WEB_ROOT, "src", "stores");
+  const files = [
+    path.join(stores, "apiRuntime.ts"),
+    path.join(stores, "apiStoreHandle.ts"),
+    ...readdirSync(path.join(stores, "slices"))
+      .filter((name) => name.endsWith(".ts"))
+      .map((name) => path.join(stores, "slices", name)),
+  ];
+  for (const file of files) {
+    for (const node of vite.moduleGraph.getModulesByFile(file) ?? []) {
+      vite.moduleGraph.invalidateModule(node);
+    }
+  }
+}
+
 export async function loadApiStore(): Promise<ApiStoreHarness> {
   const vite = await harnessServer();
   const registry = apiRegistry();
@@ -266,6 +289,7 @@ export async function loadApiStore(): Promise<ApiStoreHarness> {
   registry.handlers.fxRates = () => ({ data: [], meta: {} });
   registry.handlers.sources = () => ({ data: [], meta: {} });
   storeLoadCount += 1;
+  freshStoreModules(vite);
   const module = (await withLoadTimeout(
     vite.ssrLoadModule(`/src/stores/api.ts?storeTest=${storeLoadCount}`),
     `SSR load of /src/stores/api.ts?storeTest=${storeLoadCount}`,

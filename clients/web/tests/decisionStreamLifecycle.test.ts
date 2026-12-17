@@ -22,6 +22,7 @@ import {
   settle,
   type ApiStoreHarness,
 } from "./support/apiStoreHarness.ts";
+import { readStoreSource } from "./support/storeSource.ts";
 
 type LiveModule = typeof import("../src/app/data/liveStream.ts");
 
@@ -103,13 +104,14 @@ test("identity invalidation closes the tab's connection through the one owner", 
 
 test("the client opens no per-feed stream any more", () => {
   for (const file of ["stores/api.ts", "app/hooks/useOpportunityStream.ts", "app/hooks/useCargoBoard.ts", "app/hooks/useMapSituation.ts"]) {
-    const source = readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
+    const source =
+      file === "stores/api.ts" ? readStoreSource() : readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(source, /openEventStream\(|\/stream\/(quotes|opportunities|alerts)"/, file);
   }
 });
 
 test("the dev-server disposal hook closes through the same owner, before replacement runs", () => {
-  const source = readFileSync(new URL("../src/stores/api.ts", import.meta.url), "utf8");
+  const source = readStoreSource();
   assert.match(
     source,
     /if \(import\.meta\.hot\) \{\s*import\.meta\.hot\.dispose\(\(\) => \{\s*closeDecisionStreams\(\);\s*\}\);\s*\}/,

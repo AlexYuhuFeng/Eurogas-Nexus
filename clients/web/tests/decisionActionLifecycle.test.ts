@@ -48,6 +48,7 @@ import {
   settle,
   type ApiStoreHarness,
 } from "./support/apiStoreHarness.ts";
+import { readStoreSource } from "./support/storeSource.ts";
 
 after(closeApiStoreHarness);
 
@@ -509,7 +510,7 @@ test("the automatic pool run is issued only through the gated, provenance-carryi
 });
 
 test("the store writes provenance only on a successful response", () => {
-  const store = readWebSource("stores/api.ts");
+  const store = readStoreSource();
 
   assert.match(
     store,

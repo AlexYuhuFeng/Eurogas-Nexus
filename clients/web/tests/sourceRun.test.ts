@@ -18,6 +18,7 @@ import {
   sourceRunReason,
   type SourceRunSubject,
 } from "../src/app/model/sourceRunModel.ts";
+import { readStoreSource } from "./support/storeSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -131,7 +132,7 @@ test("a queued run is read from what the route reported, with no invented fields
 });
 
 test("the store queues through the platform and reports a refusal as itself", () => {
-  const store = readWebSource("stores/api.ts");
+  const store = readStoreSource();
   const client = readWebSource("api/client.ts");
 
   assert.match(
@@ -140,7 +141,7 @@ test("the store queues through the platform and reports a refusal as itself", ()
   );
   assert.match(
     store,
-    /requestSourceRun: async \(sourceId, reason\) => \{\s*if \(logoutInProgress\) return;\s*if \(!isIdentityGateOpen\(get\(\)\.authState\)\) return;/s,
+    /requestSourceRun: async \(sourceId, reason\) => \{\s*if \(storeRuntime\.logoutInProgress\) return;\s*if \(!isIdentityGateOpen\(get\(\)\.authState\)\) return;/s,
   );
   assert.match(store, /set\(\{ sourceRunOutcome: sourceRunOutcome\(response\.data\), loading: false \}\);/);
   // A refused queue leaves no outcome behind, so the surface cannot show a run that never existed.

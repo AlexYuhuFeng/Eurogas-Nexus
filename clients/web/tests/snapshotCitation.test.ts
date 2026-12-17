@@ -17,6 +17,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { buildAnalysisPayload } from "../src/app/analysisPayload.ts";
+import { readStoreSource } from "./support/storeSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -102,7 +103,7 @@ test("the picker offers what the deployment recorded and explains an empty list"
 });
 
 test("the read is task-scoped and gated, and the selection reaches the run", () => {
-  const store = readWebSource("stores/api.ts");
+  const store = readStoreSource();
   const decision = readWebSource("components/DecisionWorkspace.tsx");
   const controller = readWebSource("app/hooks/useAppController.ts");
 
@@ -111,7 +112,7 @@ test("the read is task-scoped and gated, and the selection reaches the run", () 
   // Gated like every other read, and bounded rather than unbounded.
   assert.match(
     store,
-    /fetchAnalysisSnapshots: async \(\) => \{\s*if \(logoutInProgress\) return;\s*if \(!isIdentityGateOpen\(get\(\)\.authState\)\) return;/s,
+    /fetchAnalysisSnapshots: async \(\) => \{\s*if \(storeRuntime\.logoutInProgress\) return;\s*if \(!isIdentityGateOpen\(get\(\)\.authState\)\) return;/s,
   );
   assert.match(store, /api\.analysisSnapshots\(\{ limit: SNAPSHOT_PICKER_LIMIT \}\)/);
   // The header/panel wiring carries the selection into the payload the report run uses.

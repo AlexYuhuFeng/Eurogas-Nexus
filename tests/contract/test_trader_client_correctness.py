@@ -6,6 +6,8 @@ import json
 import re
 from pathlib import Path
 
+from tests.support.web_sources import read_store_source
+
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "clients" / "web" / "src"
 APPLICATION_FILES = [
@@ -37,7 +39,7 @@ def _read_application() -> str:
 
 def test_market_prices_consume_backend_normalized_market_view() -> None:
     market_terminal = _read(WEB / "components" / "MarketTerminal.tsx")
-    store = _read(WEB / "stores" / "api.ts")
+    store = read_store_source()
     app = _read_application()
 
     # the client-side re-implementation of FX/tenor/hub normalization is gone
@@ -81,7 +83,7 @@ def test_market_prices_consume_backend_normalized_market_view() -> None:
 def test_review_workspace_records_persisted_decisions_with_the_identity_as_actor() -> None:
     review_workspace = _read(WEB / "components" / "ReviewWorkspace.tsx")
     client = _read(WEB / "api" / "client.ts")
-    store = _read(WEB / "stores" / "api.ts")
+    store = read_store_source()
 
     assert "reviewDecisions: (params" in client
     assert 'get<ReviewDecisionDTO[]>("/review/decisions"' in client
@@ -112,7 +114,7 @@ def test_runtime_workspace_shows_pipeline_health_and_stream_mode() -> None:
     shell = _read(WEB / "app" / "shell" / "AppShell.tsx")
     renderer = _read(WEB / "app" / "workspaces" / "WorkspaceRenderer.tsx")
     client = _read(WEB / "api" / "client.ts")
-    store = _read(WEB / "stores" / "api.ts")
+    store = read_store_source()
     en = json.loads(_read(WEB / "i18n" / "en.json"))
     zh = json.loads(_read(WEB / "i18n" / "zh.json"))
 
@@ -219,7 +221,7 @@ def test_source_center_mounts_task_specific_operating_views() -> None:
 
 def test_frontend_runtime_business_data_is_api_owned() -> None:
     app = _read_application()
-    store = _read(WEB / "stores" / "api.ts")
+    store = read_store_source()
     network = _read(WEB / "components" / "NetworkWorkspace.tsx")
 
     # Business data is read from the API store, never held or invented by the client. The

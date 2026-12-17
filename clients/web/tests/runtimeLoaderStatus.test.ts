@@ -20,6 +20,7 @@ import {
 } from "../src/app/model/dataPlaneStatus.ts";
 import { resolveNetworkGeometryState } from "../src/app/workspaceDerivedData.ts";
 import type { EdgeDTO, NodeDTO, RuntimeDbStatusDTO } from "../src/api/client.ts";
+import { readStoreSource } from "./support/storeSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -138,7 +139,7 @@ test("the geometry message and the topology status route the pending state to it
 });
 
 test("the store carries the unread status and publishes the workspace batch's own loading state", () => {
-  const store = readWebSource("stores/api.ts");
+  const store = readStoreSource();
   assert.match(store, /dataStatus: "unknown" \| "runtime" \| "delayed" \| "partial" \| "unavailable";/);
   assert.match(store, /dataStatus: "unknown",/);
   // The batch's provenance comes from the three-valued status, not from a null check.

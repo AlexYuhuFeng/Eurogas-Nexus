@@ -12,6 +12,7 @@ from pathlib import Path
 
 from eurogas_nexus.release.versioning import parse_app_version
 from eurogas_nexus.version import APPLICATION_VERSION
+from tests.support.web_sources import read_store_source
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB_SRC = ROOT / "clients" / "web" / "src"
@@ -165,9 +166,7 @@ def test_web_client_uses_api_only_and_supports_mandarin_theme() -> None:
 
     assert "__TAURI_INTERNALS__" not in api_client
 
-    assert "__TAURI_INTERNALS__" not in (
-        ROOT / "clients" / "web" / "src" / "stores" / "api.ts"
-    ).read_text(encoding="utf-8")
+    assert "__TAURI_INTERNALS__" not in read_store_source()
 
     assert "VITE_EUROGAS_API_BASE_URL" in vite_env
 
@@ -559,7 +558,7 @@ def test_web_client_separates_market_capacity_orders_and_review_pages() -> None:
 
 def test_web_client_market_page_is_trader_terminal_surface() -> None:
     app = _read_application_source()
-    store = (ROOT / "clients" / "web" / "src" / "stores" / "api.ts").read_text(encoding="utf-8")
+    store = read_store_source()
     market_terminal_path = ROOT / "clients" / "web" / "src" / "components" / "MarketTerminal.tsx"
     market_terminal = market_terminal_path.read_text(encoding="utf-8")
     market_cockpit = (
@@ -1295,7 +1294,7 @@ def test_web_client_resource_pool_options_are_backend_owned() -> None:
     ).read_text(encoding="utf-8")
     app_and_contracts = app + contract_workbench
     api_client = _read_api_client_source()
-    store = (ROOT / "clients" / "web" / "src" / "stores" / "api.ts").read_text(encoding="utf-8")
+    store = read_store_source()
     en = json.loads(
         (ROOT / "clients" / "web" / "src" / "i18n" / "en.json").read_text(encoding="utf-8")
     )

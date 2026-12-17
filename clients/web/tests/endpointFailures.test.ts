@@ -15,6 +15,7 @@ import {
   MAX_ENDPOINT_FAILURE_DETAILS,
   UNKNOWN_ENDPOINT_FAILURE_LABEL_KEY,
 } from "../src/app/model/endpointFailures.ts";
+import { readStoreSource } from "./support/storeSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -39,7 +40,7 @@ const t = translator(en);
 
 /** Loader keys the store can actually write into `endpointErrors`. */
 function workspaceLoaderKeys(): string[] {
-  const store = readWebSource("stores/api.ts");
+  const store = readStoreSource();
   const block = /function workspaceLoaders\([\s\S]*?\n\}/.exec(store)?.[0] ?? "";
   return [...block.matchAll(/\["([A-Za-z0-9_]+)",/g)].map((match) => match[1]);
 }
@@ -278,7 +279,7 @@ test("attempt clock times are UTC and never Invalid Date", () => {
 
 test("the shell renders one bounded structured surface instead of raw loader keys", () => {
   const shell = readWebSource("app/shell/AppShell.tsx");
-  const store = readWebSource("stores/api.ts");
+  const store = readStoreSource();
   const loading = readWebSource("stores/workspaceLoading.ts");
 
   // The old raw-key banner is gone: no joined loader keys, no "failed endpoints" list.
