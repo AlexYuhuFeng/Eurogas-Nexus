@@ -31,6 +31,7 @@ ALLOWED_IMAGES: dict[str, str] = {
     "${EUROGAS_NEXUS_API_IMAGE}": "the product's own API image",
     "python": "base image of the product's API image",
     "node": "build stage for the web client inside the API image",
+    "rust": "build stage for the native compute kernel inside the API image (ADR Decision 43)",
 }
 
 #: Compose service name -> what it runs. A service is a process of the product or one of the

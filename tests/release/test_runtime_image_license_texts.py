@@ -143,6 +143,11 @@ def test_collector_runs_once_in_runtime_stage_after_install_and_script_copy() ->
     assert text.count(EVIDENCE_DIR) == 2
 
     froms = [(match.start(), match.group(1)) for match in FROM_RE.finditer(text)]
+    # The native kernel's build stage (owner, 2026-12-17) is the one stage beside the two Python
+    # stages; its library is not a Python package, so the collector has nothing to read there.
+    kernel = [entry for entry in froms if entry[1].endswith(" AS kernel")]
+    assert len(kernel) == 1 and kernel[0][1].startswith("rust:")
+    froms = [entry for entry in froms if entry not in kernel]
     assert len(froms) == 2, "the collector must not add a stage, base image or service"
     pinned_base = froms[1][1]
     assert re.fullmatch(re.escape(BASE_IMAGE) + r"@sha256:[0-9a-f]{64}", pinned_base)
