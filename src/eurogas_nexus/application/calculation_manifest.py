@@ -12,7 +12,7 @@ def numerical_bundle_fingerprint():
     root = resources.files("eurogas_nexus")
     hashes = {}
 
-    def visit(directory, prefix):
+    def visit(directory, prefix) -> None:
         for item in sorted(directory.iterdir(), key=lambda item: item.name):
             if item.is_dir() and item.name != "__pycache__":
                 visit(item, f"{prefix}/{item.name}")

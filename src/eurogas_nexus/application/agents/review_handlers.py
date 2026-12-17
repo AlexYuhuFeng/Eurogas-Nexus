@@ -56,7 +56,7 @@ def _register(
     required_permissions=None,
     action_policy=ActionPolicy.AUTO_ALLOWED,
     mcp_name=None,
-):
+) -> None:
     registry.register(
         CapabilityDefinition(
             capability_id=capability_id,

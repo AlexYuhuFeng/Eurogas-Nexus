@@ -1395,7 +1395,7 @@ def _fundamental_evidence(
 
     def add(
         series_id, entity_id, observed_at, available_at, ingested_at, value, unit, row, definition
-    ):
+    ) -> None:
         if value is None or (requested_entity_ids and entity_id not in requested_entity_ids):
             return
         observed_at, available_at, ingested_at = (

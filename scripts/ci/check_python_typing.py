@@ -28,7 +28,7 @@ STRICT_EXTRA_MODULES: tuple[str, ...] = (
 )
 
 #: Burn-down ceiling on unannotated functions across the rest of src/eurogas_nexus/.
-GLOBAL_UNANNOTATED_RETURN_CEILING = 542
+GLOBAL_UNANNOTATED_RETURN_CEILING = 478
 
 
 @dataclass(frozen=True)

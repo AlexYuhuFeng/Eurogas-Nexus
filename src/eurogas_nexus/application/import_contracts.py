@@ -1627,7 +1627,7 @@ def _plan_and_store(context: _Context, rows: list[_Row], report: ImportReport, *
     store(context, rows, report, write)
 
 
-def _store_deals(context: _Context, rows: list[_Row], report: ImportReport, write: bool):
+def _store_deals(context: _Context, rows: list[_Row], report: ImportReport, write: bool) -> None:
     from eurogas_nexus.db.bulk_upsert import bulk_upsert_rows
     from eurogas_nexus.db.models import ScreenOrderObservationRecord as Model
 
@@ -1667,7 +1667,7 @@ def _store_deals(context: _Context, rows: list[_Row], report: ImportReport, writ
         bulk_upsert_rows(session, Model, to_upsert)
 
 
-def _store_bookings(context: _Context, rows: list[_Row], report: ImportReport, write: bool):
+def _store_bookings(context: _Context, rows: list[_Row], report: ImportReport, write: bool) -> None:
     """Upsert each booking by key; the same content again is unchanged (only the time and file
     it was last read from are noted). A cancelled booking keeps its row, marked cancelled. With
     ``write`` the trades of the days concerned are matched again (booked or provisional)."""
@@ -1709,7 +1709,7 @@ def _store_bookings(context: _Context, rows: list[_Row], report: ImportReport, w
 
 
 def _store_by_key(model_name: str, ignore: tuple[str, ...]):
-    def store(context: _Context, rows: list[_Row], report: ImportReport, write: bool):
+    def store(context: _Context, rows: list[_Row], report: ImportReport, write: bool) -> None:
         from eurogas_nexus.db import models
 
         model = getattr(models, model_name)
@@ -1744,7 +1744,7 @@ def _store_nominations(context: _Context, rows: list[_Row], report: ImportReport
             session.add(Model(**row.values))
 
 
-def _store_cargoes(context: _Context, rows: list[_Row], report: ImportReport, write: bool):
+def _store_cargoes(context: _Context, rows: list[_Row], report: ImportReport, write: bool) -> None:
     from eurogas_nexus.application.lng_positions_import import store_lng_rows
     from eurogas_nexus.db.models import LngCargoRecord, LngVoyageTermsRecord
 
@@ -1815,7 +1815,7 @@ def _store_references(context: _Context, rows: list[_Row], report: ImportReport,
 
 
 def _store_capacity_bookings(context: _Context, rows: list[_Row], report: ImportReport,
-                             write: bool):
+                             write: bool) -> None:
     """Upsert by key; a released booking keeps its row with ``released_at_utc`` (reads as of
     an earlier instant still find it). The same content again is unchanged."""
 
@@ -1890,7 +1890,7 @@ def _store_risk_rows(model_name: str, action: str, resource: str):
     change here. Each changed row is a governed write, audited with every field's value
     before and after, and makes an opportunity evaluation due (as an edit used to)."""
 
-    def store(context: _Context, rows: list[_Row], report: ImportReport, write: bool):
+    def store(context: _Context, rows: list[_Row], report: ImportReport, write: bool) -> None:
         from eurogas_nexus.application.audit_service import record_governed_audit
         from eurogas_nexus.application.opportunities.schedule import note_input_changed
         from eurogas_nexus.application.reference_rows import json_safe, plan_row, write_row

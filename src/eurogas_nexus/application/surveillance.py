@@ -230,7 +230,7 @@ def surveillance_alerts(
 
     alerts: list[SurveillanceAlert] = []
 
-    def alert(rule, severity, umm, published, activity=None):
+    def alert(rule, severity, umm, published, activity=None) -> None:
         kind, activity_id, actor, hub, at = activity or ("", "", "", "", None)
         minutes = int((published - at).total_seconds() // 60) if at else None
         alerts.append(

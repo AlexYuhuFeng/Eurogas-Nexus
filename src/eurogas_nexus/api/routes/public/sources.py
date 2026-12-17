@@ -1403,7 +1403,7 @@ def _source_label() -> str:
     return "runtime-postgresql" if _db_is_configured() else "source-registry"
 
 
-def _sqlalchemy_error_type():
+def _sqlalchemy_error_type() -> type[Exception]:
     from sqlalchemy.exc import SQLAlchemyError
 
     return SQLAlchemyError

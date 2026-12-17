@@ -76,7 +76,7 @@ def envelope(data, *, warnings=()):
 KIND_PERMISSIONS = {"STORAGE_EXTRINSIC": "scheduling.optimize"}
 
 
-def require_kind_permission(kind, request):
+def require_kind_permission(kind, request) -> None:
     if kind not in KIND_PERMISSIONS:
         return
     from eurogas_nexus.api.routes.public.optimization import _require_scheduling_optimize

@@ -185,7 +185,7 @@ def _db_is_configured() -> bool:
     return resolve_database_url() is not None
 
 
-def _sqlalchemy_error_type():
+def _sqlalchemy_error_type() -> type[Exception]:
     from sqlalchemy.exc import SQLAlchemyError
 
     return SQLAlchemyError
