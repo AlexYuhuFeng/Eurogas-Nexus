@@ -146,11 +146,11 @@ export function ItpReconcileSection({ t, landings = [] }: ItpReconcileSectionPro
         </Button>
       </div>
       {error && <p className="strategy-error" role="alert">{error}</p>}
-      {result && result.reconciled_days.length > 0 && (
+      {result && result.rows.length > 0 && (
         <DataGrid
           id="itp-reconciled-edges"
           label={t("quant.itp.table")}
-          rows={result.reconciled_days}
+          rows={result.rows}
           rowKey={(row) => `${row.edge_id}-${row.gas_day}`}
           density="compact"
           columns={[
