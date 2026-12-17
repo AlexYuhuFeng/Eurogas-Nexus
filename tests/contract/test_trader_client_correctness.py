@@ -22,8 +22,12 @@ APPLICATION_FILES = [
 def _read(path: Path) -> str:
     text = path.read_text(encoding="utf-8-sig")
     if path == WEB / "api" / "client.ts":
+        # The client, its route-group modules (deskApi.ts, marketApi.ts, ...) and its DTO types.
+        siblings = [p for p in sorted((WEB / "api").glob("*.ts")) if p.name != "client.ts"]
         type_files = sorted((WEB / "api" / "types").glob("*.ts"))
-        return "\n".join([text, *(p.read_text(encoding="utf-8-sig") for p in type_files)])
+        return "\n".join(
+            [text, *(p.read_text(encoding="utf-8-sig") for p in [*siblings, *type_files])]
+        )
     if path == WEB / "styles" / "app.css":
         css_files = sorted((WEB / "styles" / "app").glob("*.css"))
         return "\n".join([text, *(p.read_text(encoding="utf-8-sig") for p in css_files)])

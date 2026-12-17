@@ -22,3 +22,16 @@ export function readStoreSource(): string {
     .map((relative) => readFileSync(path.join(STORES, relative), "utf8"))
     .join("\n");
 }
+
+const API = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "src", "api");
+
+/**
+ * The api client's source: `api/client.ts` (transport, auth, streams) and the route-group modules
+ * its `api` object is built from (`deskApi.ts`, `marketApi.ts`, `requestParams.ts`, ...).
+ */
+export function readClientSource(): string {
+  const siblings = readdirSync(API)
+    .filter((name) => name.endsWith(".ts") && name !== "client.ts")
+    .sort();
+  return ["client.ts", ...siblings].map((name) => readFileSync(path.join(API, name), "utf8")).join("\n");
+}

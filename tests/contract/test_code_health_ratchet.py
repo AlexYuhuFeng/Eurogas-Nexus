@@ -86,7 +86,6 @@ _PYTHON_FUNC_CEILINGS: dict[str, int] = {
 
 #: Grandfathered Web TS/TSX files above WEB_FILE_LINE_LIMIT (burn-down ceilings).
 _WEB_FILE_CEILINGS: dict[str, int] = {
-    "clients/web/src/api/client.ts": 2308,
     "clients/web/src/api/types/lng.ts": 1443,
     "clients/web/src/api/types/portfolio.ts": 2009,
     "clients/web/src/app/model/tickerItems.ts": 1317,

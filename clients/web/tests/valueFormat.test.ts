@@ -18,6 +18,7 @@ import {
   targetPriceUnit,
   totalRule,
 } from "../src/app/time/valueFormat.ts";
+import { readClientSource } from "./support/storeSource.ts";
 
 // Display preferences (design basis G1-G7, CP-05): native first, converted values named.
 
@@ -138,7 +139,7 @@ test("exports carry the conversion as columns (G6)", () => {
 });
 
 test("a conversion is a read: asking for one does not mark every kept answer stale", () => {
-  const client = readFileSync(new URL("../src/api/client.ts", import.meta.url), "utf8");
+  const client = readClientSource();
   assert.match(client, /normaliseMarket:[^\n]*\n\s*postRead<NormaliseResponseDTO>\("\/market\/normalise"/);
   const postRead = /async function postRead[\s\S]*?\n}\n/.exec(client)?.[0] ?? "";
   assert.ok(postRead && !postRead.includes("notifyApiWrite"));

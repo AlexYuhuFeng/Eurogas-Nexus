@@ -20,3 +20,12 @@ def read_store_source() -> str:
     paths = [stores / name for name in _STORE_FILES]
     paths += sorted((stores / "slices").glob("*.ts"))
     return "\n".join(path.read_text(encoding="utf-8") for path in paths)
+
+
+def read_client_source() -> str:
+    """The api client's source: ``api/client.ts`` and the route-group modules its ``api`` object
+    is built from (``deskApi.ts``, ``marketApi.ts``, ``requestParams.ts``, ...)."""
+
+    api = WEB_SRC / "api"
+    siblings = sorted(path for path in api.glob("*.ts") if path.name != "client.ts")
+    return "\n".join(path.read_text(encoding="utf-8") for path in [api / "client.ts", *siblings])

@@ -17,7 +17,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { buildAnalysisPayload } from "../src/app/analysisPayload.ts";
-import { readStoreSource } from "./support/storeSource.ts";
+import { readClientSource, readStoreSource } from "./support/storeSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -68,7 +68,7 @@ test("the report run sends no selection, not even the portfolio's resources", ()
 });
 
 test("the client reads the deployment's references from the platform surface", () => {
-  const client = readWebSource("api/client.ts");
+  const client = readClientSource();
   const optimizationTypes = readWebSource("api/types/optimization.ts");
   const apiTypes = optimizationTypes + "\n" + readWebSource("api/types/portfolio.ts");
 

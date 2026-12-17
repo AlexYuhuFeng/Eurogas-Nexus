@@ -34,7 +34,7 @@ import {
   TRADER_CONTEXT_QUERY_KEYS,
 } from "../src/app/context/contextUrl.ts";
 import { workspaceTaskSearch } from "../src/workspaceNavigation.ts";
-import { readStoreSource } from "./support/storeSource.ts";
+import { readClientSource, readStoreSource } from "./support/storeSource.ts";
 
 function source(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -463,7 +463,7 @@ test("navigation and context restore nothing protected while unauthenticated", (
 });
 
 test("logout clears client-stored credentials and keeps non-secret preferences", () => {
-  const client = source("api/client.ts");
+  const client = readClientSource();
   const store = readStoreSource();
 
   const clearBlock = /export function clearStoredAuth\(\): void \{[\s\S]*?\n\}/.exec(client)?.[0];
@@ -557,7 +557,7 @@ test("error keys produced by the gate are translation-backed", () => {
 
 test("the identity signal is published for the page itself and nothing native is told", () => {
   const signal = source("app/hooks/useIdentitySignal.ts");
-  const client = source("api/client.ts");
+  const client = readClientSource();
 
   // The signal hook publishes the non-secret payload and the event, nothing else.
   assert.match(signal, /window\.__EUROGAS_IDENTITY__ = payload;/);

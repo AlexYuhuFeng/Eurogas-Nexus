@@ -18,7 +18,7 @@ import {
   sourceRunReason,
   type SourceRunSubject,
 } from "../src/app/model/sourceRunModel.ts";
-import { readStoreSource } from "./support/storeSource.ts";
+import { readClientSource, readStoreSource } from "./support/storeSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -133,7 +133,7 @@ test("a queued run is read from what the route reported, with no invented fields
 
 test("the store queues through the platform and reports a refusal as itself", () => {
   const store = readStoreSource();
-  const client = readWebSource("api/client.ts");
+  const client = readClientSource();
 
   assert.match(
     client,

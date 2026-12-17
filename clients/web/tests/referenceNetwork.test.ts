@@ -34,6 +34,7 @@ import {
   coveredPointCount,
   firmnessOptions,
 } from "../src/app/model/capacityContractModel.ts";
+import { readClientSource } from "./support/storeSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -84,7 +85,7 @@ test("a bound is not a total", () => {
   assert.equal(REFERENCE_READ_LIMIT, 2000);
   // The model mirrors the client's read limit and the route's own ceiling; if either moves, the
   // count the panel states would be wrong.
-  assert.match(readWebSource("api/client.ts"), /REFERENCE_NETWORK_READ_LIMIT = "2000"/);
+  assert.match(readClientSource(), /REFERENCE_NETWORK_READ_LIMIT = "2000"/);
   assert.equal(readMayBeTruncated(2000), true);
   assert.equal(readMayBeTruncated(1999), false);
   assert.equal(readMayBeTruncated(0), false);

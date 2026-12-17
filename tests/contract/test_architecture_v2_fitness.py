@@ -45,6 +45,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.web_sources import read_client_source
+
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src" / "eurogas_nexus"
 WEB_SRC = ROOT / "clients" / "web" / "src"
@@ -545,7 +547,6 @@ def test_credential_responses_never_expose_plaintext_secret_fields() -> None:
 # ---------------------------------------------------------------------------
 
 WEB_PACKAGE_JSON = ROOT / "clients" / "web" / "package.json"
-WEB_API_CLIENT = WEB_SRC / "api" / "client.ts"
 
 # Solver, optimisation, statistics and numeric-compute packages. Any of these in
 # the React client would move a critical calculation out of the deterministic
@@ -662,7 +663,7 @@ def test_react_client_imports_only_declared_dependencies() -> None:
 def test_business_compute_stays_behind_backend_endpoints() -> None:
     """FF5: optimisation/PnL/backtest results are requested from the backend API."""
 
-    api_client_source = _read_text(WEB_API_CLIENT)
+    api_client_source = read_client_source()
     missing = [
         endpoint for endpoint in BACKEND_COMPUTE_ENDPOINTS if endpoint not in api_client_source
     ]

@@ -8,6 +8,7 @@ import { dueElsewhere } from "../src/app/model/opportunitiesScreenModel.ts";
 import { boardEvents } from "../src/app/model/traderEventsModel.ts";
 import en from "../src/i18n/en.json" with { type: "json" };
 import zh from "../src/i18n/zh.json" with { type: "json" };
+import { readClientSource } from "./support/storeSource.ts";
 
 const read = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
 
@@ -75,7 +76,7 @@ test("Board's side list carries the news items of the last day that touch the bo
   ]);
   assert.equal(lines[1].timeZone, "Europe/London");
   // The client still sends the read's filters as query parameters (the API keeps them).
-  assert.match(read("api/client.ts"), /if \(filters\.mine\) params\.mine = "true";/);
+  assert.match(readClientSource(), /if \(filters\.mine\) params\.mine = "true";/);
 });
 
 test("every string the detail shows exists in English and Chinese, and the list's own strings are gone", () => {

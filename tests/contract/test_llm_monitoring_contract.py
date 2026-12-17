@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from eurogas_nexus.db.registry import list_required_tables
+from tests.support.web_sources import read_client_source
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -19,9 +20,7 @@ def test_web_and_runtime_surface_monitoring_without_client_db_access() -> None:
     topbar = (ROOT / "clients" / "web" / "src" / "components" / "AlertCenter.tsx").read_text(
         encoding="utf-8"
     )
-    client = (ROOT / "clients" / "web" / "src" / "api" / "client.ts").read_text(
-        encoding="utf-8"
-    )
+    client = read_client_source()
     compose = (ROOT / "deploy" / "runtime" / "compose.yaml").read_text(
         encoding="utf-8"
     )

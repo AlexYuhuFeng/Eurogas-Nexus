@@ -142,8 +142,9 @@ def test_server_bootstrapper_does_not_install_docker_or_expose_secrets() -> None
 
 def test_web_client_uses_managed_api_endpoint_without_db_configuration() -> None:
     assert not (ROOT / "clients" / "desktop").exists()
-    client = read("clients/web/src/api/client.ts")
-    assert "postgresql://" not in client.lower()
+    # The client and its route-group modules (Wave 19B split them).
+    for path in sorted((ROOT / "clients" / "web" / "src" / "api").rglob("*.ts")):
+        assert "postgresql://" not in path.read_text(encoding="utf-8").lower(), path
 
 
 def test_release_publishes_runtime_image_and_deployment_bundle() -> None:

@@ -22,6 +22,7 @@ import {
   userAccessBlocker,
   type DataScopeCatalogue,
 } from "../src/app/model/accessCatalogueModel.ts";
+import { readClientSource } from "./support/storeSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
@@ -114,7 +115,7 @@ test("the catalogues are rendered as rows, including a role that grants nothing"
 
 test("the Access Center uses the declared catalogue and key calls, not ad-hoc ones", () => {
   const panel = readWebSource("components/AccessCenter.tsx");
-  const client = `${readWebSource("api/client.ts")}\n${readWebSource("api/accessApi.ts")}`;
+  const client = `${readClientSource()}\n${readWebSource("api/accessApi.ts")}`;
 
   // The three calls that had no caller, and the DTO the scope read needed to stop being an open
   // record: the surface offers what the deployment declares, not whatever string is typed.
@@ -152,7 +153,7 @@ test("a governed refusal is rendered as an outcome, not as a transport failure",
   // blockers as the answer, because "not decidable yet, and here is why" is a statement about the
   // case rather than a failure of the request.
   const panel = readWebSource("components/DecisionCasePanel.tsx");
-  const client = readWebSource("api/client.ts");
+  const client = readClientSource();
 
   assert.match(client, /recordDecisionCaseDecisionOutcome/);
   assert.match(panel, /api\.recordDecisionCaseDecisionOutcome\(/);

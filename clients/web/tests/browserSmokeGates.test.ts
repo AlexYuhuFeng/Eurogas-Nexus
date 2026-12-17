@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { readAppCss } from "./support/readAppCss.ts";
+import { readClientSource } from "./support/storeSource.ts";
 
 const HARNESS = new URL("../../../scripts/uat/browser_workflow_smoke.mjs", import.meta.url);
 // Marker parsing is semantic; Git/editor CRLF must not change the gate.
@@ -224,7 +225,7 @@ test("each surface probe reads a route the product serves, not a path no endpoin
   );
   assert.doesNotMatch(signals, /apiPath: "\/api\/contracts\/upstream/);
 
-  const client = readFileSync(new URL("../src/api/client.ts", import.meta.url), "utf8");
+  const client = readClientSource();
   assert.match(client, /"\/route-cost\/upstream-contracts"/);
 });
 
@@ -591,7 +592,7 @@ test("the capacity board's joined rows are compared with both reads, and its ref
   );
   assert.match(joined, /for \(const detail of compared\?\.failures \?\? \[\]\) \{\s*recordFailure\(failures, scope, detail\);/);
   // Both reads are the client lane's own, so the comparison is made against the product's reads.
-  const client = readFileSync(new URL("../src/api/client.ts", import.meta.url), "utf8");
+  const client = readClientSource();
   assert.ok(client.includes('"/physical/flows"') && client.includes('"/physical/capacity"'));
 
   const interaction = block(

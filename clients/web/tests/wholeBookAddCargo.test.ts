@@ -8,6 +8,7 @@ import test from "node:test";
 
 import { WHOLE_BOOK_ADD_CARGO, addCargoQuestion, type WholeBookAddCargoBody, type WholeBookCargoChoicesDTO } from "../src/api/wholeBook.ts";
 import { cargoBody, cargoPlaces, emptyCargo, priceTerms, question, openLimits, type CargoDraft } from "../src/app/model/wholeBookWhatIfModel.ts";
+import { readClientSource } from "./support/storeSource.ts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const DAYS = ["2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20"];
@@ -113,9 +114,9 @@ test("a price is fixed, or a hub index read one way, with a premium", () => {
 test("other code can ask with an added cargo: the request type and the question are exported", () => {
   const cargo: WholeBookAddCargoBody = { kind: WHOLE_BOOK_ADD_CARGO, at: "Rotterdam terminal", energy_mwh: 1_000_000 };
   assert.deepEqual(addCargoQuestion([cargo]), { changes: [cargo], limits: { hubs: null, books: null, fixed: [] } });
-  const client = read("../src/api/client.ts");
+  const client = readClientSource();
   assert.match(client, /wholeBookAddCargo: \(cargoes: readonly WholeBookAddCargoBody\[\], options\?: ApiRequestOptions\) =>/);
-  // The same question addCargoQuestion builds (client.ts takes no runtime import).
+  // The same question addCargoQuestion builds (the client takes no runtime import).
   assert.match(client, /"\/desk\/whole-book\/what-if", \{ changes: \[\.\.\.cargoes\], limits: \{ hubs: null, books: null, fixed: \[\] \} \}, options\)/);
 });
 
