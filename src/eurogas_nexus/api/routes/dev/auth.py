@@ -16,7 +16,7 @@ The session issued on success is the same backend session as the OIDC flow
 from __future__ import annotations
 
 import hmac
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -25,6 +25,9 @@ from pydantic import BaseModel, Field
 from eurogas_nexus.api.routes.public.auth import _session_cookie
 from eurogas_nexus.core.config import resolve_dev_login_credentials_from_env
 from eurogas_nexus.security.rate_limit import require_auth_rate_limit
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 router = APIRouter(tags=["dev-auth"])
 
@@ -283,13 +286,13 @@ def _require_db() -> None:
         )
 
 
-def _session():
+def _session() -> Session:
     from eurogas_nexus.db.session import get_session_factory
 
     return get_session_factory()()
 
 
-def _sqlalchemy_error_type():
+def _sqlalchemy_error_type() -> type[Exception]:
     from sqlalchemy.exc import SQLAlchemyError
 
     return SQLAlchemyError

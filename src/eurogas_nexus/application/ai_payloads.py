@@ -299,7 +299,7 @@ class CounterpartyAliases:
     reply in reverse, so the reader sees the real name and the provider never does.
     """
 
-    def __init__(self, names: tuple[str, ...] | list[str]):
+    def __init__(self, names: tuple[str, ...] | list[str]) -> None:
         import re
 
         self._names = tuple(names)

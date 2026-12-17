@@ -347,7 +347,7 @@ class GovernedModel:
         call: Callable[[list[dict[str, str]]], tuple[str | None, str]],
         *,
         aliases: Any | None = None,
-    ):
+    ) -> None:
         ai_use(use)
         self.use = use
         self._call = call
@@ -374,7 +374,7 @@ class _AskedModel(GovernedModel):
     """:class:`GovernedModel` whose every call is ``ai_call.ask_model`` for the use."""
 
     def __init__(self, use: str, *, budget: dict[str, Any], principal_id: str | None,
-                 aliases: Any | None):
+                 aliases: Any | None) -> None:
         super().__init__(use, lambda _messages: (None, "unused"), aliases=aliases)
         self._budget = dict(budget)
         self._principal_id = principal_id

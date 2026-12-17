@@ -81,7 +81,7 @@ def db_is_configured() -> bool:
     return runtime_db_configured()
 
 
-def sqlalchemy_error_type():
+def sqlalchemy_error_type() -> type[Exception]:
     from sqlalchemy.exc import SQLAlchemyError
 
     return SQLAlchemyError

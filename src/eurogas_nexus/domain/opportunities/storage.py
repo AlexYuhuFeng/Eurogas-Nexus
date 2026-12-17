@@ -150,7 +150,7 @@ class StorageSpreadEvaluator:
         running = gross
         held = facility is not None
 
-        def fee(key: str, label: str, amount: Decimal, item: SnapshotInput | None):
+        def fee(key: str, label: str, amount: Decimal, item: SnapshotInput | None) -> None:
             nonlocal running
             amount = amount.quantize(Q)
             running -= amount

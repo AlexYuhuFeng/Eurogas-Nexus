@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -14,6 +14,9 @@ from eurogas_nexus.api.dependencies.ai_authority import require_ai_authority
 from eurogas_nexus.application.ai_payloads import alert_answer_messages
 from eurogas_nexus.application.ai_style import ANSWER_CALL
 from eurogas_nexus.security.provider_keys import load_provider_api_key
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 router = APIRouter(tags=["monitoring"])
 
@@ -474,7 +477,7 @@ def _persist_analysis_run(
         return
 
 
-def _session():
+def _session() -> Session:
     from eurogas_nexus.db.session import get_session_factory, resolve_database_url
 
     if resolve_database_url() is None:

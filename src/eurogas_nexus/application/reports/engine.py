@@ -48,7 +48,7 @@ KIND_LABELS = {"daily": "Daily", "weekly": "Weekly", "monthly": "Monthly",
 class ReportRefused(Exception):
     """The report cannot be generated as asked; ``code`` and ``detail`` say why."""
 
-    def __init__(self, code: str, message: str, detail: dict | None = None):
+    def __init__(self, code: str, message: str, detail: dict | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.detail = detail or {}
