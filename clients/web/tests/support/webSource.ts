@@ -1,9 +1,10 @@
 /**
- * The api store's source, for tests that check what the store's code does by reading it.
+ * Web client source read as text, for tests that check what the code does by reading it.
  *
- * The store is `stores/api.ts` (creation and initial state) with its runtime helpers, state type,
- * store handle and action slices beside it; a reading test checks the store as a whole, whichever
- * of those files a piece of it lives in.
+ * Several modules were split into a module and the parts beside it (Wave 19B): the api store
+ * (`stores/api.ts` with its runtime, state type, handle and action slices), the api client
+ * (`api/client.ts` with its route-group modules) and the operations screen. A reading test checks
+ * each as a whole, whichever file a piece of it lives in.
  */
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -34,4 +35,28 @@ export function readClientSource(): string {
     .filter((name) => name.endsWith(".ts") && name !== "client.ts")
     .sort();
   return ["client.ts", ...siblings].map((name) => readFileSync(path.join(API, name), "utf8")).join("\n");
+}
+
+const OPERATIONS = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  "src",
+  "components",
+  "operations",
+);
+
+/**
+ * The operations screen's source: `OperationsScreen.tsx` and the parts split out of it (its
+ * tables, review sheet, detail panes and shared helpers).
+ */
+export function readOperationsScreenSource(): string {
+  const parts = [
+    "OperationsScreen.tsx",
+    "operationsShared.ts",
+    "OperationsTables.tsx",
+    "OperationsSheet.tsx",
+    "OperationsDetails.tsx",
+  ];
+  return parts.map((name) => readFileSync(path.join(OPERATIONS, name), "utf8")).join("\n");
 }

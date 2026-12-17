@@ -22,7 +22,7 @@ import {
   userAccessBlocker,
   type DataScopeCatalogue,
 } from "../src/app/model/accessCatalogueModel.ts";
-import { readClientSource } from "./support/storeSource.ts";
+import { readClientSource } from "./support/webSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");

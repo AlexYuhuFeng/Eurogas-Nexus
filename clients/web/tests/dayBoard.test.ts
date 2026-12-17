@@ -32,7 +32,7 @@ import {
   dayBoardModel,
   dayBoardSummary,
 } from "../src/app/model/dayBoardModel.ts";
-import { readClientSource, readStoreSource } from "./support/storeSource.ts";
+import { readClientSource, readStoreSource } from "./support/webSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");

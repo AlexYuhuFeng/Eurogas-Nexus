@@ -22,7 +22,7 @@ import {
   settle,
   type ApiStoreHarness,
 } from "./support/apiStoreHarness.ts";
-import { readStoreSource } from "./support/storeSource.ts";
+import { readStoreSource } from "./support/webSource.ts";
 
 type LiveModule = typeof import("../src/app/data/liveStream.ts");
 

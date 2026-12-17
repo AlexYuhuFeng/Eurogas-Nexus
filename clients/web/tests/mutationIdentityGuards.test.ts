@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { IdentityReadCoordinator } from "../src/stores/workspaceLoading.ts";
-import { readStoreSource } from "./support/storeSource.ts";
+import { readStoreSource } from "./support/webSource.ts";
 
 const store = readStoreSource();
 

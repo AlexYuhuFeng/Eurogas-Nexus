@@ -8,7 +8,7 @@ import test from "node:test";
 
 import { WHOLE_BOOK_ADD_CARGO, addCargoQuestion, type WholeBookAddCargoBody, type WholeBookCargoChoicesDTO } from "../src/api/wholeBook.ts";
 import { cargoBody, cargoPlaces, emptyCargo, priceTerms, question, openLimits, type CargoDraft } from "../src/app/model/wholeBookWhatIfModel.ts";
-import { readClientSource } from "./support/storeSource.ts";
+import { readClientSource } from "./support/webSource.ts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const DAYS = ["2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20"];

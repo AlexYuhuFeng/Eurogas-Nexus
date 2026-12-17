@@ -22,7 +22,7 @@ import test, { after } from "node:test";
 
 import { closeApiStoreHarness, loadApiStore, settle } from "./support/apiStoreHarness.ts";
 import { AUTHENTICATED_AUTH_STATE } from "../src/stores/workspaceLoading.ts";
-import { readStoreSource } from "./support/storeSource.ts";
+import { readStoreSource } from "./support/webSource.ts";
 
 after(closeApiStoreHarness);
 

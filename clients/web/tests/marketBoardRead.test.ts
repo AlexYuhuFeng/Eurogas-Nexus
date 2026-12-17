@@ -24,7 +24,7 @@ import { BOARD_HUBS, boardContracts, buildBoard } from "../src/app/model/traderB
 import { AUTHENTICATED_AUTH_STATE, DEFAULT_WORKSPACE_READ_TIMEOUT_MS, MARKET_READ_TIMEOUT_MS } from "../src/stores/workspaceLoading.ts";
 import { MARKET_SOURCES_SAFETY_MS, marketReadWantsSources } from "../src/stores/workspaceReadScope.ts";
 import { closeApiStoreHarness, deferred, loadApiStore, settle } from "./support/apiStoreHarness.ts";
-import { readStoreSource } from "./support/storeSource.ts";
+import { readStoreSource } from "./support/webSource.ts";
 
 after(closeApiStoreHarness);
 

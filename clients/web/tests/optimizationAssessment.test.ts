@@ -34,7 +34,7 @@ import {
   type NominationDraft,
   type StorageDispatchDraft,
 } from "../src/app/model/optimizationAssessmentModel.ts";
-import { readClientSource } from "./support/storeSource.ts";
+import { readClientSource } from "./support/webSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");

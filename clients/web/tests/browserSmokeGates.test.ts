@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { readAppCss } from "./support/readAppCss.ts";
-import { readClientSource } from "./support/storeSource.ts";
+import { readClientSource } from "./support/webSource.ts";
 
 const HARNESS = new URL("../../../scripts/uat/browser_workflow_smoke.mjs", import.meta.url);
 // Marker parsing is semantic; Git/editor CRLF must not change the gate.

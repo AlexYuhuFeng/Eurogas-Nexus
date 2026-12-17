@@ -8,7 +8,7 @@ import { dueElsewhere } from "../src/app/model/opportunitiesScreenModel.ts";
 import { boardEvents } from "../src/app/model/traderEventsModel.ts";
 import en from "../src/i18n/en.json" with { type: "json" };
 import zh from "../src/i18n/zh.json" with { type: "json" };
-import { readClientSource } from "./support/storeSource.ts";
+import { readClientSource } from "./support/webSource.ts";
 
 const read = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
 

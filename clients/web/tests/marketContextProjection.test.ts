@@ -30,7 +30,7 @@ import type {
   MarketContextProjectionDTO,
   ProjectionSliceDTO,
 } from "../src/api/client.ts";
-import { readStoreSource } from "./support/storeSource.ts";
+import { readStoreSource } from "./support/webSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");

@@ -19,7 +19,7 @@ import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
 
 import { closeApiStoreHarness, loadApiStore } from "./support/apiStoreHarness.ts";
-import { readClientSource } from "./support/storeSource.ts";
+import { readClientSource } from "./support/webSource.ts";
 
 const originalWindow = (globalThis as { window?: unknown }).window;
 (globalThis as { window?: unknown }).window = { location: { origin: "http://localhost:3000" } };

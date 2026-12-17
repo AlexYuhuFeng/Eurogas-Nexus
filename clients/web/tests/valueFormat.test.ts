@@ -18,7 +18,7 @@ import {
   targetPriceUnit,
   totalRule,
 } from "../src/app/time/valueFormat.ts";
-import { readClientSource } from "./support/storeSource.ts";
+import { readClientSource } from "./support/webSource.ts";
 
 // Display preferences (design basis G1-G7, CP-05): native first, converted values named.
 

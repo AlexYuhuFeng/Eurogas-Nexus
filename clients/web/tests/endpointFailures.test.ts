@@ -15,7 +15,7 @@ import {
   MAX_ENDPOINT_FAILURE_DETAILS,
   UNKNOWN_ENDPOINT_FAILURE_LABEL_KEY,
 } from "../src/app/model/endpointFailures.ts";
-import { readStoreSource } from "./support/storeSource.ts";
+import { readStoreSource } from "./support/webSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");

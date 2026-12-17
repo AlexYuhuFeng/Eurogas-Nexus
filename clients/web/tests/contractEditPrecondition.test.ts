@@ -36,7 +36,7 @@ import {
   draftExpectedEditToken,
   type ContractDraft,
 } from "../src/app/model/contractDraftModel.ts";
-import { readStoreSource } from "./support/storeSource.ts";
+import { readStoreSource } from "./support/webSource.ts";
 
 function readWebSource(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");

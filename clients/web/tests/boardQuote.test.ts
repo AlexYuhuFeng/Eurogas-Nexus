@@ -20,7 +20,7 @@ import {
   quoteStaleAfterSeconds,
   sameSeriesAsNewest,
 } from "../src/app/model/boardQuote.ts";
-import { readStoreSource } from "./support/storeSource.ts";
+import { readStoreSource } from "./support/webSource.ts";
 
 const read = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
 

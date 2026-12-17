@@ -34,7 +34,7 @@ import {
   TRADER_CONTEXT_QUERY_KEYS,
 } from "../src/app/context/contextUrl.ts";
 import { workspaceTaskSearch } from "../src/workspaceNavigation.ts";
-import { readClientSource, readStoreSource } from "./support/storeSource.ts";
+import { readClientSource, readStoreSource } from "./support/webSource.ts";
 
 function source(relativePath: string): string {
   return readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
