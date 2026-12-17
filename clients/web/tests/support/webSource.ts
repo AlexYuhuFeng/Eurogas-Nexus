@@ -60,3 +60,19 @@ export function readOperationsScreenSource(): string {
   ];
   return parts.map((name) => readFileSync(path.join(OPERATIONS, name), "utf8")).join("\n");
 }
+
+const COMPONENTS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "src", "components");
+
+/**
+ * The network map's source: `GasNetworkMap.tsx` and its `mapScene/` modules (layer hooks, the map
+ * instance, its model and the content it derives).
+ */
+export function readGasNetworkMapSource(): string {
+  const scene = readdirSync(path.join(COMPONENTS, "mapScene"))
+    .filter((name) => /\.tsx?$/.test(name))
+    .sort()
+    .map((name) => path.join("mapScene", name));
+  return ["GasNetworkMap.tsx", ...scene]
+    .map((relative) => readFileSync(path.join(COMPONENTS, relative), "utf8"))
+    .join("\n");
+}

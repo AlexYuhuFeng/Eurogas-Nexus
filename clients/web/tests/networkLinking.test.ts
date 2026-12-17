@@ -6,11 +6,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { readGasNetworkMapSource } from "./support/webSource.ts";
 
 const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
 
 test("the map reports its selection and view, takes a focus and a hover ring, and can leave the card to the page", () => {
-  const map = read("components/GasNetworkMap.tsx");
+  const map = readGasNetworkMapSource();
   for (const prop of ["selection?: MapSelection | null;", "onSelectionChange?:", "detailCard?: boolean;", "onViewChange?:", "hoverAt?:", "at?: [number, number] | null;"]) {
     assert.ok(map.includes(prop), prop);
   }

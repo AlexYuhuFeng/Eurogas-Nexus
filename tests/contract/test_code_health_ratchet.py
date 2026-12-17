@@ -87,7 +87,6 @@ _WEB_FILE_CEILINGS: dict[str, int] = {
     "clients/web/src/api/types/lng.ts": 1443,
     "clients/web/src/api/types/portfolio.ts": 2009,
     "clients/web/src/app/model/tickerItems.ts": 1317,
-    "clients/web/src/components/GasNetworkMap.tsx": 1560,
     "clients/web/src/components/MarketTerminal.tsx": 1261,
     "clients/web/src/components/NetworkWorkspace.tsx": 1244,
     "clients/web/src/components/SourceCenter.tsx": 1012,

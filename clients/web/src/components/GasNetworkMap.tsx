@@ -1,68 +1,53 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-// maplibre-gl v6 is ESM-only and has no default export: every symbol the map uses is imported by
-// name. (The upgrade from v5 to v6.10.0 is a security fix - see the package note in
-// `clients/web/package.json`.)
 import {
-  AttributionControl,
-  Map as MapLibreMap,
-  Marker,
-  NavigationControl,
-  setWorkerUrl,
-} from "maplibre-gl";
-import type { ExpressionSpecification } from "maplibre-gl";
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Map as MapLibreMap, Marker, setWorkerUrl } from "maplibre-gl";
 import mapLibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { EdgeDTO, FacilityDTO, MapCargoDTO, MapSituationDTO, NodeDTO, RouteEligibilityDTO, type SupplyCorridorDTO } from "@/api/client";
-import {
-  OVERVIEW_MAX_ZOOM,
-  SITUATION_COLOURS,
-  type ZoomTier,
-  detailLabel,
-  situationPalette,
-  zoomTier,
-} from "@/app/mapSituation";
+import { MapSituationDTO, NodeDTO } from "@/api/client";
+import { SITUATION_COLOURS, type ZoomTier, situationPalette } from "@/app/mapSituation";
 import { usePnlColorConvention } from "@/app/model/usePnlColorConvention";
-import {
-  buildVisibleMapNetworkLines,
-  buildVisibleNetworkNodes,
-  networkLineMatchesRoute,
-  type NetworkHighlightedRoute,
-} from "@/app/networkMapLines";
-import { lineMatters, NO_ROUTES_MATTER, type RoutesThatMatter } from "@/app/routeEmphasis";
+import { buildVisibleMapNetworkLines, buildVisibleNetworkNodes, networkLineMatchesRoute } from "@/app/networkMapLines";
+import { lineMatters, type RoutesThatMatter } from "@/app/routeEmphasis";
 import { warmMapAssets } from "@/app/mapAssetWarmup";
-import { type DisruptionMark, type ProposalLine } from "@/app/mapBookRelevance";
 import { cameraMotion, prefersReducedMotion } from "@/app/mapMotion";
 import { corridorHoverCard, corridorHoverHtml } from "@/app/mapCorridorHover";
-import { opportunityHoverHtml, type OpportunityHoverCard } from "@/app/mapOpportunityHover";
+import { opportunityHoverHtml } from "@/app/mapOpportunityHover";
 import type { OpportunityHoverHtml } from "@/components/mapScene/opportunityHover";
-import {
-  type BookFlowLine,
-  compactMwhPerDay,
-} from "@/app/mapLineGeometry";
 import i18n from "@/i18n";
 import {
-  OSM_ATTRIBUTION,
-  buildMapStyle,
   configuredMapTileProvider,
   labelFont,
   mapTileProviderById,
-  mapZoomRange,
-  muteVectorBasemap,
   transformCoordinate,
 } from "@/app/mapTileProviders";
-import type { RouteGeometryState } from "@/app/resourcePoolMapPaths";
-import { FACILITY_ICON, drawFacilityIcon, drawVesselIcon, vesselIconId } from "@/app/mapIcons";
-import { hubDeskName, labelFeatures, mapLabels, type MapLabel } from "@/app/mapLabels";
+import { labelFeatures, mapLabels, type MapLabel } from "@/app/mapLabels";
 import { basemapNameExpression } from "@/app/basemapLabels";
-import { corridorLabel, corridorLines } from "@/app/mapCorridors";
+import { corridorLines } from "@/app/mapCorridors";
 import { MapFinder, type MapFinderPlace } from "@/components/MapFinder";
-import { MapDetailPanel } from "@/components/MapDetailPanel";
-import { buildSites, siteOf, type MapSelection, type Site } from "@/app/mapSelection";
+import {
+  buildSites,
+  siteOf,
+  type MapSelection,
+  type Site,
+} from "@/app/mapSelection";
 import { useApiStore } from "@/stores/api";
 import { useShellLayout } from "@/app/shell/useShellLayout";
-import { plainDecimal } from "@/app/time/valueFormat";
-import { useInstantFormatter } from "@/app/time/useInstant";
+import {
+  borderCardHtml,
+  extraMapLabels,
+  finderPlacesFor,
+  routeSegmentFeatures,
+  routesThatMatter,
+  priorityLabelNodesFor,
+} from "@/components/mapScene/gasNetworkMapContent";
+import { MapDetailPanel } from "@/components/MapDetailPanel";
 import { Icon } from "@/components/ui/Icon";
+import { useMapInstance } from "@/components/mapScene/useMapInstance";
 import { useMapScene } from "@/components/mapScene/useMapScene";
 import { useBookOpportunityLayers } from "@/components/mapScene/useBookOpportunityLayers";
 import { useBookFlowLayers } from "@/components/mapScene/useBookFlowLayers";
@@ -74,14 +59,31 @@ import { useOverlayBlockers } from "@/components/mapScene/useOverlayBlockers";
 import { useNetworkBaseLayers } from "@/components/mapScene/useNetworkBaseLayers";
 import { useSelectionLayer } from "@/components/mapScene/useSelectionLayer";
 import { upsertSource } from "@/components/mapScene/mapGeoJsonSource";
-import {
-  BORDER_FLOWS_BELOW_ZOOM,
-  type IntensityDatum,
-  type IntensityMetric,
-} from "@/app/mapIntensity";
 import { MapSceneControls } from "@/components/mapScene/MapSceneControls";
 import { flowDayOptions } from "@/app/mapScene";
 import { labelColours, networkColours } from "@/app/mapPalette";
+import {
+  GasNetworkMapProps,
+  MAX_MAP_LABELS,
+  OVERLAY_SELECTOR,
+  SITUATION_HOVER_LAYERS,
+  VIEW_EMPHASIS,
+  escapeHtml,
+  fallbackNodeLabel,
+  focusOn,
+  frameCargo,
+  linkLineColor,
+  metadataString,
+  propertyText,
+  remembered,
+  resolveEffectiveTheme,
+  routeGeometryStateClass,
+  routeGeometryStateLabel,
+  routeLineColor,
+} from "@/components/mapScene/gasNetworkMapModel";
+export { OVERLAY_SELECTOR, fallbackNodeLabel } from "@/components/mapScene/gasNetworkMapModel";
+export type { MapCallout } from "@/components/mapScene/gasNetworkMapModel";
+
 
 // Let Vite resolve and bundle the module worker and its shared imports in both dev and build.
 // MapLibre's default relative URL otherwise points inside Vite's optimized dependency cache.
@@ -90,323 +92,6 @@ setWorkerUrl(mapLibreWorkerUrl);
 
 // Landing on the map itself: its own files start at once (app/mapAssetWarmup.ts).
 if (typeof window !== "undefined" && /[?&]task=network(&|$)/.test(window.location.search)) warmMapAssets();
-
-type Translate = (key: string, options?: Record<string, unknown>) => string;
-
-interface GasNetworkMapProps {
-  nodes: NodeDTO[];
-  edges: EdgeDTO[];
-  routes: RouteEligibilityDTO[];
-  themeMode: "light" | "dark" | "system";
-  activeLayers: string[];
-  searchTerm: string;
-  t: Translate;
-  highlightedRoute?: NetworkHighlightedRoute;
-  /** Routes the decision's allocations flow on (by route and pipeline segment): drawn bright. */
-  routesInUse?: { routeIds: string[]; edgeIds: string[] };
-  /**
-   * Hand a clicked node to the canonical Inspector. Omitted where the page's composition
-   * does not declare `network-node` as an inspectable subject, so no surface promises
-   * detail it has no contract for.
-   */
-  onInspectNode?: (nodeId: string, label: string) => void;
-  /** Live situation (outages, flows, own positions) from `/api/portfolio/map-situation`. */
-  situation?: MapSituationDTO | null;
-  /** Located infrastructure (platforms, storage, plants) from the reference facilities. */
-  facilities?: FacilityDTO[];
-  /**
-   * "network": infrastructure is quiet context (small muted points, faint lines) under the
-   * live situation. "book": the firm's own deals carry the picture and the network steps
-   * further back. Either way everything stays clickable.
-   */
-  view?: "network" | "book";
-  /** A completed deal being replayed: the whole path faint, the part sailed so far and the vessel. */
-  replay?: { path: Array<[number, number]>; sailed: Array<[number, number]>; at: [number, number]; label: string } | null;
-  /**
-   * A preview (the Market overview's mini-map): no place finder and no zoom-tier card, which
-   * would cover most of a small map; the full map is one click away (#12).
-   */
-  compact?: boolean;
-  /**
-   * Select and fly to a place or a cargo from outside the map (the book list, the Network
-   * panel); `nonce` re-fires it. `at` (longitude, latitude) flies there when the item names no
-   * network point or facility of its own.
-   */
-  focus?: {
-    refId?: string | null;
-    cargoId?: string;
-    at?: [number, number] | null;
-    /** A path to frame (an opportunity's): the map fits it in view. */
-    path?: Array<[number, number]> | null;
-    nonce: number;
-  } | null;
-  /**
-   * The selection, when the page holds it (the Network panel lists what the selected object
-   * relates to). Omitted, the map keeps its own. Either way every change is reported through
-   * `onSelectionChange`.
-   */
-  selection?: MapSelection | null;
-  onSelectionChange?: (selection: MapSelection | null) => void;
-  /** false: the page shows the selected object's card (the Network panel), not the map. */
-  detailCard?: boolean;
-  /** The visible area after each move, in longitude and latitude (the panel's "Follow map"). */
-  onViewChange?: (bounds: { west: number; south: number; east: number; north: number }) => void;
-  /** A quiet ring where a hovered list row is (longitude, latitude); null for none. */
-  hoverAt?: [number, number] | null;
-  /**
-   * The book's allocated flows, one per origin and destination (see mapLineGeometry.ts):
-   * width by volume, the volume at the destination, one arrowhead for direction.
-   */
-  bookFlows?: BookFlowLine[];
-  /**
-   * The "Our book" view's emphasis (design basis 2, J.5; see app/mapBookRelevance.ts): node ids
-   * that are ours (full), on a reachable path (medium); everything else dims in the book view.
-   */
-  bookEmphasis?: { ours: ReadonlySet<string>; reachable: ReadonlySet<string> };
-  /** Paths to reachable neighbouring market areas, drawn at medium emphasis in the book view. */
-  bookReachable?: Array<{ id: string; toHub: string; coordinates: Array<[number, number]> }>;
-  /**
-   * The caller's opportunity paths in the book view (app/mapBookRelevance.ts): actionable ones
-   * pop out with their headline on the far hub, a watch-state one is a thin outline.
-   */
-  bookOpportunities?: Array<{
-    id: string;
-    opportunityId: string;
-    emphasis: "pop" | "outline";
-    coordinates: Array<[number, number]>;
-    labelAt: [number, number];
-    label: string;
-  }>;
-  /** Selecting an opportunity path or its label opens the opportunity. */
-  onSelectOpportunity?: (opportunityId: string) => void;
-  /**
-   * What hovering an opportunity's line says (title, state, figure, window; app/mapOpportunityHover.ts),
-   * for the opportunity id the line carries; null when there is nothing to say.
-   */
-  opportunityHover?: (opportunityId: string) => OpportunityHoverCard | null;
-  /**
-   * Disruptions touching the book (book view): a quiet mark each; one active and touching our
-   * contracts pulses slowly (a ring, no pulse, under reduced motion). Selecting opens it.
-   */
-  bookDisruptions?: DisruptionMark[];
-  onSelectDisruption?: (eventId: string) => void;
-  /**
-   * Re-route and locational alternatives (book view): the current way dimmed, the proposed
-   * one highlighted with its benefit on the line, drawn in once when `drawInKey` changes.
-   */
-  bookProposals?: ProposalLine[];
-  drawInKey?: string | number | null;
-  /** Selecting a contract's path (its done or to-go part) opens its window. */
-  onSelectContractLine?: (lineId: string) => void;
-  /** Callouts anchored on the map: what, until when, how much of ours, progress. */
-  callouts?: MapCallout[];
-  /** The page's own key lines, shown first in the map's one key. */
-  keyExtra?: ReactNode;
-  /** The stored gas day the flows show (null: each point's latest closed day); the page's toolbar picks it. */
-  flowDay?: string | null;
-  /** The intensity view's metric (the Layers menu), or null for the flat map. */
-  intensity?: IntensityMetric | null;
-  /** A clicked intensity column: its figure, unit, gas day and source go to the side panel. */
-  onSelectIntensity?: (pick: { metric: IntensityMetric; datum: IntensityDatum }) => void;
-  /** Europe's import supply corridors (the "Supply corridors" layer). */
-  corridors?: SupplyCorridorDTO[];
-  /** A clicked corridor: its facts go to the side panel. */
-  onSelectCorridor?: (corridorId: string) => void;
-}
-
-/** A callout on the map: a title, short lines and an optional progress bar (0..1). */
-export interface MapCallout {
-  id: string;
-  at: [number, number];
-  title: string;
-  lines: string[];
-  progress?: number | null;
-  tone: "alert" | "own" | "opportunity";
-}
-
-/**
- * How strongly the reference layers draw in each view. The network is the stage, not the
- * subject: points are small and muted and lines faint, so the live situation and the firm's
- * own positions read first. Layers not listed keep their own opacity.
- */
-const VIEW_EMPHASIS: Record<"network" | "book", Record<string, unknown>> = {
-  network: {
-    "nodes-circle": ["case", ["==", ["get", "node_type"], "hub"], 0.85, 0.5],
-    "node-clusters": 0.45,
-    // Context routes dimmed; a route the book uses at full strength. Lines stay quieter
-    // than the points they join.
-    "verified-pipeline-lines": ["case", ["==", ["get", "matters"], true], 0.95, 0.32],
-    "network-link-lines": ["case", ["==", ["get", "matters"], true], 0.95, 0.85],
-    "adjacency-points": 0.9,
-    "indicative-route-lines": ["case", ["==", ["get", "matters"], true], 0.9, 0.24],
-    "book-flow-lines": 0.85,
-    "situation-facilities": 0.55,
-  },
-  book: {
-    "nodes-circle": ["case", ["==", ["get", "node_type"], "hub"], 0.55, 0.22],
-    "node-clusters": 0.2,
-    "verified-pipeline-lines": ["case", ["==", ["get", "matters"], true], 0.95, 0.12],
-    "network-link-lines": ["case", ["==", ["get", "matters"], true], 0.9, 0.3],
-    "adjacency-points": 0.35,
-    "indicative-route-lines": ["case", ["==", ["get", "matters"], true], 0.9, 0.12],
-    "book-flow-lines": 0.95,
-    "situation-facilities": 0.2,
-  },
-};
-
-/** Context pipelines in the neutral edge colour, routes the book uses in the route colour. */
-function routeLineColor(colors: { edge: string; route: string }): ExpressionSpecification {
-  return ["case", ["==", ["get", "matters"], true], colors.route, colors.edge];
-}
-
-/** Connections between market areas in the link colour; one the book uses in the route colour. */
-function linkLineColor(colors: { link: string; route: string }): ExpressionSpecification {
-  return ["case", ["==", ["get", "matters"], true], colors.route, colors.link];
-}
-
-/** The HTML overlays drawn over the map canvas; names keep clear of them (see the blockers). */
-export const OVERLAY_SELECTOR = [
-  ".map-finder",
-  ".map-finder-toggle",
-  ".map-control-stack",
-  ".maplibregl-ctrl-top-right .maplibregl-ctrl",
-  ".maplibregl-ctrl-bottom-left .maplibregl-ctrl",
-  ".map-basemap-state",
-  ".map-scene-key",
-  ".map-intensity-legend",
-].join(", ");
-
-const SITUATION_HOVER_LAYERS = [
-  "situation-outages",
-  "situation-contracts",
-  "situation-regas",
-  "situation-cargo-positions",
-  "situation-flows",
-  "situation-facilities",
-] as const;
-
-/** Fly to a point (or jump, under reduced motion), never past the map's own zoom limit. */
-/** MapLibre instances created in this page's life (see `data-map-instance`). */
-let MAP_INSTANCES = 0;
-
-/**
- * Frame our cargo: the vessel and the terminal it is going to in one view, so "where is it and
- * how far to go" reads at a glance; the vessel alone when no destination is located.
- */
-function frameCargo(map: MapLibreMap, cargo: MapCargoDTO | undefined, project: (lon: number, lat: number) => [number, number]): boolean {
-  const at = cargo?.position ?? cargo?.origin ?? cargo?.destination;
-  if (!cargo || !at) return false;
-  const points = [at, cargo.destination].filter(Boolean).map((place) => project(place!.lon, place!.lat));
-  if (points.length < 2 || (points[0][0] === points[1][0] && points[0][1] === points[1][1])) {
-    focusOn(map, points[0], Math.max(map.getZoom(), 5));
-    return true;
-  }
-  const { clientWidth: width, clientHeight: height } = map.getContainer();
-  const pad = Math.max(24, Math.min(90, Math.round(Math.min(width, height) * 0.15)));
-  map.fitBounds(
-    [[Math.min(points[0][0], points[1][0]), Math.min(points[0][1], points[1][1])], [Math.max(points[0][0], points[1][0]), Math.max(points[0][1], points[1][1])]],
-    { padding: pad, maxZoom: 7, ...(prefersReducedMotion() ? { duration: 0 } : cameraMotion()) },
-  );
-  return true;
-}
-
-function focusOn(map: MapLibreMap, center: [number, number], zoom: number): void {
-  const target = { center, zoom: Math.min(zoom, map.getMaxZoom()) };
-  if (prefersReducedMotion()) map.jumpTo(target);
-  // The design system's map motion (--ds-duration-map, --ds-ease-out).
-  else map.flyTo({ ...target, ...cameraMotion(), essential: false });
-}
-
-function resolveEffectiveTheme(themeMode: GasNetworkMapProps["themeMode"]): "light" | "dark" {
-  if (themeMode === "dark") return "dark";
-  if (themeMode === "light") return "light";
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-}
-
-function propertyText(value: unknown, fallback = "n/a"): string {
-  if (value === null || value === undefined || value === "") return fallback;
-  return String(value);
-}
-
-function metadataString(metadata: Record<string, unknown> | null | undefined, key: string, fallback = ""): string {
-  const value = metadata?.[key];
-  return typeof value === "string" && value.trim() ? value.trim() : fallback;
-}
-
-function escapeHtml(value: unknown): string {
-  return propertyText(value).replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    "\"": "&quot;",
-    "'": "&#39;",
-  }[char] ?? char));
-}
-
-function routeGeometryStateLabel(state: RouteGeometryState, t: Translate): string {
-  if (state === "not_applicable_local_disposition") {
-    return t("map.geometry_not_applicable_local_sale");
-  }
-  if (state === "surveyed_pipeline_route") return t("map.geometry_surveyed_pipeline");
-  if (state === "source_derived_leg_sequence") return t("map.geometry_source_derived_sequence");
-  if (state === "source_derived_corridor") return t("map.geometry_source_derived_corridor");
-  return t("map.geometry_indicative_corridor");
-}
-
-function routeGeometryStateClass(state: RouteGeometryState): string {
-  if (state === "surveyed_pipeline_route") return "surveyed";
-  if (state === "source_derived_leg_sequence") return "leg-sequence";
-  if (state === "source_derived_corridor") return "corridor";
-  return "corridor";
-}
-
-const MAX_MAP_LABELS = 12;
-const MAJOR_HUB_PRIORITY = [
-  "TTF",
-  "NBP",
-  "THE",
-  "ZTP",
-  "PEG",
-  "PSV",
-  "CEGH",
-  "PVB",
-  "VTP",
-  "IBP",
-];
-
-/** The desk's short name for a point: its market code, else the name's own code part
- * ("ZTP (Zeebrugge Trading Point)" is ZTP, "VTP - Gas Exchange Point" VTP); the full name is
- * the label's tooltip. */
-export function fallbackNodeLabel(node: NodeDTO): string {
-  const metadata = node.metadata_json ?? {};
-  const code = metadata.market_code;
-  if (typeof code === "string" && code.trim()) return code.trim();
-  const head = node.name.split(/\s+\(|\s+[-–]\s+/)[0].trim();
-  // A generic code (VTP, VIP) names several places: it carries its country (VTP CZ, VTP SK).
-  if (/^(VTP|VIP|PVB|VHP)$/i.test(head) && node.country) return `${head} ${node.country}`;
-  return head.length > 14 ? `${head.slice(0, 13)}…` : head || node.name;
-}
-
-function isSearchLabelMatch(node: NodeDTO, searchTerm: string): boolean {
-  if (!searchTerm) return false;
-  return [
-    node.name,
-    node.country,
-    node.node_type,
-    fallbackNodeLabel(node),
-    node.source_system ?? "",
-  ].some((value) => value.toLowerCase().includes(searchTerm));
-}
-
-/**
- * The full map's camera and selection outlive the component: leaving the Network page (a mode
- * switch unmounts it) and coming back restores them at once instead of starting over. The
- * Market overview's mini-map (``compact``) keeps its own.
- */
-const remembered: {
-  camera: { center: [number, number]; zoom: number } | null;
-  selection: MapSelection | null;
-} = { camera: null, selection: null };
 
 
 export function GasNetworkMap({
@@ -493,51 +178,8 @@ export function GasNetworkMap({
   const tsoTariffs = useApiStore((state) => state.tsoTariffs);
   // The hover card of a connection between market areas: the two sides, every point on that
   // border with its firm technical capacity, and whether the register holds its tariffs.
-  const borderCard = (props: Record<string, unknown>): string => {
-    const byId = new globalThis.Map(nodes.map((node) => [node.id, node]));
-    const nameOfKey = (key: string) =>
-      key.startsWith("pipeline:")
-        ? key.slice("pipeline:".length)
-        : byId.get(`entsog-${key.toLowerCase()}`)?.name ?? key;
-    const held = (pointKey: string) => tsoTariffs.filter((row) => row.point_id === pointKey).length;
-    if (props.edge_type === "interconnector") {
-      const from = byId.get(String(props.from_node_id))?.name ?? "";
-      const to = byId.get(String(props.to_node_id))?.name ?? "";
-      return `<div class="node-popup situation-card"><strong>${escapeHtml(props.name)}</strong>`
-        + `<small>${escapeHtml(t("map.border.pipeline"))}: ${escapeHtml(from)} – ${escapeHtml(to)}</small></div>`;
-    }
-    let joins: string[] = [];
-    try {
-      joins = JSON.parse(String(props.joins ?? "[]"));
-    } catch {
-      joins = [];
-    }
-    const pair = JSON.stringify(joins);
-    const points = new globalThis.Map<string, { name: string; capacity: number | null; drawn: boolean }>();
-    for (const edge of edges) {
-      const meta = edge.metadata_json ?? {};
-      if (edge.edge_type !== "market_area_link" || JSON.stringify([...(Array.isArray(meta.joins) ? meta.joins : [])].sort()) !== pair) continue;
-      const key = String(meta.point_key ?? "");
-      const capacity = typeof meta.firm_technical_kwh_d === "number" ? meta.firm_technical_kwh_d : null;
-      points.set(key, { name: byId.get(edge.from_node_id)?.name ?? key, capacity, drawn: meta.representative === true });
-    }
-    const rows = [...points.entries()]
-      .sort((a, b) => Number(b[1].drawn) - Number(a[1].drawn) || (b[1].capacity ?? 0) - (a[1].capacity ?? 0))
-      .map(([key, point]) => {
-        const capacity = point.capacity !== null ? `${Math.round(point.capacity / 1e6).toLocaleString()} GWh/d` : t("map.border.capacity_unpublished");
-        const tariffs = held(key) > 0 ? t("map.border.tariff_held") : t("map.border.tariff_not_held");
-        return `<span><b>${escapeHtml(point.name)}</b><small>${escapeHtml(capacity)} · ${escapeHtml(tariffs)}</small></span>`;
-      })
-      .join("");
-    const title = joins.map(nameOfKey).join(" – ");
-    return `<div class="node-popup situation-card"><strong>${escapeHtml(title)}</strong>`
-      + `<small>${escapeHtml(t("map.border.points", { count: points.size }))}</small>${rows}`
-      // Drawn along the open reference trunk lines: the general direction, not a surveyed route.
-      + (props.geometry_basis === "reference_pipeline_direction"
-        ? `<small class="muted">${escapeHtml(t("map.border.drawn_along"))}</small>`
-        : "")
-      + "</div>";
-  };
+  const borderCard = (props: Record<string, unknown>): string =>
+    borderCardHtml(props, { nodes, edges, tsoTariffs, t });
   const borderCardRef = useRef(borderCard);
   borderCardRef.current = borderCard;
   const phoneWidth = useShellLayout().widthClass === "compact";
@@ -586,27 +228,10 @@ export function GasNetworkMap({
   // Routes are context, drawn dimmed so a trader sees there is a way through. A route that
   // carries the book (an allocation's route, or a pipeline landing gas where the book has a
   // live contract, slot or cargo) is drawn bright. "Routes" off hides the context routes.
-  const routesMatter = useMemo<RoutesThatMatter>(() => {
-    const pointIds = new Set<string>();
-    // A delivery at a hub is a market position, not a use of the hub's connections: only a
-    // physical point a contract names lights the lines that reach it.
-    const isHub = (refId: string) => nodeLookup.get(refId)?.node_type === "hub";
-    for (const contract of situation?.contracts ?? []) {
-      if (contract.location.ref_id && !isHub(contract.location.ref_id)) pointIds.add(contract.location.ref_id);
-    }
-    for (const slot of situation?.regas_slots ?? []) if (slot.location.ref_id) pointIds.add(slot.location.ref_id);
-    for (const cargo of situation?.cargoes ?? []) {
-      if (cargo.own && cargo.status !== "delivered" && cargo.status !== "ballast" && cargo.destination?.ref_id) {
-        pointIds.add(cargo.destination.ref_id);
-      }
-    }
-    if (!routesInUse && pointIds.size === 0) return NO_ROUTES_MATTER;
-    return {
-      routeIds: new Set(routesInUse?.routeIds ?? []),
-      edgeIds: new Set(routesInUse?.edgeIds ?? []),
-      pointIds,
-    };
-  }, [nodeLookup, routesInUse, situation]);
+  const routesMatter = useMemo<RoutesThatMatter>(
+    () => routesThatMatter({ nodeLookup, routesInUse, situation }),
+    [nodeLookup, routesInUse, situation],
+  );
   const showContextRoutes = activeLayers.includes("routes");
   const matteringLineIds = useMemo(
     () => new Set(visibleLines.filter((line) => lineMatters(line, routesMatter)).map((line) => line.id)),
@@ -653,63 +278,14 @@ export function GasNetworkMap({
       : `${routeGeometryStateLabel(highlightedRoutePoints?.routeGeometryState ?? "source_derived_corridor", t)}: ${t("map.geometry_indicative_warning")}`;
   const highlightedRouteSegmentFeatures = useMemo(
     () =>
-      routeSegmentsForHighlight.map((line) => {
-        const metadata = line.edge?.metadata_json ?? {};
-        return {
-          type: "Feature" as const,
-          properties: {
-            id: line.id,
-            route_id: line.routeId || highlightedRoutePoints?.routeId || "",
-            route_leg_sequence: line.routeLegSequence,
-            route_geometry_state: line.routeGeometryState,
-            geometry_quality: metadataString(metadata, "geometry_quality", line.geometryBasis),
-            geometry_basis: line.geometryBasis,
-            display_kind: line.displayKind,
-            geometry_verification: line.displayKind === "verified_pipeline" ? "verified" : "unverified",
-            is_schematic_corridor: line.displayKind === "indicative_route",
-            geometry_warning: geometryWarning,
-          },
-          geometry: {
-            type: "LineString" as const,
-            coordinates: line.geometryCoordinates.map(([lon, lat]) => toMapCoordinates(lon, lat)),
-          },
-        };
-      }),
+      routeSegmentFeatures({ routeSegmentsForHighlight, highlightedRoutePoints, geometryWarning, toMapCoordinates }),
     [geometryWarning, highlightedRoutePoints, routeSegmentsForHighlight, t],
   );
   const normalizedSearchTerm = searchTerm.trim().toLowerCase();
-  const priorityLabelNodes = useMemo(() => {
-    const priorityNodes: NodeDTO[] = [];
-    const priorityIds = new Set<string>();
-    const visibleNodeIds = new Set(filteredNodes.map((node) => node.id));
-    const addWithinBudget = (node: NodeDTO | undefined) => {
-      if (
-        !node ||
-        !visibleNodeIds.has(node.id) ||
-        priorityIds.has(node.id)
-      ) return;
-      priorityIds.add(node.id);
-      priorityNodes.push(node);
-    };
-
-    if (highlightedRoutePoints) {
-      addWithinBudget(highlightedRoutePoints.from);
-      addWithinBudget(highlightedRoutePoints.to);
-    }
-    filteredNodes
-      .filter((node) => isSearchLabelMatch(node, normalizedSearchTerm))
-      .forEach(addWithinBudget);
-    MAJOR_HUB_PRIORITY.forEach((marketCode) => addWithinBudget(
-      filteredNodes.find((node) => fallbackNodeLabel(node).toUpperCase() === marketCode),
-    ));
-    filteredNodes.filter((node) => node.node_type === "hub").forEach(addWithinBudget);
-    // Then terminals and interconnection points, then the rest: the label pass shows as many
-    // as the zoom's budget allows, so names appear progressively as the view narrows.
-    filteredNodes.filter((node) => node.node_type === "lng").forEach(addWithinBudget);
-    filteredNodes.filter((node) => node.node_type === "interconnection").forEach(addWithinBudget);
-    filteredNodes.forEach(addWithinBudget);
-    return priorityNodes;
-  }, [filteredNodes, highlightedRoutePoints, normalizedSearchTerm]);
+  const priorityLabelNodes = useMemo(
+    () => priorityLabelNodesFor({ filteredNodes, highlightedRoutePoints, normalizedSearchTerm }),
+    [filteredNodes, highlightedRoutePoints, normalizedSearchTerm],
+  );
 
   const fallbackLabelPriorityIds = useMemo(
     () => new Set(priorityLabelNodes.slice(0, MAX_MAP_LABELS).map((node) => node.id)),
@@ -727,120 +303,24 @@ export function GasNetworkMap({
     compact ? null : remembered.camera,
   );
 
-  useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
-
-    const view = lastViewRef.current;
-    // Each MapLibre instance is numbered, so a measurement can tell a kept map from a rebuilt one.
-    MAP_INSTANCES += 1;
-    containerRef.current.dataset.mapInstance = String(MAP_INSTANCES);
-    let map: MapLibreMap;
-    try {
-      map = new MapLibreMap({
-        container: containerRef.current,
-        // North-west Europe with the Norwegian shelf below the toolbar.
-        center: view?.center ?? toMapCoordinates(6.5, 55.2),
-        zoom: view?.zoom ?? 3.65,
-        ...mapZoomRange(mapTileProvider.id),
-        attributionControl: false,
-        // Flat and north-up: no rotation, no tilt, by mouse, touch or keyboard.
-        dragRotate: false,
-        pitchWithRotate: false,
-        touchPitch: false,
-        maxPitch: 0,
-        style: buildMapStyle(
-          mapTileProvider.id,
-          { background: mapColors.background },
-          effectiveTheme === "dark" ? "dark" : "light",
-        ),
-      });
-    } catch (error) {
-      console.error("The network map could not start", error);
-      setMapStartError(error instanceof Error ? error.message : String(error));
-      return;
-    }
-    setMapStartError(null);
-
-    // Zoom sits bottom-right: the top of the map belongs to the finder, the bar above to the
-    // toolbar, so no two control groups can meet at any width.
-    // Flat and north-up (owner, 2026-11-26): zoom only, no compass, no rotation, no pitch.
-    map.addControl(new NavigationControl({ showCompass: false }), "top-right");
-    map.dragRotate.disable();
-    map.touchZoomRotate.disableRotation();
-    map.keyboard.disableRotation();
-    map.addControl(new AttributionControl({ compact: true }), "bottom-left");
-    let loaded = false;
-    map.on("load", () => {
-      loaded = true;
-      // OpenStreetMap, muted: the network, our positions and prices are the content.
-      if (mapTileProvider.styleUrl) muteVectorBasemap(map);
-      setMapReady(true);
-    });
-    let unreachable: ReturnType<typeof setTimeout> | undefined;
-    if (mapTileProvider.styleUrl) {
-      // Reachable means the provider's style arrived; a slow or failed tile afterwards is
-      // not a reason to drop the basemap. Only a style that never loads falls back.
-      let styleArrived = false;
-      map.on("style.load", () => {
-        styleArrived = true;
-        clearTimeout(unreachable);
-      });
-      // The ODbL credit in the words the licence asks for, once (OpenFreeMap's own line says the
-      // same less plainly): the attribution control reads each source's text, which a vector
-      // source sets when its TileJSON (metadata) arrives.
-      map.on("sourcedata", (event) => {
-        if (event.sourceDataType !== "metadata") return;
-        const source = map.getSource(event.sourceId) as { attribution?: string } | undefined;
-        if (source && typeof source.attribution === "string" && /openstreetmap|openmaptiles/i.test(source.attribution)
-          && source.attribution !== OSM_ATTRIBUTION) {
-          source.attribution = OSM_ATTRIBUTION;
-        }
-      });
-      const fallBack = () => {
-        if (!loaded && !styleArrived) setUnreachableBasemap(mapTileProvider.id);
-      };
-      map.on("error", fallBack);
-      unreachable = setTimeout(fallBack, 20_000);
-    }
-    // Clicking empty map clears the selection; clicking an object selects it (below).
-    map.on("click", (event) => {
-      const interactive = ["nodes-circle", "node-clusters", ...SITUATION_HOVER_LAYERS, "situation-cargo-sailed", "situation-cargo-ahead"]
-        .filter((layerId) => map.getLayer(layerId));
-      if (!map.queryRenderedFeatures(event.point, { layers: interactive }).length) setSelection(null);
-    });
-    // Semantic zoom: the tier decides what the map shows, not only how big it is.
-    const syncTier = () => {
-      setTier(zoomTier(map.getZoom()));
-      setLabelZoom(Math.floor(map.getZoom()));
-    };
-    syncTier();
-    map.on("zoomend", syncTier);
-    mapRef.current = map;
-    // For measurement in a real browser (scripts/uat/map_overlap_check.mjs): the map instance on
-    // its own container element, read-only use. Nothing in the product reads it.
-    (containerRef.current as HTMLElement & { egnMap?: MapLibreMap }).egnMap = map;
-    // A map kept mounted while its page is hidden (MarketCockpit) has no size there; it takes
-    // its size again the moment the page shows, with no rebuild.
-    const resizeObserver = typeof ResizeObserver === "function"
-      ? new ResizeObserver(() => {
-          const element = containerRef.current;
-          if (element && element.clientWidth > 0 && element.clientHeight > 0) map.resize();
-        })
-      : null;
-    if (containerRef.current) resizeObserver?.observe(containerRef.current);
-    return () => {
-      clearTimeout(unreachable);
-      const center = map.getCenter();
-      lastViewRef.current = { center: [center.lng, center.lat], zoom: map.getZoom() };
-      if (!compact) remembered.camera = lastViewRef.current;
-      resizeObserver?.disconnect();
-      setMapReady(false);
-      basemapSymbolIdsRef.current = [];
-      map.remove();
-      mapRef.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [basemapStyleKey]);
+  useMapInstance({
+    containerRef,
+    mapRef,
+    basemapSymbolIdsRef,
+    lastViewRef,
+    basemapStyleKey,
+    mapTileProvider,
+    mapColors,
+    effectiveTheme,
+    compact,
+    toMapCoordinates,
+    setMapReady,
+    setMapStartError,
+    setSelection,
+    setTier,
+    setLabelZoom,
+    setUnreachableBasemap,
+  });
 
   const { intensityData, intensityMax, intensityPalette } = useIntensityLayers({
     mapRef,
@@ -1101,44 +581,10 @@ export function GasNetworkMap({
     labelFont: labelFont(mapTileProvider.id),
     corridorHoverRef,
   });
-  const extraLabels = useMemo<MapLabel[]>(() => {
-    const base = { price: "", sim: "", action: "" };
-    // Each corridor names itself and its flow (or its status) at its landing.
-    const lines = new globalThis.Map(corridorDrawn.map((line) => [line.id, line]));
-    const corridorLabels: MapLabel[] = activeLayers.includes("corridors")
-      ? corridors.flatMap((corridor) => {
-          const line = lines.get(corridor.id);
-          return line ? [{ ...base, at: line.landing, text: corridorLabel(corridor, t), rank: 2, tone: "point" as const }] : [];
-        })
-      : [];
-    // Flow intensity at Europe zoom: each border's net figure at its middle.
-    const byId = new globalThis.Map(nodes.map((node) => [node.id, node]));
-    const borderLabels: MapLabel[] = intensity === "flow" && labelZoom < BORDER_FLOWS_BELOW_ZOOM
-      ? (intensityData?.borders ?? []).flatMap((border) => {
-          const from = byId.get(border.fromId);
-          const to = byId.get(border.toId);
-          return from && to
-            ? [{ ...base, at: [(from.lon + to.lon) / 2, (from.lat + to.lat) / 2] as [number, number], text: `${Math.round(border.value).toLocaleString("en-GB")}`, rank: 2, tone: "point" as const }]
-            : [];
-        })
-      : [];
-    if (view !== "book") return [...corridorLabels, ...borderLabels];
-    const out: MapLabel[] = [...corridorLabels, ...borderLabels];
-    if (activeLayers.includes("positions")) {
-      for (const flow of bookFlows) {
-        const end = flow.coordinates[flow.coordinates.length - 1];
-        if (end) out.push({ ...base, at: end, text: flow.label, rank: 0, tone: "own" });
-      }
-    }
-    for (const line of bookOpportunities) {
-      out.push({ ...base, at: line.labelAt, text: line.label, rank: 0, tone: "opportunity", action: `opportunity:${line.opportunityId}` });
-    }
-    for (const line of bookProposals) {
-      out.push({ ...base, at: line.labelAt, text: line.label, rank: 0, tone: "opportunity", action: `opportunity:${line.opportunityId}` });
-    }
-    return out;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeLayers, bookFlows, bookOpportunities, bookProposals, corridorDrawn, corridors, intensity, intensityData, labelZoom, nodes, view]);
+  const extraLabels = useMemo<MapLabel[]>(
+    () => extraMapLabels({ activeLayers, bookFlows, bookOpportunities, bookProposals, corridorDrawn, corridors, intensity, intensityData, labelZoom, nodes, view, t }),
+    [activeLayers, bookFlows, bookOpportunities, bookProposals, corridorDrawn, corridors, intensity, intensityData, labelZoom, nodes, view],
+  );
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -1297,44 +743,10 @@ export function GasNetworkMap({
 
   // Everything the map can locate, for the finder. Positions come from the same sources
   // as the layers, so the finder never lands somewhere the map would not draw.
-  const finderPlaces = useMemo<MapFinderPlace[]>(() => {
-    // Only what the active layers draw, so the map never flies to something it hides.
-    const places: MapFinderPlace[] = filteredNodes.map((node) => ({
-      id: node.id,
-      name: node.name,
-      kind: t(`map.find.kind_${node.node_type === "hub" || node.node_type === "lng" || node.node_type === "interconnection" ? node.node_type : "point"}`),
-      lon: node.lon,
-      lat: node.lat,
-      zoom: node.node_type === "hub" ? 6 : 7,
-    }));
-    for (const facility of activeLayers.includes("infrastructure") ? facilities : []) {
-      places.push({
-        id: facility.id,
-        name: facility.name,
-        kind: t(`map.situation.facility_${facility.facility_type}`),
-        lon: facility.lon,
-        lat: facility.lat,
-        zoom: 9,
-      });
-    }
-    // Our cargoes with our positions, market vessels with the vessels layer (as drawn).
-    for (const cargo of situation?.cargoes ?? []) {
-      if (!activeLayers.includes(cargo.own ? "cargoes" : "vessels")) continue;
-      const at = cargo.position ?? cargo.origin ?? cargo.destination;
-      if (at) {
-        places.push({
-          id: cargo.cargo_id,
-          name: cargo.vessel_name,
-          kind: t(cargo.own ? "map.situation.own_cargo" : "map.situation.market_cargo"),
-          lon: at.lon,
-          lat: at.lat,
-          zoom: 7,
-          cargoId: cargo.cargo_id,
-        });
-      }
-    }
-    return places;
-  }, [activeLayers, facilities, filteredNodes, situation, t]);
+  const finderPlaces = useMemo<MapFinderPlace[]>(
+    () => finderPlacesFor({ filteredNodes, activeLayers, facilities, situation, t }),
+    [activeLayers, facilities, filteredNodes, situation, t],
+  );
 
   function flyToPlace(place: MapFinderPlace) {
     const map = mapRef.current;
