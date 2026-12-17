@@ -1,30 +1,9 @@
 /* R26 trader information architecture */
-.topbar-trading-context {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: var(--ds-space-2);
-}
 
-.topbar-trading-context label {
-  display: grid;
-  min-width: 104px;
-  gap: var(--ds-space-1);
-}
-
-.topbar-trading-context label > span,
 .context-freshness small {
   color: var(--ds-text-3);
   font-size: var(--ds-text-xs);
   line-height: 12px;
-}
-
-.topbar-trading-context input,
-.topbar-trading-context select {
-  width: 100%;
-  min-height: var(--ds-control-sm);
-  padding: 0 var(--ds-space-2);
-  font-size: var(--ds-text-base);
 }
 
 .context-freshness {
@@ -45,55 +24,6 @@
   color: var(--ds-negative);
 }
 
-.home-context-strip {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1px;
-  margin-top: 12px;
-  border: 1px solid var(--ds-border);
-  background: var(--ds-border);
-}
-
-.home-context-strip > span {
-  display: grid;
-  min-width: 0;
-  gap: 2px;
-  background: var(--ds-surface);
-  padding: 8px;
-}
-
-.home-context-strip small,
-.home-freshness-line,
-.resource-constraint-line span {
-  color: var(--ds-text-3);
-  font-size: var(--ds-text-xs);
-  line-height: 14px;
-}
-
-.home-context-strip strong {
-  overflow: hidden;
-  color: var(--ds-text-1);
-  font-size: var(--ds-text-xs);
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.home-context-strip .issue strong {
-  color: var(--ds-negative);
-}
-
-.home-context-strip .ready strong {
-  color: var(--ds-accent);
-}
-
-.home-freshness-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 8px;
-}
-
 .freshness-dot {
   width: 7px;
   height: 7px;
@@ -108,18 +38,6 @@
 
 .resource-contract-list .route-row {
   gap: 4px;
-}
-
-.resource-constraint-line {
-  display: grid;
-  gap: 2px;
-  margin-top: 4px;
-  border-top: 1px solid var(--ds-border);
-  padding-top: 5px;
-}
-
-.optimizer-control-panel .action-row button {
-  width: 100%;
 }
 
 .route-decision-card {
@@ -421,7 +339,6 @@
 }
 
 @media (max-width: 900px) {
-  .home-context-strip,
   .route-decision-metrics {
     grid-template-columns: 1fr;
   }
@@ -435,21 +352,6 @@
   
 
   
-}
-
-.source-chip-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.source-chip-list span {
-  border: 1px solid var(--ds-border);
-  border-radius: var(--ds-radius-pill);
-  color: var(--ds-text-2);
-  font-size: var(--ds-text-xs);
-  font-weight: 600;
-  padding: 5px 8px;
 }
 
 .credential-form select,
@@ -514,17 +416,6 @@
     flex-wrap: wrap;
   }
 
-  .map-price-strip {
-    top: 112px;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .map-alert-stack {
-    left: 16px;
-    right: 16px;
-    width: auto;
-  }
-
   .map-toolbar input {
     width: 100%;
   }
@@ -532,14 +423,6 @@
   .economics-grid,
   .option-row {
     grid-template-columns: 1fr;
-  }
-
-  .sidebar {
-    width: 100%;
-    min-width: 0;
-    max-height: none;
-    border-left: 0;
-    border-top: 1px solid var(--ds-border);
   }
 
   .app-header {
@@ -588,25 +471,6 @@ body {
 
 .cockpit-app .cockpit-topbar > .topbar-search {
   grid-area: search;
-  min-width: 0;
-}
-
-.topbar-context-disclosure,
-.topbar-context-disclosure-content {
-  display: contents;
-}
-
-.topbar-context-disclosure > summary {
-  display: none;
-}
-
-.cockpit-app .topbar-context-disclosure-content > .topbar-trading-context {
-  grid-area: context;
-  min-width: 0;
-}
-
-.cockpit-app .topbar-context-disclosure-content > .header-controls {
-  grid-area: topbar-controls;
   min-width: 0;
 }
 
@@ -763,16 +627,6 @@ body {
   flex-wrap: wrap;
 }
 
-.cockpit-app .map-price-strip {
-  top: auto;
-  right: calc(var(--eg-right-rail) + 40px);
-  bottom: 18px;
-  left: calc(var(--eg-left-rail) + 40px);
-  z-index: 35;
-  grid-template-columns: repeat(5, minmax(112px, 1fr));
-}
-
-.cockpit-app .map-price-strip div,
 .cockpit-app .map-alert,
 .cockpit-app .panel {
   border: 1px solid var(--ds-border);
@@ -782,13 +636,11 @@ body {
   color: var(--ds-text-1);
 }
 
-:root.dark .cockpit-app .map-price-strip div,
 :root.dark .cockpit-app .map-alert,
 :root.dark .cockpit-app .panel {
   background: color-mix(in srgb, var(--ds-surface) 92%, transparent);
 }
 
-.cockpit-app .map-price-strip span,
 .cockpit-app .map-alert span,
 .cockpit-app .option-row span,
 .cockpit-app .glossary-row span,
@@ -799,13 +651,6 @@ body {
 .cockpit-app .route-row span,
 .cockpit-app .metric-grid span {
   color: var(--ds-text-2);
-}
-
-.cockpit-app .map-alert-stack {
-  right: 430px;
-  bottom: 88px;
-  z-index: 38;
-  width: min(420px, calc(100vw - 860px));
 }
 
 .scenario-rail,
@@ -893,7 +738,6 @@ body {
 .credential-form select,
 .credential-form input,
 .economics-grid input,
-.live-mark-row input,
 .glossary-panel input,
 .settings-panel select {
   border: 1px solid var(--ds-border);
@@ -911,13 +755,10 @@ body {
 .analysis-result,
 .analysis-section,
 .glossary-context,
-.context-record-list div,
-.net-pnl-card,
 .route-alpha-card {
   border-color: var(--ds-border);
 }
 
-.net-pnl-card,
 .route-alpha-card {
   display: grid;
   gap: 6px;
@@ -927,7 +768,6 @@ body {
   padding: 16px;
 }
 
-.net-pnl-card span,
 .route-alpha-card span,
 .status-pill {
   color: var(--ds-text-2);
@@ -935,14 +775,6 @@ body {
   font-size: var(--ds-text-xs);
 }
 
-.net-pnl-card strong {
-  color: var(--ds-text-1);
-  font-size: var(--ds-text-num);
-  font-weight: 600;
-  line-height: 40px;
-}
-
-.net-pnl-card small,
 .route-alpha-card small {
   color: var(--ds-text-2);
   font-size: var(--ds-text-sm);
@@ -1038,12 +870,6 @@ body {
   stroke: var(--ds-surface);
 }
 
-@media (max-width: 1200px) {
-  .cockpit-app .map-price-strip {
-    display: none;
-  }
-}
-
 @media (max-width: 719px) {
   .cockpit-app {
     overflow: auto;
@@ -1074,13 +900,6 @@ body {
   .cockpit-app .map-toolbar {
     top: 12px;
     left: 12px;
-  }
-
-  .cockpit-app .map-alert-stack {
-    right: 12px;
-    left: 12px;
-    bottom: 12px;
-    width: auto;
   }
 }
 
@@ -1143,7 +962,6 @@ body {
   border-top-color: var(--ds-surface);
 }
 
-:root.dark .cockpit-app .net-pnl-card,
 :root.dark .cockpit-app .route-alpha-card {
   background: linear-gradient(180deg, var(--ds-surface) 0%, var(--ds-bg) 100%);
 }

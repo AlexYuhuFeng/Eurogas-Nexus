@@ -330,29 +330,13 @@
     flex: 0 0 auto;
   }
 
-  .topbar-trading-context input[type="date"] {
-    width: 132px;
-  }
-
-  .topbar-context-disclosure {
-    flex: 0 1 auto;
-    min-width: 0;
-    margin-left: auto;
-  }
-
   /* Wide screens (the "wide" width class, >= 1200 px) show the context inline; narrower
      screens keep the disclosure summary. */
   @media (min-width: 1200px) {
-    .topbar-context-disclosure > summary {
-      display: none;
-    }
 
     /* Chromium (and so WebView2) wraps a <details> element's content in an anonymous
        ::details-content box, which cannot shrink below its content and pushed the account
        menu off a 1280-1680 px screen for roles with six workspaces. Inline, the box goes. */
-    .topbar-context-disclosure::details-content {
-      display: contents;
-    }
   }
 
   .topbar-account-name {
@@ -382,8 +366,7 @@
 
   @media (max-width: 1599px) {
     /* The signed-in name stays on the bar at every desktop width (amendment 5). */
-    .context-freshness small,
-    .topbar-data-status {
+    .context-freshness small {
       display: none;
     }
   }
@@ -391,8 +374,7 @@
   /* A 1280-1440 px laptop keeps every control of the top bar on screen: the search shows
      its shortcut only, and the report hint lives in the "?" menu. */
   @media (max-width: 1439px) {
-    .topbar-command > span,
-    .topbar-report-hint {
+    .topbar-command > span {
       display: none;
     }
   }
@@ -405,13 +387,11 @@
       display: none;
     }
 
-    .header-controls select,
-    .topbar-context-disclosure-content select {
+    .header-controls select {
       max-width: 108px;
     }
 
-    .header-controls input[type="date"],
-    .topbar-context-disclosure-content input[type="date"] {
+    .header-controls input[type="date"] {
       max-width: 124px;
     }
 
@@ -434,8 +414,6 @@
     }
   }
 
-  .topbar-context-disclosure-content,
-  .topbar-trading-context,
   .header-controls {
     display: flex;
     flex-wrap: nowrap;
@@ -444,24 +422,7 @@
   }
 
   /* Context controls read as values; the labels stay for assistive technology. */
-  .topbar-trading-context label {
-    display: inline-flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 0;
-  }
 
-  .topbar-trading-context label > span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-
-  .topbar-trading-context input,
-  .topbar-trading-context select,
   .header-controls select {
     height: var(--ds-control);
     padding: 0 var(--ds-space-2);
@@ -510,11 +471,6 @@
   /* The top bar never pushes the account menu off screen, however many workspaces the role
      sees (operators and administrators have six): the context block may shrink, and the
      sources status gives way first, truncating to its dot with the words in the tooltip. */
-  .topbar-context-disclosure-content,
-  .topbar-trading-context {
-    flex: 0 1 auto;
-    min-width: 0;
-  }
 
   .context-freshness {
     flex: 0 1 auto;
@@ -548,9 +504,6 @@
   }
 
   /* Dates and filters keep their size; the sources status is what gives way. */
-  .topbar-trading-context > label {
-    flex-shrink: 0;
-  }
 
   /* ----------------------------------------------------------- page header */
   /* One 40 px row (UX-04): title left, task tabs and the primary action right; the tabs sit on
@@ -1013,67 +966,6 @@
 
   /* Access & Identity (#24, #25). A grant reads as its values; "Change" opens a checkbox
      list in place, sized to its content, with a filter when long. */
-  .access-grant-picker {
-    min-width: 0;
-  }
-
-  .access-grant-picker > summary {
-    display: flex;
-    align-items: baseline;
-    gap: var(--ds-space-2);
-    cursor: pointer;
-    list-style: none;
-  }
-
-  .access-grant-picker > summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .access-grant-summary {
-    overflow: hidden;
-    color: var(--ds-text-1);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .access-grant-edit {
-    flex: 0 0 auto;
-    color: var(--ds-accent);
-    font-size: var(--ds-text-sm);
-  }
-
-  .access-grant-picker.is-changed .access-grant-summary {
-    font-weight: var(--ds-weight-medium);
-  }
-
-  .access-grant-picker.is-changed .access-grant-summary::after {
-    content: " *";
-    color: var(--ds-accent);
-  }
-
-  .access-grant-picker fieldset {
-    margin: var(--ds-space-2) 0 0;
-    padding: var(--ds-space-2);
-    border: 1px solid var(--ds-border);
-    border-radius: var(--ds-radius-sm);
-  }
-
-  .access-grant-picker legend {
-    padding: 0 var(--ds-space-1);
-    color: var(--ds-text-3);
-    font-size: var(--ds-text-xs);
-  }
-
-  .access-grant-filter {
-    width: 100%;
-    margin-bottom: var(--ds-space-2);
-  }
-
-  .access-grant-options {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-    gap: var(--ds-space-1) var(--ds-space-3);
-  }
 
   .access-role-row {
     align-items: start;
@@ -1519,12 +1411,6 @@
     align-self: flex-start;
   }
 
-  .map-selection-label {
-    border: 1px solid var(--ds-accent);
-    color: var(--ds-accent);
-    font-weight: var(--ds-weight-medium);
-  }
-
   @media (max-width: 720px) {
     .map-detail-panel {
       top: auto;
@@ -1549,7 +1435,6 @@
   .source-view-tabs,
   .runtime-view-tabs,
   .access-view-tabs,
-  .agents-task-tabs,
   .commercial-task-tabs,
   .market-cockpit-tabs,
   .research-task-tabs {
@@ -1572,7 +1457,6 @@
   .source-view-tabs button,
   .runtime-view-tabs button,
   .access-view-tabs button,
-  .agents-task-tabs button,
   .commercial-task-tabs button,
   .market-cockpit-tabs button,
   .research-task-tabs button {
@@ -1603,7 +1487,6 @@
   .source-view-tabs button:hover,
   .runtime-view-tabs button:hover,
   .access-view-tabs button:hover,
-  .agents-task-tabs button:hover,
   .commercial-task-tabs button:hover,
   .market-cockpit-tabs button:hover,
   .research-task-tabs button:hover {
@@ -1617,7 +1500,6 @@
   .source-view-tabs button.active,
   .runtime-view-tabs button.active,
   .access-view-tabs button.active,
-  .agents-task-tabs button.active,
   .commercial-task-tabs button.active,
   .market-cockpit-tabs button.active,
   .research-task-tabs button.active,
@@ -1942,90 +1824,7 @@
     }
   }
 
-  .cockpit-app .app-header .topbar-context-disclosure {
-    display: block;
-    position: relative;
-    flex: 0 1 auto;
-    width: auto;
-    margin-left: auto;
-  }
-
-  .cockpit-app .app-header .topbar-context-disclosure > summary {
-    display: flex;
-    align-items: center;
-    gap: var(--ds-space-2);
-    max-width: 100%;
-    min-height: var(--ds-control);
-    padding: 0 var(--ds-space-3);
-    border: 1px solid var(--ds-border);
-    border-radius: var(--ds-radius-pill);
-    cursor: pointer;
-    list-style: none;
-    white-space: nowrap;
-  }
-
-  .cockpit-app .app-header .topbar-context-disclosure > summary::-webkit-details-marker {
-    display: none;
-  }
-
   /* The value speaks for itself; the label stays for screen readers (summary aria-label). */
-  .cockpit-app .app-header .topbar-context-disclosure > summary strong {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .cockpit-app .app-header .topbar-context-disclosure > summary span {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-size: var(--ds-text-base);
-  }
-
-  .cockpit-app .app-header .topbar-context-disclosure::details-content {
-    display: contents;
-  }
-
-  .cockpit-app .app-header .topbar-context-disclosure-content {
-    position: absolute;
-    top: calc(100% + 6px);
-    left: 0;
-    z-index: 40;
-    display: grid;
-    width: max-content;
-    max-width: min(92vw, 520px);
-    padding: var(--ds-space-3);
-    border: 1px solid var(--ds-border);
-    border-radius: var(--ds-radius-sm);
-    background: var(--ds-surface-overlay);
-    box-shadow: var(--ds-shadow-modal);
-  }
-
-  .cockpit-app .app-header .topbar-context-disclosure-content .topbar-trading-context {
-    display: grid;
-    grid-template-columns: repeat(3, auto);
-    gap: var(--ds-space-3);
-  }
-
-  .cockpit-app .app-header .topbar-context-disclosure-content label {
-    display: grid;
-    gap: 4px;
-  }
-
-  .cockpit-app .app-header .topbar-context-disclosure-content label > span {
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip: auto;
-    clip-path: none;
-    white-space: nowrap;
-    display: block;
-    color: var(--ds-text-2);
-    font-size: var(--ds-text-sm);
-  }
 
   /* Priorities: the menu button and the lines of work never shrink; the controls cluster
      shrinks only through its one flexible item, the demo chip, which truncates first. */
@@ -2698,11 +2497,6 @@
     color: var(--ds-text-3);
     cursor: default;
   }
-
-  .map-facility-label {
-    color: var(--ds-text-2);
-    font-weight: var(--ds-weight-regular);
-  }
 }
 
 @layer ds-motion {
@@ -2727,46 +2521,6 @@
 
 @layer ds-components {
   /* Overview tier: one compact card per country, anchored above its activity. */
-  .map-summary-card {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 3px 9px;
-    border: 1px solid var(--ds-border);
-    border-radius: var(--ds-radius-pill);
-    background: color-mix(in srgb, var(--ds-surface) 94%, transparent);
-    backdrop-filter: blur(6px);
-    box-shadow: 0 2px 8px color-mix(in srgb, var(--ds-ink) 12%, transparent);
-    color: var(--ds-text-2);
-    font: inherit;
-    font-size: var(--ds-text-xs);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    cursor: pointer;
-    animation: ds-fade-in var(--ds-duration-base) var(--ds-ease-out);
-  }
-
-  .map-summary-card.has-alert {
-    border-color: color-mix(in srgb, var(--ds-negative) 45%, var(--ds-border));
-  }
-
-  .map-summary-card strong {
-    color: var(--ds-text-1);
-    font-size: var(--ds-text-sm);
-    font-weight: var(--ds-weight-semibold);
-  }
-
-  .map-summary-card .is-alert {
-    color: var(--ds-negative);
-    font-weight: var(--ds-weight-medium);
-  }
-
-  .map-summary-card:hover,
-  .map-summary-card:focus-visible {
-    border-color: var(--ds-accent);
-    outline: var(--ds-focus-outline);
-    outline-offset: var(--ds-focus-offset);
-  }
 
   /* Detail tier: figures beside each asset, quieter than a card. */
   .map-detail-label {
@@ -2784,56 +2538,8 @@
 
   /* Which question the map answers at this zoom, and a way back to our positions. */
   /* Top right, clear of the status panel, the line key and the zoom buttons at the bottom. */
-  .map-zoom-tier {
-    position: absolute;
-    z-index: 40;
-    top: var(--ds-space-3);
-    right: var(--ds-space-3);
-    display: flex;
-    align-items: center;
-    gap: var(--ds-space-2);
-    max-width: min(520px, calc(100% - 2 * var(--ds-space-3) - 320px));
-    padding: 2px 4px 2px 10px;
-    border: 1px solid var(--ds-border);
-    border-radius: var(--ds-radius-md);
-    background: color-mix(in srgb, var(--ds-surface) 92%, transparent);
-    backdrop-filter: blur(8px);
-    font-size: var(--ds-text-xs);
-    color: var(--ds-text-3);
-  }
-
-  .map-zoom-tier-name {
-    color: var(--ds-text-1);
-    font-weight: var(--ds-weight-semibold);
-    white-space: nowrap;
-  }
 
   /* One line: the hint truncates rather than wrapping over the map. */
-  .map-zoom-tier small {
-    overflow: hidden;
-    min-width: 0;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .map-zoom-tier-dismiss {
-    flex: none;
-    border: 0;
-    background: transparent;
-    color: var(--ds-text-3);
-    font-size: var(--ds-text-md);
-    line-height: 1;
-    cursor: pointer;
-  }
-
-  .map-zoom-tier-dismiss:hover,
-  .map-zoom-tier-dismiss:focus-visible {
-    color: var(--ds-text-1);
-  }
-
-  .map-zoom-tier .chip {
-    white-space: nowrap;
-  }
 }
 
 /* ------------------------------------------------ limits, deliveries, cargo bids, intake */
@@ -2951,16 +2657,6 @@
     font-weight: var(--ds-weight-semibold);
   }
 
-  .input-with-unit {
-    display: inline-flex;
-    gap: var(--ds-space-1);
-  }
-
-  .input-with-unit input {
-    min-width: 0;
-    flex: 1 1 auto;
-  }
-
   .lng-bid-headline {
     margin: var(--ds-space-3) 0 var(--ds-space-2);
     font-size: var(--ds-text-base);
@@ -3071,10 +2767,6 @@
 
 /* ---------------------------------------------------------- help, reports, notifications */
 @layer ds-components {
-  .topbar-report-hint {
-    font-size: var(--ds-text-xs);
-    white-space: nowrap;
-  }
 
   .report-form {
     display: grid;
@@ -3712,27 +3404,6 @@
     color: var(--ds-text-2);
   }
 
-  .topbar-drawer-context .topbar-trading-context {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .topbar-drawer-context .topbar-trading-context label {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--ds-space-1);
-  }
-
-  .topbar-drawer-context .topbar-trading-context label > span {
-    position: static;
-    width: auto;
-    height: auto;
-    clip: auto;
-    color: var(--ds-text-2);
-    font-size: var(--ds-text-base);
-  }
-
   .topbar-drawer-context select,
   .topbar-drawer-context input {
     min-height: var(--ds-control-touch);
@@ -3800,16 +3471,10 @@
     padding: var(--ds-space-2) var(--ds-space-3);
   }
 
-  [data-width-class="compact"] .map-legend-attribution {
-    color: var(--ds-text-3);
-    font-size: var(--ds-text-xs);
-  }
-
   [data-width-class="compact"] .network-map-stage .maplibregl-ctrl-attrib {
     display: none;
   }
 
-  .map-info-chip,
   .map-finder-toggle,
   .map-situation-compact {
     position: absolute;
@@ -3826,7 +3491,6 @@
     cursor: pointer;
   }
 
-  .map-info-chip,
   .map-finder-toggle {
     justify-content: center;
     width: var(--ds-control);
@@ -3835,15 +3499,6 @@
 
   /* Wide: beside the zoom buttons in the bottom-right corner; the key opens above it as one
      short column. Phone: the corner itself (the zoom buttons give way to pinch zoom). */
-  .map-info-chip {
-    right: calc(var(--ds-space-3) * 2 + var(--ds-control-touch));
-    bottom: var(--ds-space-3);
-  }
-
-  [data-width-class="compact"] .map-info-chip {
-    right: var(--ds-space-2);
-    bottom: var(--ds-space-2);
-  }
 
   .workspace-network .map-visual-legend,
   .workspace-network .network-map-column .map-visual-legend {
@@ -4237,17 +3892,6 @@
 }
 
 /* Medium width: the context disclosure is one compact control on the bar, never a row. */
-@layer ds-components {
-  [data-width-class="medium"] .app-header .topbar-context-disclosure {
-    flex: 0 1 auto;
-    min-width: 0;
-    width: auto;
-  }
-
-  [data-width-class="medium"] .app-header .topbar-context-disclosure > summary > span {
-    display: none;
-  }
-}
 
 /* Medium width: page title, then its tabs, both from the left edge. */
 @layer ds-components {
@@ -4263,52 +3907,6 @@
 
 /* Medium width: the trading context is a summary button whose controls open as a dropdown
    panel under it, so the bar keeps one row and the gas day stays reachable. */
-@layer ds-components {
-  [data-width-class="medium"] .app-header .topbar-context-disclosure {
-    display: block;
-    position: relative;
-  }
-
-  [data-width-class="medium"] .app-header .topbar-context-disclosure > summary {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--ds-control);
-    padding: 0 var(--ds-space-3);
-    border: 1px solid var(--ds-border);
-    border-radius: var(--ds-radius-sm);
-    cursor: pointer;
-    list-style: none;
-    white-space: nowrap;
-  }
-
-  [data-width-class="medium"] .app-header .topbar-context-disclosure-content {
-    position: absolute;
-    z-index: 50;
-    top: calc(100% + 6px);
-    left: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--ds-space-2);
-    min-width: 260px;
-    padding: var(--ds-space-3);
-    border: 1px solid var(--ds-border);
-    border-radius: var(--ds-radius-sm);
-    background: var(--ds-surface-raised);
-    box-shadow: var(--ds-shadow-pop);
-  }
-
-  [data-width-class="medium"] .app-header .topbar-context-disclosure-content .topbar-trading-context {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  [data-width-class="medium"] .app-header .topbar-context-disclosure-content select,
-  [data-width-class="medium"] .app-header .topbar-context-disclosure-content input {
-    max-width: none;
-    width: 100%;
-  }
-}
 
 /* Decision deadlines (#58): overdue and late read as warnings, never as success. */
 @layer ds-components {
@@ -4933,12 +4531,6 @@
      and pressed fills inside it (quiet buttons, list rows) step up from its own level instead.
      An overlay is lighter still, so the panel greys read as a step down there and need nothing.
      In light mode the elevated surfaces are the surface and this does not apply. */
-  :root.dark :is(.ds-popover, .first-use-hint, .converted-value, .map-detail-panel, .topbar-status-panel,
-    .ds-ipicker-panel, .topbar-preferences-popover, .alert-drawer,
-    [data-width-class="medium"] .app-header .topbar-context-disclosure-content) {
-    --ds-surface-2: color-mix(in oklab, var(--ds-surface-raised), var(--ds-text-1) 6%);
-    --ds-surface-3: color-mix(in oklab, var(--ds-surface-raised), var(--ds-text-1) 12%);
-  }
 }
 
 @layer ds-components {

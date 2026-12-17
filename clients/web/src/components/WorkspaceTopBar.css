@@ -209,7 +209,6 @@
   border-bottom: 1px solid var(--ds-border);
 }
 
-
 .topbar-preferences-trigger[aria-expanded="true"] {
   border-color: var(--ds-accent);
 }
@@ -348,14 +347,6 @@
   border-color: var(--ds-accent);
   background: var(--ds-surface);
   font-weight: var(--ds-weight-semibold);
-}
-
-.topbar-data-status {
-  align-self: center;
-  flex: 0 0 auto;
-  justify-self: start;
-  width: fit-content;
-  white-space: nowrap;
 }
 
 .alert-trigger {
@@ -912,10 +903,6 @@
     grid-template-columns: auto minmax(0, 1fr) auto;
     padding-top: var(--ds-space-2);
     padding-bottom: var(--ds-space-2);
-  }
-
-  .cockpit-app .cockpit-topbar.has-map-search {
-    grid-template-areas: "workspace task search" "context context topbar-controls";
   }
 }
 

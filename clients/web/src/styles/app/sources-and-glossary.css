@@ -174,11 +174,6 @@
   color: var(--ds-positive);
 }
 
-.evidence-stack-panel {
-  display: grid;
-  gap: 10px;
-}
-
 .runtime-blocker-list {
   display: grid;
   gap: 7px;
@@ -253,17 +248,6 @@
   align-self: stretch;
 }
 
-.source-catalog-panel .source-health-grid {
-  grid-template-columns: 1fr;
-  max-height: 620px;
-  overflow-y: auto;
-  padding-right: 4px;
-}
-
-.source-catalog-panel .source-health-card {
-  min-height: 132px;
-}
-
 .source-overview p,
 .source-detail-panel p,
 .source-credential-panel p {
@@ -327,7 +311,6 @@
 }
 
 .source-category-list,
-.source-health-grid,
 .source-credential-form,
 .source-datasets,
 .source-diagnostics {
@@ -431,8 +414,7 @@
   white-space: nowrap;
 }
 
-.source-category.active,
-.source-health-card.active {
+.source-category.active {
   border-color: var(--ds-accent);
   background: color-mix(in srgb, var(--ds-accent) 12%, transparent);
   color: var(--ds-text-1);
@@ -463,45 +445,12 @@
   padding-top: 12px;
 }
 
-.source-health-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.source-health-card {
-  display: grid;
-  min-height: 142px;
-  align-content: start;
-  gap: 8px;
-  border: 1px solid var(--ds-border);
-  border-radius: var(--ds-radius-md);
-  background: var(--ds-bg);
-  color: var(--ds-text-1);
-  cursor: pointer;
-  padding: 12px;
-  text-align: left;
-}
-
-.source-health-card strong {
-  font-size: var(--ds-text-xl);
-  line-height: 24px;
-}
-
-.source-health-card small,
-.source-card-meta,
-.source-action-line,
 .source-preview-line,
 .source-ingestion-note,
 .credential-status-card small {
   color: var(--ds-text-3);
   font-size: var(--ds-text-sm);
   line-height: 18px;
-}
-
-.source-health-card.active small,
-.source-health-card.active .source-card-meta,
-.source-health-card.active .source-preview-line,
-.source-health-card.active .source-action-line {
-  color: var(--ds-text-2);
 }
 
 .source-preview-line {
@@ -570,12 +519,6 @@
   color: var(--ds-text-2);
   font-size: var(--ds-text-xs);
   padding: 4px 8px;
-}
-
-.source-action-line {
-  margin-top: auto;
-  border-top: 1px solid var(--ds-border);
-  padding-top: 8px;
 }
 
 .source-next-action {
@@ -935,7 +878,6 @@ button.glossary-related-chip {
 
 @media (max-width: 1200px) {
   .workspace-grid,
-  .efet-section-grid,
   .manual-step-list div,
   .four-column,
   .three-column,
@@ -962,8 +904,7 @@ button.glossary-related-chip {
   }
 
   .workspace-panel.span-2,
-  .workspace-panel.span-3,
-  .efet-section.span-2 {
+  .workspace-panel.span-3 {
     grid-column: span 2;
   }
 }
@@ -974,11 +915,9 @@ button.glossary-related-chip {
   }
 
   .workspace-grid,
-  .efet-section-grid,
   .four-column,
   .three-column,
   .six-column,
-  .source-health-grid,
   .source-posture-grid,
   .source-table-split,
   .runtime-readiness-grid,
@@ -1042,8 +981,7 @@ button.glossary-related-chip {
   }
 
   .workspace-panel.span-2,
-  .workspace-panel.span-3,
-  .efet-section.span-2 {
+  .workspace-panel.span-3 {
     grid-column: span 1;
   }
 
@@ -1069,10 +1007,6 @@ button.glossary-related-chip {
   .market-terminal-strip,
   .market-curve-lanes {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .contract-action-row button {
-    flex: 1 1 120px;
   }
 
   /* The library row's mobile tracks are declared once, with `.contract-library-header`. */
@@ -1190,10 +1124,6 @@ button.glossary-related-chip {
     grid-template-columns: 1fr;
   }
 }
-
-.cockpit-app .map-alert-stack {
-  bottom: 112px;
-}
 @media (max-width: 1200px) {
   .cockpit-app .map-toolbar {
     max-width: 340px;
@@ -1250,33 +1180,10 @@ button.glossary-related-chip {
     max-width: calc(100vw - 24px);
   }
 
-  .cockpit-app .map-alert-stack {
-    right: 12px;
-    bottom: 12px;
-    left: 12px;
-    width: auto;
-  }
-
-  .cockpit-app .map-price-strip {
-    display: none;
-  }
-
   .cockpit-app:not(.workspace-network) .app-main {
     padding: 12px;
   }
 }
-@media (max-width: 900px) {
-  .cockpit-app .map-alert-stack {
-    display: none;
-  }
-}
 .fallback-network-map.map-ready {
   display: none;
-}
-
-@media (min-width: 901px) and (max-width: 1100px) {
-  .cockpit-app .map-alert-stack,
-  .cockpit-app .map-price-strip {
-    display: none;
-  }
 }

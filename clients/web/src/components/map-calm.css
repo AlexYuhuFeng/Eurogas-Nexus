@@ -464,8 +464,7 @@
     font-size: var(--ds-text-sm);
   }
 
-  .gas-map .map-node-label.map-detail-label,
-  .gas-map .map-node-label.map-facility-label {
+  .gas-map .map-node-label.map-detail-label {
     color: var(--ds-text-2);
     font-weight: var(--ds-weight-regular);
   }

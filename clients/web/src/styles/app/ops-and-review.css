@@ -140,20 +140,6 @@
     left: 8px;
   }
 
-  .resource-path-list {
-    max-height: min(44vh, 360px);
-    overflow-y: auto;
-  }
-
-  .resource-path-card,
-  .resource-path-empty {
-    max-width: calc(100vw - 16px);
-  }
-
-  .resource-path-metrics {
-    grid-template-columns: 1fr;
-  }
-
   .workspace-network .maplibregl-ctrl-top-right {
     top: 174px;
     right: 8px;
@@ -163,19 +149,6 @@
     bottom: 8px;
     left: 8px;
   }
-}
-
-.resource-path-flow.local i {
-  width: 8px;
-  height: 8px;
-  justify-self: center;
-  border: 2px solid var(--ds-accent);
-  border-radius: var(--ds-radius-pill);
-  background: transparent;
-}
-
-.resource-path-flow.local i::after {
-  display: none;
 }
 
 @media (max-width: 360px) {
@@ -367,24 +340,9 @@
   color: var(--ds-status-watch);
 }
 
-.capacity-network-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  gap: 12px;
-  align-items: start;
-}
-
 .capacity-board-panel,
 .capacity-point-inspector {
   min-height: 610px;
-}
-
-.capacity-network-layout.is-empty {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.capacity-network-layout.is-empty .capacity-board-panel {
-  min-height: 0;
 }
 
 .capacity-native-fold > summary {
@@ -455,31 +413,6 @@
 
 .capacity-operating-row small {
   color: var(--ds-text-3);
-}
-
-.capacity-utilization-cell {
-  display: grid;
-  gap: 5px;
-}
-
-.capacity-utilization-track {
-  display: block;
-  overflow: hidden;
-  width: 100%;
-  height: 3px;
-  border-radius: 0;
-  background: var(--ds-border);
-}
-
-.capacity-utilization-track > span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--ds-accent);
-}
-
-.utilization-critical .capacity-utilization-track > span {
-  background: var(--ds-negative);
 }
 
 .capacity-pagination {
@@ -721,10 +654,6 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .capacity-network-layout {
-    grid-template-columns: 1fr;
-  }
-
   .capacity-point-inspector {
     min-height: 0;
   }
@@ -900,17 +829,6 @@
   overflow: hidden;
 }
 
-.network-main-title {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 .workspace-network .network-workspace-shell {
   position: relative;
   flex: 1 1 auto;
@@ -923,8 +841,6 @@
   min-height: 0;
   padding: 12px 16px;
 }
-
-
 
 .workspace-network .network-map-column {
   position: relative;
@@ -973,21 +889,6 @@
   left: 8px;
 }
 
-
-
-
-
-
-
-.workspace-network .network-warning-panel {
-  display: grid;
-  gap: 10px;
-}
-
-
-
-
-
 @media (min-width: 1101px) and (max-width: 1279px) {
   .workspace-network {
     --network-left-rail: 280px;
@@ -1010,8 +911,6 @@
     min-height: 0;
     padding: 12px 16px;
   }
-
-
 
 }
 
@@ -1036,8 +935,6 @@
     min-height: 420px;
   }
 
-
-
 }
 
 @media (max-width: 640px) {
@@ -1058,16 +955,9 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-
 }
 
 @media (min-width: 1101px) {
-  .cockpit-app .workspace-topbar-only.has-map-search {
-    grid-template-areas:
-      "workspace task search"
-      "context context topbar-controls";
-    grid-template-columns: minmax(360px, 1.35fr) minmax(110px, auto) minmax(160px, 0.8fr);
-  }
 
   .cockpit-app .workspace-topbar-page {
     grid-template-areas:
@@ -1078,14 +968,6 @@
 }
 
 @media (min-width: 901px) and (max-width: 1100px) {
-  .cockpit-app .workspace-topbar-only.has-map-search {
-    grid-template-areas:
-      "workspace search"
-      "task task"
-      "context context"
-      "topbar-controls topbar-controls";
-    grid-template-columns: minmax(280px, 1fr) minmax(180px, 0.8fr);
-  }
 
   .cockpit-app .workspace-topbar-page {
     grid-template-areas:
@@ -1097,11 +979,6 @@
 }
 
 @media (max-width: 719px) {
-  .cockpit-app .workspace-topbar-only.has-map-search {
-    grid-template-areas: "workspace" "task" "search" "context-disclosure";
-    grid-template-columns: minmax(0, 1fr);
-    padding: 12px;
-  }
 
   .cockpit-app .workspace-topbar-page {
     grid-template-areas: "workspace" "context-disclosure";
@@ -1109,64 +986,8 @@
     padding: 12px;
   }
 
-  .cockpit-app .topbar-context-disclosure {
-    display: block;
-    grid-area: context-disclosure;
-    min-width: 0;
+  .cockpit-app .workspace-local-task {
     width: 100%;
-  }
-
-  .cockpit-app .topbar-context-disclosure > summary {
-    display: grid;
-    min-height: var(--ds-control);
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: var(--ds-space-2);
-    border: 1px solid var(--ds-border);
-    border-radius: var(--ds-radius-sm);
-    background: var(--ds-surface);
-    color: var(--ds-text-1);
-    cursor: pointer;
-    padding: 6px 9px;
-  }
-
-  .cockpit-app .topbar-context-disclosure > summary strong {
-    font-size: var(--ds-text-xs);
-    white-space: nowrap;
-  }
-
-  .cockpit-app .topbar-context-disclosure > summary span {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--ds-text-3);
-    font-size: var(--ds-text-xs);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .cockpit-app .topbar-context-disclosure-content {
-    display: grid;
-    gap: var(--ds-space-2);
-    padding-top: var(--ds-space-2);
-  }
-
-  .cockpit-app .topbar-context-disclosure-content > .topbar-trading-context,
-  .cockpit-app .topbar-context-disclosure-content > .header-controls {
-    grid-area: auto;
-    width: 100%;
-    min-width: 0;
-  }
-
-  .cockpit-app .workspace-local-task,
-  .cockpit-app .topbar-trading-context {
-    width: 100%;
-  }
-
-  .cockpit-app .topbar-trading-context {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    align-items: stretch;
-    gap: var(--ds-space-2);
   }
 
   .cockpit-app .context-freshness {
@@ -1175,12 +996,6 @@
     border-left: 0;
     padding-top: var(--ds-space-1);
     padding-left: 0;
-  }
-}
-
-@media (max-width: 640px) {
-  .cockpit-app .topbar-trading-context {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -1194,7 +1009,6 @@
   margin: 10px 0 8px;
 }
 
-.scenario-context-banner,
 .review-context-banner {
   display: flex;
   flex-wrap: wrap;
@@ -1205,20 +1019,17 @@
   padding: 10px 12px;
 }
 
-.scenario-context-banner > span,
 .review-context-banner > span {
   display: grid;
   gap: 2px;
 }
 
-.scenario-context-banner small,
 .review-context-banner small {
   color: var(--ds-text-3);
   font-family: var(--ds-font-ui);
   font-size: var(--ds-text-xs);
 }
 
-.scenario-context-banner strong,
 .review-context-banner strong {
   color: var(--ds-text-1);
   font-size: var(--ds-text-sm);
@@ -1302,11 +1113,6 @@
 .contract-library-handoff:disabled {
   cursor: not-allowed;
   opacity: 0.5;
-}
-
-.contract-handoff-row {
-  display: flex;
-  margin-top: 10px;
 }
 
 .release-compatibility-blocker {
