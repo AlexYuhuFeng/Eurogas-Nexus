@@ -6,6 +6,11 @@
 # hook refuses untracked source files and runs the quick checks a clean checkout would.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+# Git exports repository-local variables (GIT_DIR, GIT_INDEX_FILE, ...) to the hooks it runs. A
+# check below that starts git in a scratch directory would act on this repository instead: run
+# from a linked worktree, a scratch `git init` rewrote the shared config as bare. Every git
+# command here finds the repository from the working directory, so clear them all.
+for name in $(git rev-parse --local-env-vars); do unset "$name"; done
 
 untracked=$(git ls-files --others --exclude-standard -- src scripts tests apps packages clients/web/src clients/web/tests alembic | grep -E '\.(py|ts|tsx|mjs|css|json)$' || true)
 if [ -n "$untracked" ]; then

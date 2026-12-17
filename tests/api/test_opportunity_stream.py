@@ -128,11 +128,21 @@ def test_a_finished_evaluation_moves_the_pages_as_of(engine) -> None:
 
 
 def test_the_stream_sends_opens_withdrawals_and_evaluations(engine, monkeypatch) -> None:
-    soon = datetime.now(UTC) + timedelta(milliseconds=400)
+    # The lapsing one stays valid until both opens are sent, then its validity ends: a fixed
+    # "expires in 400 ms" raced the first poll on a slow runner (main, 2026-12-17), where it had
+    # lapsed before it was ever sent open.
+    later = datetime.now(UTC) + timedelta(days=1)
     with Session(engine) as session:
         session.add(_record("o-open", changed=NOW))
-        session.add(_record("o-lapsing", expires=soon, changed=NOW + timedelta(seconds=1)))
+        session.add(_record("o-lapsing", expires=later, changed=NOW + timedelta(seconds=1)))
         session.commit()
+
+    def lapse() -> None:
+        with Session(engine) as session:
+            row = session.get(OpportunityRecord, "o-lapsing")
+            row.expires_at_utc = datetime.now(UTC)
+            session.commit()
+
     monkeypatch.setattr(db_session, "get_session_factory", lambda: (lambda: Session(engine)))
     monkeypatch.setattr(streaming, "POLL_SECONDS", 0.2)
 
@@ -153,6 +163,8 @@ def test_the_stream_sends_opens_withdrawals_and_evaluations(engine, monkeypatch)
             frame = await asyncio.wait_for(generator.__anext__(), timeout=5)
             if not frame.startswith(":"):
                 frames.append(frame)
+                if len(frames) == 2:
+                    lapse()
         await generator.aclose()
         return frames
 
