@@ -9,6 +9,7 @@ from datetime import date, timedelta
 import pytest
 
 from eurogas_nexus.optimization import whole_book as wb
+from eurogas_nexus.optimization import whole_book_lp
 from eurogas_nexus.optimization.whole_book import (
     Book,
     Bound,
@@ -28,6 +29,7 @@ from eurogas_nexus.optimization.whole_book import (
     optimise,
     result_dict,
 )
+from tests.support.whole_book_patch import replace_in_engine
 
 D1 = date(2026, 12, 14)
 D2 = D1 + timedelta(days=1)
@@ -674,7 +676,7 @@ def test_a_cycle_that_loses_more_than_the_spread_pays_is_not_planned() -> None:
 
 def test_a_store_that_loses_gas_needs_the_lp_solver(monkeypatch: pytest.MonkeyPatch) -> None:
     store = Store("cavern", "TTF", 10.0, 100.0, 10.0, 10.0, injection_efficiency=0.99)
-    monkeypatch.setattr(wb, "_highs", lambda: None)
+    replace_in_engine(monkeypatch, "_highs", lambda: None)
     with pytest.raises(ValueError, match="needs the HiGHS solver"):
         optimise(_book(stores=(store,)))
 
@@ -720,7 +722,7 @@ def test_the_kernel_without_highs_gives_the_same_money(monkeypatch: pytest.Monke
     with_highs = [optimise(book) for book in books]
     assert {result.solver for result in with_highs} == {"highs-lp"}
 
-    monkeypatch.setattr(wb, "_highs", lambda: None)
+    replace_in_engine(monkeypatch, "_highs", lambda: None)
     for book, expected in zip(books, with_highs, strict=True):
         result = optimise(book)
         assert result.solver == "bounded-circulation/1"
@@ -745,13 +747,13 @@ def test_without_highs_a_network_larger_than_the_kernel_takes_is_refused(
     book = _book(days=days, inflows=inflows, stores=(store,))
     assert optimise(book).best.value == 0.0
 
-    monkeypatch.setattr(wb, "_highs", lambda: None)
+    replace_in_engine(monkeypatch, "_highs", lambda: None)
     with pytest.raises(ValueError, match="the solver takes at most"):
         optimise(book)
 
 
 def test_a_solve_that_runs_out_of_time_is_not_a_result(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(wb, "TIME_LIMIT_SECONDS", 0.0)
+    replace_in_engine(monkeypatch, "TIME_LIMIT_SECONDS", 0.0)
     with pytest.raises(wb.NotSolved, match="not solved"):
         optimise(_store_case())
 
@@ -835,7 +837,7 @@ def test_a_schedule_outside_the_swing_is_brought_inside_it() -> None:
 
 def test_the_kernel_without_highs_sets_the_same_take(monkeypatch: pytest.MonkeyPatch) -> None:
     with_highs = optimise(_swing())
-    monkeypatch.setattr(wb, "_highs", lambda: None)
+    replace_in_engine(monkeypatch, "_highs", lambda: None)
 
     without = optimise(_swing())
 
@@ -1060,7 +1062,7 @@ def test_the_kernel_without_highs_plans_the_terminal_alike(
 ) -> None:
     books = [_terminal(prices=(20.0, 25.0, 40.0)), _terminal(berth=D2, offers=True)]
     with_highs = [optimise(book) for book in books]
-    monkeypatch.setattr(wb, "_highs", lambda: None)
+    replace_in_engine(monkeypatch, "_highs", lambda: None)
 
     for book, expected in zip(books, with_highs, strict=True):
         result = optimise(book)
@@ -1224,7 +1226,7 @@ def test_the_kernel_without_highs_costs_a_hold_alike(monkeypatch: pytest.MonkeyP
     ]
     expected = hold_costs(book, "trade_and_book", holds)
 
-    monkeypatch.setattr(wb, "_highs", lambda: None)
+    replace_in_engine(monkeypatch, "_highs", lambda: None)
     assert hold_costs(book, "trade_and_book", holds) == expected
 
 
@@ -1424,7 +1426,7 @@ def test_the_kernel_without_highs_settles_an_imbalance_alike(
 ) -> None:
     book = _short_case(long_price=85.0, short_price=99.0)
     expected = optimise(book)
-    monkeypatch.setattr(wb, "_highs", lambda: None)
+    replace_in_engine(monkeypatch, "_highs", lambda: None)
     result = optimise(book)
     assert result.solver == "bounded-circulation/1"
     assert [(plan.key, plan.value, plan.imbalance_short_mwh) for plan in result.plans] == [
@@ -1499,7 +1501,7 @@ def test_a_fee_to_trade_below_zero_is_refused() -> None:
 def test_the_kernel_without_highs_counts_the_fee_alike(monkeypatch: pytest.MonkeyPatch) -> None:
     book = _book(**_with_fee(_desk(), 0.05))
     expected = optimise(book)
-    monkeypatch.setattr(wb, "_highs", lambda: None)
+    replace_in_engine(monkeypatch, "_highs", lambda: None)
     result = optimise(book)
     assert result.solver == "bounded-circulation/1"
     assert [(plan.key, plan.value, plan.money.trade_fees) for plan in result.plans] == [
@@ -1627,7 +1629,7 @@ def test_the_kernel_without_highs_keeps_the_same_bounds(monkeypatch: pytest.Monk
         replace(_store_case(), bounds=(Bound("injection", "cavern", D1, 50.0, 120.0),)),
     ]
     expected = [optimise(book) for book in books]
-    monkeypatch.setattr(wb, "_highs", lambda: None)
+    replace_in_engine(monkeypatch, "_highs", lambda: None)
     for book, with_highs in zip(books, expected, strict=True):
         result = optimise(book)
         assert result.solver == "bounded-circulation/1"
@@ -1741,7 +1743,7 @@ def test_the_kernel_without_highs_keeps_the_same_limits(monkeypatch: pytest.Monk
         replace(_store_case(), limits=(TradeLimit("TTF", D1, D3, 150.0, 50.0),)),
     ]
     expected = [optimise(book) for book in books]
-    monkeypatch.setattr(wb, "_highs", lambda: None)
+    replace_in_engine(monkeypatch, "_highs", lambda: None)
     for book, with_highs in zip(books, expected, strict=True):
         result = optimise(book)
         assert result.solver == "bounded-circulation/1"
@@ -1892,7 +1894,7 @@ def test_the_kernel_without_highs_keeps_the_same_floor(monkeypatch: pytest.Monke
         _tender(floors=(TakeFloor("tender", D1, D2, per_day_mwh=550.0),)),
     ]
     expected = [optimise(book) for book in books]
-    monkeypatch.setattr(wb, "_highs", lambda: None)
+    replace_in_engine(monkeypatch, "_highs", lambda: None)
     for book, with_highs in zip(books, expected, strict=True):
         result = optimise(book)
         assert result.solver == "bounded-circulation/1"
@@ -1926,7 +1928,7 @@ def test_a_book_with_floors_is_plain_json() -> None:
 @pytest.mark.parametrize("highs", [True, False])
 def test_gas_days_priced_alike_dip_from_the_last_one_back(monkeypatch, highs: bool) -> None:
     if not highs:
-        monkeypatch.setattr(wb, "_highs", lambda: None)
+        replace_in_engine(monkeypatch, "_highs", lambda: None)
     # Buying in place of taking saves 0.8 on the first gas day and 0.4 on each of the other
     # two; the floor leaves room for two dips of 100.
     alike = _tender(
@@ -2005,7 +2007,7 @@ def test_a_gas_day_paid_later_counts_for_less_and_the_wait_is_stated() -> None:
 @pytest.mark.parametrize("highs", [True, False])
 def test_gas_carried_to_a_gas_day_paid_later_has_to_earn_the_wait(monkeypatch, highs: bool) -> None:
     if not highs:
-        monkeypatch.setattr(wb, "_highs", lambda: None)
+        replace_in_engine(monkeypatch, "_highs", lambda: None)
     # Bought at 20.0 and sold the next gas day at 20.4: 0.40 a MWh on 300 MWh.
     free = optimise(_carry()).best
     assert free.days[0].buys == (("TTF", 300.0),) and free.days[1].sells == (("TTF", 300.0),)
@@ -2103,7 +2105,7 @@ def _gain_on_stores(book: Book, gain: float, **changes) -> Book:
 @pytest.mark.parametrize("highs", [True, False])
 def test_a_take_leaves_its_schedule_only_above_the_minimum_gain(monkeypatch, highs: bool) -> None:
     if not highs:
-        monkeypatch.setattr(wb, "_highs", lambda: None)
+        replace_in_engine(monkeypatch, "_highs", lambda: None)
     # Taking 100 MWh more at 20 to sell at 22 earns 2.00 a MWh.
     free = optimise(_swing()).best
     assert (free.days[0].takes, free.money.minimum_gain) == ((("tender", 600.0),), 0.0)
@@ -2143,7 +2145,7 @@ def test_a_take_moved_to_another_gas_day_under_a_floor_counts_the_minimum_gain_o
     monkeypatch, highs: bool
 ) -> None:
     if not highs:
-        monkeypatch.setattr(wb, "_highs", lambda: None)
+        replace_in_engine(monkeypatch, "_highs", lambda: None)
     floors = (TakeFloor("tender", D1, D3, per_day_mwh=500.0),)
     # Under the floor 100 MWh move from the first gas day (bought at 18.2 instead of taken at
     # 20) to the third (taken at 20 and sold at 22): 3.80 a MWh moved.
@@ -2183,7 +2185,7 @@ def test_takes_above_what_a_floor_schedules_together_count_the_minimum_gain_too(
 @pytest.mark.parametrize("highs", [True, False])
 def test_gas_through_a_store_counts_the_minimum_gain_once(monkeypatch, highs: bool) -> None:
     if not highs:
-        monkeypatch.setattr(wb, "_highs", lambda: None)
+        replace_in_engine(monkeypatch, "_highs", lambda: None)
     # Bought at 20.0, kept and sold the next gas day at 20.4: 0.40 a MWh on 300 MWh.
     free = optimise(_carry()).best
     assert (free.value, free.money.minimum_gain) == (120.0, 0.0)
@@ -2564,22 +2566,22 @@ def test_a_run_inside_its_time_budget_is_the_same_run() -> None:
     outage = Restriction("umm-1", "link", "held-route", D1, D1, maximum_mwh=100.0)
     free = optimise(_book(restrictions=(outage,), **desk))
     with wb.deadline(600.0):
-        assert 0 < wb._time_limit() <= wb.TIME_LIMIT_SECONDS
+        assert 0 < whole_book_lp._time_limit() <= wb.TIME_LIMIT_SECONDS
         timed = optimise(_book(restrictions=(outage,), **desk))
     assert result_dict(timed) == result_dict(free)
-    assert wb.time_left() is None and wb._time_limit() == wb.TIME_LIMIT_SECONDS
+    assert wb.time_left() is None and whole_book_lp._time_limit() == wb.TIME_LIMIT_SECONDS
 
 
 def test_each_solve_runs_for_at_most_what_is_left_of_the_budget(monkeypatch) -> None:
     clock = [1000.0]
-    monkeypatch.setattr(wb, "_monotonic", lambda: clock[0])
+    replace_in_engine(monkeypatch, "_monotonic", lambda: clock[0])
     with wb.deadline(25.0):
-        assert wb._time_limit() == wb.TIME_LIMIT_SECONDS
+        assert whole_book_lp._time_limit() == wb.TIME_LIMIT_SECONDS
         clock[0] += 21.5
-        assert wb._time_limit() == pytest.approx(3.5)
+        assert whole_book_lp._time_limit() == pytest.approx(3.5)
         clock[0] += 3.5
         with pytest.raises(wb.BudgetSpent):
-            wb._time_limit()
+            whole_book_lp._time_limit()
         # A spent budget is not solved, and says so: never a plan of nothing.
         with pytest.raises(wb.BudgetSpent):
             optimise(_book(**_desk()))
@@ -2593,7 +2595,7 @@ def test_holds_not_costed_in_time_are_left_out_never_costed_at_nothing(monkeypat
     assert len(in_time) == 2
     clock = [0.0]
     solves = [0]
-    original = wb._run_model
+    original = whole_book_lp._run_model
 
     def counted(model, highspy):
         original(model, highspy)
@@ -2601,8 +2603,8 @@ def test_holds_not_costed_in_time_are_left_out_never_costed_at_nothing(monkeypat
         if solves[0] == 2:  # the base plan and the first hold, then the time is gone
             clock[0] += 1e6
 
-    monkeypatch.setattr(wb, "_monotonic", lambda: clock[0])
-    monkeypatch.setattr(wb, "_run_model", counted)
+    replace_in_engine(monkeypatch, "_monotonic", lambda: clock[0])
+    replace_in_engine(monkeypatch, "_run_model", counted)
     with wb.deadline(60.0):
         late = hold_costs(book, key, holds)
     assert late == in_time[:1]

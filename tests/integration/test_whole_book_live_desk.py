@@ -23,7 +23,7 @@ from eurogas_nexus.application import whole_book_run as whole_book
 from eurogas_nexus.application.whole_book_view import plan_view
 from eurogas_nexus.db.base import Base
 from eurogas_nexus.db.models import NotificationOutboxRecord, OptimizationRunRecord
-from eurogas_nexus.optimization import whole_book as engine_module
+from tests.support.whole_book_patch import replace_in_engine, replace_in_run
 
 ROOT = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 11, 17, 9, 42, tzinfo=UTC)
@@ -132,8 +132,8 @@ def _out_of_time_after(calls: int, monkeypatch) -> None:
             clock[0] += 1e6
         return result
 
-    monkeypatch.setattr(engine_module, "_monotonic", lambda: clock[0])
-    monkeypatch.setattr(whole_book, "optimise", timed)
+    replace_in_engine(monkeypatch, "_monotonic", lambda: clock[0])
+    replace_in_run(monkeypatch, "optimise", timed)
 
 
 def test_what_the_budget_leaves_unworked_after_the_best_plan_is_marked_not_nothing(
@@ -178,9 +178,7 @@ def test_a_best_plan_not_solved_within_the_budget_is_a_failed_run(desk, monkeypa
     from types import SimpleNamespace
 
     slept = [0.0]
-    monkeypatch.setattr(
-        whole_book,
-        "_time",
+    replace_in_run(monkeypatch, "_time",
         SimpleNamespace(perf_counter=lambda: time.perf_counter() + slept[0]),
     )
     original = whole_book.compose
@@ -190,7 +188,7 @@ def test_a_best_plan_not_solved_within_the_budget_is_a_failed_run(desk, monkeypa
         slept[0] += 121.0  # the read took the whole budget
         return composed
 
-    monkeypatch.setattr(whole_book, "compose", slow_read)
+    replace_in_run(monkeypatch, "compose", slow_read)
     with Session(desk) as session:
         outcome = whole_book.rerun(session, trigger="manual", now=NOW, budget=120.0)
         session.commit()
