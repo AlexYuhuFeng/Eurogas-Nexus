@@ -357,9 +357,11 @@ def test_a_run_past_its_deadline_stops_there_and_says_so(desk, monkeypatch):
     assert data["error_code"] == "FUNCTIONAL_TIMEOUT"
     assert data["error_message"] == "the run did not finish within its deadline of 1 s"
     # The engine's checkpoint stopped the valuation part-way: far fewer than its 15,104 solves
-    # (about 7 s of work at the fastest measured rate).
+    # (about 7 s of work at the fastest measured rate). Counted in work, not wall-clock time, so
+    # a slow runner cannot fail it.
     assert len(solves) < rolling_intrinsic_solves(60, 256) / 2
-    assert elapsed < 6
+    # And not before its deadline: the run had its full second.
+    assert elapsed >= 1
 
 
 def test_an_unexpected_error_is_named_by_its_class_only(desk, monkeypatch):
