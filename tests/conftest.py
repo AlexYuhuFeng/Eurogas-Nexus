@@ -35,6 +35,31 @@ os.environ.setdefault("EUROGAS_NEXUS_PUBLICATION_WATCH", "off")
 # The scheduler's news poll reads public feeds; its own tests pass a fetcher.
 os.environ.setdefault("EUROGAS_NEXUS_NEWS_POLL", "off")
 
+# Git exports repository-local variables (GIT_DIR, GIT_INDEX_FILE, ...) to the hooks it runs, and
+# the pre-push hook runs this suite. A test that starts git in a scratch directory would then act
+# on the pushing repository: from a linked worktree, `git init` in tmp_path rewrote its shared
+# config as bare. No test needs them; tests/unit/test_git_env_isolation.py holds this.
+GIT_LOCAL_ENV_VARS = (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_CONFIG",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_PREFIX",
+    "GIT_INTERNAL_SUPER_PREFIX",
+    "GIT_SHALLOW_FILE",
+    "GIT_COMMON_DIR",
+)
+for _name in GIT_LOCAL_ENV_VARS:
+    os.environ.pop(_name, None)
+
 import pytest  # noqa: E402
 
 _TMP_ROOT = Path(os.environ.get("EUROGAS_NEXUS_TEST_TMP_ROOT", ".tmp_work")).resolve()
@@ -109,9 +134,7 @@ def _development_clients_present_the_deployment_token(
             and not credential_present
             and os.environ.get("EUROGAS_NEXUS_PUBLIC_API_TOKEN")
         ):
-            headers.setdefault(
-                "X-Eurogas-Api-Key", os.environ["EUROGAS_NEXUS_PUBLIC_API_TOKEN"]
-            )
+            headers.setdefault("X-Eurogas-Api-Key", os.environ["EUROGAS_NEXUS_PUBLIC_API_TOKEN"])
             kwargs["headers"] = headers
         original_init(self, app, *args, **kwargs)
 
