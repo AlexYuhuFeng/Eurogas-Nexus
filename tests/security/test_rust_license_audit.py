@@ -981,17 +981,9 @@ def test_cargo_audit_passes_a_lock_with_only_the_local_root_package(
     assert main([CARGO_LOCK_FLAG, str(root_only)]) == 0
     capsys.readouterr()
 
-    # The shipped lock (the pinned Eurogas Quant sdist's) is exactly this case. The sdist is
-    # fetched over the network, which tests never do: the CI and release audit steps run this
-    # same audit on it live, after the verified fetch; here it is checked when already unpacked.
-    shipped = ROOT / KERNEL_SOURCE_DIR / "crates" / "eurogas-compute" / "Cargo.lock"
-    if not shipped.is_file():
-        pytest.skip(
-            f"the pinned kernel sdist is not unpacked at {KERNEL_SOURCE_DIR}; the CI and release "
-            "audit steps audit it live (fetch it with scripts/ci/fetch_compute_kernel_source.py)"
-        )
-    assert audit_cargo_lock(shipped) == 0
-    assert "no third-party crates" in capsys.readouterr().out
+    # The shipped lock (the pinned Eurogas Quant sdist's) is exactly this case. It is fetched
+    # over the network, which tests never do, so it is audited live by the CI and release steps
+    # after the verified fetch; the two wiring tests below hold those steps in place.
 
 
 @pytest.mark.parametrize(
