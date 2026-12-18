@@ -40,10 +40,14 @@ capped models run on that scheduler rather than fail, and logs that the cap coul
 
 from __future__ import annotations
 
+import contextlib
+import ctypes
 import logging
 import os
+import sys
 import threading
-from collections.abc import MutableMapping
+from collections.abc import Iterator, MutableMapping
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +148,44 @@ def highs_threads() -> int:
     return _highs_threads
 
 
+@contextlib.contextmanager
+def _stdout_to_stderr() -> Iterator[None]:
+    """Point file descriptor 1 at stderr for the block, C-level writes included."""
+
+    try:
+        stdout_fd = sys.stdout.fileno()
+        stderr_fd = sys.stderr.fileno()
+    except (AttributeError, OSError, ValueError):  # a captured or replaced stream: nothing to do
+        yield
+        return
+    sys.stdout.flush()
+    saved = os.dup(stdout_fd)
+    try:
+        os.dup2(stderr_fd, stdout_fd)
+        yield
+    finally:
+        try:
+            ctypes.CDLL(None).fflush(None)  # C stdio's buffer, written while redirected
+        except (OSError, AttributeError):  # pragma: no cover - no C runtime to flush
+            pass
+        os.dup2(saved, stdout_fd)
+        os.close(saved)
+
+
+def new_highs(highspy: Any) -> Any:
+    """A HiGHS model for this process: silent, and on the process's thread setting.
+
+    Every model is made here, never with ``highspy.Highs()`` directly: the first call starts
+    the scheduler (:func:`highs_threads`) and sends HiGHS's start-up banner to stderr.
+    """
+
+    threads = highs_threads()
+    model = highspy.Highs()
+    model.setOptionValue("output_flag", False)
+    model.setOptionValue("threads", threads)
+    return model
+
+
 def _start_highs_scheduler(threads: int) -> int:
     """Start HiGHS's scheduler with ``threads`` and return the option value models should use."""
 
@@ -152,7 +194,12 @@ def _start_highs_scheduler(threads: int) -> int:
     except ImportError:  # pragma: no cover - highspy is a runtime dependency
         return threads
 
-    probe = highspy.Highs()
+    # HiGHS prints its banner from C++ onto file descriptor 1 when a process makes its first
+    # model, before any option can silence it. This probe is that first model (every model
+    # comes from new_highs(), which calls this first), and the banner goes to stderr: stdout
+    # stays the machine-readable output of the CLI and ops workers (JSON lines).
+    with _stdout_to_stderr():
+        probe = highspy.Highs()
     probe.setOptionValue("output_flag", False)
     probe.setOptionValue("threads", threads)
     probe.addCols(1, [0.0], [0.0], [1.0], 0, [], [], [])

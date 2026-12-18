@@ -93,4 +93,26 @@ python -m pytest -q \
   tests/integration/test_scheduler_lease_postgres.py \
   tests/integration/test_whole_book_replan_postgres.py \
   tests/integration/test_db_timeouts_postgres.py \
+  tests/integration/test_capacity_power_revisions_postgres.py \
+  tests/integration/test_change_feed_postgres.py \
+  tests/integration/test_curve_close_rows.py \
+  tests/integration/test_daily_closes_entitlement_pushdown.py \
+  tests/integration/test_dataops_postgres_backed.py \
+  tests/integration/test_enterprise_identity_postgres.py \
+  tests/integration/test_gas_day_reconciliation_postgres.py \
+  tests/integration/test_gie_revision_safe_persistence_postgres.py \
+  tests/integration/test_identity_freshness_postgres.py \
+  tests/integration/test_lng_cargo_change_postgres.py \
+  tests/integration/test_lng_disruption_postgres.py \
+  tests/integration/test_maker_checker_postgres.py \
+  tests/integration/test_market_event_outbox_postgres.py \
+  tests/integration/test_market_normalized_entitlement_postgres.py \
+  tests/integration/test_market_reports_postgres.py \
+  tests/integration/test_national_gas_supply_revisions_postgres.py \
+  tests/integration/test_news_postgres.py \
+  tests/integration/test_outage_identity_postgres.py \
+  tests/integration/test_public_ingestion_upsert_postgres.py \
+  tests/integration/test_tariff_book_postgres.py \
+  tests/integration/test_timescale_optional_postgres.py \
+  tests/unit/test_postgres_native_schema_pipeline.py \
   tests/unit/test_retention_policy.py

@@ -196,10 +196,7 @@ class _WarmLp:
         *,
         ratchets: Sequence[tuple[str, str, date, float, float, float]] = (),
     ) -> None:
-        from eurogas_nexus.core.numeric_threads import highs_threads
-
         model, owner, rows, together_pairs = _build_model(arcs, lost, labels, highspy)
-        model.setOptionValue("threads", highs_threads())
         self.model = model
         self.highspy = highspy
         self.owner = owner
@@ -471,8 +468,9 @@ def _build_model(
             if together is not None:
                 indices.append(together)
                 values.append(1.0)
-    model = highspy.Highs()
-    model.setOptionValue("output_flag", False)
+    from eurogas_nexus.core.numeric_threads import new_highs
+
+    model = new_highs(highspy)
     model.setOptionValue("time_limit", _time_limit())
     # The biases that order plans of the same value are far below a price step; the
     # solver's own tolerance has to be below them for the order to hold gas day by gas day.

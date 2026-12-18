@@ -347,6 +347,9 @@ duckdb==1.5.6 \
     --hash=sha256:ebcbd09cd8578ab1093393e9b16289cda0e8f1791ac595bf00eb5bad75c3cf00 \
     --hash=sha256:f14551eef9180fc72869e2d9a2896410a8826169e22495e98a825abaa0eac1a7
     # via eurogas-nexus (pyproject.toml)
+eurogas-quant @ https://github.com/AlexYuhuFeng/Eurogas-Quant/releases/download/v0.2.0/eurogas_quant-0.2.0-py3-none-any.whl \
+    --hash=sha256:bd216c85340be55a104534adbcc3807b06ca522a6e737b9e74ae5f308812d941
+    # via eurogas-nexus (pyproject.toml)
 execnet==2.1.2 \
     --hash=sha256:63d83bfdd9a23e35b9c6a3261412324f964c2ec8dcd8d3c6916ee9373e0befcd \
     --hash=sha256:67fba928dd5a544b783f6056f449e5e3931a5c378b128bc18501f7ea79e296ec
@@ -536,7 +539,9 @@ highspy==1.16.0 \
     --hash=sha256:f580ec426fd21a91905327e84774685dd0fe8b5b964ad8eb92cbb419aa9e7b52 \
     --hash=sha256:f5d7cf531b2ac3e19de2554e3ca00d18ad09f933d13753dc13b44c5cce315a7b \
     --hash=sha256:f6a7e5b53041c626ec5c24b22f79f662550bee5d8df1a223e3ad7ee97187723f
-    # via eurogas-nexus (pyproject.toml)
+    # via
+    #   eurogas-nexus (pyproject.toml)
+    #   eurogas-quant
 httpcore==1.0.9 \
     --hash=sha256:2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55 \
     --hash=sha256:6e34463af53fd2ab5d807f399a9b45ea31c3dfa2276f15a2c3f00afff6e176e8
@@ -725,6 +730,7 @@ numpy==2.4.6 \
     --hash=sha256:f74a575920ab21fe304421a3fc28793d82e299cae9eccb37084e9fc7f3617c20
     # via
     #   eurogas-nexus (pyproject.toml)
+    #   eurogas-quant
     #   highspy
 packaging==26.3 \
     --hash=sha256:94edc256424af38762eb31306eed28beb9f0efc50a8837492c9d6fd6004aed79 \
@@ -798,6 +804,7 @@ pydantic==2.13.5 \
     --hash=sha256:51a9c5f7b2f8e636f04c6cada605d9b6a3bf1348fdf945a3d8869b19bba0ee08
     # via
     #   eurogas-nexus (pyproject.toml)
+    #   eurogas-quant
     #   fastapi
 pydantic-core==2.46.5 \
     --hash=sha256:013d6f3483d81e02e7c328831808f336c8596ee33b4bd4026b9ffb1e960b8942 \
