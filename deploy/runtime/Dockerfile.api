@@ -9,7 +9,7 @@
 FROM rust:1.94.0-alpine@sha256:ff0adc35894eb79586ce752a1b5a9eadc88b938c56d8f2b4b537b6258ff3fa10 AS kernel
 
 WORKDIR /build
-ADD --checksum=sha256:8c5a472545ca1c2c768073b0b745b3b1441620dc7bfc6d74eb55cf2a1079fa8c https://github.com/AlexYuhuFeng/Eurogas-Quant/releases/download/v0.4.1/eurogas_quant-0.4.1.tar.gz /build/quant.tar.gz
+ADD --checksum=sha256:7df9354f770e2da1f1983af9cae6023303b07997fe7c0fe8cea1ca52051af525 https://github.com/AlexYuhuFeng/Eurogas-Quant/releases/download/v0.5.0/eurogas_quant-0.5.0.tar.gz /build/quant.tar.gz
 RUN mkdir /build/quant \
     && tar -xzf /build/quant.tar.gz -C /build/quant --strip-components=1 \
     && grep -q 'channel = "1.94.0"' /build/quant/rust-toolchain.toml

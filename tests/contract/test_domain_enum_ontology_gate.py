@@ -140,9 +140,8 @@ _REVIEWED_DOMAIN_STR_ENUMS: set[str] = {
     # shared by ingestion, dataset builds, optimisation, backtests, reporting and
     # agent work - not gas-market semantics, so it stays with its contract.
     # Commercial design basis 2, CP-07. Valuation-input posture vocabularies, not gas-market
-    # semantics: where an input came from (its data-quality class, design B.2), what kind
+    # semantics: what kind
     # of input a snapshot row is, and the review state of a firm's assumption-set version.
-    "eurogas_nexus.domain.valuation.quality:InputClass",
     "eurogas_nexus.domain.valuation.snapshot:InputKind",
     "eurogas_nexus.domain.valuation.assumptions:ReviewState",
     # CP-08: the opportunity object's control vocabulary (design B.2/B.3/B.5): its type,
@@ -173,12 +172,8 @@ _REVIEWED_DOMAIN_STR_ENUMS: set[str] = {
     # RFC-0008 target-label evidence clock, orthogonal to weather ValidationBasis.
     # Research methodology only: no target quality, unit or market meaning changes.
     "eurogas_nexus.domain.research.weather_demand._common:DemandTargetLabelBasis",
-    # Wave 13A ENTSOG ITP bilateral reconciliation methodology and macro inflow grouping.
-    # Pure-domain data-engineering vocabulary (bilateral aggregation strategy, H/L-gas
-    # network partition, and supply origin corridor rollup) orthogonal to GRM unit/hub ontology.
-    "eurogas_nexus.domain.fundamentals.itp_reconciliation:GasQualityClass",
-    "eurogas_nexus.domain.fundamentals.itp_reconciliation:ReconciliationStrategy",
-    "eurogas_nexus.domain.fundamentals.itp_reconciliation:SupplyOriginCorridor",
+    # valuation.quality:InputClass and the ENTSOG ITP reconciliation vocabularies moved to
+    # Eurogas Quant with their modules (issue #236).
 }
 
 
