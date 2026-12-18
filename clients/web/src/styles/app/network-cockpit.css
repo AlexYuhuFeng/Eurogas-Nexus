@@ -502,8 +502,7 @@
   padding: 7px 8px;
 }
 
-.resource-pool-allocation-summary span,
-.resource-route-status-legend span {
+.resource-pool-allocation-summary span {
   color: var(--ds-text-3);
   font-family: var(--ds-font-ui);
   font-size: var(--ds-text-xs);
@@ -517,79 +516,7 @@
   font-weight: 600;
 }
 
-.resource-route-status-legend {
-  display: flex;
-  width: fit-content;
-  max-width: 100%;
-  flex-wrap: wrap;
-  gap: 6px;
-  pointer-events: auto;
-}
-
-.route-state-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid var(--ds-border);
-  border-radius: var(--ds-radius-pill);
-  background: color-mix(in srgb, var(--ds-surface) 90%, transparent);
-  box-shadow: inset 0 0 0 1px var(--ds-border);
-  padding: 5px 8px;
-}
-
-.route-state-item i {
-  width: 8px;
-  height: 8px;
-  flex: 0 0 auto;
-  border-radius: var(--ds-radius-pill);
-  background: var(--ds-text-3);
-}
-
-.route-state-item.allocated i {
-  background: var(--ds-map-hub);
-}
-
-.route-state-item.candidate i {
-  background: var(--ds-map-standard);
-}
-
-.route-state-item.blocked i {
-  background: var(--ds-status-watch);
-}
-
-/* The legend dots above keep the map palette (a dot carries no text); the text pills take the
-   badge palette below, because the 10px white label needs a background that reaches 4.5:1 -
-   white on `--eg-map-standard` measured 2.77 on CI 36428725740. */
-.resource-route-state-pill.allocated {
-  background: var(--ds-badge-allocated-bg);
-}
-
-.resource-route-state-pill.candidate {
-  background: var(--ds-badge-candidate-bg);
-}
-
-.resource-route-state-pill.blocked {
-  background: var(--ds-badge-blocked-bg);
-}
-
-.route-state-item strong {
-  color: var(--ds-text-1);
-  font-size: var(--ds-text-xs);
-}
-
-.resource-route-state-pill {
-  border-radius: var(--ds-radius-pill);
-  color: var(--ds-badge-ink);
-  font-size: var(--ds-text-xs);
-  font-style: normal;
-  font-weight: 600;
-  letter-spacing: 0;
-  padding: 3px 7px;
-  white-space: nowrap;
-}
-
 :root.dark .resource-pool-allocation-summary div,
-:root.dark .route-state-item,
 :root.dark .map-visual-legend span {
   background: color-mix(in srgb, var(--ds-surface) 90%, transparent);
 }
@@ -671,8 +598,8 @@
 }
 
 /* release-cockpit-override
-   Final chrome pass for the map-first trader cockpit. Map & route-state badge
-   tokens live in src/styles/tokens.css (--ds-map-*, --ds-badge-*). */
+   Final chrome pass for the map-first trader cockpit. Map tokens live in
+   src/styles/tokens.css (--ds-map-*). */
 .workspace-topbar-only {
   isolation: isolate;
 }
