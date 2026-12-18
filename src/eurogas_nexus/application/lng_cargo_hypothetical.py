@@ -4,7 +4,7 @@
 answered from the engines that already price cargoes, never from a model and never by a figure
 written here:
 
-* **the cargo's energy** through the units authority (``domain/market/units.py``): liquid LNG
+* **the cargo's energy** through the units authority (``eurogas_quant/market/units.py``): liquid LNG
   m3 at the desk's stated MWh per m3 (``DESK_ASSUMED_LNG_MWH_PER_M3``), gas m3 at the desk's
   gross calorific value, or an energy unit as stated; the factor is said and overridable;
 * **the candidate terminals** from the registers the cargo study reads
@@ -44,14 +44,14 @@ from typing import Any
 
 from eurogas_nexus.application import lng_cargo_economics as economics
 from eurogas_nexus.application.lng_cargo_economics import CargoEconomicsError
-from eurogas_nexus.domain.lng.cargo_economics import (
+from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
+from eurogas_quant.lng.cargo_economics import (
     MMBTU_PER_MWH,
     Valued,
     evaluate_cargo,
     missing,
 )
-from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
-from eurogas_nexus.domain.valuation.quality import InputClass, weakest
+from eurogas_quant.valuation.quality import InputClass, weakest
 
 #: The regions a question may name, each a set of countries from held reference data.
 REGION_SOURCES = {
@@ -97,7 +97,7 @@ def region_countries(region: str) -> tuple[str, ...]:
 def region_hubs(countries: tuple[str, ...]) -> list[str]:
     """The hub registry's European gas hubs whose country is in ``countries``."""
 
-    from eurogas_nexus.domain.ontology.markets import european_gas_hubs, find_market
+    from eurogas_quant.ontology.markets import european_gas_hubs, find_market
 
     return [
         code
@@ -116,7 +116,7 @@ def _f(value: Decimal | None, places: Decimal = _Q4) -> float | None:
 def cargo_energy(request: dict[str, Any]) -> dict[str, Any]:
     """The cargo's energy in MWh and MMBtu, with the factor used and whether it is assumed."""
 
-    from eurogas_nexus.domain.market.units import (
+    from eurogas_quant.market.units import (
         DESK_ASSUMED_GCV_KWH_PER_M3,
         DESK_ASSUMED_LNG_MWH_PER_M3,
         DESK_GCV_REFERENCE_CONDITIONS,
@@ -461,8 +461,8 @@ def send_out_days(
     """The energy sent out per gas day from the start of the arrival gas day at a flat rate
     (``domain/lng/in_transit._send_out``, the cargo plan's own split)."""
 
-    from eurogas_nexus.domain.lng.in_transit import _send_out
-    from eurogas_nexus.domain.market.gas_day import (
+    from eurogas_quant.lng.in_transit import _send_out
+    from eurogas_quant.market.gas_day import (
         DEFAULT_GAS_DAY_CALENDAR,
         gas_day_start_for_date,
     )
@@ -898,7 +898,7 @@ def _price_hypothetical(
 
     from eurogas_nexus.application import lng_cargo_netback as desk
     from eurogas_nexus.application.valuation_snapshot import open_valuation_snapshot
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     moment = (now or datetime.now(UTC)).astimezone(UTC)
     today = date.fromisoformat(gas_day_label(moment))
@@ -1382,7 +1382,7 @@ def cargo_hypothetical(
     loads there); an unmatched origin is said, never guessed.
     """
 
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     request = dict(request)
     term = request.get("delivery_term")

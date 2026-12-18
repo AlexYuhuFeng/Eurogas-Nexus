@@ -32,7 +32,7 @@ from eurogas_nexus.db.models import (
     StorageInventoryObservationRecord,
     ValuationSnapshotRecord,
 )
-from eurogas_nexus.optimization.whole_book import optimise
+from eurogas_quant.optimization.whole_book import optimise
 from tests.integration.whole_book_pricing import month_priced  # noqa: F401
 from tests.support.whole_book_patch import replace_in_run
 

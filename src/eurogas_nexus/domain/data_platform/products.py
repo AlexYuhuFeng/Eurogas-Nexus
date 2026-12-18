@@ -30,8 +30,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from eurogas_nexus.domain.dataops.entitlement import derived_result_access
-from eurogas_nexus.domain.market.gas_day import EU_CAM_UTC_CALENDAR
 from eurogas_nexus.security.identity import AuthenticatedPrincipal
+from eurogas_quant.market.gas_day import EU_CAM_UTC_CALENDAR
 
 #: Freshness expectation (minutes) used when a product's declared sources have
 #: no per-source expectation of their own. ``None`` means "no cadence is

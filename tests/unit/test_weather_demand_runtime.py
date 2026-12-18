@@ -42,10 +42,6 @@ from eurogas_nexus.application.research.weather_demand_runtime import (
     run_weather_demand_runtime,
 )
 from eurogas_nexus.db.repositories.demand_rest import _to_record
-from eurogas_nexus.domain.market.gas_day import (
-    DEFAULT_GAS_DAY_CALENDAR,
-    gas_day_start_for_date,
-)
 from eurogas_nexus.domain.ontology.vocabulary import (
     TargetScope,
     TemperatureDerivationMethod,
@@ -64,6 +60,10 @@ from eurogas_nexus.domain.research.weather_demand import (
 from eurogas_nexus.ingestion.national_gas_rest import (
     D1_PUBLICATION_ID,
     parse_national_gas_rest,
+)
+from eurogas_quant.market.gas_day import (
+    DEFAULT_GAS_DAY_CALENDAR,
+    gas_day_start_for_date,
 )
 
 PROVIDER_ITEM = "PUBOB637"

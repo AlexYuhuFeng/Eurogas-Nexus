@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 from eurogas_nexus.api.app import create_app
 from eurogas_nexus.domain.contracts import kinds
 from eurogas_nexus.domain.contracts.swing import SwingContractSpec, optimize_swing_nominations
-from eurogas_nexus.domain.lng.voyage import boil_off_mmbtu
 from eurogas_nexus.domain.market.holidays import (
     easter_sunday,
     eu_exchange_holidays,
@@ -23,13 +22,14 @@ from eurogas_nexus.domain.market.products import (
     nbp_contract_energy_mwh,
     resolve_product,
 )
-from eurogas_nexus.domain.portfolio.pnl_explain import (
+from eurogas_quant.lng.voyage import boil_off_mmbtu
+from eurogas_quant.portfolio.pnl_explain import (
     NewTradeLeg,
     PhysicalImbalanceLeg,
     PositionSnapshotLeg,
     compute_pnl_explain,
 )
-from eurogas_nexus.domain.risk.margin_stress import ClearedPosition, compute_margin_stress
+from eurogas_quant.risk.margin_stress import ClearedPosition, compute_margin_stress
 
 
 def test_uk_and_eu_exchange_holidays_and_extended_weekend() -> None:

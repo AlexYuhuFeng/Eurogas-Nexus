@@ -19,7 +19,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from eurogas_nexus.domain.ontology.markets import Commodity, MarketStatus, markets
+from eurogas_quant.ontology.markets import Commodity, MarketStatus, markets
 
 #: Physical entry terminals and interconnection points, by the hub whose zone they are in.
 DELIVERY_POINT_HUBS: Mapping[str, str] = {

@@ -28,9 +28,9 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
 from eurogas_nexus.domain.ontology.boundary import check_boundary, refuse_if_invalid
-from eurogas_nexus.domain.ontology.quantity import UnitError, convert, convert_price
+from eurogas_quant.market.gas_day import gas_day_start_for_date
+from eurogas_quant.ontology.quantity import UnitError, convert, convert_price
 
 #: Quantity units an ETRM extract may state; anything else is refused with a reason code.
 QUANTITY_UNITS = ("MWh", "MWh/d", "MWh/day", "MW", "th/d", "therm/d")

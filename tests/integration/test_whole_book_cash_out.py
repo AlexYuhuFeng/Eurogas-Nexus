@@ -23,7 +23,7 @@ from eurogas_nexus.application import whole_book_what_if as asking
 from eurogas_nexus.application.whole_book_hedges import hedge_rows
 from eurogas_nexus.db.base import Base
 from eurogas_nexus.db.models import NotificationOutboxRecord
-from eurogas_nexus.optimization.whole_book import optimise
+from eurogas_quant.optimization.whole_book import optimise
 
 ROOT = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 11, 17, 9, 42, tzinfo=UTC)

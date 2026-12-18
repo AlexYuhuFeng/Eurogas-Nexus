@@ -6,8 +6,8 @@ from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from eurogas_nexus.domain.market.forward_curve import gas_day_hours
-from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_for_date
 from eurogas_nexus.ingestion.national_gas_demand import gas_day_period_utc
+from eurogas_quant.market.gas_day import gas_day_label, gas_day_start_for_date
 
 DAYS = [date(2026, 1, 1) + timedelta(days=offset) for offset in range(730)]
 

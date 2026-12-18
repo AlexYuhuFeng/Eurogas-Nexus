@@ -1351,7 +1351,7 @@ def deal_value(record, marks: dict) -> tuple[Decimal | None, str | None]:
 
     if record.status != "live":
         return Decimal(0), None
-    from eurogas_nexus.domain.ontology.markets import quote_currency
+    from eurogas_quant.ontology.markets import quote_currency
 
     if quote_currency(record.hub) != record.price_currency:
         return None, "currency"

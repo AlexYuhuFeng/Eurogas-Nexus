@@ -25,12 +25,12 @@ from eurogas_nexus.application.research.weather_demand_inputs import (
     project_forecast_observation_record,
 )
 from eurogas_nexus.db.models.research import ForecastObservationRecord
-from eurogas_nexus.domain.market.gas_day import DEFAULT_GAS_DAY_CALENDAR
 from eurogas_nexus.domain.research.weather_demand import (
     DegreeDayFeaturePolicy,
     DegreeDayPolicy,
     RegionLocationWeight,
 )
+from eurogas_quant.market.gas_day import DEFAULT_GAS_DAY_CALENDAR
 
 try:
     from tests.db import test_ecmwf_forecast_repository as _repo

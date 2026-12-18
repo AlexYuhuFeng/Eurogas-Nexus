@@ -110,7 +110,7 @@ def test_an_unmapped_contract_is_left_out_and_said_so(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("text", ["ETF", "ETF Day-Ahead", "Danish supply (ETF)", "etf"])
 def test_etf_names_the_danish_hub_not_ttf(text):
-    from eurogas_nexus.domain.ontology.markets import market
+    from eurogas_quant.ontology.markets import market
 
     resolution = resolve_hub(text)
     assert resolution.hub == "ETF"
@@ -123,7 +123,7 @@ def test_ttf_never_resolves_from_danish_text():
 
 
 def test_etf_and_gtf_are_one_hub():
-    from eurogas_nexus.domain.ontology.markets import canonical_hub, market, venue_name
+    from eurogas_quant.ontology.markets import canonical_hub, market, venue_name
 
     assert resolve_hub("GTF").hub == "ETF"
     assert market("GTF") is market("ETF")

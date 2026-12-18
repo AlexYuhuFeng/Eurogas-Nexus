@@ -22,7 +22,7 @@ from eurogas_nexus.application import (
     whole_book_run,
     whole_book_terms,
 )
-from eurogas_nexus.optimization import (
+from eurogas_quant.optimization import (
     whole_book,
     whole_book_arcs,
     whole_book_lp,

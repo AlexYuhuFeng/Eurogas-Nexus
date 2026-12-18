@@ -53,7 +53,7 @@ def per_mwh(price: float, unit: str) -> tuple[float, str] | None:
     stored as ``MWh`` with its currency in the currency column), which is used as stored.
     """
 
-    from eurogas_nexus.domain.market.units import (
+    from eurogas_quant.market.units import (
         PRICE_UNITS,
         UnitConversionError,
         canonical_price_unit,
@@ -80,7 +80,7 @@ def in_native_unit(hub: str, price: float, unit: str) -> tuple[float, str]:
     or a native unit in another currency (that would need FX) keeps the stored unit.
     """
 
-    from eurogas_nexus.domain.market.units import (
+    from eurogas_quant.market.units import (
         HUB_NATIVE_PRICE_UNIT,
         PRICE_UNITS,
         UnitConversionError,
@@ -111,13 +111,13 @@ def per_mwh_in_hub_currency(hub: str, value: float, unit: str | None) -> float:
             FX, which an entered price never silently gets).
     """
 
-    from eurogas_nexus.domain.market.units import (
+    from eurogas_quant.market.units import (
         PRICE_UNITS,
         UnitConversionError,
         canonical_price_unit,
         convert_price,
     )
-    from eurogas_nexus.domain.ontology.markets import quote_currency
+    from eurogas_quant.ontology.markets import quote_currency
 
     if not unit:
         return value
@@ -578,7 +578,7 @@ class _UnitScales:
     def __call__(self, unit: str) -> tuple[float, str] | None:
         if unit in self._cache:
             return self._cache[unit]
-        from eurogas_nexus.domain.market.units import (
+        from eurogas_quant.market.units import (
             PRICE_UNITS,
             UnitConversionError,
             canonical_price_unit,

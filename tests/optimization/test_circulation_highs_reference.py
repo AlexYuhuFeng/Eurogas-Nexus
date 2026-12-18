@@ -4,7 +4,7 @@ import random
 
 import pytest
 
-from eurogas_nexus.optimization.circulation import Arc, solve_circulation
+from eurogas_quant.optimization.circulation import Arc, solve_circulation
 
 
 def test_circulation_agrees_with_independent_linear_program():

@@ -132,7 +132,7 @@ def test_an_nbp_send_out_is_expected_in_therms_a_day(desk):
     """Item 18: the send-out step at an NBP terminal is in th/d, never MWh/d."""
 
     from eurogas_nexus.db.models.lng_positions import RegasSlotRecord
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
 
     with Session(desk) as session:
         session.add(RegasSlotRecord(

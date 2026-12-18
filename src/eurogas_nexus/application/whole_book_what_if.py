@@ -36,7 +36,7 @@ from eurogas_nexus.application.whole_book_run import (
     compose,
     given_document,
 )
-from eurogas_nexus.optimization.whole_book import (
+from eurogas_quant.optimization.whole_book import (
     Book,
     Plan,
     Restriction,

@@ -18,7 +18,7 @@ from eurogas_nexus.domain.fundamentals.balance import (
     Outage,
     forecast_balance,
 )
-from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_for_date
+from eurogas_quant.market.gas_day import gas_day_label, gas_day_start_for_date
 
 ENGINE_VERSION = "nwe-balance-scenario/1"
 

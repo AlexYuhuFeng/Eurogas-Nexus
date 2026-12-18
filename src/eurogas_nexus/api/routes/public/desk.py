@@ -445,8 +445,8 @@ def post_whole_book_what_if(body: WholeBookWhatIfRequest, request: Request) -> d
 
     from eurogas_nexus.application.whole_book_what_if import WhatIfError, what_if
     from eurogas_nexus.db.session import get_session_factory, resolve_database_url
-    from eurogas_nexus.optimization.whole_book import NotSolved
     from eurogas_nexus.security.authorization import Permission, authorize
+    from eurogas_quant.optimization.whole_book import NotSolved
 
     principal = getattr(request.state, "identity", None)
     if principal is None or not authorize(principal, Permission.PORTFOLIO_READ).allowed:

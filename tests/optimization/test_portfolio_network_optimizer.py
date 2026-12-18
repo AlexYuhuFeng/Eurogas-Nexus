@@ -8,7 +8,7 @@ from eurogas_nexus.domain.route_cost.portfolio_network import (
     ComposedPortfolioNetwork,
     optimize_composed_portfolio_network,
 )
-from eurogas_nexus.optimization.models import NetworkEdge, SaleOption, SupplyResource
+from eurogas_quant.optimization.models import NetworkEdge, SaleOption, SupplyResource
 
 
 def _composition(

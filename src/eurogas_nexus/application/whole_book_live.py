@@ -165,7 +165,7 @@ def failure_reason(exc: BaseException) -> str:
     and parameters) is named by its class alone.
     """
 
-    from eurogas_nexus.optimization.whole_book import NotSolved
+    from eurogas_quant.optimization.whole_book import NotSolved
 
     if isinstance(exc, (ValueError, NotSolved)):
         return f"{type(exc).__name__}: {exc}"[:_REASON_CHARS]
@@ -358,7 +358,7 @@ def failed(
     caller's); the outcome a consumer reports."""
 
     from eurogas_nexus.application.whole_book_run import inputs_digest
-    from eurogas_nexus.optimization.whole_book import BudgetSpent
+    from eurogas_quant.optimization.whole_book import BudgetSpent
 
     stage = "read" if composed is None else "solve"
     reason = failure_reason(exc)
@@ -561,7 +561,7 @@ def replan(
     """Read, solve and store one re-plan for a claim (three transactions)."""
 
     from eurogas_nexus.application import whole_book_run as whole_book
-    from eurogas_nexus.optimization.whole_book import NotSolved
+    from eurogas_quant.optimization.whole_book import NotSolved
 
     summary: dict[str, Any] = {
         "consumer": CONSUMER_NAME,

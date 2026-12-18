@@ -53,7 +53,7 @@ from eurogas_nexus.domain.market.products import (
     resolve_product,
     standard_strip,
 )
-from eurogas_nexus.domain.market.units import (
+from eurogas_quant.market.units import (
     ENERGY_UNITS_PER_MWH,
     PRICE_UNITS,
     UnitConversionError,

@@ -45,7 +45,7 @@ def test_an_unsolved_storage_dispatch_has_no_objective(monkeypatch) -> None:
     """Audit EN-13: a run stopped at the solver's time limit returns no objective and no
     ending inventory (null), never 0 GBP, beside its status and warning."""
 
-    from eurogas_nexus.optimization import storage as storage_module
+    from eurogas_quant.optimization import storage as storage_module
 
     monkeypatch.setattr(storage_module, "STORAGE_TIME_LIMIT_SECONDS", 0.0)
     prices = [-60 + (index * 37 % 59) for index in range(400)]

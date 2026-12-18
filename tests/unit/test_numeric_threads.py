@@ -2,7 +2,7 @@
 
 Desk review 2026-12-03 (section 0, section 8 test 13): multithreaded NumPy BLAS stalled a risk
 read under load on a 4-core PC and nothing capped it. The package now caps every numerical
-library from one setting, default 1, before NumPy loads (``eurogas_nexus.core.numeric_threads``).
+library from one setting, default 1, before NumPy loads (``eurogas_quant.core.numeric_threads``).
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from eurogas_nexus.core.numeric_threads import (
+from eurogas_quant.core.numeric_threads import (
     DEFAULT_NUMERIC_THREADS,
     LIBRARY_THREAD_VARIABLES,
     NUMERIC_THREADS_ENV,
@@ -48,7 +48,7 @@ def test_an_invalid_setting_falls_back_to_one_with_a_warning(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     # It never stops a process (it runs at package import); the warning names the value.
-    with caplog.at_level(logging.WARNING, logger="eurogas_nexus.core.numeric_threads"):
+    with caplog.at_level(logging.WARNING, logger="eurogas_quant.core.numeric_threads"):
         assert numeric_threads({NUMERIC_THREADS_ENV: "zero-threads"}) == 1
     assert "zero-threads" in caplog.text
 
@@ -145,7 +145,7 @@ def test_highs_runs_on_the_configured_thread_count() -> None:
     report = _run(
         """
 import json, highspy
-from eurogas_nexus.core.numeric_threads import highs_threads
+from eurogas_quant.core.numeric_threads import highs_threads
 threads = highs_threads()
 statuses = []
 for option in (threads, None):
@@ -179,8 +179,8 @@ if (os.cpu_count() or 1) > 1:
 h.addCols(1, [1.0], [0.0], [1.0], 0, [], [], [])
 h.run()
 
-from eurogas_nexus.core.numeric_threads import highs_threads
-from eurogas_nexus.domain.lng.milp_optimizer import (
+from eurogas_quant.core.numeric_threads import highs_threads
+from eurogas_quant.lng.milp_optimizer import (
     LngCargoInput, LngTerminalInput, build_speed_voyage_options, optimize_lng_fleet_milp,
 )
 result = optimize_lng_fleet_milp(

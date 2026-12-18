@@ -1,9 +1,10 @@
 """Every name read through the whole-book facades resolves.
 
-``optimization/whole_book.py`` and ``application/whole_book_run.py`` are the facades of the
-whole-book engine and run, which are split across sibling modules. Each facade imports what
-it uses and re-exports only what its callers read through it, so a move that drops a name
-a caller still reads must fail here, not at run time in a lazily imported code path.
+``eurogas_quant/optimization/whole_book.py`` and ``application/whole_book_run.py`` are the
+facades of the whole-book engine and run, which are split across sibling modules.
+Each facade imports what it uses and re-exports only what its callers read through it, so a
+move that drops a name a caller still reads must fail here, not at run time in a lazily
+imported code path.
 Checked: every ``from ... import`` of a facade (absolute or relative, at any depth, lazy
 imports inside functions included) and every ``alias.name`` read on a module alias of one.
 """
@@ -16,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 FACADES = (
-    "eurogas_nexus.optimization.whole_book",
+    "eurogas_quant.optimization.whole_book",
     "eurogas_nexus.application.whole_book_run",
 )
 SCANNED = ("src", "tests", "scripts", "apps")

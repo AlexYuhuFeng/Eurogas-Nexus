@@ -21,7 +21,7 @@ def numerical_bundle_fingerprint():
 
                 hashes[f"{prefix}/{item.name}"] = hashlib.sha256(item.read_bytes()).hexdigest()
 
-    for package in ("domain", "application", "optimization"):
+    for package in ("domain", "application"):
         visit(root.joinpath(package), package)
     return content_hash(
         {

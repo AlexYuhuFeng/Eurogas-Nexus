@@ -524,7 +524,7 @@ def test_every_board_hub_has_a_simulated_market_that_a_real_one_replaces(session
     curve and month-ahead history, marked simulated, and a hub a provider prices gets no
     simulated series beside the real one."""
 
-    from eurogas_nexus.domain.ontology.markets import european_gas_hubs
+    from eurogas_quant.ontology.markets import european_gas_hubs
 
     seed = _load()
     seeded_at = datetime(2026, 10, 8, 9, tzinfo=UTC)

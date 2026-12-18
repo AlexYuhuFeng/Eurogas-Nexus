@@ -27,7 +27,7 @@ from eurogas_nexus.db.base import Base
 from eurogas_nexus.db.models import LngTerminalTermsRecord
 from eurogas_nexus.db.models.route_cost import UpstreamResourceContractRecord
 from eurogas_nexus.domain.contracts import examples, kinds
-from eurogas_nexus.optimization.whole_book import optimise
+from eurogas_quant.optimization.whole_book import optimise
 
 ROOT = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 11, 17, 9, 42, tzinfo=UTC)

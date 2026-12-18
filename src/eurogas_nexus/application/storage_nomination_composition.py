@@ -21,8 +21,8 @@ from eurogas_nexus.domain.market_intelligence.normalized_view import (
     convert_currency,
 )
 from eurogas_nexus.domain.ontology.identity import resolve_hub
-from eurogas_nexus.optimization.nomination import NominationWindow
-from eurogas_nexus.optimization.storage import StorageFacility, StoragePeriod
+from eurogas_quant.optimization.nomination import NominationWindow
+from eurogas_quant.optimization.storage import StorageFacility, StoragePeriod
 
 
 @dataclass(frozen=True, slots=True)

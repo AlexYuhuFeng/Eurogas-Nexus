@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from eurogas_nexus.domain.ontology.identity import resolve_hub
-from eurogas_nexus.domain.ontology.quantity import convert as _convert_units
+from eurogas_quant.ontology.quantity import convert as _convert_units
 
 OWN_NAMES_ENV = "EUROGAS_NEXUS_OWN_LEGAL_NAMES"
 MAX_PDF_BYTES = 20 * 1024 * 1024

@@ -25,7 +25,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from eurogas_nexus.domain.ontology.quantity import UnitError, convert_price
+from eurogas_quant.ontology.quantity import UnitError, convert_price
 
 PriceUnit = Literal["EUR/MWh", "GBP/MWh", "GBp/th", "USD/MMBtu", "USD/bbl"]
 _UNIT_CURRENCY = {

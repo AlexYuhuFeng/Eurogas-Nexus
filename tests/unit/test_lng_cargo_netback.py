@@ -8,7 +8,7 @@ from decimal import Decimal as D
 import pytest
 
 from eurogas_nexus.application import lng_cargo_netback as desk
-from eurogas_nexus.domain.lng.cargo_economics import (
+from eurogas_quant.lng.cargo_economics import (
     MMBTU_PER_MWH,
     CargoOffer,
     OtherCost,
@@ -16,8 +16,8 @@ from eurogas_nexus.domain.lng.cargo_economics import (
     Valued,
     evaluate_cargo,
 )
-from eurogas_nexus.domain.lng.voyage import Voyage
-from eurogas_nexus.domain.valuation.quality import InputClass
+from eurogas_quant.lng.voyage import Voyage
+from eurogas_quant.valuation.quality import InputClass
 
 A = InputClass.ASSUMPTION
 S = InputClass.SOURCED

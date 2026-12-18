@@ -34,15 +34,15 @@ from eurogas_nexus.domain.market.feed import (
     check_not_future,
     check_plausible_price,
 )
-from eurogas_nexus.domain.market.gas_day import gas_day_label
 from eurogas_nexus.domain.market.products import ProductCodeError, board_tenor, resolve_product
-from eurogas_nexus.domain.market.units import HUB_NATIVE_PRICE_UNIT, convert_energy, convert_price
 from eurogas_nexus.ingestion.licensed_quote_import import (
     _PRODUCT_ALIASES,
     LICENSED_QUOTE_SOURCES,
     SUPPORTED_HUBS,
     intake_hub,
 )
+from eurogas_quant.market.gas_day import gas_day_label
+from eurogas_quant.market.units import HUB_NATIVE_PRICE_UNIT, convert_energy, convert_price
 
 SIMULATED_FEED_SOURCES = {"EEX_Sim": "EEX (simulated)", "DEMO_Sim": "Exchange feed (simulated)"}
 MAX_TICKS_PER_CALL = 5_000

@@ -34,8 +34,8 @@ import pytest
 
 pytest.importorskip("highspy")
 
-from eurogas_nexus.optimization import whole_book as wb  # noqa: E402
-from eurogas_nexus.optimization.whole_book import (  # noqa: E402
+from eurogas_quant.optimization import whole_book as wb  # noqa: E402
+from eurogas_quant.optimization.whole_book import (  # noqa: E402
     Book,
     Inflow,
     Link,
@@ -593,7 +593,7 @@ def _defect_books() -> dict[str, Book]:
     """The minimal books of the three defects the size sweep found (docs/DECISIONS.md,
     2026-12-14), as pinned in ``tests/optimization/test_whole_book.py``."""
 
-    from eurogas_nexus.optimization.whole_book import CashOut, Outflow, TradeLimit
+    from eurogas_quant.optimization.whole_book import CashOut, Outflow, TradeLimit
 
     two = (D1, D2)
     return {

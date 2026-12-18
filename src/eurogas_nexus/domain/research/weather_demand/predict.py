@@ -5,9 +5,6 @@ from __future__ import annotations
 import math
 from datetime import date, datetime, timedelta
 
-from eurogas_nexus.domain.market.gas_day import (
-    gas_day_start_for_date,
-)
 from eurogas_nexus.domain.ontology.vocabulary import (
     TemperatureInputType,
     WeatherFeature,
@@ -49,6 +46,9 @@ from eurogas_nexus.domain.research.weather_demand.models import (
 )
 from eurogas_nexus.domain.research.weather_demand.targets import (
     _expected_analysis_final_truth,
+)
+from eurogas_quant.market.gas_day import (
+    gas_day_start_for_date,
 )
 
 _WEATHER_COLUMN_TO_FEATURE = {

@@ -14,8 +14,8 @@ from eurogas_nexus.domain.opportunities.market_scan import (
 from eurogas_nexus.domain.opportunities.model import Lane, OpportunityType
 from eurogas_nexus.domain.opportunities.testing import assert_reconciles, fixture_snapshot, run
 from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
-from eurogas_nexus.domain.valuation.quality import InputClass
 from eurogas_nexus.domain.valuation.snapshot import InputKind, SnapshotInput, price_key
+from eurogas_quant.valuation.quality import InputClass
 
 AS_OF = datetime(2026, 11, 27, 9, 0, tzinfo=UTC)
 TODAY = date(2026, 11, 27)

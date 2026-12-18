@@ -1261,13 +1261,13 @@ def optimize_lng_fleet(body: LngMilpOptimizeBody, request: Request) -> dict:
         BulkheadFullError,
         default_quant_bulkhead,
     )
-    from eurogas_nexus.domain.lng.milp_optimizer import (
+    from eurogas_nexus.security.authorization import Permission
+    from eurogas_quant.lng.milp_optimizer import (
         LngCargoInput,
         LngTerminalInput,
         VoyageSpeedOption,
         optimize_lng_fleet_milp,
     )
-    from eurogas_nexus.security.authorization import Permission
 
     _actor(request, Permission.PORTFOLIO_READ)
     try:

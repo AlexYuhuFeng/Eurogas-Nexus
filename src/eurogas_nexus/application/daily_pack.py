@@ -388,7 +388,7 @@ def pack_data(session, caller, *, day: date, now: datetime | None = None) -> dic
         mark = (pnl.get("marks") or {}).get((hub, month_key))
         if mark is None:
             continue
-        from eurogas_nexus.domain.ontology.markets import quote_currency
+        from eurogas_quant.ontology.markets import quote_currency
 
         # The hub's own quotation where the resolver gave it (NBP in p/th), else per MWh.
         native = resolved and resolved.get("value") is not None and resolved.get("unit")

@@ -14,7 +14,7 @@ from eurogas_nexus.application.plan_ticket_bridge import (
     whole_book_actions_to_draft_trades,
 )
 from eurogas_nexus.domain.deals.ticket import TICKET_CONTRACT
-from eurogas_nexus.optimization.whole_book import (
+from eurogas_quant.optimization.whole_book import (
     Book,
     Bound,
     Inflow,
@@ -25,8 +25,8 @@ from eurogas_nexus.optimization.whole_book import (
     Store,
     optimise,
 )
-from eurogas_nexus.optimization.whole_book_diff import diff_whole_book_plans
-from eurogas_nexus.optimization.whole_book_replay import replay_whole_book_plan
+from eurogas_quant.optimization.whole_book_diff import diff_whole_book_plans
+from eurogas_quant.optimization.whole_book_replay import replay_whole_book_plan
 
 
 def _base_book() -> Book:

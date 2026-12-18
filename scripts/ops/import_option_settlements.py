@@ -35,7 +35,7 @@ def stored_underlyings(session, source_system: str) -> dict[tuple[str, str, date
     """Futures settlements this source already imported, in each hub's native unit."""
 
     from eurogas_nexus.db.models import MarketObservationRecord
-    from eurogas_nexus.domain.market.units import (
+    from eurogas_quant.market.units import (
         HUB_NATIVE_PRICE_UNIT,
         UnitConversionError,
         convert_price,

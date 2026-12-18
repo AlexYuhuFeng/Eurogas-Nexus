@@ -18,7 +18,6 @@ from __future__ import annotations
 from collections.abc import Iterable
 from decimal import Decimal
 
-from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
 from eurogas_nexus.domain.opportunities.claims import grouped, period_label
 from eurogas_nexus.domain.opportunities.evaluator import EvaluationContext, register
 from eurogas_nexus.domain.opportunities.model import (
@@ -35,6 +34,7 @@ from eurogas_nexus.domain.opportunities.model import (
 )
 from eurogas_nexus.domain.valuation.periods import DeliveryPeriod, PeriodError
 from eurogas_nexus.domain.valuation.snapshot import SnapshotInput, SnapshotReader
+from eurogas_quant.market.gas_day import gas_day_start_for_date
 
 _TENTH = Decimal("0.1")
 _HUNDRED = Decimal(100)

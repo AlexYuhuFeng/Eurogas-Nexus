@@ -142,7 +142,7 @@ from eurogas_nexus.application.whole_book_economics import (
 from eurogas_nexus.application.whole_book_economics import (
     _wider as _wider,
 )
-from eurogas_nexus.optimization.whole_book import (
+from eurogas_quant.optimization.whole_book import (
     Book,
     Bound,
     CashOut,
@@ -245,7 +245,7 @@ class _Clock:
         after the start of the next hour to the end of the gas day, none once the last
         cut-off has passed."""
 
-        from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+        from eurogas_quant.market.gas_day import gas_day_start_for_date
 
         if self.closed(hub, day):
             return 0.0
@@ -661,7 +661,7 @@ def _cash_out(
     """
 
     from eurogas_nexus.application.gas_day import _published_cash_out, cash_out_assumption
-    from eurogas_nexus.domain.ontology.markets import quote_currency
+    from eurogas_quant.ontology.markets import quote_currency
 
     rows: list[CashOut] = []
     said: list[dict[str, Any]] = []

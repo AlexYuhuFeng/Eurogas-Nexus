@@ -40,8 +40,8 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from eurogas_nexus.domain.lng.cargo_economics import Valued, missing
-from eurogas_nexus.domain.lng.regas_auction import (
+from eurogas_quant.lng.cargo_economics import Valued, missing
+from eurogas_quant.lng.regas_auction import (
     BASES,
     PRICE_UNITS,
     THERM_PER_MWH,
@@ -57,7 +57,7 @@ from eurogas_nexus.domain.lng.regas_auction import (
     shifted,
     unit,
 )
-from eurogas_nexus.domain.valuation.quality import InputClass
+from eurogas_quant.valuation.quality import InputClass
 
 DEFINITION_FILE = "regas_auction.toml"
 CASE_STATES = ("open", "won", "lost", "lapsed")
@@ -312,7 +312,7 @@ def _stamp(value: Decimal | None, previous: dict | None, actor: str, now: dateti
 
 
 def _hub_currency(hub: str) -> str:
-    from eurogas_nexus.domain.ontology.markets import quote_currency
+    from eurogas_quant.ontology.markets import quote_currency
 
     return quote_currency(hub, "GBP" if hub == "NBP" else "EUR")
 
@@ -332,7 +332,7 @@ def hand_price_unit(hub: str, raw: Any, held: dict | None = None) -> str:
         RegasAuctionCaseError: ``price_unit_invalid`` with the units the hub accepts.
     """
 
-    from eurogas_nexus.domain.market.units import (
+    from eurogas_quant.market.units import (
         HUB_NATIVE_PRICE_UNIT,
         UnitConversionError,
         canonical_price_unit,
@@ -374,7 +374,7 @@ def _contract_terms(raw: Any, previous: dict | None, *, actor: str, now: datetim
     """
 
     from eurogas_nexus.application.regas_contract import stamp_terms, template_terms
-    from eurogas_nexus.domain.lng.regas_contract import ContractError, parse_contract
+    from eurogas_quant.lng.regas_contract import ContractError, parse_contract
 
     if raw in (None, {}):
         return previous
@@ -474,7 +474,7 @@ def normalise(values: dict[str, Any], *, definition: Definition, previous: dict 
         RegasAuctionCaseError: with a stable code for each value that cannot be used.
     """
 
-    from eurogas_nexus.domain.market.units import (
+    from eurogas_quant.market.units import (
         DESK_ASSUMED_LNG_MWH_PER_M3,
         SLOT_ENERGY_UNITS,
         UnitConversionError,
@@ -598,7 +598,7 @@ def normalise(values: dict[str, Any], *, definition: Definition, previous: dict 
         if len(mwh) != days:
             raise RegasAuctionCaseError("profile_invalid", "one send-out figure per day")
         mwh = [_number(m, "send-out MWh") for m in mwh]
-        from eurogas_nexus.domain.lng.regas_contract import profile_errors
+        from eurogas_quant.lng.regas_contract import profile_errors
 
         errors = profile_errors(
             mwh, slot_mwh,
@@ -633,7 +633,7 @@ def normalise(values: dict[str, Any], *, definition: Definition, previous: dict 
     known = {c.key: c for c in definition.costs}
     if contract is not None:
         from eurogas_nexus.application.regas_auction import CostDefinition
-        from eurogas_nexus.domain.lng.regas_contract import MEASURES
+        from eurogas_quant.lng.regas_contract import MEASURES
 
         known = {str(e.get("key")): CostDefinition(
             key=str(e.get("key")), label=str(e.get("label") or e.get("key")),
@@ -775,7 +775,7 @@ def _native(item) -> tuple[str, str] | None:
 def _price(reader, reads: _Reads, inputs: dict, hub: str, label: str, period) -> Valued:
     """A hub price per MWh: entered by hand for this day or the whole slot, else the reader."""
 
-    from eurogas_nexus.domain.lng.price_terms import price_per_mwh
+    from eurogas_quant.lng.price_terms import price_per_mwh
 
     entry = (inputs.get("prices") or {}).get(hub) or {}
     hand = _entered((entry.get("days") or {}).get(label) or entry.get("all"),
@@ -827,8 +827,8 @@ def _reader_price(reader, hub: str, label: str, period):
 
 
 def _per_mwh_of(valued: Valued, item, native, hub: str, label: str):
-    from eurogas_nexus.domain.lng.price_terms import price_per_mwh
-    from eurogas_nexus.domain.market.units import UnitConversionError
+    from eurogas_quant.lng.price_terms import price_per_mwh
+    from eurogas_quant.market.units import UnitConversionError
 
     # The reader gives prices per MWh; a reader that ever gives another quotation is converted
     # by the unit authority, and a unit it does not know is not read as per MWh.
@@ -909,8 +909,8 @@ def build(session, caller, inputs: dict[str, Any], *, book_id: str | None = None
     """The domain case and market for a case's inputs, what was read, and the reader."""
 
     from eurogas_nexus.application.lng_cargo_economics import terminal_charges
-    from eurogas_nexus.domain.market.units import slot_energy_mwh
     from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
+    from eurogas_quant.market.units import slot_energy_mwh
 
     require_complete_inputs(inputs)
     definition = definition or load_definition()
@@ -1000,7 +1000,7 @@ def build(session, caller, inputs: dict[str, Any], *, book_id: str | None = None
         return valued
 
     from eurogas_nexus.application.regas_contract import legacy_contract
-    from eurogas_nexus.domain.lng.regas_contract import Settlement, parse_contract
+    from eurogas_quant.lng.regas_contract import Settlement, parse_contract
 
     terms = inputs.get("contract") or legacy_contract(definition)
     template = (terms.get("template") or {}).get("file") or "the contract"
@@ -1181,7 +1181,7 @@ def answer(session, caller, inputs: dict[str, Any], *, book_id: str | None = Non
     """The live answer for a case's inputs, and the reader it was read through."""
 
     from eurogas_nexus.domain.deals.position import desk_unit, in_desk_unit
-    from eurogas_nexus.domain.lng.in_transit import last_trading_day
+    from eurogas_quant.lng.in_transit import last_trading_day
 
     definition = definition or load_definition()
     now = _aware(now) or datetime.now(UTC)
@@ -1314,7 +1314,7 @@ def _contract_answer(case: SlotCase, market: Market, result, inputs: dict,
     leaves open, the risks the desk keeps, timing, exchange exposure and the price worked
     through."""
 
-    from eurogas_nexus.domain.lng.regas_contract import (
+    from eurogas_quant.lng.regas_contract import (
         FxHedge,
         describe_price,
         fx_schedule,
@@ -1506,13 +1506,13 @@ def _bump_month(market: Market, hub: str, month: str) -> Market:
 
 
 def _holds_case(case: SlotCase, market: Market) -> bool:
-    from eurogas_nexus.domain.lng.regas_auction import _holds
+    from eurogas_quant.lng.regas_auction import _holds
 
     return _holds(case, market)
 
 
 def _core_of(case: SlotCase, market: Market):
-    from eurogas_nexus.domain.lng.regas_auction import _core
+    from eurogas_quant.lng.regas_auction import _core
 
     return _core(case, market)
 

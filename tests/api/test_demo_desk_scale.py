@@ -34,7 +34,7 @@ from eurogas_nexus.db.repositories.identity import (
     create_identity_api_key,
     create_identity_principal,
 )
-from eurogas_nexus.domain.market.units import DESK_ASSUMED_LNG_MWH_PER_M3
+from eurogas_quant.market.units import DESK_ASSUMED_LNG_MWH_PER_M3
 
 SEED = Path(__file__).resolve().parents[2] / "scripts" / "demo" / "seed_demo_desk.py"
 THERMS_PER_MWH = 34.1214

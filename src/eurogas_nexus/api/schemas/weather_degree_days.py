@@ -18,7 +18,7 @@ from pydantic import (
     model_validator,
 )
 
-from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+from eurogas_quant.market.gas_day import gas_day_start_for_date
 
 MAX_POINTS = 64
 MAX_GAS_DAYS = 7

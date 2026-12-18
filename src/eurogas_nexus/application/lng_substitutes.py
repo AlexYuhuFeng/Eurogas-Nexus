@@ -32,7 +32,7 @@ from datetime import date
 from typing import Any
 
 from eurogas_nexus.application.lng_demurrage import FxBook, _fx_rate
-from eurogas_nexus.domain.lng.disruption import Obligation, SubstituteSource
+from eurogas_quant.lng.disruption import Obligation, SubstituteSource
 
 
 @dataclass(frozen=True)

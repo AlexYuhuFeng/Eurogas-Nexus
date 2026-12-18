@@ -123,8 +123,8 @@ outage row says how its figure was made (`daily_basis`):
 
 | Published unit | Daily figure | `daily_basis` |
 |---|---|---|
-| GWh/d, MWh/d, kWh/d, mcm/d, MSm3/d | converted through the unit authority (`domain/ontology/quantity.py`) | `per_day` |
-| kWh/h, MWh/h, GWh/h | rate x the hours of the gas day (23, 24 or 25 at the clock changes, `domain/market/gas_day.py`): the gas day of the event start when stored, the current gas day for a live event when read; the rate itself in `unavailable_gwh_h` | `per_hour_x_24h` (or `23h`, `25h`) |
+| GWh/d, MWh/d, kWh/d, mcm/d, MSm3/d | converted through the unit authority (`eurogas_quant/ontology/quantity.py`) | `per_day` |
+| kWh/h, MWh/h, GWh/h | rate x the hours of the gas day (23, 24 or 25 at the clock changes, `eurogas_quant/market/gas_day.py`): the gas day of the event start when stored, the current gas day for a live event when read; the rate itself in `unavailable_gwh_h` | `per_hour_x_24h` (or `23h`, `25h`) |
 | GWh, TWh (no rate), storage or LNG | none: this is working gas volume, not a flow (Gas Storage Denmark: technical 8,590 GWh, its working volume); the amount is in `unavailable_total_gwh` | `unconverted:working_volume_not_rate` |
 | GWh, TWh (no rate), other assets | the average per 24 hours over the event when its end is known, labelled | `event_average` |
 | any unit where one facility would exceed 2,000 GWh/d or 200 mcm/d | none: a unit error (EPE-H "GWh/h", 469.2 technical, is 11 TWh/d) | `unconverted:implausible_for_unit:<unit>` |

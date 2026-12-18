@@ -111,6 +111,10 @@ exclude = [
 # T10: forbid leftover debugger breakpoints; S307: forbid eval(); S506: forbid unsafe yaml.load().
 select = ["E", "F", "I", "B", "UP", "W", "D301", "D417", "T10", "S307", "S506"]
 
+[tool.ruff.lint.isort]
+# Eurogas Quant is the sibling package of this one: its imports sort with ours, in one block.
+known-first-party = ["eurogas_quant"]
+
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 

@@ -8,9 +8,9 @@ from datetime import date, timedelta
 
 import pytest
 
-from eurogas_nexus.optimization import whole_book as wb
-from eurogas_nexus.optimization import whole_book_lp
-from eurogas_nexus.optimization.whole_book import (
+from eurogas_quant.optimization import whole_book as wb
+from eurogas_quant.optimization import whole_book_lp
+from eurogas_quant.optimization.whole_book import (
     Book,
     Bound,
     CashOut,

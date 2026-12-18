@@ -13,7 +13,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from eurogas_nexus.domain.valuation.quality import InputClass
+from eurogas_quant.valuation.quality import InputClass
 
 #: Audiences the relevance table knows; a job function maps to one of them.
 AUDIENCES = ("trader", "risk", "operations", "analyst", "finance", "compliance", "management")

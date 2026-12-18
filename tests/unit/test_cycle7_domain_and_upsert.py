@@ -176,7 +176,7 @@ def test_mandate_usage_enforces_var_and_daily_stop_loss_limits() -> None:
 
 def test_curve_var_maps_in_delivery_tenor_to_front_pillar_when_enabled() -> None:
     pytest.importorskip("numpy")
-    from eurogas_nexus.domain.risk.curve_var import (
+    from eurogas_quant.risk.curve_var import (
         CURVE_REFUSAL_STALE,
         CurveExposure,
         compute_full_curve_var,

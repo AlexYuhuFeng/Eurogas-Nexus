@@ -8,7 +8,7 @@ import math
 from datetime import UTC, date, datetime
 from enum import StrEnum
 
-from eurogas_nexus.domain.market.gas_day import (
+from eurogas_quant.market.gas_day import (
     gas_day_start_for_date,
 )
 

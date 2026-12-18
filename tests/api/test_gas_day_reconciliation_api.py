@@ -25,7 +25,7 @@ from eurogas_nexus.db.repositories.identity import (
     create_identity_api_key,
     create_identity_principal,
 )
-from eurogas_nexus.domain.market.gas_day import gas_day_label
+from eurogas_quant.market.gas_day import gas_day_label
 
 PUBLIC_TOKEN = "test-public-api-token"
 DEMO = Path(__file__).resolve().parents[2] / "scripts" / "demo"

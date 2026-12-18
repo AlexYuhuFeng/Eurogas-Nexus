@@ -38,7 +38,7 @@ from math import isinf
 from types import SimpleNamespace
 from typing import Any
 
-from eurogas_nexus.optimization.whole_book import TradeLimit
+from eurogas_quant.optimization.whole_book import TradeLimit
 
 #: A plan's net trade this close to a limit stands at it (MWh), as a step's quantity does.
 _AT = 0.5

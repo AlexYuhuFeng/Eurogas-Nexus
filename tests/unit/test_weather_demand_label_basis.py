@@ -16,10 +16,6 @@ import pytest
 from eurogas_nexus.application.research import (
     weather_demand_prediction_runtime as prediction_runtime,
 )
-from eurogas_nexus.domain.market.gas_day import (
-    DEFAULT_GAS_DAY_CALENDAR,
-    gas_day_start_for_date,
-)
 from eurogas_nexus.domain.research.weather_demand import (
     DEMAND_TARGET_LABEL_METHOD_VERSION,
     FINAL_TARGET_TRUTH_LABEL,
@@ -42,6 +38,10 @@ from eurogas_nexus.domain.research.weather_demand import (
     fit_weather_demand_model,
     predict_baseline_demand,
     predict_selected_demand,
+)
+from eurogas_quant.market.gas_day import (
+    DEFAULT_GAS_DAY_CALENDAR,
+    gas_day_start_for_date,
 )
 from tests.unit.test_weather_demand import _fit_fixture, _fit_policy
 

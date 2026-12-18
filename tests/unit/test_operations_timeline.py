@@ -189,7 +189,7 @@ def _agency_case(case_id: str, purchase: bool):
 
 def _auction_slot(slot_id: str, case_id: str):
     from eurogas_nexus.db.models.lng_positions import RegasSlotRecord
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
 
     return RegasSlotRecord(
         slot_id=slot_id, terminal_name="Rotterdam terminal", terminal_country="NL",
@@ -232,7 +232,7 @@ def test_capacity_is_paired_by_facility_id_hub_and_book_and_otherwise_unpaired(d
 
     from eurogas_nexus.db.models import CapacityBookingRecord
     from eurogas_nexus.db.models.lng_positions import RegasSlotRecord
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
 
     def booking(booking_id, kind, facility_kind, facility_id, name, direction, book, qty, unit):
         return CapacityBookingRecord(

@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from eurogas_nexus.domain.market.gas_day import DEFAULT_GAS_DAY_CALENDAR, gas_day_start_for_date
+from eurogas_quant.market.gas_day import DEFAULT_GAS_DAY_CALENDAR, gas_day_start_for_date
 
 Quantity = Annotated[Decimal, Field(ge=0, allow_inf_nan=False)]
 Money = Annotated[Decimal, Field(allow_inf_nan=False)]

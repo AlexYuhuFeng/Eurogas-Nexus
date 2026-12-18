@@ -32,7 +32,7 @@ import zipfile
 from dataclasses import dataclass, field
 from xml.etree import ElementTree
 
-from eurogas_nexus.domain.ontology.quantity import convert as _convert_units
+from eurogas_quant.ontology.quantity import convert as _convert_units
 
 #: From the ontology's unit table, the one place a conversion factor is written.
 MWH_PER_MMBTU = _convert_units(1.0, "MMBtu", "MWh")

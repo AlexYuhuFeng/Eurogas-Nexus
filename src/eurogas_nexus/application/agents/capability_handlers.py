@@ -18,11 +18,11 @@ from eurogas_nexus.domain.agents.contracts import (
     IdempotencyClass,
     SideEffectClass,
 )
-from eurogas_nexus.domain.ontology.markets import canonical_hub, european_gas_hubs, market
 from eurogas_nexus.domain.research.ontology import (
     CORE_CONCEPTS,
     canonical_entity_id,
 )
+from eurogas_quant.ontology.markets import canonical_hub, european_gas_hubs, market
 
 _KNOWN_HUBS = {code: market(code).name for code in european_gas_hubs()}
 _KNOWN_INTERCONNECTORS = {

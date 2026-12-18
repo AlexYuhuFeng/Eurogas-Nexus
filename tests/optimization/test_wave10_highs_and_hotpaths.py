@@ -15,15 +15,15 @@ from eurogas_nexus.application.projections.market_reads import (
     annotate_quotes,
 )
 from eurogas_nexus.core.shared_cache import MemoryCache, use_cache
-from eurogas_nexus.optimization.models import NetworkEdge
-from eurogas_nexus.optimization.network_flow import (
+from eurogas_quant.optimization.models import NetworkEdge
+from eurogas_quant.optimization.network_flow import (
     FlowDemand,
     FlowSupply,
     _solve_flow_bellman_ford,
     _solve_flow_highs,
     optimize_network_flow,
 )
-from eurogas_nexus.optimization.storage import (
+from eurogas_quant.optimization.storage import (
     StorageFacility,
     StoragePeriod,
     StorageRatchetSegment,

@@ -41,13 +41,13 @@ from eurogas_nexus.application.market_normalisation import (
 )
 from eurogas_nexus.application.route_tariff_cost import cheapest_route, weakest
 from eurogas_nexus.domain.market.fx_forward import Delivery, FxHoldings
-from eurogas_nexus.domain.market.units import HUB_NATIVE_PRICE_UNIT
 from eurogas_nexus.domain.research.strategy_spec import (
     Issue,
     StrategySpec,
     spec_from_dict,
 )
 from eurogas_nexus.domain.research.strategy_text import parse_description
+from eurogas_quant.market.units import HUB_NATIVE_PRICE_UNIT
 
 ModelCall = Callable[[list[dict[str, str]]], str | None]
 

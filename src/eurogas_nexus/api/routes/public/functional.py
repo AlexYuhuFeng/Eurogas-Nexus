@@ -88,7 +88,7 @@ def run_warnings(row):
     """Envelope warnings of a run's result, as the kind's live route states them."""
 
     if row.kind == "STORAGE_EXTRINSIC":
-        from eurogas_nexus.optimization.storage_extrinsic_request import (
+        from eurogas_quant.optimization.storage_extrinsic_request import (
             storage_extrinsic_warnings,
         )
 
@@ -373,7 +373,7 @@ def list_runs(request: Request):
 
     from eurogas_nexus.db.models.functional import FunctionalRunRecord
     from eurogas_nexus.db.models.jobs import JobRecord
-    from eurogas_nexus.optimization.capabilities import engine_catalog
+    from eurogas_quant.optimization.capabilities import engine_catalog
 
     with factory()() as session:
         rows = (

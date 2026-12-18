@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from eurogas_nexus.domain.market import units as market_units
-from eurogas_nexus.domain.ontology import quantity
-from eurogas_nexus.domain.ontology.currency import FxTable
+from eurogas_quant.market import units as market_units
+from eurogas_quant.ontology import quantity
+from eurogas_quant.ontology.currency import FxTable
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "eurogas_nexus"
 ENERGY = ("MWh", "kWh", "GWh", "TWh", "GJ", "therm", "MMBtu")
@@ -103,7 +103,7 @@ def test_the_normalisation_service_reads_pounds_and_pence_per_therm_apart():
 def test_lng_price_terms_say_pounds_per_therm_as_therms():
     from decimal import Decimal
 
-    from eurogas_nexus.domain.lng.price_terms import energy_unit, price_per_mwh
+    from eurogas_quant.lng.price_terms import energy_unit, price_per_mwh
 
     assert energy_unit("GBP/th") == "th" and energy_unit("GBp/th") == "p/th"
     pounds, said = price_per_mwh(Decimal("1.05"), "GBP/th")
@@ -120,8 +120,6 @@ def test_no_other_module_writes_its_own_energy_factor():
     offenders = []
     for path in SRC.rglob("*.py"):
         relative = path.relative_to(SRC).as_posix()
-        if relative in {"domain/ontology/quantity.py", "domain/market/units.py"}:
-            continue  # the table, and the module that re-exports its Btu constant
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Constant) and isinstance(node.value, float):
                 if any(math.isclose(node.value, factor, rel_tol=1e-6) for factor in factors):

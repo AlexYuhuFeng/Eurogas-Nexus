@@ -19,7 +19,6 @@ from eurogas_nexus.db.base import Base
 from eurogas_nexus.db.models import FxObservationRecord, MarketObservationRecord
 from eurogas_nexus.db.repositories.market_intelligence import list_normalized_market_view
 from eurogas_nexus.domain.ingestion.source_timezone import SourceTimezoneContract
-from eurogas_nexus.domain.market.gas_day import EU_CAM_UTC_CALENDAR
 from eurogas_nexus.domain.market_intelligence.normalized_view import (
     FxRateInput,
     MarketObservationInput,
@@ -47,6 +46,7 @@ from eurogas_nexus.ingestion.eex_ngp import (
     eex_ttf_ngp_market_observations,
     parse_eex_ttf_ngp_csv,
 )
+from eurogas_quant.market.gas_day import EU_CAM_UTC_CALENDAR
 
 RETRIEVED_AT = datetime(2026, 5, 29, 15, 5, tzinfo=UTC)
 HEADER = "Gasday;IndexValue (€/MWh);IndexVolume (MWh);Status;Timestamp Let"

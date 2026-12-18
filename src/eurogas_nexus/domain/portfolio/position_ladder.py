@@ -41,13 +41,13 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 from eurogas_nexus.domain.market.delivery_split import DeliverySplit
-from eurogas_nexus.domain.market.returns import Contract, contract_move
-from eurogas_nexus.domain.ontology.markets import quote_currency
 from eurogas_nexus.domain.ontology.notes import declare, note
 from eurogas_nexus.domain.portfolio.mtm_valuation import ForwardValuation
+from eurogas_quant.market.returns import Contract, contract_move
+from eurogas_quant.ontology.markets import quote_currency
 
 if TYPE_CHECKING:  # NumPy is imported only when VaR runs (``ladder_report``).
-    from eurogas_nexus.domain.risk.curve_var import CurveVarResult
+    from eurogas_quant.risk.curve_var import CurveVarResult
 
 INDICATIVE_PRICE_RISK_ONLY = declare(
     "INDICATIVE_PRICE_RISK_ONLY",
@@ -716,7 +716,7 @@ def ladder_report(
     """
 
     from eurogas_nexus.domain.monitoring.freshness import close_state, marks_as_of
-    from eurogas_nexus.domain.risk.curve_var import (
+    from eurogas_quant.risk.curve_var import (
         CURVE_REFUSAL_STALE,
         CurveExposure,
         compute_full_curve_var,
@@ -865,7 +865,7 @@ def _curve_fallback(
     then too few common one-day moves.
     """
 
-    from eurogas_nexus.domain.risk.curve_var import CURVE_REFUSAL_STALE
+    from eurogas_quant.risk.curve_var import CURVE_REFUSAL_STALE
 
     attempted = curve_var.method
 

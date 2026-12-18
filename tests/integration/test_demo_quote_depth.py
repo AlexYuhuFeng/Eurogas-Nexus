@@ -160,7 +160,7 @@ def test_a_quote_without_a_stated_depth_is_read_exactly_as_before(engine):
     from eurogas_nexus.application import whole_book_add_cargo as adding
     from eurogas_nexus.application import whole_book_run as whole_book
     from eurogas_nexus.application import whole_book_what_if as asking
-    from eurogas_nexus.optimization.whole_book import optimise
+    from eurogas_quant.optimization.whole_book import optimise
 
     with Session(engine) as session:
         _strip_depth(session)
@@ -196,8 +196,8 @@ def test_a_stated_depth_is_read_and_said(engine):
 def test_a_cargo_of_a_terawatt_hour_at_ttf_is_placed_by_hub_sales_not_cash_out(engine):
     from eurogas_nexus.application import whole_book_run as whole_book
     from eurogas_nexus.db.models import TraderMandateRecord, TradingBookRecord
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
-    from eurogas_nexus.optimization.whole_book import optimise
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
+    from eurogas_quant.optimization.whole_book import optimise
 
     first = TODAY + timedelta(days=1)
     with Session(engine) as session:

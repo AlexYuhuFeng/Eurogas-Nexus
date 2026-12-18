@@ -13,24 +13,24 @@ from eurogas_nexus.application import (
     whole_book_run,
 )
 from eurogas_nexus.application.whole_book_cache import WholeBookSolveCache, solve_cached
-from eurogas_nexus.optimization.joint import (
+from eurogas_quant.optimization.joint import (
     JointRequest,
     Sale,
     Supply,
     Transport,
     optimize_joint,
 )
-from eurogas_nexus.optimization.joint import (
+from eurogas_quant.optimization.joint import (
     Store as JointStore,
 )
-from eurogas_nexus.optimization.legacy_bridge import (
+from eurogas_quant.optimization.legacy_bridge import (
     joint_net_value_from_whole_book,
     solve_joint_via_whole_book,
     solve_resource_pool_via_whole_book,
 )
-from eurogas_nexus.optimization.models import SaleOption, SupplyResource
-from eurogas_nexus.optimization.resource_pool import optimize_resource_pool
-from eurogas_nexus.optimization.whole_book import Book, Inflow, Outflow
+from eurogas_quant.optimization.models import SaleOption, SupplyResource
+from eurogas_quant.optimization.resource_pool import optimize_resource_pool
+from eurogas_quant.optimization.whole_book import Book, Inflow, Outflow
 from tests.support.whole_book_patch import replace_in_run
 
 

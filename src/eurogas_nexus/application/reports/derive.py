@@ -24,7 +24,7 @@ from eurogas_nexus.application.reports import facts as F
 from eurogas_nexus.application.reports.commentary import _sim, lose_sentence, number
 from eurogas_nexus.application.reports.commentary import day as fday
 from eurogas_nexus.application.reports.lang import T, country, zh
-from eurogas_nexus.domain.ontology.markets import european_gas_hubs
+from eurogas_quant.ontology.markets import european_gas_hubs
 
 
 def _move(change: float | None, unit: str, digits: int | None = None) -> str:

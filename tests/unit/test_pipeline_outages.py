@@ -24,7 +24,7 @@ from eurogas_nexus.db.models import (
     PipelineSupplyRecord,
     RemitUmmRecord,
 )
-from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+from eurogas_quant.market.gas_day import gas_day_start_for_date
 
 NOW = datetime(2027, 1, 20, 9, tzinfo=UTC)
 EIC = "21Z000000000TEST"

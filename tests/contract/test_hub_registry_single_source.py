@@ -1,6 +1,6 @@
 """The hub registry is the one hand-written list of European gas hubs in ``src/``.
 
-``src/eurogas_nexus/domain/ontology/markets.py`` defines every hub once: its code, aliases,
+``eurogas_quant/ontology/markets.py`` defines every hub once: its code, aliases,
 country, currency and status. A second hand-written hub list drifts from it: a hub added to
 the registry is missing from the copy, an alias is not resolved, a country map lacks a hub.
 
@@ -19,7 +19,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from eurogas_nexus.domain.ontology.markets import (
+from eurogas_quant.ontology.markets import (
     Commodity,
     Region,
     canonical_hub,
@@ -154,7 +154,7 @@ def test_no_new_hard_coded_hub_list_in_src() -> None:
     ]
     assert not unexplained, (
         "Hard-coded European gas hub list(s) found:\n" + "\n".join(unexplained) + "\n"
-        "Read the hubs from the registry, src/eurogas_nexus/domain/ontology/markets.py "
+        "Read the hubs from the registry, eurogas_quant/ontology/markets.py "
         "(european_gas_hubs(), markets(...), market(code).country / .currency, "
         "canonical_hub(code)). If the list deliberately differs from the registry (a display "
         "subset, a publisher's coverage, a vocabulary of other names), say why in a comment "

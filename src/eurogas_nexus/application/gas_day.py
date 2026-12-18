@@ -131,7 +131,7 @@ def scope_of(session, caller, today: date) -> Scope:
 
 
 def gas_day_hours(day: date) -> float:
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
 
     start = gas_day_start_for_date(day)
     end = gas_day_start_for_date(day + timedelta(days=1))
@@ -141,7 +141,7 @@ def gas_day_hours(day: date) -> float:
 def native_quantity(hub: str, mwh: float, day: date) -> dict[str, Any]:
     """A day's quantity in the hub's desk unit: NBP th/d; continental MWh/d with its MW."""
 
-    from eurogas_nexus.domain.market.units import convert_energy
+    from eurogas_quant.market.units import convert_energy
 
     if hub.upper() == "NBP":
         return {"value": round(convert_energy(mwh, "MWh", "therm")), "unit": "th/d",
@@ -164,7 +164,7 @@ def _aware(moment) -> datetime | None:
 def _names_a_hub(word: str) -> bool:
     """Whether ``word`` is a European gas hub's code or alias (``TTF``, ``GTF``, ``VTP``)."""
 
-    from eurogas_nexus.domain.ontology.markets import Commodity, Region, find_market
+    from eurogas_quant.ontology.markets import Commodity, Region, find_market
 
     found = find_market(word)
     return (found is not None and found.commodity is Commodity.NATURAL_GAS
@@ -204,8 +204,8 @@ def outage_adjustments(contract_name: str, hub: str, day: date,
     the contract hub's balancing zone, so Today and Opportunities read one outage alike.
     """
 
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
     from eurogas_nexus.domain.opportunities.event_exposure import source_name
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
 
     source = source_name(contract_name or "")
     if source is None:
@@ -347,7 +347,7 @@ def contract_lines(
 def trade_lines(inputs, days: list[date], today: date) -> list[tuple[date, GasDayLine]]:
     """Booked trades delivering on each day; today's WD/DA trades summed per book and side."""
 
-    from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_label, gas_day_start_for_date
 
     orders = {order.order_observation_id: order for order in inputs.orders}
     captured_bilateral = getattr(inputs, "captured_counterparties", None) or {}
@@ -541,7 +541,7 @@ def lng_lines(session, days: list[date], visible,
     ``slot``: an assumption, labelled so.
     """
 
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
 
     now = now or datetime.now(UTC)
     first = gas_day_start_for_date(days[0])
@@ -717,7 +717,7 @@ def cutoffs_for(session, hub: str, day: date, now: datetime,
 
     from eurogas_nexus.domain.market.hub_cutoffs import default_cutoffs, gas_day_end
     from eurogas_nexus.domain.market.nomination_windows import resolve_window_occurrence
-    from eurogas_nexus.domain.ontology.markets import find_market
+    from eurogas_quant.ontology.markets import find_market
 
     market = find_market(hub)
     country = (market.country if market else "") or ""
@@ -772,7 +772,7 @@ def cash_out_assumption(session, books: list[str], hub: str, day: date,
         approved_versions,
         in_force_version,
     )
-    from eurogas_nexus.domain.ontology.markets import quote_currency
+    from eurogas_quant.ontology.markets import quote_currency
 
     currency = quote_currency(hub)
     reasons = []
@@ -845,7 +845,7 @@ def cost_of_nothing(net_mwh: float, assumption: dict[str, Any] | None, hub: str,
     used and said so with its day and source; otherwise the firm's approved assumption set.
     """
 
-    from eurogas_nexus.domain.ontology.markets import quote_currency
+    from eurogas_quant.ontology.markets import quote_currency
 
     if state == "balanced" or abs(net_mwh) <= 0.5:
         return {"value": 0.0, "currency": quote_currency(hub), "basis": "balanced"}
@@ -1036,7 +1036,7 @@ def gas_day_view(session, caller, *, now: datetime, inputs=None,
     without a trader: the firm's evaluation reads each book's balance from it).
     """
 
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     today = date.fromisoformat(gas_day_label(now))
     days = list(days) if days else [today, today + timedelta(days=1)]
@@ -1105,7 +1105,7 @@ def hub_daily_balance(
     percentage band.
     """
 
-    from eurogas_nexus.domain.ontology.markets import quote_currency
+    from eurogas_quant.ontology.markets import quote_currency
 
     hub = hub.upper()
     manual = short_premium is not None or long_discount is not None

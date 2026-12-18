@@ -383,7 +383,7 @@ class PipelineSupply:
 def row_energy_gwh(record: Any) -> tuple[float | None, bool]:
     """A flow row's energy for its gas day in GWh, and whether it came from legacy volume."""
 
-    from eurogas_nexus.domain.ontology.quantity import UnitError, convert
+    from eurogas_quant.ontology.quantity import UnitError, convert
 
     unit = str(getattr(record, "original_unit", "") or "").strip()
     value = getattr(record, "original_value", None)

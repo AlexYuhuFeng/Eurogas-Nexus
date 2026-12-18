@@ -21,7 +21,7 @@ from eurogas_nexus.application import market_events as outbox
 from eurogas_nexus.application import whole_book_run as whole_book
 from eurogas_nexus.db.base import Base
 from eurogas_nexus.db.models import CapacityBookingRecord, OptimizationRunRecord
-from eurogas_nexus.optimization.whole_book import optimise, result_dict
+from eurogas_quant.optimization.whole_book import optimise, result_dict
 
 ROOT = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 11, 17, 9, 42, tzinfo=UTC)

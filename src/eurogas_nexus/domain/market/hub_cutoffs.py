@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+from eurogas_quant.market.gas_day import gas_day_start_for_date
 
 #: Regulation (EU) 312/2014: nomination deadline 13:00 UTC (winter) / 12:00 UTC (summer) on D-1,
 #: that is 14:00 on the CET/CEST clock of D-1.
@@ -96,7 +96,7 @@ def product_cutoff(product: str, now: datetime) -> datetime:
     calendar.
     """
 
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     today = date.fromisoformat(gas_day_label(now))
     end_of_today = gas_day_end(today)

@@ -18,7 +18,7 @@ from eurogas_nexus.application.nwe_balance_scenario import (
     run_nwe_balance_scenario,
 )
 from eurogas_nexus.domain.portfolio.desk_replay import DeskReplay, replay
-from eurogas_nexus.optimization.storage import (
+from eurogas_quant.optimization.storage import (
     StorageFacility,
     StoragePeriod,
     optimize_storage_dispatch,

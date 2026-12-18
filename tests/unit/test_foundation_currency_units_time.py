@@ -5,16 +5,6 @@ from decimal import Decimal
 
 import pytest
 
-from eurogas_nexus.domain.ontology.currency import (
-    CURRENCIES,
-    CurrencyError,
-    FxRate,
-    FxTable,
-    Money,
-    resolve_quote_unit,
-)
-from eurogas_nexus.domain.ontology.markets import MARKETS
-from eurogas_nexus.domain.ontology.quantity import UnitError, convert, convert_price, price_unit
 from eurogas_nexus.domain.ontology.timebase import (
     NaiveDatetimeError,
     business_date,
@@ -22,6 +12,16 @@ from eurogas_nexus.domain.ontology.timebase import (
     require_utc,
 )
 from eurogas_nexus.domain.ontology.vocabulary import Currency as CurrencyEnum
+from eurogas_quant.ontology.currency import (
+    CURRENCIES,
+    CurrencyError,
+    FxRate,
+    FxTable,
+    Money,
+    resolve_quote_unit,
+)
+from eurogas_quant.ontology.markets import MARKETS
+from eurogas_quant.ontology.quantity import UnitError, convert, convert_price, price_unit
 
 D = date(2026, 10, 30)
 

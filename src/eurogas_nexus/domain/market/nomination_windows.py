@@ -2,7 +2,8 @@
 
 Why this module exists: ``nomination_window_masters`` declares a *clock*, not instants.
 ``opens_at`` and ``closes_at`` are times of day, and the nomination engine matches them against
-the UTC clock time of a submitted instruction (``optimization/nomination.py::_find_window``). A
+the UTC clock time of a submitted instruction
+(``eurogas_quant/optimization/nomination.py::_find_window``). A
 surface that shows a deadline therefore has to resolve the same clock the engine matches. Resolving
 it in the client would put a calendar decision in the presentation layer, where the DST rules live
 twice and disagree sooner or later.
@@ -26,7 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 
-from eurogas_nexus.domain.market.gas_day import (
+from eurogas_quant.market.gas_day import (
     DEFAULT_GAS_DAY_CALENDAR,
     gas_day_start_for_date,
 )

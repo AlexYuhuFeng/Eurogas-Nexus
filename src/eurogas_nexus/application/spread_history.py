@@ -248,7 +248,7 @@ def _normalised_legs(
         parse_price_unit,
     )
     from eurogas_nexus.domain.market.fx_forward import delivery_from_bounds
-    from eurogas_nexus.domain.market.units import HUB_NATIVE_PRICE_UNIT
+    from eurogas_quant.market.units import HUB_NATIVE_PRICE_UNIT
 
     first_hub, first_closes = collected[0][1], collected[0][3]
     target = requested_unit or HUB_NATIVE_PRICE_UNIT.get(first_hub) or next(

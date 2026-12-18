@@ -16,8 +16,8 @@ from eurogas_nexus.application.opportunities.listing import readiness
 from eurogas_nexus.application.valuation_snapshot import open_valuation_snapshot
 from eurogas_nexus.db.base import Base
 from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
-from eurogas_nexus.domain.valuation.quality import InputClass
 from eurogas_nexus.security.identity import AuthenticatedPrincipal
+from eurogas_quant.valuation.quality import InputClass
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "demo" / "seed_demo_desk.py"
 NOW = datetime(2026, 12, 3, 9, tzinfo=UTC)

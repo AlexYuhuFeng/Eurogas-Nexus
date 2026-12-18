@@ -22,7 +22,6 @@ from eurogas_nexus.domain.valuation.firm_marks import (
     validate_firm_mark,
 )
 from eurogas_nexus.domain.valuation.periods import DeliveryPeriod, PeriodError
-from eurogas_nexus.domain.valuation.quality import InputClass, weakest
 from eurogas_nexus.domain.valuation.snapshot import (
     FixtureReader,
     InputKind,
@@ -32,6 +31,7 @@ from eurogas_nexus.domain.valuation.snapshot import (
     price_key,
     tariff_key,
 )
+from eurogas_quant.valuation.quality import InputClass, weakest
 
 AS_OF = datetime(2026, 11, 17, 9, 42, tzinfo=UTC)
 JAN27 = DeliveryPeriod.month(2027, 1)

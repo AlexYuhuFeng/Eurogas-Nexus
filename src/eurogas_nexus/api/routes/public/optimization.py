@@ -19,10 +19,6 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from eurogas_nexus.api.manual_inputs import states_manual_inputs
-from eurogas_nexus.domain.market.gas_day import (
-    DEFAULT_GAS_DAY_CALENDAR,
-    gas_day_label,
-)
 from eurogas_nexus.domain.market.nomination_windows import (
     gas_day_bounds_utc,
     resolve_window_occurrence,
@@ -39,14 +35,18 @@ from eurogas_nexus.domain.route_cost.portfolio_network import (
     compose_portfolio_network,
     optimize_composed_portfolio_network,
 )
-from eurogas_nexus.optimization import (
+from eurogas_quant.market.gas_day import (
+    DEFAULT_GAS_DAY_CALENDAR,
+    gas_day_label,
+)
+from eurogas_quant.optimization import (
     CapacityProduct,
     NetworkEdge,
     PhaseTwoOptimizer,
     SaleOption,
     SupplyResource,
 )
-from eurogas_nexus.optimization.run_currency import (
+from eurogas_quant.optimization.run_currency import (
     CurrencyLabel,
     RunCurrency,
     label_run_currency,
@@ -55,16 +55,16 @@ from eurogas_nexus.optimization.run_currency import (
 
 # Moved to the optimization package so the run system can import them without the API layer;
 # re-exported here under their old names.
-from eurogas_nexus.optimization.storage_extrinsic_request import (
+from eurogas_quant.optimization.storage_extrinsic_request import (
     StorageExtrinsicRequest,
     StorageExtrinsicRunInputs,
     StorageFacilityRequest,
     StoragePeriodRequest,
 )
-from eurogas_nexus.optimization.storage_extrinsic_request import (
+from eurogas_quant.optimization.storage_extrinsic_request import (
     StorageRatchetSegmentRequest as StorageRatchetSegmentRequest,
 )
-from eurogas_nexus.optimization.storage_extrinsic_request import (
+from eurogas_quant.optimization.storage_extrinsic_request import (
     TwoFactorCurveParamsRequest as TwoFactorCurveParamsRequest,
 )
 
@@ -80,7 +80,7 @@ class SupplyResourceRequest(BaseModel):
         resource_id: Stable resource id.
         available_mwh: Available volume, MWh.
         unit_cost_gbp_mwh: Unit cost per MWh, in the request's ``currency`` (the ``_gbp``
-            suffix is historical; see ``optimization/run_currency.py``).
+            suffix is historical; see ``eurogas_quant/optimization/run_currency.py``).
         minimum_take_mwh: Minimum take, MWh.
         maximum_take_mwh: Maximum take, or None (unbounded).
         source_node: Source node, or None.
@@ -207,8 +207,8 @@ class RouteOptimizationRequest(BaseModel):
         accessible_tsos: Company's accessible TSOs, or None.
         edges: Candidate network edges.
         decision_context: SANDBOX_SCENARIO or RUNTIME_DECISION.
-        currency: ISO 4217 currency of the tariffs, or None (``optimization/run_currency.py``:
-            the result states it, or the single hub currency of the nodes, or None).
+        currency: ISO 4217 currency of the tariffs, or None
+            (``eurogas_quant/optimization/run_currency.py``: stated, else the nodes' hub currency).
     """
 
     source: str = Field(min_length=1, max_length=128)
@@ -294,7 +294,7 @@ class StorageDispatchOptimizationRequest(BaseModel):
     SANDBOX_SCENARIO accepts explicit facility/period inputs. RUNTIME_DECISION
     composes facility, inventory, market prices, and FX from PostgreSQL and
     rejects client-supplied facility/period facts. ``currency`` is the ISO 4217
-    currency of the sandbox prices (``optimization/run_currency.py``);
+    currency of the sandbox prices (``eurogas_quant/optimization/run_currency.py``);
     RUNTIME_DECISION is priced in GBP by its composition and refuses another.
     """
 
@@ -549,12 +549,12 @@ def optimize_storage_dispatch(
                 "message": "SANDBOX_SCENARIO requires facility and periods.",
             },
         )
-    from eurogas_nexus.optimization.storage import (
+    from eurogas_quant.optimization.storage import (
         StorageFacility,
         StoragePeriod,
         StorageRatchetSegment,
     )
-    from eurogas_nexus.optimization.storage import (
+    from eurogas_quant.optimization.storage import (
         optimize_storage_dispatch as _optimize,
     )
 
@@ -594,8 +594,8 @@ def optimize_storage_extrinsic(body: StorageExtrinsicRequest, request: Request) 
         BulkheadFullError,
         default_quant_bulkhead,
     )
-    from eurogas_nexus.optimization.storage_extrinsic import StorageSolveNotOptimal
-    from eurogas_nexus.optimization.storage_extrinsic_request import (
+    from eurogas_quant.optimization.storage_extrinsic import StorageSolveNotOptimal
+    from eurogas_quant.optimization.storage_extrinsic_request import (
         storage_extrinsic_result_dict,
         storage_extrinsic_warnings,
         value_storage_extrinsic_request,
@@ -644,7 +644,7 @@ class StorageExtrinsicRunSubmission(StorageExtrinsicRunInputs):
 
 def _storage_extrinsic_run_envelope(session, row) -> dict:
     from eurogas_nexus.api.routes.public import functional
-    from eurogas_nexus.optimization.storage_extrinsic_request import storage_extrinsic_warnings
+    from eurogas_quant.optimization.storage_extrinsic_request import storage_extrinsic_warnings
 
     data = functional.payload(session, row)
     return functional.envelope(data, warnings=storage_extrinsic_warnings(data["result"]))
@@ -710,11 +710,11 @@ def optimize_nomination_window(
     _require_scheduling_optimize(request)
     if body.decision_context == "RUNTIME_DECISION":
         return _runtime_nomination_window(body)
-    from eurogas_nexus.optimization.nomination import (
+    from eurogas_quant.optimization.nomination import (
         NominationInstruction,
         NominationWindow,
     )
-    from eurogas_nexus.optimization.nomination import (
+    from eurogas_quant.optimization.nomination import (
         optimize_nomination_schedule as _optimize,
     )
 
@@ -1310,7 +1310,7 @@ def _runtime_storage_dispatch(body: StorageDispatchOptimizationRequest) -> dict:
             latest_storage_inventory,
         )
         from eurogas_nexus.db.session import get_session_factory
-        from eurogas_nexus.optimization.storage import (
+        from eurogas_quant.optimization.storage import (
             optimize_storage_dispatch as _optimize,
         )
 
@@ -1423,10 +1423,10 @@ def _runtime_nomination_window(body: NominationWindowOptimizationRequest) -> dic
             active_nomination_windows,
         )
         from eurogas_nexus.db.session import get_session_factory
-        from eurogas_nexus.optimization.nomination import (
+        from eurogas_quant.optimization.nomination import (
             NominationInstruction,
         )
-        from eurogas_nexus.optimization.nomination import (
+        from eurogas_quant.optimization.nomination import (
             optimize_nomination_schedule as _optimize,
         )
 

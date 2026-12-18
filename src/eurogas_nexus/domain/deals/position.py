@@ -209,7 +209,7 @@ def desk_unit(hub: str) -> str:
     """The unit the desk reads a hub's position in: th/d at NBP, MMBtu/d at a hub quoted in
     USD/MMBtu (Henry Hub), MW at the continental hubs."""
 
-    from eurogas_nexus.domain.ontology.markets import find_market, quote_currency
+    from eurogas_quant.ontology.markets import find_market, quote_currency
 
     if quote_currency(hub) == "GBP":
         return "th/d"

@@ -22,7 +22,7 @@ SRC = ROOT / "src" / "eurogas_nexus"
 def test_a_process_whose_first_model_comes_from_new_highs_prints_no_banner_on_stdout() -> None:
     script = (
         "import json, highspy\n"
-        "from eurogas_nexus.core.numeric_threads import new_highs\n"
+        "from eurogas_quant.core.numeric_threads import new_highs\n"
         "model = new_highs(highspy)\n"
         "model.addCols(1, [1.0], [0.0], [1.0], 0, [], [], [])\n"
         "model.run()\n"

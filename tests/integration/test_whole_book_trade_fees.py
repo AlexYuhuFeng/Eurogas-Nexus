@@ -26,7 +26,7 @@ from eurogas_nexus.db.models import (
     AssumptionValueRecord,
 )
 from eurogas_nexus.domain.valuation.assumptions import AssumptionValue, values_digest
-from eurogas_nexus.optimization.whole_book import optimise
+from eurogas_quant.optimization.whole_book import optimise
 
 ROOT = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 11, 17, 9, 42, tzinfo=UTC)

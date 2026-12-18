@@ -25,7 +25,6 @@ from eurogas_nexus.domain.opportunities.testing import (
 )
 from eurogas_nexus.domain.route_cost.market_area_graph import MarketAreaGraph
 from eurogas_nexus.domain.valuation.periods import DeliveryPeriod, month_of
-from eurogas_nexus.domain.valuation.quality import InputClass
 from eurogas_nexus.domain.valuation.snapshot import (
     InputKind,
     SnapshotInput,
@@ -38,6 +37,7 @@ from eurogas_nexus.domain.valuation.snapshot import (
     price_key,
     tariff_key,
 )
+from eurogas_quant.valuation.quality import InputClass
 
 AS_OF = datetime(2026, 11, 17, 9, 42, tzinfo=UTC)
 JAN27 = DeliveryPeriod.month(2027, 1)

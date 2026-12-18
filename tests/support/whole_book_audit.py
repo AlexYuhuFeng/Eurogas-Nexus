@@ -25,7 +25,7 @@ from collections import defaultdict
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
-from eurogas_nexus.optimization.whole_book import (
+from eurogas_quant.optimization.whole_book import (
     Book,
     CashOut,
     Inflow,
@@ -754,7 +754,7 @@ def oracle(book: Book, *, market: bool, capacity: bool) -> OracleAnswer:
 
     import highspy
 
-    from eurogas_nexus.core.numeric_threads import highs_threads
+    from eurogas_quant.core.numeric_threads import highs_threads
 
     if book.worth or book.bounds:
         raise NotImplementedError("the oracle does not model the cost of money or clock bounds")

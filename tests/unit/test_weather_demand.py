@@ -12,10 +12,6 @@ from decimal import Decimal
 
 import pytest
 
-from eurogas_nexus.domain.market.gas_day import (
-    DEFAULT_GAS_DAY_CALENDAR,
-    gas_day_start_for_date,
-)
 from eurogas_nexus.domain.research.weather_demand import (
     DEGREE_DAY_METHOD_VERSION,
     DEGREE_DAY_OUTPUT_NAMES,
@@ -52,6 +48,10 @@ from eurogas_nexus.domain.research.weather_demand import (
     fit_weather_demand_model,
     predict_baseline_demand,
     predict_selected_demand,
+)
+from eurogas_quant.market.gas_day import (
+    DEFAULT_GAS_DAY_CALENDAR,
+    gas_day_start_for_date,
 )
 
 

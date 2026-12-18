@@ -7,10 +7,6 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from eurogas_nexus.domain.market.gas_day import (
-    DEFAULT_GAS_DAY_CALENDAR,
-    gas_day_start_for_date,
-)
 from eurogas_nexus.domain.ontology.vocabulary import (
     TemperatureDerivationMethod,
     TemperatureInputType,
@@ -33,6 +29,10 @@ from eurogas_nexus.domain.research.weather_demand._common import (
     _text,
     _utc,
     _validate_calendar,
+)
+from eurogas_quant.market.gas_day import (
+    DEFAULT_GAS_DAY_CALENDAR,
+    gas_day_start_for_date,
 )
 
 

@@ -6,7 +6,7 @@ the compounded boil-off of ``domain.lng.milp_optimizer``, the two-factor forward
 simulation, and the storage LSMC's backward and valuation steps
 (``optimization.storage_extrinsic._run_lsmc``, Wave 20A; these are checked for exact equality,
 as they repeat NumPy's operations in NumPy's order).
-``eurogas_nexus.compute_kernel`` dispatches to it when the shared library is built and to NumPy
+``eurogas_quant.compute_kernel`` dispatches to it when the shared library is built and to NumPy
 otherwise, and promises identical figures either way.
 
 These tests compare the Rust results with the engine functions themselves (not with the
@@ -26,10 +26,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import eurogas_nexus.compute_kernel as compute_kernel
-import eurogas_nexus.optimization.storage_extrinsic as storage_extrinsic
-import eurogas_nexus.optimization.storage_lsmc as storage_lsmc
-from eurogas_nexus.compute_kernel import (
+import eurogas_quant.compute_kernel as compute_kernel
+import eurogas_quant.optimization.storage_extrinsic as storage_extrinsic
+import eurogas_quant.optimization.storage_lsmc as storage_lsmc
+from eurogas_quant.compute_kernel import (
     LsmcMoveTable,
     boil_off_delivered_fast,
     ewma_scale_matrix_fast,
@@ -39,20 +39,20 @@ from eurogas_nexus.compute_kernel import (
     tail_risk_fast,
     two_factor_forward_curves_fast,
 )
-from eurogas_nexus.domain.lng.milp_optimizer import delivered_energy_after_boil_off
-from eurogas_nexus.domain.risk.curve_var import (
-    DEFAULT_EWMA_LAMBDA,
-    ewma_scale_matrix,
-    tail_risk_metrics,
-)
-from eurogas_nexus.optimization.storage import (
+from eurogas_quant.lng.milp_optimizer import delivered_energy_after_boil_off
+from eurogas_quant.optimization.storage import (
     StorageFacility,
     StoragePeriod,
     StorageRatchetSegment,
 )
-from eurogas_nexus.optimization.storage_extrinsic import (
+from eurogas_quant.optimization.storage_extrinsic import (
     TwoFactorCurveParams,
     simulate_two_factor_forward_curves,
+)
+from eurogas_quant.risk.curve_var import (
+    DEFAULT_EWMA_LAMBDA,
+    ewma_scale_matrix,
+    tail_risk_metrics,
 )
 from tests.support.rust_kernel import (
     EXPECT_RUST_KERNEL_ENV,

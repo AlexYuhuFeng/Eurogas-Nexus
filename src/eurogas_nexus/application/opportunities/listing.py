@@ -28,7 +28,7 @@ from eurogas_nexus.domain.opportunities.model import (
     decimal_text,
 )
 from eurogas_nexus.domain.opportunities.ranking import RankInput, rank
-from eurogas_nexus.domain.valuation.quality import CLASS_LABEL, InputClass
+from eurogas_quant.valuation.quality import CLASS_LABEL, InputClass
 
 BUCKETS = ("must_act", "could_act", "market", "watching", "blocked")
 MAX_PAGE = 50

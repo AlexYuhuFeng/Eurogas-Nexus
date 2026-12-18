@@ -313,7 +313,7 @@ def _told(factory, prefix: str) -> list:
 
 
 def _not_solved(book: Book, monkeypatch, message: str = "whole-book run not solved: TimeLimit"):
-    from eurogas_nexus.optimization.whole_book import NotSolved
+    from eurogas_quant.optimization.whole_book import NotSolved
 
     def refuse(composed, **kw):
         book.solves += 1

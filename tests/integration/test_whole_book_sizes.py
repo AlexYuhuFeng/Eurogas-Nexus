@@ -29,7 +29,7 @@ from eurogas_nexus.application import whole_book_add_cargo as adding
 from eurogas_nexus.application import whole_book_run as whole_book
 from eurogas_nexus.application import whole_book_what_if as asking
 from eurogas_nexus.db.base import Base
-from eurogas_nexus.optimization.whole_book import Inflow, Link, Store, optimise
+from eurogas_quant.optimization.whole_book import Inflow, Link, Store, optimise
 from tests.support.whole_book_audit import audit
 
 ROOT = Path(__file__).resolve().parents[2]

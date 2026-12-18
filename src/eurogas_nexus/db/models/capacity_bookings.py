@@ -6,7 +6,7 @@ ETRM, the capacity booking platform's download or the scheduling system states i
 capacity booked at auction or under a long-term contract, LNG slots bought in an allocation
 or at auction, regasification and send-out capacity, storage capacity, and secondary
 purchases. ``application/capacity_costs.py`` reads it first, then the public tariff for what
-it does not cover (``domain/tariffs/precedence.py``).
+it does not cover (``eurogas_quant/tariffs/precedence.py``).
 
 A released or cancelled booking keeps its row with ``released_at_utc``, so a valuation as of
 an earlier instant still finds what the firm held then. Nothing here books, nominates or

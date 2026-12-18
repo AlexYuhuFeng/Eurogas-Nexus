@@ -28,7 +28,7 @@ import re
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 
-from eurogas_nexus.domain.ontology.markets import european_gas_hubs, find_market
+from eurogas_quant.ontology.markets import european_gas_hubs, find_market
 
 OWN_PARTICIPANTS_ENV = "EUROGAS_NEXUS_REMIT_OWN_PARTICIPANTS"
 DISCLOSURE_LIMIT = timedelta(hours=1)

@@ -6,7 +6,7 @@ from typing import get_args
 
 from eurogas_nexus.api.routes.public.optimization import _status_kind
 from eurogas_nexus.domain.ontology.vocabulary import StatusKind
-from eurogas_nexus.optimization.models import OptimizationStatus
+from eurogas_quant.optimization.models import OptimizationStatus
 
 
 def test_each_engine_status_has_a_status_kind() -> None:

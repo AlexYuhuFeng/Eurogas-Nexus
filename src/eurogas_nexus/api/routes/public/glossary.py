@@ -195,7 +195,7 @@ def _benchmark_terms(session) -> list[GlossaryTerm]:
     from datetime import UTC, date
 
     from eurogas_nexus.application.benchmark_methodology import glossary_terms
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     today = date.fromisoformat(gas_day_label(datetime.now(UTC)))
     return glossary_terms(session, today=today)

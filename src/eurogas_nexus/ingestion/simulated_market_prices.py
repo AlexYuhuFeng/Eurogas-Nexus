@@ -17,12 +17,12 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from eurogas_nexus.db.models import IngestionRunRecord, MarketObservationRecord
-from eurogas_nexus.domain.market.gas_day import (
+from eurogas_nexus.ingestion.provenance_versions import SIMULATOR_VERSION
+from eurogas_quant.market.gas_day import (
     EU_CAM_UTC_CALENDAR,
     gas_day_start_for_date,
     gas_day_start_utc,
 )
-from eurogas_nexus.ingestion.provenance_versions import SIMULATOR_VERSION
 
 SIMULATED_MARKET_PRICE_SOURCE_SYSTEMS = (
     "EEX_Sim",

@@ -142,7 +142,7 @@ from eurogas_nexus.application.whole_book_economics import (
 from eurogas_nexus.application.whole_book_economics import (
     _wider as _wider,
 )
-from eurogas_nexus.optimization.whole_book import (
+from eurogas_quant.optimization.whole_book import (
     Book,
     Inflow,
     Outflow,
@@ -325,8 +325,8 @@ def _compose(session, *, now: datetime, demo_desk: bool | None, horizon_days: in
     )
     from eurogas_nexus.application.whole_book_hedges import paper_hedges
     from eurogas_nexus.application.whole_book_limits import read_mandates
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
     from eurogas_nexus.security.portfolio_scope import firm_wide_scope
+    from eurogas_quant.market.gas_day import gas_day_label
 
     moment = _aware(now)
     assumptions, left_out = _Notes(), _Notes()
@@ -676,9 +676,9 @@ def book_event(session, *, now_utc: datetime):
         MarketEventRecord,
         PipelineSupplyRecord,
     )
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
     from eurogas_nexus.domain.market_events import MarketEvent
     from eurogas_nexus.security.portfolio_scope import firm_wide_scope
+    from eurogas_quant.market.gas_day import gas_day_label
 
     moment = _aware(now_utc)
     with firm_wide_scope():

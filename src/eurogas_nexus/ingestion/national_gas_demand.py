@@ -204,8 +204,8 @@ def gas_day_period_utc(gas_day: date) -> tuple[datetime, datetime]:
     """
 
     # 05:00 UK time and the CAM calendar are the same instants; the calendar is the one
-    # place a gas-day boundary is computed (domain/market/gas_day.py).
-    from eurogas_nexus.domain.market.gas_day import EU_CAM_UTC_CALENDAR, gas_day_start_for_date
+    # place a gas-day boundary is computed (eurogas_quant/market/gas_day.py).
+    from eurogas_quant.market.gas_day import EU_CAM_UTC_CALENDAR, gas_day_start_for_date
 
     return (
         gas_day_start_for_date(gas_day, calendar=EU_CAM_UTC_CALENDAR),

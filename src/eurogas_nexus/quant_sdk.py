@@ -25,30 +25,6 @@ from eurogas_nexus.domain.contracts.pillar_boundary import (
     classify_module_pillar,
     get_boundary_contract,
 )
-from eurogas_nexus.domain.lng.milp_optimizer import (
-    CargoAssignment,
-    LngCargoInput,
-    LngMilpResult,
-    LngTerminalInput,
-    SwitchingPricePoint,
-    TerminalDailySchedule,
-    VoyageSpeedOption,
-    build_speed_voyage_options,
-    compute_maritime_carbon_cost_eur,
-    compute_switching_prices,
-    delivered_energy_after_boil_off,
-    optimize_lng_fleet_milp,
-)
-from eurogas_nexus.domain.lng.stochastic_diversion import (
-    DiversionScenario,
-    RegasSlotSynergyValuation,
-    SplitDischargeLeg,
-    SplitDischargePlan,
-    StochasticDiversionResult,
-    evaluate_regas_slot_synergy,
-    optimize_split_discharge,
-    value_stochastic_diversion_option,
-)
 from eurogas_nexus.domain.market.feed_integrity import (
     FeedChannelHealth,
     FeedIntegrityGuard,
@@ -79,46 +55,37 @@ from eurogas_nexus.domain.market.roll_and_fx_checks import (
     european_gas_payment_date,
     validate_curve_roll_calendar,
 )
-from eurogas_nexus.domain.portfolio.pnl_explain import (
-    NewTradeLeg,
-    PhysicalImbalanceLeg,
-    PnlExplainBreakdown,
-    PositionSnapshotLeg,
-    compute_pnl_explain,
+from eurogas_quant.lng.milp_optimizer import (
+    CargoAssignment,
+    LngCargoInput,
+    LngMilpResult,
+    LngTerminalInput,
+    SwitchingPricePoint,
+    TerminalDailySchedule,
+    VoyageSpeedOption,
+    build_speed_voyage_options,
+    compute_maritime_carbon_cost_eur,
+    compute_switching_prices,
+    delivered_energy_after_boil_off,
+    optimize_lng_fleet_milp,
 )
-from eurogas_nexus.domain.risk.curve_var import (
-    CurveExposure,
-    CurveVarResult,
-    OptionGreekExposure,
-    PcaFactorExposure,
-    VarBacktestResult,
-    backtest_var_series,
-    compute_curve_pca,
-    compute_full_curve_var,
-    ewma_scale_matrix,
-    tail_risk_metrics,
+from eurogas_quant.lng.stochastic_diversion import (
+    DiversionScenario,
+    RegasSlotSynergyValuation,
+    SplitDischargeLeg,
+    SplitDischargePlan,
+    StochasticDiversionResult,
+    evaluate_regas_slot_synergy,
+    optimize_split_discharge,
+    value_stochastic_diversion_option,
 )
-from eurogas_nexus.domain.risk.fundamental_stress import (
-    FundamentalStressResult,
-    WeatherStressInput,
-    run_itp_supply_stress,
-    run_weather_demand_stress,
-)
-from eurogas_nexus.domain.risk.margin_stress import (
-    ClearedPosition,
-    MarginScenario,
-    MarginStressReport,
-    ScenarioMarginOutcome,
-    compute_baseline_im,
-    compute_margin_stress,
-)
-from eurogas_nexus.optimization.daily_forward_curve import (
+from eurogas_quant.optimization.daily_forward_curve import (
     ArbitrageInconsistencyError,
     DailyForwardCurveResult,
     StripQuote,
     build_arbitrage_free_daily_curve,
 )
-from eurogas_nexus.optimization.storage_extrinsic import (
+from eurogas_quant.optimization.storage_extrinsic import (
     ExerciseBoundaryPoint,
     StorageBacktestResult,
     StorageExtrinsicFullGreeks,
@@ -133,14 +100,14 @@ from eurogas_nexus.optimization.storage_extrinsic import (
     optimize_storage_with_cycle_limit,
     value_storage_extrinsic,
 )
-from eurogas_nexus.optimization.swing_contract import (
+from eurogas_quant.optimization.swing_contract import (
     SwingContractResult,
     SwingPeriod,
     SwingYearSummary,
     SwingYearTerms,
     optimize_swing_contract,
 )
-from eurogas_nexus.optimization.whole_book import (
+from eurogas_quant.optimization.whole_book import (
     Action,
     Book,
     Bound,
@@ -165,12 +132,12 @@ from eurogas_nexus.optimization.whole_book import (
     optimise,
     result_dict,
 )
-from eurogas_nexus.optimization.whole_book_diff import (
+from eurogas_quant.optimization.whole_book_diff import (
     ActionDiffRow,
     WholeBookAttributionDiff,
     diff_whole_book_plans,
 )
-from eurogas_nexus.optimization.whole_book_milp_bridge import (
+from eurogas_quant.optimization.whole_book_milp_bridge import (
     CoupledIteration,
     CoupledLngWholeBookResult,
     ExtrinsicClosingAnchor,
@@ -178,9 +145,42 @@ from eurogas_nexus.optimization.whole_book_milp_bridge import (
     anchor_store_closing_to_extrinsic,
     couple_lng_milp_with_whole_book,
 )
-from eurogas_nexus.optimization.whole_book_replay import (
+from eurogas_quant.optimization.whole_book_replay import (
     WholeBookReplayReport,
     replay_whole_book_plan,
+)
+from eurogas_quant.portfolio.pnl_explain import (
+    NewTradeLeg,
+    PhysicalImbalanceLeg,
+    PnlExplainBreakdown,
+    PositionSnapshotLeg,
+    compute_pnl_explain,
+)
+from eurogas_quant.risk.curve_var import (
+    CurveExposure,
+    CurveVarResult,
+    OptionGreekExposure,
+    PcaFactorExposure,
+    VarBacktestResult,
+    backtest_var_series,
+    compute_curve_pca,
+    compute_full_curve_var,
+    ewma_scale_matrix,
+    tail_risk_metrics,
+)
+from eurogas_quant.risk.fundamental_stress import (
+    FundamentalStressResult,
+    WeatherStressInput,
+    run_itp_supply_stress,
+    run_weather_demand_stress,
+)
+from eurogas_quant.risk.margin_stress import (
+    ClearedPosition,
+    MarginScenario,
+    MarginStressReport,
+    ScenarioMarginOutcome,
+    compute_baseline_im,
+    compute_margin_stress,
 )
 
 __all__ = [

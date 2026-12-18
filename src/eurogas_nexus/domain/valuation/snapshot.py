@@ -27,7 +27,7 @@ from enum import StrEnum
 from typing import Any, Protocol
 
 from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
-from eurogas_nexus.domain.valuation.quality import InputClass, weakest
+from eurogas_quant.valuation.quality import InputClass, weakest
 
 
 class InputKind(StrEnum):

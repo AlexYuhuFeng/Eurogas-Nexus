@@ -24,7 +24,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-from eurogas_nexus.domain.lng.regas_contract import ContractError, parse_contract
+from eurogas_quant.lng.regas_contract import ContractError, parse_contract
 
 TEMPLATE_PREFIX = "regas_contract_"
 #: Contract fields that hold a figure (stamped when a trader enters it).

@@ -27,7 +27,7 @@ from eurogas_nexus.db.models import (
     AssumptionValueRecord,
 )
 from eurogas_nexus.domain.valuation.assumptions import AssumptionValue, values_digest
-from eurogas_nexus.optimization.whole_book import Worth, optimise
+from eurogas_quant.optimization.whole_book import Worth, optimise
 from tests.integration.whole_book_pricing import month_priced  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]

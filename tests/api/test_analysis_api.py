@@ -111,7 +111,7 @@ def test_glossary_context_returns_licensed_price_context_warning() -> None:
 
 
 def test_ontology_read_carries_the_units_authority_factors() -> None:
-    from eurogas_nexus.domain.market.units import ENERGY_UNITS_PER_MWH
+    from eurogas_quant.market.units import ENERGY_UNITS_PER_MWH
 
     units = TestClient(create_app()).get("/api/analysis/ontology").json()["data"]["units"]
     assert units["energy_in_mwh"]["th"] == pytest.approx(1 / ENERGY_UNITS_PER_MWH["therm"])
@@ -127,7 +127,7 @@ def test_the_web_answer_bar_fixture_is_the_units_authority() -> None:
     import json
     from pathlib import Path
 
-    from eurogas_nexus.domain.market.units import units_reference
+    from eurogas_quant.market.units import units_reference
 
     fixture = Path(__file__).resolve().parents[2] / "clients/web/tests/fixtures/unitsReference.json"
     assert json.loads(fixture.read_text(encoding="utf-8")) == json.loads(

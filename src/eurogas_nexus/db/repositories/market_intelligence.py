@@ -146,7 +146,7 @@ def list_market_quotes(
 
     filters = []
     if hub:
-        from eurogas_nexus.domain.ontology.markets import canonical_hub
+        from eurogas_quant.ontology.markets import canonical_hub
 
         # A hub asked for by its other name (GTF, VTP) is read under its registry code.
         filters.append(MarketQuoteRecord.hub == (canonical_hub(hub) or hub.strip().upper()))

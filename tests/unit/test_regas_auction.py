@@ -23,8 +23,8 @@ from decimal import Decimal as D
 
 import pytest
 
-from eurogas_nexus.domain.lng.cargo_economics import MMBTU_PER_MWH, Valued, missing
-from eurogas_nexus.domain.lng.regas_auction import (
+from eurogas_quant.lng.cargo_economics import MMBTU_PER_MWH, Valued, missing
+from eurogas_quant.lng.regas_auction import (
     THERM_PER_MWH,
     CargoTerms,
     CostLine,
@@ -34,8 +34,8 @@ from eurogas_nexus.domain.lng.regas_auction import (
     evaluate,
     serialise,
 )
-from eurogas_nexus.domain.market.units import UnitConversionError, slot_energy_mwh
-from eurogas_nexus.domain.valuation.quality import InputClass
+from eurogas_quant.market.units import UnitConversionError, slot_energy_mwh
+from eurogas_quant.valuation.quality import InputClass
 
 S = InputClass.SOURCED
 DAYS = tuple(date(2027, 1, 10 + i) for i in range(4))

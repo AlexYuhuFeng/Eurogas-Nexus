@@ -6,7 +6,7 @@ from typing import Any
 
 from eurogas_nexus.domain.opportunities.controls import Assessment
 from eurogas_nexus.domain.opportunities.model import TYPE_CODE, Candidate, decimal_text
-from eurogas_nexus.domain.valuation.quality import CLASS_LABEL
+from eurogas_quant.valuation.quality import CLASS_LABEL
 
 
 def freeze(candidate: Candidate, assessment: Assessment) -> dict[str, Any]:

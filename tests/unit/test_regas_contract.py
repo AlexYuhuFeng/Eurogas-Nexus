@@ -48,7 +48,7 @@ from pathlib import Path
 
 import pytest
 
-from eurogas_nexus.domain.lng.cargo_economics import (
+from eurogas_quant.lng.cargo_economics import (
     MMBTU_PER_MWH,
     CargoOffer,
     OtherCost,
@@ -56,8 +56,8 @@ from eurogas_nexus.domain.lng.cargo_economics import (
     Valued,
     evaluate_cargo,
 )
-from eurogas_nexus.domain.lng.price_terms import formula_per_mwh, price_per_mwh
-from eurogas_nexus.domain.lng.regas_auction import (
+from eurogas_quant.lng.price_terms import formula_per_mwh, price_per_mwh
+from eurogas_quant.lng.regas_auction import (
     CargoTerms,
     CostLine,
     Market,
@@ -65,7 +65,7 @@ from eurogas_nexus.domain.lng.regas_auction import (
     evaluate,
     serialise,
 )
-from eurogas_nexus.domain.lng.regas_contract import (
+from eurogas_quant.lng.regas_contract import (
     ContractError,
     FxHedge,
     Settlement,
@@ -77,7 +77,7 @@ from eurogas_nexus.domain.lng.regas_contract import (
     solve_decreasing,
     timing,
 )
-from eurogas_nexus.domain.valuation.quality import InputClass
+from eurogas_quant.valuation.quality import InputClass
 
 S = InputClass.SOURCED
 DESK = Path(__file__).resolve().parents[2] / "src" / "eurogas_nexus" / "reference_data" / "desk"
@@ -282,8 +282,9 @@ def test_nothing_refers_to_a_template_by_name():
     a = evaluate(case_for(terms, {**COMMON, "port_dues": "120000"}), market())
     b = evaluate(case_for(renamed, {**COMMON, "port_dues": "120000"}), market())
     assert a.core.max_bid == b.core.max_bid
-    source = (Path(__file__).resolve().parents[2] / "src" / "eurogas_nexus" / "domain" / "lng"
-              / "regas_contract.py").read_text(encoding="utf-8")
+    import eurogas_quant.lng.regas_contract as contract_module
+
+    source = Path(contract_module.__file__).read_text(encoding="utf-8")
     for word in ("principal_des", "agency_fixed_fee", "agency_profit_share"):
         assert word not in source
 
@@ -409,14 +410,14 @@ def test_both_tools_price_a_cargo_through_one_conversion():
 def test_a_price_unit_the_authority_does_not_know_is_refused(unit):
     """Never read as per MWh: USD/GJ used to come back unchanged, as if it were USD/MWh."""
 
-    from eurogas_nexus.domain.market.units import UnitConversionError
+    from eurogas_quant.market.units import UnitConversionError
 
     with pytest.raises(UnitConversionError):
         price_per_mwh(D("3.00"), unit)
 
 
 def test_the_conversion_uses_the_unit_authority_factors():
-    from eurogas_nexus.domain.market.units import price_per_mwh_factor
+    from eurogas_quant.market.units import price_per_mwh_factor
 
     assert price_per_mwh(D("3.00"), "USD/MMBtu")[0] == D("3.00") * price_per_mwh_factor(
         "USD/MMBtu")[1]
@@ -606,7 +607,7 @@ def test_a_contract_out_of_bounds_is_refused_with_what_to_change(terms, said):
 def test_gas_in_kind_of_a_hundred_percent_or_more_is_not_a_case():
     """Nothing would be sent out: every per-MWh figure would divide by zero (a server error)."""
 
-    from eurogas_nexus.domain.lng.regas_auction import RegasAuctionError
+    from eurogas_quant.lng.regas_auction import RegasAuctionError
 
     terms = template("principal_des", demurrage="40000")
     terms["element"].append({"key": "boil_off", "label": "Boil-off", "measure": "percent_in_kind",
@@ -655,7 +656,7 @@ def test_a_minimum_no_slot_price_reaches_is_a_stop_not_an_open_question():
 
 
 def test_the_solver_names_why_there_is_no_number():
-    from eurogas_nexus.domain.lng.regas_contract import NO_LIMIT, UNREACHABLE, solve_limit
+    from eurogas_quant.lng.regas_contract import NO_LIMIT, UNREACHABLE, solve_limit
 
     assert solve_limit(lambda x: D(5), D(1), []) == (None, NO_LIMIT)
     assert solve_limit(lambda x: D(5), D(9), []) == (None, UNREACHABLE)
@@ -668,7 +669,7 @@ def test_the_solver_names_why_there_is_no_number():
 
 
 def test_a_late_or_early_ship_moving_send_out_outside_the_slot_says_so():
-    from eurogas_nexus.domain.lng.regas_contract import outside_window, window_statement
+    from eurogas_quant.lng.regas_contract import outside_window, window_statement
 
     case = principal()
     assert outside_window(case, 0) == ()

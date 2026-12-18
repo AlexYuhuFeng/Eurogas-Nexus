@@ -312,7 +312,7 @@ def volume_unit_of(text: str) -> str:
 def price_unit_of(text: str, currency: str) -> str:
     """The price unit as the units authority spells it (``GBp/th``, ``EUR/MWh``)."""
 
-    from eurogas_nexus.domain.ontology.quantity import UnitError, convert_price
+    from eurogas_quant.ontology.quantity import UnitError, convert_price
 
     raw = (text or "").strip()
     # As written first (GBp/th is pence, GBP/th pounds: the case matters), then an alias.
@@ -350,7 +350,7 @@ class Period:
 
 
 def period_hours(first: date, last: date, calendar: str) -> Decimal:
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
 
     start = gas_day_start_for_date(first, calendar)
     end = gas_day_start_for_date(last + timedelta(days=1), calendar)
@@ -430,7 +430,7 @@ def resolve_period(row: Row, trade_date: date, calendar: str) -> Period:
 def factor(from_unit: str, to_unit: str) -> Decimal:
     """The units authority's factor as an exact decimal (therms from its BTU definition)."""
 
-    from eurogas_nexus.domain.ontology.quantity import BTU_JOULES, convert
+    from eurogas_quant.ontology.quantity import BTU_JOULES, convert
 
     if (from_unit, to_unit) == ("th", "MWh"):
         return Decimal(repr(BTU_JOULES)) * Decimal(100_000) / Decimal(3_600_000_000)
@@ -440,7 +440,7 @@ def factor(from_unit: str, to_unit: str) -> Decimal:
 
 
 def price_factor(unit: str, target: str) -> Decimal:
-    from eurogas_nexus.domain.ontology.quantity import convert_price
+    from eurogas_quant.ontology.quantity import convert_price
 
     return Decimal(repr(convert_price(1.0, unit, target)))
 
@@ -489,7 +489,7 @@ def canonical_deal(row: Row, *, file_name: str | None, default_trader: str = "",
     """One canonical deal from one row; raises :class:`RowError` with the reason."""
 
     from eurogas_nexus.domain.ontology.boundary import check_boundary
-    from eurogas_nexus.domain.ontology.markets import find_market, find_market_by_name
+    from eurogas_quant.ontology.markets import find_market, find_market_by_name
 
     fmt = row.fmt
     trade_id = row.get("venue_trade_id")

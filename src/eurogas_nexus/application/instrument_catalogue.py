@@ -23,8 +23,8 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from eurogas_nexus.domain.market.products import ProductCodeError, resolve_product
-from eurogas_nexus.domain.market.units import HUB_NATIVE_PRICE_UNIT
-from eurogas_nexus.domain.ontology.markets import european_gas_hubs, find_market
+from eurogas_quant.market.units import HUB_NATIVE_PRICE_UNIT
+from eurogas_quant.ontology.markets import european_gas_hubs, find_market
 
 #: Product kinds in the order the picker shows them (level 2).
 PRODUCT_KINDS: tuple[str, ...] = ("spot", "rolling", "month", "quarter", "season", "year", "other")

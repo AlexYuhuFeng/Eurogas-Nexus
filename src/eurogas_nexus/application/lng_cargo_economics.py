@@ -2,7 +2,7 @@
 
 Reads every input through the valuation snapshot (``application/valuation_snapshot.py``) or
 the LNG reference registers, never guesses one, and hands the pure chain
-(``domain/lng/cargo_economics.py``) values that each carry their class and source:
+(``eurogas_quant/lng/cargo_economics.py``) values that each carry their class and source:
 
 * hub price for the arrival month: ``reader.price(hub, month)`` (licensed quote, settlement,
   the firm's mark; demo price only on a demo desk);
@@ -35,7 +35,8 @@ from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
-from eurogas_nexus.domain.lng.cargo_economics import (
+from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
+from eurogas_quant.lng.cargo_economics import (
     CargoOffer,
     TerminalOption,
     Valued,
@@ -43,9 +44,8 @@ from eurogas_nexus.domain.lng.cargo_economics import (
     missing,
     serialise,
 )
-from eurogas_nexus.domain.lng.voyage import Voyage
-from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
-from eurogas_nexus.domain.valuation.quality import InputClass, weakest
+from eurogas_quant.lng.voyage import Voyage
+from eurogas_quant.valuation.quality import InputClass, weakest
 
 #: Assumption-set keys and the request field that overrides each.
 ASSUMPTION_KEYS = {
@@ -307,7 +307,7 @@ def _hh_forward(forward) -> Valued:
     in USD): it is missing, with the reason.
     """
 
-    from eurogas_nexus.domain.market.units import price_per_mwh_factor, price_unit_key
+    from eurogas_quant.market.units import price_per_mwh_factor, price_unit_key
 
     currency, per_mwh_factor = price_per_mwh_factor("USD/MMBtu")
     if price_unit_key(forward.unit) != f"{currency}/MWh":
@@ -437,7 +437,7 @@ def known_terminals(session) -> list[_Terminal]:
 
 
 def _hub_currency(hub: str) -> str:
-    from eurogas_nexus.domain.ontology.markets import find_market
+    from eurogas_quant.ontology.markets import find_market
 
     market = find_market(hub)
     return getattr(market, "currency", None) or ("GBP" if hub == "NBP" else "EUR")
@@ -920,7 +920,7 @@ def _resolve_des_offer(
     """Resolve fixed or index-linked DES price per MWh in ``des_currency``."""
 
     from eurogas_nexus.application.lng_cargo_netback import des_per_mwh, normalize_des_benchmark
-    from eurogas_nexus.domain.lng.cargo_economics import MMBTU_PER_MWH
+    from eurogas_quant.lng.cargo_economics import MMBTU_PER_MWH
 
     is_index = cargo.get("des_pricing_mode") == "index" or (
         bool(cargo.get("des_benchmark")) and cargo.get("des_pricing_mode") != "fixed"

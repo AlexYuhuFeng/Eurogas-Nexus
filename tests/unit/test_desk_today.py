@@ -17,10 +17,10 @@ from eurogas_nexus.application.caller import Caller
 from eurogas_nexus.application.desk_today import build_today, net_positions
 from eurogas_nexus.application.monitoring_service import scan_monitoring_conditions
 from eurogas_nexus.db.base import Base
-from eurogas_nexus.domain.market.units import convert_price
 from eurogas_nexus.domain.portfolio.position_ladder import PositionLeg
 from eurogas_nexus.security import portfolio_scope
 from eurogas_nexus.security.identity import AuthenticatedPrincipal
+from eurogas_quant.market.units import convert_price
 
 SEED = Path(__file__).resolve().parents[2] / "scripts" / "demo" / "seed_demo_desk.py"
 NOW = datetime(2026, 11, 7, 7, tzinfo=UTC)

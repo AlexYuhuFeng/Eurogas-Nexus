@@ -20,14 +20,14 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
-from eurogas_nexus.domain.ontology.currency import CURRENCIES
 from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
-from eurogas_nexus.domain.valuation.quality import InputClass, weakest
 from eurogas_nexus.domain.valuation.snapshot import (
     SnapshotInput,
     catalogue_key_of,
     dependency_key,
 )
+from eurogas_quant.ontology.currency import CURRENCIES
+from eurogas_quant.valuation.quality import InputClass, weakest
 
 
 class OpportunityType(StrEnum):

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from eurogas_nexus.application import prompt_market as module
-from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+from eurogas_quant.market.gas_day import gas_day_start_for_date
 
 NOW = datetime(2026, 12, 3, 10, 0, tzinfo=UTC)
 THERMS_PER_MWH = 34.12141633127942

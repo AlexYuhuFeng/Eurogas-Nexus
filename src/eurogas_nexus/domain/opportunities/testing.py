@@ -28,12 +28,12 @@ from eurogas_nexus.domain.opportunities.evaluator import (
     validate_candidate,
 )
 from eurogas_nexus.domain.opportunities.model import Candidate, LegKind, reconcile
-from eurogas_nexus.domain.valuation.quality import InputClass
 from eurogas_nexus.domain.valuation.snapshot import (
     FixtureReader,
     InputKind,
     SnapshotInput,
 )
+from eurogas_quant.valuation.quality import InputClass
 
 
 def fixture_snapshot(

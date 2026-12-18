@@ -32,17 +32,17 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from eurogas_nexus.domain.market.gas_day import EU_CAM_UTC_CALENDAR
 from eurogas_nexus.domain.market.products import ProductCodeError, board_tenor, resolve_product
-from eurogas_nexus.domain.market.units import (
+from eurogas_nexus.domain.ontology.boundary import check_boundary, refuse_if_invalid
+from eurogas_quant.market.gas_day import EU_CAM_UTC_CALENDAR
+from eurogas_quant.market.units import (
     HUB_NATIVE_PRICE_UNIT,
     UnitConversionError,
     canonical_price_unit,
     convert_energy,
     convert_price,
 )
-from eurogas_nexus.domain.ontology.boundary import check_boundary, refuse_if_invalid
-from eurogas_nexus.domain.ontology.markets import canonical_hub, european_gas_hubs
+from eurogas_quant.ontology.markets import canonical_hub, european_gas_hubs
 
 #: Licensed families an operator may import and the venue label stored with them.
 LICENSED_QUOTE_SOURCES = {

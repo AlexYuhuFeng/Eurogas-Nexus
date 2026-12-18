@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from eurogas_nexus.application.spread_history import _money_per_unit
-from eurogas_nexus.domain.market.units import DESK_ASSUMED_GCV_KWH_PER_M3
+from eurogas_quant.market.units import DESK_ASSUMED_GCV_KWH_PER_M3
 
 THERMS_PER_MWH = 34.12141633127942
 

@@ -1,8 +1,8 @@
 """The whole book re-planned when a constraint changes (WB-1).
 
 Reads what the firm holds over the two weeks of gas days ahead (``HORIZON_DAYS``) into one
-run of ``optimization/whole_book.py`` and keeps the result. Today and tomorrow are the gas
-days the desk nominates and can trade as single days (``SCHEDULED_DAYS``); a later gas day
+run of ``eurogas_quant/optimization/whole_book.py`` and keeps the result. Today and tomorrow are
+the gas days the desk nominates and can trade as single days (``SCHEDULED_DAYS``); a later gas day
 has no schedule yet, so it is planned from the contracts, cargoes and deliveries recorded for
 it, at the price of the shortest product quoted that delivers it (the weekend, else the
 balance of month, else the month) where it has none of its own, and what holds on several gas
@@ -201,7 +201,7 @@ from eurogas_nexus.application.whole_book_economics import (
 from eurogas_nexus.application.whole_book_economics import (
     _wider as _wider,
 )
-from eurogas_nexus.optimization.whole_book import (
+from eurogas_quant.optimization.whole_book import (
     NotSolved,
     Result,
     deadline,

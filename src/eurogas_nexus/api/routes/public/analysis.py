@@ -63,7 +63,7 @@ def get_business_ontology(request: Request) -> dict:
         Enveloped ontology dict with ``domain-contract`` source tag.
     """
 
-    from eurogas_nexus.domain.market.units import units_reference
+    from eurogas_quant.market.units import units_reference
 
     return _env(
         {**business_logic_ontology(), "units": units_reference()},

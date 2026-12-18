@@ -25,19 +25,19 @@ from eurogas_nexus.domain.ai.register import (
     AI_SHARING_CATEGORIES,
     AI_SHARING_SETTING,
 )
-from eurogas_nexus.domain.ontology.markets import european_gas_hubs
 from eurogas_nexus.domain.pricing.financial_institutions import SETTING as INSTITUTIONS_SETTING
 from eurogas_nexus.domain.pricing.financial_institutions import (
     InstitutionError,
     validate_institutions,
 )
-from eurogas_nexus.domain.pricing.source_precedence import SETTING as SOURCE_PRECEDENCE_SETTING
-from eurogas_nexus.domain.pricing.source_precedence import PrecedenceError, validate_orders
 from eurogas_nexus.governance.four_eyes import (
     FOUR_EYES_SETTING,
     FourEyesSettingError,
     validate_four_eyes,
 )
+from eurogas_quant.ontology.markets import european_gas_hubs
+from eurogas_quant.pricing.source_precedence import SETTING as SOURCE_PRECEDENCE_SETTING
+from eurogas_quant.pricing.source_precedence import PrecedenceError, validate_orders
 
 #: The interface languages the clients ship. A new language is added here and in the
 #: client locale registry (clients/web/src/i18n/locales.ts) with its translation file.
@@ -260,7 +260,8 @@ def validate_organisation_defaults(values: Mapping[str, Any]) -> dict[str, Any]:
         except FourEyesSettingError as exc:
             raise SettingsError(str(exc)) from exc
     if precedence is not None:
-        # TAR-2: the order of sources per quantity kind (domain/pricing/source_precedence.py).
+        # TAR-2: the order of sources per quantity kind
+        # (eurogas_quant/pricing/source_precedence.py).
         try:
             accepted[SOURCE_PRECEDENCE_SETTING] = validate_orders(precedence)
         except PrecedenceError as exc:

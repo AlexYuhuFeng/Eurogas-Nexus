@@ -35,14 +35,14 @@ from eurogas_nexus.domain.market.fx_forward import (
     FxHoldings,
     conversion_rate,
 )
-from eurogas_nexus.domain.market.units import (
+from eurogas_quant.market.units import (
     DESK_ASSUMED_GCV_KWH_PER_M3,
     DESK_GCV_REFERENCE_CONDITIONS,
     GCV_RANGE_KWH_PER_M3,
     UnitConversionError,
     canonical_price_unit,
 )
-from eurogas_nexus.domain.ontology.quantity import (
+from eurogas_quant.ontology.quantity import (
     Dimension,
     PriceUnit,
     Unit,

@@ -12,12 +12,13 @@ def _served(result_type) -> set[str]:
     """The keys an optimisation route serves: the engine result's fields and its currency label.
 
     The engines are currency-agnostic; the route adds ``currency`` and ``currency_note``
-    (``optimization/run_currency.py``) to the engine's result, so the SDK may read both.
+    (``eurogas_quant/optimization/run_currency.py``) to the engine's result, so the SDK may read
+    both.
     """
 
     from dataclasses import fields
 
-    from eurogas_nexus.optimization.run_currency import CurrencyLabel
+    from eurogas_quant.optimization.run_currency import CurrencyLabel
 
     return {item.name for item in fields(result_type)} | {
         item.name for item in fields(CurrencyLabel)
@@ -28,7 +29,7 @@ def test_sdk_optimization_route_dto_matches_backend_result() -> None:
 
     from eurogas_nexus_sdk.optimization import RouteResultDTO
 
-    from eurogas_nexus.optimization.models import RouteResult
+    from eurogas_quant.optimization.models import RouteResult
 
     backend_keys = _served(RouteResult)
     sdk_fields = set(RouteResultDTO.model_fields)
@@ -39,7 +40,7 @@ def test_sdk_optimization_pool_dto_matches_backend_result() -> None:
 
     from eurogas_nexus_sdk.optimization import ResourcePoolResultDTO
 
-    from eurogas_nexus.optimization.models import OptimizationResult
+    from eurogas_quant.optimization.models import OptimizationResult
 
     backend_keys = _served(OptimizationResult)
     sdk_fields = set(ResourcePoolResultDTO.model_fields)
@@ -68,8 +69,8 @@ def test_sdk_storage_nomination_dtos_match_backend_results() -> None:
         StorageDispatchResultDTO,
     )
 
-    from eurogas_nexus.optimization.nomination import NominationScheduleResult
-    from eurogas_nexus.optimization.storage import StorageDispatchResult
+    from eurogas_quant.optimization.nomination import NominationScheduleResult
+    from eurogas_quant.optimization.storage import StorageDispatchResult
 
     storage_keys = _served(StorageDispatchResult)
     nomination_keys = {item.name for item in fields(NominationScheduleResult)}
@@ -81,7 +82,7 @@ def test_sdk_optimization_capacity_dto_matches_backend_result() -> None:
 
     from eurogas_nexus_sdk.optimization import CapacityResultDTO
 
-    from eurogas_nexus.optimization.models import CapacityBookingResult
+    from eurogas_quant.optimization.models import CapacityBookingResult
 
     backend_keys = _served(CapacityBookingResult)
     sdk_fields = set(CapacityResultDTO.model_fields)
@@ -148,7 +149,7 @@ def test_sdk_storage_extrinsic_dto_matches_backend_result() -> None:
 
     from eurogas_nexus_sdk.optimization import StorageExtrinsicResultDTO
 
-    from eurogas_nexus.optimization.storage_extrinsic import StorageExtrinsicResult
+    from eurogas_quant.optimization.storage_extrinsic import StorageExtrinsicResult
 
     backend_keys = _served(StorageExtrinsicResult)
     sdk_fields = set(StorageExtrinsicResultDTO.model_fields)
@@ -160,7 +161,7 @@ def test_sdk_lng_milp_dto_matches_backend_result() -> None:
 
     from eurogas_nexus_sdk.lng import LngMilpResultDTO
 
-    from eurogas_nexus.domain.lng.milp_optimizer import LngMilpResult
+    from eurogas_quant.lng.milp_optimizer import LngMilpResult
 
     backend_keys = {item.name for item in fields(LngMilpResult)}
     sdk_fields = set(LngMilpResultDTO.model_fields)

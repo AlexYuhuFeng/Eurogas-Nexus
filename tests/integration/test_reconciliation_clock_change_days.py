@@ -19,8 +19,8 @@ from eurogas_nexus.application.caller import Caller
 from eurogas_nexus.application.gas_day_reconciliation import reconciliation
 from eurogas_nexus.db.base import Base
 from eurogas_nexus.db.models import GasDayNominationEventRecord, ScreenOrderObservationRecord
-from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
 from eurogas_nexus.security.identity import AuthenticatedPrincipal
+from eurogas_quant.market.gas_day import gas_day_start_for_date
 
 COUNTERPARTY = "Invented Gas Trading BV"
 

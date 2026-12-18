@@ -6,9 +6,6 @@ import math
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from eurogas_nexus.domain.market.gas_day import (
-    DEFAULT_GAS_DAY_CALENDAR,
-)
 from eurogas_nexus.domain.ontology.vocabulary import (
     TargetScope,
     TemperatureInputType,
@@ -47,6 +44,9 @@ from eurogas_nexus.domain.research.weather_demand.targets import (
     _target_label_evidence_payload,
     _target_label_fact_payload,
     _target_label_policy_hash_for_basis,
+)
+from eurogas_quant.market.gas_day import (
+    DEFAULT_GAS_DAY_CALENDAR,
 )
 
 

@@ -26,9 +26,9 @@ from typing import Any
 
 from sqlalchemy import func
 
-from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_for_date
 from eurogas_nexus.domain.market.products import resolve_product
 from eurogas_nexus.domain.ontology.provenance import is_simulated
+from eurogas_quant.market.gas_day import gas_day_label, gas_day_start_for_date
 
 PRODUCTS = (("within_day", "within-day"), ("day_ahead", "day-ahead"))
 QUOTE_MAX_AGE = timedelta(hours=6)

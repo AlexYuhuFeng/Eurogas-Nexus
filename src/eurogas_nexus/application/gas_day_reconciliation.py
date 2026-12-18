@@ -112,7 +112,7 @@ def _trade_days(start: datetime, end: datetime) -> tuple[date, date, bool]:
     """First and last gas day a delivery touches, and whether both ends sit on a gas-day
     boundary (06:00 CET)."""
 
-    from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_label, gas_day_start_for_date
 
     first = date.fromisoformat(gas_day_label(start))
     last = date.fromisoformat(gas_day_label(end - timedelta(seconds=1)))
@@ -134,7 +134,7 @@ def trade_fact(order, day: date, confirmation=None) -> TradeFact | None:
     from decimal import Decimal
 
     from eurogas_nexus.domain.market.delivery_split import delivery_split
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
 
     start, end = _aware(order.delivery_start_utc), _aware(order.delivery_end_utc)
     if start is None or end is None or end <= start:
@@ -175,7 +175,7 @@ def trade_fact(order, day: date, confirmation=None) -> TradeFact | None:
 
 def _orders(session, days: list[date], books, hub: str | None) -> list:
     from eurogas_nexus.db.models import ScreenOrderObservationRecord as Order
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
 
     start = gas_day_start_for_date(days[0])
     end = gas_day_start_for_date(days[-1] + timedelta(days=1))
@@ -331,7 +331,7 @@ def reconciliation(
     """The gas day's reconciliation for this caller, filtered as asked."""
 
     from eurogas_nexus.application.gas_day import gas_day_hours
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     if kind is not None and kind not in KINDS:
         raise ReconciliationError("unknown_kind", f"kind must be one of {', '.join(KINDS)}")
@@ -678,8 +678,8 @@ def queue_break_alerts(session, *, now: datetime) -> dict[str, int]:
 
     from eurogas_nexus.application.caller import firm_caller
     from eurogas_nexus.db.models import MonitoringAlertRecord
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
     from eurogas_nexus.security.portfolio_scope import firm_wide_scope
+    from eurogas_quant.market.gas_day import gas_day_label
 
     today = date.fromisoformat(gas_day_label(now))
     counts = {"raised": 0, "notified": 0, "held_back": 0, "withdrawn": 0}

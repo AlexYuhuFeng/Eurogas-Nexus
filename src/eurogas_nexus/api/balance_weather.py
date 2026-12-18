@@ -82,7 +82,7 @@ def _runtime_history(payload, request):
     from eurogas_nexus.api.routes.public.fundamentals import get_nwe_balance
     from eurogas_nexus.application.nwe_balance_scenario import BalanceHistoryInput
     from eurogas_nexus.domain.analysis_contracts import content_hash
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     require_derived_access(
         # GB storage and LNG in the history come from National Gas, not GIE.

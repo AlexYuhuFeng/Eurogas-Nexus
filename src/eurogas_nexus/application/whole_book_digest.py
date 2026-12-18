@@ -18,7 +18,7 @@ from eurogas_nexus.application.whole_book_economics import (
     _digest,
     _span,
 )
-from eurogas_nexus.optimization.whole_book import Plan, Result
+from eurogas_quant.optimization.whole_book import Plan, Result
 
 if TYPE_CHECKING:
     from eurogas_nexus.application.whole_book_run import Composed

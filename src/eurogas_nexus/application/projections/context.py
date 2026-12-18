@@ -21,7 +21,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from eurogas_nexus.domain.data_platform.products import TimeBasis
-from eurogas_nexus.domain.market.gas_day import (
+from eurogas_quant.market.gas_day import (
     DEFAULT_GAS_DAY_CALENDAR,
     gas_day_interval_utc,
     gas_day_label,

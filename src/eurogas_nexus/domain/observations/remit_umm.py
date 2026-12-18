@@ -10,12 +10,12 @@ A message is identified by ``message_id`` and revised by ``version``: a later ve
 replaces an earlier one, and ``Dismissed`` withdraws the event. Capacity stays in the unit
 the message states (mcm/d, MSm3/d, GWh/d, kWh/h...). The daily figures
 (``unavailable_mcm_d``, ``unavailable_gwh_d``) come from one function, ``daily_figure``,
-through the unit authority (``domain/ontology/quantity.py``), never across energy and
+through the unit authority (``eurogas_quant/ontology/quantity.py``), never across energy and
 volume (no calorific value is assumed):
 
 - a rate per day converts directly;
 - a rate per hour is multiplied by the hours of the gas day (23, 24 or 25 at the clock
-  changes, ``domain/market/gas_day.py``): the gas day containing the event start when
+  changes, ``eurogas_quant/market/gas_day.py``): the gas day containing the event start when
   stored, the current gas day for a live event when read;
 - an energy or volume with no rate (GWh, TWh) is not a daily rate. For storage and LNG
   it is working gas volume (live: Gas Storage Denmark technical 8,590 GWh, its working
@@ -39,9 +39,9 @@ from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 
-from eurogas_nexus.domain.market.gas_day import gas_day_interval_utc
-from eurogas_nexus.domain.ontology.quantity import Dimension, UnitError, convert
-from eurogas_nexus.domain.ontology.quantity import unit as quantity_unit
+from eurogas_quant.market.gas_day import gas_day_interval_utc
+from eurogas_quant.ontology.quantity import Dimension, UnitError, convert
+from eurogas_quant.ontology.quantity import unit as quantity_unit
 
 ASSET_TYPES = ("production", "storage", "lng", "transmission", "consumption", "other")
 EVENT_STATUSES = ("active", "inactive", "dismissed")

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-#: 1 MWh = 3.41214163 MMBtu (``domain/market/units.py``) and 1 boe = 5.8 MMBtu, so one
+#: 1 MWh = 3.41214163 MMBtu (``eurogas_quant/market/units.py``) and 1 boe = 5.8 MMBtu, so one
 #: barrel of oil equivalent is 5.8 / 3.41214163 = 1.6998 MWh. A cost per boe is the cost
 #: per MWh times the MWh in one boe.
 MWH_PER_BOE = 5.8 / 3.41214163

@@ -52,10 +52,6 @@ from eurogas_nexus.db.models.research import (
     SourceEntityMappingRecord,
 )
 from eurogas_nexus.db.repositories.demand import DemandTargetReadOverflow
-from eurogas_nexus.domain.market.gas_day import (
-    DEFAULT_GAS_DAY_CALENDAR,
-    gas_day_start_for_date,
-)
 from eurogas_nexus.domain.ontology.vocabulary import (
     TargetScope,
     TemperatureDerivationMethod,
@@ -69,6 +65,10 @@ from eurogas_nexus.domain.research.weather_demand import (
     PromotionStatus,
     RegionLocationWeight,
     ValidationBasis,
+)
+from eurogas_quant.market.gas_day import (
+    DEFAULT_GAS_DAY_CALENDAR,
+    gas_day_start_for_date,
 )
 
 _POSTGRES_URL = os.environ.get("EUROGAS_NEXUS_TEST_POSTGRES_URL") or os.environ.get(

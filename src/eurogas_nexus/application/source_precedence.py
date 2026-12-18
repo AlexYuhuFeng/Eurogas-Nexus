@@ -1,7 +1,7 @@
 """The source-precedence resolver against the store: FX rates, interest rates, the order in force.
 
-The domain resolver (``domain/pricing/source_precedence.py``) walks a quantity kind's tiers in
-order; this module supplies each tier's lookup from the runtime store and reads the firm's
+The domain resolver (``eurogas_quant/pricing/source_precedence.py``) walks a quantity kind's
+tiers in order; this module supplies each tier's lookup from the runtime store and reads the firm's
 configured order (organisation setting ``source_precedence``) and banks (organisation setting
 ``financial_institutions``).
 
@@ -29,7 +29,7 @@ Tiers (default order): ``contracted_bank`` (rates imported for a configured, con
 ``source_system`` ``BANK:<KEY>``), ``published_reference`` (licensed WM/Reuters or BFIX fixings
 held), ``ecb_reference`` (ECB euro reference rates). In each tier the pair is read directly,
 inverted, or crossed through EUR from two rates of that same tier. The returned
-:class:`~eurogas_nexus.domain.pricing.source_precedence.Resolution` carries the value, the tier
+:class:`~eurogas_quant.pricing.source_precedence.Resolution` carries the value, the tier
 and source used, and every tier tried with why it was skipped.
 
 :func:`resolve_interest_rate` does the same for an interest rate in a currency.
@@ -46,7 +46,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from eurogas_nexus.domain.pricing import financial_institutions as fi
-from eurogas_nexus.domain.pricing import source_precedence as sp
+from eurogas_quant.pricing import source_precedence as sp
 
 PUBLISHED_REFERENCE_SYSTEMS = ("WMR", "BFIX")
 ECB_SYSTEMS = ("ECB",)

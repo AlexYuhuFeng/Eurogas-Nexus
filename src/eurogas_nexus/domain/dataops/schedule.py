@@ -15,7 +15,7 @@ from eurogas_nexus.domain.dataops.contracts import (
     SourceDefinition,
     as_utc,
 )
-from eurogas_nexus.domain.market.gas_day import (
+from eurogas_quant.market.gas_day import (
     EU_CAM_UTC_CALENDAR,
     gas_day_start_utc,
 )

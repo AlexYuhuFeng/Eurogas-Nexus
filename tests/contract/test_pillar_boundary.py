@@ -114,7 +114,7 @@ def test_pure_quant_modules_ast_import_gate() -> None:
     """AGENTS.md Rule 2: pure Eurogas Quant modules must never import DB, ORM, or web layers."""
 
     quant_files = _expand_pure_quant_files()
-    assert len(quant_files) >= 9
+    assert len(quant_files) >= 5
 
     violations: list[str] = []
     for path in quant_files:
@@ -364,10 +364,10 @@ def test_classify_module_pillar() -> None:
         assert classify_module_pillar(rel) == "QUANT", f"Expected QUANT for {rel}"
 
     # Dotted module notation and absolute paths are supported cleanly.
-    assert classify_module_pillar("eurogas_nexus.optimization.whole_book") == "QUANT"
-    assert classify_module_pillar("eurogas_nexus.domain.risk.curve_var") == "QUANT"
+    assert classify_module_pillar("eurogas_nexus.domain.market.feed_integrity") == "QUANT"
+    assert classify_module_pillar("eurogas_nexus.domain.market.tso_microstructure") == "QUANT"
     assert (
-        classify_module_pillar(str(ROOT / "src/eurogas_nexus/domain/lng/milp_optimizer.py"))
+        classify_module_pillar(str(ROOT / "src/eurogas_nexus/domain/market/roll_and_fx_checks.py"))
         == "QUANT"
     )
 

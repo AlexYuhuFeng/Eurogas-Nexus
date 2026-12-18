@@ -28,8 +28,8 @@ from eurogas_nexus.domain.market.delivery_split import (
     split_by_gas_day,
     spread_basis,
 )
-from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
 from eurogas_nexus.domain.portfolio.position_ladder import PositionLeg, build_ladder
+from eurogas_quant.market.gas_day import gas_day_start_for_date
 
 #: The gas day that starts 24 Oct 2026 06:00 CEST and ends 25 Oct 06:00 CET: 25 hours.
 LONG_DAY = date(2026, 10, 24)

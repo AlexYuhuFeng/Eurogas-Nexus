@@ -332,9 +332,9 @@ class TradeBooker:
             return
         self.last = at
         from eurogas_nexus.db.models import ScreenOrderObservationRecord
-        from eurogas_nexus.domain.market.gas_day import gas_day_label
         from eurogas_nexus.domain.market.products import resolve_product
-        from eurogas_nexus.domain.market.units import convert_price
+        from eurogas_quant.market.gas_day import gas_day_label
+        from eurogas_quant.market.units import convert_price
 
         hub, product = self.rng.choice([("TTF", "WD"), ("TTF", "DA"), ("NBP", "WD"),
                                         ("NBP", "DA")])
@@ -663,8 +663,8 @@ def load_resume(session, now: datetime,
     """
 
     from eurogas_nexus.db.models import MarketQuoteRecord as Q
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
     from eurogas_nexus.domain.market.products import ProductCodeError, resolve_product
+    from eurogas_quant.market.gas_day import gas_day_label
 
     oldest = now - (max_age or RESUME_MAX_AGE)
     naive = session.get_bind().dialect.name == "sqlite"
@@ -714,8 +714,8 @@ def _listed_products(at: datetime) -> frozenset[str]:
     again, so each product's delivery window moves with it and a new series starts.
     """
 
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
     from eurogas_nexus.domain.market.products import ProductCodeError, resolve_product
+    from eurogas_quant.market.gas_day import gas_day_label
 
     day = date.fromisoformat(gas_day_label(at))
     listed = set()
@@ -1074,7 +1074,7 @@ def run_continuous(dislocations: float, *, clock=lambda: datetime.now(UTC),
     from eurogas_nexus.application.market_ticks import ingest_ticks
     from eurogas_nexus.db.session import get_session_factory
     from eurogas_nexus.domain.market.feed import FeedError
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     mode = session_mode or feed_session()
     label = SESSION_LABELS[mode]

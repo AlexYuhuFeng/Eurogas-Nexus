@@ -40,8 +40,8 @@ def _run(work, *, commit: bool = False):
     from eurogas_nexus.application.regas_auction import RegasAuctionCaseError
     from eurogas_nexus.db.session import get_session_factory, resolve_database_url
     from eurogas_nexus.domain.deals.formats import FormatError
-    from eurogas_nexus.domain.lng.regas_auction import RegasAuctionError
     from eurogas_nexus.security.portfolio_scope import BookScopeViolation
+    from eurogas_quant.lng.regas_auction import RegasAuctionError
 
     if resolve_database_url() is None:
         raise HTTPException(status_code=503, detail={"code": "runtime_db_not_configured"})

@@ -37,7 +37,7 @@ def netback(
         unit pairs are compatible; None otherwise.
     """
 
-    from eurogas_nexus.domain.market.units import currency_key, price_unit_key
+    from eurogas_quant.market.units import currency_key, price_unit_key
 
     if sale_price is None or route_cost is None:
         return None

@@ -41,7 +41,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 
-from eurogas_nexus.domain.market.returns import ROLL_EXCLUDE_MIN_DAYS, contract_move
+from eurogas_quant.market.returns import ROLL_EXCLUDE_MIN_DAYS, contract_move
 
 MAX_LEGS = 4
 MAX_POINTS = 5_000

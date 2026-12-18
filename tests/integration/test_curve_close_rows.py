@@ -463,7 +463,7 @@ def _seed(store, records) -> None:
 def _var(series_by_key) -> tuple[float | None, float | None]:
     """Full-curve VaR 95 and ES 97.5 of a long Jan-27 / short Feb-27 ZTP calendar spread."""
 
-    from eurogas_nexus.domain.risk.curve_var import CurveExposure, compute_full_curve_var
+    from eurogas_quant.risk.curve_var import CurveExposure, compute_full_curve_var
 
     result = compute_full_curve_var(
         [

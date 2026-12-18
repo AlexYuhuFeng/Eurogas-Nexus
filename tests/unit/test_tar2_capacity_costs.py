@@ -213,7 +213,7 @@ def test_a_period_across_two_tariff_years_splits_and_the_rule_is_read_as_of_t(se
 
 def test_route_pricing_takes_the_booked_part_first_and_the_rest_at_the_public_rate():
     from eurogas_nexus.application.route_tariff_cost import LegBooking, price_leg
-    from eurogas_nexus.domain.tariffs.precedence import Held
+    from eurogas_quant.tariffs.precedence import Held
 
     spec = type("Spec", (), {"point_key": "ITP-1", "point_name": "Point one",
                              "tso": "Operator A", "direction": "EXIT",
@@ -310,7 +310,7 @@ def test_lng_3_reads_booked_send_out_as_a_contracted_offer_and_names_an_unpriced
 
 
 def test_lng_3_ranks_a_booked_send_out_before_a_cheaper_quoted_offer():
-    from eurogas_nexus.domain.lng.disruption import CapacityOffer, Portfolio
+    from eurogas_quant.lng.disruption import CapacityOffer, Portfolio
 
     day = date(2027, 3, 1)
     quoted = CapacityOffer("q", "T", "send_out", day, day, 0.5, 100.0, basis="quoted")

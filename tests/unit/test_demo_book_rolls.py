@@ -90,8 +90,8 @@ def _check_groups(seed, session, now: datetime) -> None:
     from eurogas_nexus.application.valuation_snapshot import replay_snapshot
     from eurogas_nexus.db.models import GasDayScheduleLineRecord, RegasAuctionCaseRecord
     from eurogas_nexus.db.models.decision import DecisionCaseRecord
-    from eurogas_nexus.domain.lng.in_transit import last_trading_day
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.lng.in_transit import last_trading_day
+    from eurogas_quant.market.gas_day import gas_day_label
 
     book = seed._load_demo_book()
     today = now.date()

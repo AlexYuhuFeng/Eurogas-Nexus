@@ -23,7 +23,6 @@ from eurogas_nexus.application.research.demand_target_inputs import (
     RevisionOrderPolicy,
 )
 from eurogas_nexus.application.research.weather_demand_inputs import WeatherDemandDiagnosticCode
-from eurogas_nexus.domain.market.gas_day import DEFAULT_GAS_DAY_CALENDAR
 from eurogas_nexus.domain.ontology.vocabulary import TargetScope
 from eurogas_nexus.domain.research.weather_demand import (
     DEGREE_DAY_METHOD_VERSION,
@@ -33,6 +32,7 @@ from eurogas_nexus.domain.research.weather_demand import (
     ModelUseStatus,
     PromotionStatus,
 )
+from eurogas_quant.market.gas_day import DEFAULT_GAS_DAY_CALENDAR
 
 _SCRIPT_PATH = (
     Path(__file__).resolve().parents[2] / "scripts" / "ops" / "fit_weather_demand.py"

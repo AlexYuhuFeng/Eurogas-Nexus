@@ -18,34 +18,34 @@ from datetime import date, timedelta
 import numpy as np
 import pytest
 
-from eurogas_nexus.domain.lng.milp_optimizer import (
+from eurogas_nexus.domain.portfolio.position_ladder import (
+    PositionLeg,
+    ladder_report,
+)
+from eurogas_quant.lng.milp_optimizer import (
     LngCargoInput,
     LngTerminalInput,
     build_speed_voyage_options,
     optimize_lng_fleet_milp,
 )
-from eurogas_nexus.domain.portfolio.position_ladder import (
-    PositionLeg,
-    ladder_report,
-)
-from eurogas_nexus.domain.research.nonlinear_demand import (
-    NonlinearDemandObservation,
-    fit_nonlinear_demand_model,
-    predict_nonlinear_demand,
-)
-from eurogas_nexus.domain.risk.curve_var import (
-    CurveExposure,
-    compute_full_curve_var,
-)
-from eurogas_nexus.optimization.storage import (
+from eurogas_quant.optimization.storage import (
     StorageFacility,
     StoragePeriod,
     StorageRatchetSegment,
 )
-from eurogas_nexus.optimization.storage_extrinsic import (
+from eurogas_quant.optimization.storage_extrinsic import (
     TwoFactorCurveParams,
     simulate_two_factor_forward_curves,
     value_storage_extrinsic,
+)
+from eurogas_quant.research.nonlinear_demand import (
+    NonlinearDemandObservation,
+    fit_nonlinear_demand_model,
+    predict_nonlinear_demand,
+)
+from eurogas_quant.risk.curve_var import (
+    CurveExposure,
+    compute_full_curve_var,
 )
 
 

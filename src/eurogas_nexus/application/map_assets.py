@@ -88,7 +88,7 @@ def build_map_assets(
         LngObservationRecord,
         StorageObservationRecord,
     )
-    from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_utc
+    from eurogas_quant.market.gas_day import gas_day_label, gas_day_start_utc
 
     sites = [node for node in nodes if node.node_type in ASSET_KINDS]
     if not sites:
@@ -268,7 +268,7 @@ def flow_days(
         row_energy_gwh,
         row_operator,
     )
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     items: list[dict[str, Any]] = []
     seen: set[tuple[Any, str, str]] = set()

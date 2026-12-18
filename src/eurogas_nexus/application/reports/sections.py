@@ -28,7 +28,7 @@ from eurogas_nexus.application.reports import commentary as rules
 from eurogas_nexus.application.reports.catalogue import SECTION_BY_KEY, ReportPlan
 from eurogas_nexus.application.reports.lang import T, zh
 from eurogas_nexus.application.surveillance import NORWAY_LANDING_HUBS
-from eurogas_nexus.domain.ontology.markets import (
+from eurogas_quant.ontology.markets import (
     Commodity,
     Region,
     european_gas_hubs,
@@ -523,7 +523,7 @@ def pipeline_supply(ctx: Ctx) -> SectionResult:
     )
     from eurogas_nexus.db.models import FlowObservationRecord as Flow
     from eurogas_nexus.domain.dataops.entitlement import derived_result_access
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_utc
+    from eurogas_quant.market.gas_day import gas_day_start_utc
 
     result = _new("pipeline_supply")
     points = sorted({p.point_id for p in LANDING_POINTS})
@@ -1345,8 +1345,8 @@ def book_position(ctx: Ctx) -> SectionResult:
 def book_pnl(ctx: Ctx) -> SectionResult:
     from eurogas_nexus.application.desk_today import _book_row, _prices, _Read
     from eurogas_nexus.application.projections.portfolio_reads import pnl_snapshots
-    from eurogas_nexus.domain.ontology.markets import quote_currency
     from eurogas_nexus.domain.risk.method_notes import method_note
+    from eurogas_quant.ontology.markets import quote_currency
 
     result = _new("book_pnl")
     book, _ = _book(ctx)
@@ -1519,7 +1519,7 @@ def book_contracts(ctx: Ctx) -> SectionResult:
 
 
 #: Hubs a balancing zone's outage touches first: a country's own hub, from the registry
-#: (``domain/ontology/markets.py``), and Norway, which lands into four markets.
+#: (``eurogas_quant/ontology/markets.py``), and Norway, which lands into four markets.
 ZONE_HUBS = {
     # Norway has no hub: the markets its gas lands in, as surveillance has them (with PEG,
     # where Franpipe lands at Dunkerque, a terminal LANDING_TERMINALS already names).

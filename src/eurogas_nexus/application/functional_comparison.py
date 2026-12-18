@@ -2,8 +2,8 @@
 
 from pydantic import BaseModel, ConfigDict
 
-from eurogas_nexus.optimization.joint import JointRequest, optimize_joint
-from eurogas_nexus.optimization.run_currency import CurrencyLabel
+from eurogas_quant.optimization.joint import JointRequest, optimize_joint
+from eurogas_quant.optimization.run_currency import CurrencyLabel
 
 
 class JointComparison(BaseModel):

@@ -23,8 +23,8 @@ from eurogas_nexus.application.price_resolver import PriceBook
 from eurogas_nexus.application.valuation_snapshot import LiveSnapshotReader, SpotEcbFx
 from eurogas_nexus.db.base import Base
 from eurogas_nexus.db.models import FxObservationRecord, LngTerminalTermsRecord
-from eurogas_nexus.domain.lng.cargo_economics import MMBTU_PER_MWH
 from eurogas_nexus.domain.market.price_resolution import LIVE_TICK, SETTLEMENT, PriceCandidate
+from eurogas_quant.lng.cargo_economics import MMBTU_PER_MWH
 
 NOW = datetime(2026, 12, 13, 10, 0, tzinfo=UTC)  # a Sunday; tomorrow is Mon 14 Dec
 D = date

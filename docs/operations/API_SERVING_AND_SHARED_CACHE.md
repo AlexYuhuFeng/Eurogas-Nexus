@@ -86,7 +86,7 @@ solver. It is one setting for all of them:
   each only if it is not already set (a blank value counts as not set): a library variable set
   explicitly wins. These libraries
   read their variable once, when they load; changing it in a running process has no effect.
-* A HiGHS model passes `threads` from `eurogas_nexus.core.numeric_threads.highs_threads()` (the
+* A HiGHS model passes `threads` from `eurogas_quant.core.numeric_threads.highs_threads()` (the
   LNG fleet MILP does). HiGHS keeps one task scheduler per process, sized by the first solve,
   and refuses a later model that asks for a different count; `highs_threads()` therefore starts
   that scheduler with the configured count on its first call, so a model that passes no count

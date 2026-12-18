@@ -53,7 +53,6 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
 from typing import Any
 
-from eurogas_nexus.domain.market.gas_day import EU_CAM_UTC_CALENDAR
 from eurogas_nexus.domain.market.options import (
     CALL,
     FUTURES_STYLE,
@@ -69,12 +68,13 @@ from eurogas_nexus.domain.market.options import (
     year_fraction,
 )
 from eurogas_nexus.domain.market.products import ProductCodeError, resolve_product
-from eurogas_nexus.domain.market.units import (
+from eurogas_nexus.domain.ontology.boundary import check_boundary
+from eurogas_quant.market.gas_day import EU_CAM_UTC_CALENDAR
+from eurogas_quant.market.units import (
     HUB_NATIVE_PRICE_UNIT,
     UnitConversionError,
     canonical_price_unit,
 )
-from eurogas_nexus.domain.ontology.boundary import check_boundary
 
 #: Licensed families an option export may be stored under, with the venue label: the
 #: exchanges' own settlements first, then vendors that redistribute them.

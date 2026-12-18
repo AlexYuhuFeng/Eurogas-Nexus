@@ -7,7 +7,7 @@ Every value is typed: a key from the catalogue below, a number, its unit, its cu
 where the unit is money, an optional stated range (the sensitivity reads it) and a note.
 
 An assumption is never shown as data: whatever reads it receives the class
-``assumption`` (``domain/valuation/quality.py``).
+``assumption`` (``eurogas_quant/valuation/quality.py``).
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 
-from eurogas_nexus.domain.ontology.currency import CURRENCIES
+from eurogas_quant.ontology.currency import CURRENCIES
 
 
 class ReviewState(StrEnum):
