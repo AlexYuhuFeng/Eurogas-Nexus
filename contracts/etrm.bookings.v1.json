@@ -1,0 +1,137 @@
+{
+  "contract_id": "etrm.bookings.v1",
+  "name": "etrm.bookings",
+  "version": 1,
+  "title": "The ETRM's bookings of the desk's trades",
+  "key": "(system, booking_id)",
+  "format": "CSV, UTF-8 (a byte-order mark is accepted), header row, comma-separated",
+  "columns": [
+    {
+      "name": "booking_id",
+      "required": true,
+      "description": "The ETRM's deal number; with the system, the row's key"
+    },
+    {
+      "name": "book_id",
+      "required": true,
+      "description": "Book (portfolio) the trade is booked in; must be one of yours"
+    },
+    {
+      "name": "hub",
+      "required": true,
+      "description": "Delivery hub (TTF, THE, NBP, PEG, PSV, ZTP...)"
+    },
+    {
+      "name": "side",
+      "required": true,
+      "description": "BUY or SELL (B or S)"
+    },
+    {
+      "name": "delivery_start",
+      "required": true,
+      "description": "First gas day, YYYY-MM-DD"
+    },
+    {
+      "name": "delivery_end",
+      "required": true,
+      "description": "Last gas day, YYYY-MM-DD (inclusive)"
+    },
+    {
+      "name": "quantity",
+      "required": true,
+      "description": "Positive quantity; the sign is the side"
+    },
+    {
+      "name": "quantity_unit",
+      "required": true,
+      "description": "MWh (total), MWh/d, MW or th/d"
+    },
+    {
+      "name": "price",
+      "required": true,
+      "description": "Deal price"
+    },
+    {
+      "name": "price_unit",
+      "required": true,
+      "description": "Price quote, e.g. EUR/MWh or GBp/th, in the hub's currency"
+    },
+    {
+      "name": "trade_date",
+      "required": false,
+      "description": "Trade date, YYYY-MM-DD (one of trade_date or trade_time is needed)"
+    },
+    {
+      "name": "trade_time",
+      "required": false,
+      "description": "When the trade was struck, ISO 8601 (UTC unless an offset is given)"
+    },
+    {
+      "name": "external_reference",
+      "required": false,
+      "description": "The Nexus trade id (for example ICE:9100001) the ETRM carries in its external reference field: matches the booking to its trade"
+    },
+    {
+      "name": "venue",
+      "required": false,
+      "description": "The venue the trade was done on (ICE, EEX, BROKER...)"
+    },
+    {
+      "name": "venue_reference",
+      "required": false,
+      "description": "The venue's own trade id: matches the booking to its trade when no Nexus id is carried"
+    },
+    {
+      "name": "trader",
+      "required": false,
+      "description": "The trader as the ETRM names them"
+    },
+    {
+      "name": "counterparty",
+      "required": false,
+      "description": "Counterparty short name as the ETRM carries it"
+    },
+    {
+      "name": "status",
+      "required": false,
+      "description": "CANCELLED, CANCELED, DELETED or VOID marks the booking cancelled (the row is kept)"
+    },
+    {
+      "name": "booked_at",
+      "required": false,
+      "description": "When the ETRM booked it, ISO 8601 (default: when first read)"
+    }
+  ],
+  "required_columns": [
+    "booking_id",
+    "book_id",
+    "hub",
+    "side",
+    "delivery_start",
+    "delivery_end",
+    "quantity",
+    "quantity_unit",
+    "price",
+    "price_unit"
+  ],
+  "forbidden_columns": [
+    "account_number",
+    "bank_account",
+    "bic",
+    "ein",
+    "iban",
+    "national_id",
+    "passport",
+    "routing_number",
+    "sort_code",
+    "swift",
+    "tax_id",
+    "tax_number",
+    "vat_id",
+    "vat_number"
+  ],
+  "forbidden_column_rule": "a file with a forbidden column, or a column whose name suggests a password, token, key or certificate, is refused whole",
+  "sample_file": "etrm.bookings.v1.sample.csv",
+  "description": "A re-sent booking replaces its earlier values; a cancelled booking is kept as cancelled. Nothing is written to the ETRM. The canonical sample file is invented: every name, id and number in it is made up and stands for no real firm, counterparty or trade.",
+  "regenerate": "python scripts/ci/generate_contract_files.py"
+}

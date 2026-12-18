@@ -1,0 +1,12 @@
+access_id,kind,party,status,valid_from,valid_to,party_name,reference
+ACC-TSO-0001,tso,Example Transport North,active,2025-10-01,,Example Transport North B.V.,shipper code EX-0417
+ACC-TSO-0002,tso,Example Grid West,active,2024-04-01,,Example Grid West plc,
+ACC-TSO-0003,tso,Example Pipeline Link,pending,,,Example Pipeline Link Ltd,application sent
+ACC-HUB-0001,hub,TTF,active,2025-10-01,,,
+ACC-HUB-0002,hub,NBP,active,2024-04-01,,,
+ACC-HUB-0003,hub,THE,suspended,2025-01-01,,,licence renewal open
+ACC-TRM-0001,terminal,example-terminal-a,active,2026-01-01,2026-12-31,Example Terminal A,terminal user agreement 2026
+ACC-STO-0001,storage,example-storage-1,active,2026-04-01,2027-03-31,Example Storage One,
+ACC-PLT-0001,platform,Example Capacity Platform,active,2025-10-01,,,
+ACC-CPY-0001,counterparty,example-energy-one,active,2025-06-01,,Example Energy One GmbH,master agreement 2025
+ACC-CPY-0002,counterparty,example-gas-two,ended,2024-01-01,2025-05-31,Example Gas Two S.A.,

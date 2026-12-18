@@ -1,0 +1,76 @@
+{
+  "contract_id": "etrm.market_access.v1",
+  "name": "etrm.market_access",
+  "version": 1,
+  "title": "Where the organisation is registered to act and who it has onboarded (WB-12)",
+  "key": "(system, access_id)",
+  "format": "CSV, UTF-8 (a byte-order mark is accepted), header row, comma-separated",
+  "columns": [
+    {
+      "name": "access_id",
+      "required": true,
+      "description": "The list's own key for the access, given once and never reused (3 to 64 of A-Z, 0-9, _ . -)"
+    },
+    {
+      "name": "kind",
+      "required": true,
+      "description": "tso, terminal, storage, hub, platform or counterparty"
+    },
+    {
+      "name": "party",
+      "required": true,
+      "description": "Who the access is with: a hub's code (TTF, NBP...), else the operator, terminal, platform or counterparty as the organisation names it"
+    },
+    {
+      "name": "status",
+      "required": true,
+      "description": "active, pending, suspended or ended"
+    },
+    {
+      "name": "valid_from",
+      "required": false,
+      "description": "First gas day in force, YYYY-MM-DD (blank: already)"
+    },
+    {
+      "name": "valid_to",
+      "required": false,
+      "description": "Last gas day in force, YYYY-MM-DD (blank: open)"
+    },
+    {
+      "name": "party_name",
+      "required": false,
+      "description": "The party's name as this platform's tariff register or terminal list names it, where it differs from party"
+    },
+    {
+      "name": "reference",
+      "required": false,
+      "description": "The registration's own reference (a shipper code, a membership number); never a sign-in"
+    }
+  ],
+  "required_columns": [
+    "access_id",
+    "kind",
+    "party",
+    "status"
+  ],
+  "forbidden_columns": [
+    "account_number",
+    "bank_account",
+    "bic",
+    "ein",
+    "iban",
+    "national_id",
+    "passport",
+    "routing_number",
+    "sort_code",
+    "swift",
+    "tax_id",
+    "tax_number",
+    "vat_id",
+    "vat_number"
+  ],
+  "forbidden_column_rule": "a file with a forbidden column, or a column whose name suggests a password, token, key or certificate, is refused whole",
+  "sample_file": "etrm.market_access.v1.sample.csv",
+  "description": "The ETRM is the record of the list; this is a read copy. A key never leaves the list: an access that is over is sent with status ended. The whole-book plan trades only at the hubs, books new capacity only with the TSOs and takes offers only at the terminals in force on the gas day; a kind with no row at all is not limited. Passwords, tokens, certificates and account numbers are not taken; a file that carries them is refused. The canonical sample file is invented: every name, id and number in it is made up and stands for no real firm, counterparty or trade.",
+  "regenerate": "python scripts/ci/generate_contract_files.py"
+}
