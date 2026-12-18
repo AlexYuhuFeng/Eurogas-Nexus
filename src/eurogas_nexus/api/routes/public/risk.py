@@ -25,9 +25,9 @@ from eurogas_nexus.api.routes.public.portfolio_common import (
     sqlalchemy_error_type as _sqlalchemy_error_type,
 )
 from eurogas_nexus.application.warm_views import ViewSpec, not_json, warm_view
-from eurogas_nexus.domain.ontology.markets import quote_currency
 from eurogas_nexus.domain.ontology.notes import Note, declare, note
 from eurogas_nexus.security.authorization import Permission as _Perm
+from eurogas_quant.ontology.markets import quote_currency
 
 router = APIRouter(tags=["portfolio"])
 
@@ -582,10 +582,10 @@ def put_lng_terminal_terms(
     """
 
     from eurogas_nexus.db.models import LngTerminalTermsRecord
-    from eurogas_nexus.domain.ontology.markets import find_market
     from eurogas_nexus.security.authorization import Permission as FinePermission
     from eurogas_nexus.security.authorization import authorize, effective_roles
     from eurogas_nexus.security.identity import Role
+    from eurogas_quant.ontology.markets import find_market
 
     principal = getattr(request.state, "identity", None)
     if (
@@ -799,7 +799,7 @@ def get_daily_balance(
 
     from eurogas_nexus.application.caller import caller_of
     from eurogas_nexus.application.gas_day import gas_day_view, hub_daily_balance
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     if not _db_is_configured():
         return _not_configured(request)

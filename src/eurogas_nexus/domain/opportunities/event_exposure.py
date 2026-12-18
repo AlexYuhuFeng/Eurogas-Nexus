@@ -32,7 +32,6 @@ from collections.abc import Iterable
 from datetime import datetime, timedelta
 from decimal import Decimal
 
-from eurogas_nexus.domain.market.gas_day import gas_day_label
 from eurogas_nexus.domain.opportunities.claims import grouped
 from eurogas_nexus.domain.opportunities.evaluator import EvaluationContext, register
 from eurogas_nexus.domain.opportunities.model import (
@@ -50,6 +49,7 @@ from eurogas_nexus.domain.valuation.snapshot import (
     SnapshotReader,
     missing,
 )
+from eurogas_quant.market.gas_day import gas_day_label
 
 HORIZON_DAYS = 14
 MONEY = Decimal("0.01")

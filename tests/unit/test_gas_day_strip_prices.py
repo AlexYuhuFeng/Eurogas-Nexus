@@ -23,8 +23,8 @@ from eurogas_nexus.domain.market.price_resolution import (
     containing_strips,
     strip_kind,
 )
-from eurogas_nexus.domain.valuation.quality import InputClass
 from eurogas_nexus.domain.valuation.snapshot import FixtureReader, strip_price_key
+from eurogas_quant.valuation.quality import InputClass
 
 NOW = datetime(2026, 12, 13, 10, 0, tzinfo=UTC)  # a Sunday
 TODAY = NOW.date()

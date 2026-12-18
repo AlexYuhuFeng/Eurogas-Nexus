@@ -6,18 +6,18 @@ from datetime import date, timedelta
 
 import pytest
 
-from eurogas_nexus.domain.risk.curve_var import (
-    CurveExposure,
-    OptionGreekExposure,
-    backtest_var_series,
-    compute_full_curve_var,
-)
-from eurogas_nexus.optimization.storage import StorageFacility, StoragePeriod
-from eurogas_nexus.optimization.storage_extrinsic import (
+from eurogas_quant.optimization.storage import StorageFacility, StoragePeriod
+from eurogas_quant.optimization.storage_extrinsic import (
     TwoFactorCurveParams,
     calibrate_two_factor_from_iv_term_structure,
     compute_storage_extrinsic_greeks,
     value_storage_extrinsic,
+)
+from eurogas_quant.risk.curve_var import (
+    CurveExposure,
+    OptionGreekExposure,
+    backtest_var_series,
+    compute_full_curve_var,
 )
 
 

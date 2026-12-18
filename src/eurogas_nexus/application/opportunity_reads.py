@@ -86,7 +86,7 @@ class BookReads:
     def contracts(self) -> list[dict[str, Any]]:
         """Active supply contracts in the caller's books."""
 
-        from eurogas_nexus.domain.ontology.markets import quote_currency
+        from eurogas_quant.ontology.markets import quote_currency
 
         records = {item.contract_id: item for item in self.inputs.contracts}
         rows = []
@@ -127,7 +127,7 @@ class BookReads:
 
         from eurogas_nexus.application.gas_day import gas_day_view, hub_daily_balance
         from eurogas_nexus.db.models import ContractDeliveryRecord
-        from eurogas_nexus.domain.market.gas_day import gas_day_label
+        from eurogas_quant.market.gas_day import gas_day_label
 
         tomorrow = date.fromisoformat(gas_day_label(self.as_of_utc)) + timedelta(days=1)
         view = gas_day_view(

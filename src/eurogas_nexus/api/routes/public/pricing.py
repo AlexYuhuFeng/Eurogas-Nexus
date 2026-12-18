@@ -109,7 +109,7 @@ def read_source_precedence(
     """
 
     from eurogas_nexus.domain.pricing import financial_institutions as fi
-    from eurogas_nexus.domain.pricing import source_precedence as sp
+    from eurogas_quant.pricing import source_precedence as sp
 
     if not _db_is_configured():
         kinds = [

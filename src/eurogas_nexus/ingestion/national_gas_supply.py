@@ -56,8 +56,6 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlencode
 
-from eurogas_nexus.domain.market.gas_day import EU_CAM_UTC_CALENDAR
-from eurogas_nexus.domain.market.units import convert_energy
 from eurogas_nexus.ingestion.national_gas_demand import (
     DEFAULT_MAX_ATTEMPTS,
     DEFAULT_TIMEOUT_SECONDS,
@@ -74,6 +72,8 @@ from eurogas_nexus.ingestion.national_gas_demand import (
     fetch_official_csv,
     gas_day_period_utc,
 )
+from eurogas_quant.market.gas_day import EU_CAM_UTC_CALENDAR
+from eurogas_quant.market.units import convert_energy
 
 if TYPE_CHECKING:  # pragma: no cover - import used only by static type checkers
     import httpx

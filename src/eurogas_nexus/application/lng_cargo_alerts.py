@@ -7,7 +7,7 @@
    about (the baseline of the role's open alert, else the last revision this consumer
    processed, else the revision before), so a burst of changes and a change that undoes an
    earlier one are both judged against what the role already knows;
-2. derives one message per role (``domain/lng/consequences.py``): the trader's hedge proposal
+2. derives one message per role (``eurogas_quant/lng/consequences.py``): the trader's hedge proposal
    with its arithmetic and due time, the scheduler's berth, send-out and the nomination
    cut-offs it hits, risk's exposure by month and the mandates it moves, and the desk head's
    summary only when the change is material by the firm's ``lng.material_change_mwh``
@@ -28,7 +28,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from eurogas_nexus.application.alert_routing import CARGO_ROLE_CATEGORIES, addressed_line, route_for
-from eurogas_nexus.domain.lng.consequences import (
+from eurogas_quant.lng.consequences import (
     ROLES,
     CargoFacts,
     MandateCheck,

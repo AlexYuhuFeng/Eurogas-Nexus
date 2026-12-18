@@ -27,7 +27,7 @@ from eurogas_nexus.application import whole_book_run as whole_book
 from eurogas_nexus.application.whole_book_steps import steps_now
 from eurogas_nexus.db.base import Base
 from eurogas_nexus.db.models.storage_nomination import NominationWindowMasterRecord
-from eurogas_nexus.optimization.whole_book import optimise
+from eurogas_quant.optimization.whole_book import optimise
 
 ROOT = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 11, 17, 9, 42, tzinfo=UTC)

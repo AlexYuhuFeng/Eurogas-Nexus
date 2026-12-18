@@ -673,7 +673,7 @@ def _ranking_basis(route: _EvaluatedRoute) -> tuple[str, str, str] | None:
     """What a candidate's ranking number is stated in: its netback in the sale price's
     currency and unit, else its route cost in the cost's; None when it has neither."""
 
-    from eurogas_nexus.domain.market.units import currency_key, price_unit_key
+    from eurogas_quant.market.units import currency_key, price_unit_key
 
     # Through the unit authority: EUR/MWh and EUR/MWH are one basis, GBp/th and GBP/th are not.
     if route.netback is not None:

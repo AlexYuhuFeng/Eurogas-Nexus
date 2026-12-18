@@ -49,9 +49,9 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from eurogas_nexus.domain.market.fx_forward import Delivery
-from eurogas_nexus.domain.market.units import ENERGY_UNITS_PER_MWH
 from eurogas_nexus.domain.route_cost.tariff_units import per_mwh
-from eurogas_nexus.domain.tariffs import precedence
+from eurogas_quant.market.units import ENERGY_UNITS_PER_MWH
+from eurogas_quant.tariffs import precedence
 
 #: Data classes from weakest to strongest (design basis 2, B.2).
 CLASS_ORDER: tuple[str, ...] = (

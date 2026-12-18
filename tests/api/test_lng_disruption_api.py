@@ -541,7 +541,7 @@ def test_remit_links_on_a_pipeline_supply_are_read_and_overridden(tmp_path, monk
 
     from eurogas_nexus.application import pipeline_outages
     from eurogas_nexus.db.models import RemitUmmRecord
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
 
     engine, who, now = _setup(tmp_path, monkeypatch)
     start = now.date() + timedelta(days=5)

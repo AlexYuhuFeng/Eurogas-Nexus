@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
 
-from eurogas_nexus.domain.ontology.markets import Commodity, Market, find_market
+from eurogas_quant.ontology.markets import Commodity, Market, find_market
 
 
 class BoundaryReason(StrEnum):
@@ -225,8 +225,8 @@ def check_boundary(
 def _price_unit_issues(
     text: str, market: Market | None, verb: str = "quotes"
 ) -> list[BoundaryIssue]:
-    from eurogas_nexus.domain.ontology.quantity import UnitError
-    from eurogas_nexus.domain.ontology.quantity import price_unit as parse_price_unit
+    from eurogas_quant.ontology.quantity import UnitError
+    from eurogas_quant.ontology.quantity import price_unit as parse_price_unit
 
     try:
         parsed = parse_price_unit(text)
@@ -258,7 +258,7 @@ def _quantity_unit_issues(
                 f"quantity_unit {text!r} not supported",
             )
         ]
-    from eurogas_nexus.domain.ontology.quantity import UnitError, unit
+    from eurogas_quant.ontology.quantity import UnitError, unit
 
     try:
         unit(text.split("/")[0])

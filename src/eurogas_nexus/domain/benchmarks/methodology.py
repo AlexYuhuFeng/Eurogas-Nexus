@@ -115,7 +115,7 @@ class Methodology(_Model):
             if PUBLIC_TENORS.get(self.product) != self.public_source.tenor:
                 raise ValueError(f"a {self.product} series is read from a "
                                  f"{PUBLIC_TENORS.get(self.product, 'matching')} source")
-        from eurogas_nexus.domain.market.units import UnitConversionError, canonical_price_unit
+        from eurogas_quant.market.units import UnitConversionError, canonical_price_unit
 
         try:
             unit = canonical_price_unit(self.unit)

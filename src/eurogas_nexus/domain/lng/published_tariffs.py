@@ -36,7 +36,7 @@ from functools import lru_cache
 from importlib import resources
 from typing import Any
 
-from eurogas_nexus.domain.market.units import DESK_ASSUMED_GCV_KWH_PER_M3
+from eurogas_quant.market.units import DESK_ASSUMED_GCV_KWH_PER_M3
 
 RESOURCE = "lng_terminal_published_tariffs.json"
 SCHEMA_VERSION = "eurogas.lng-terminal-published-tariffs/1"

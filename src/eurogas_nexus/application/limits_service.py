@@ -16,7 +16,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from eurogas_nexus.application.caller import Caller
-from eurogas_nexus.domain.ontology.markets import quote_currency
+from eurogas_quant.ontology.markets import quote_currency
 
 HORIZON_MONTHS = 36
 

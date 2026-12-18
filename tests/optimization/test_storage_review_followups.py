@@ -19,16 +19,16 @@ import pytest
 
 highspy = pytest.importorskip("highspy")
 
-from eurogas_nexus.optimization import storage as storage_module  # noqa: E402
-from eurogas_nexus.optimization import storage_extrinsic as extrinsic_module  # noqa: E402
-from eurogas_nexus.optimization.storage import (  # noqa: E402
+from eurogas_quant.optimization import storage as storage_module  # noqa: E402
+from eurogas_quant.optimization import storage_extrinsic as extrinsic_module  # noqa: E402
+from eurogas_quant.optimization.storage import (  # noqa: E402
     StorageDispatchResult,
     StorageFacility,
     StoragePeriod,
     StorageRatchetSegment,
     optimize_storage_dispatch,
 )
-from eurogas_nexus.optimization.storage_extrinsic import (  # noqa: E402
+from eurogas_quant.optimization.storage_extrinsic import (  # noqa: E402
     StorageSolveNotOptimal,
     TwoFactorCurveParams,
     value_storage_extrinsic,

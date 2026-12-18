@@ -7,7 +7,6 @@ transfer）场景不经过网络容量，直接短路返回。
 
 from __future__ import annotations
 
-from eurogas_nexus.domain.ontology.markets import european_gas_hubs
 from eurogas_nexus.domain.route_cost.enums import (
     BusinessModel,
     CostComponentType,
@@ -15,6 +14,7 @@ from eurogas_nexus.domain.route_cost.enums import (
     SourceResourceType,
 )
 from eurogas_nexus.domain.route_cost.schemas import CapacityRequirement, RouteCostScenario
+from eurogas_quant.ontology.markets import european_gas_hubs
 
 # 需要入口容量的资源类型集合：海滩交付、LNG 再气化、管道进口、储气、合约池。
 ENTRY_RESOURCE_TYPES = {

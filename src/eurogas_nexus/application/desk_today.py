@@ -204,7 +204,7 @@ def build_today(
 
 
 def _compose_today(session, caller, now, balance_reader, read, price_book) -> dict[str, Any]:
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     today = now.date()
     book = _book(caller, today, read, now=now, price_book=price_book)
@@ -475,7 +475,7 @@ def _key_figures(caller, now, book: _Book, prices: dict, read: _Read) -> dict[st
     from eurogas_nexus.domain.risk.method_notes import method_note
 
     today = now.date()
-    from eurogas_nexus.domain.ontology.markets import european_gas_hubs
+    from eurogas_quant.ontology.markets import european_gas_hubs
 
     held = sorted(book.positions)
     # The other priced hubs in the board's order (TTF, NBP, THE, ...), not alphabetical: with
@@ -850,7 +850,7 @@ def _outages(session, caller: Caller, now: datetime, read: _Read) -> dict[str, A
 def _same_price(price: dict, mark_mwh: float, mark_unit: str) -> bool:
     """Whether the shown price (native unit, e.g. p/th) is the mark (per MWh)."""
 
-    from eurogas_nexus.domain.market.units import UnitConversionError, convert_price
+    from eurogas_quant.market.units import UnitConversionError, convert_price
 
     try:
         native = convert_price(mark_mwh, mark_unit, price["unit"])
@@ -862,14 +862,14 @@ def _same_price(price: dict, mark_mwh: float, mark_unit: str) -> bool:
 def _book_row(today: date, book: _Book, prices: dict, read: _Read) -> dict[str, Any]:
     from eurogas_nexus.application.freshness_contract import close_state
     from eurogas_nexus.application.projections.daily_closes import in_native_unit
-    from eurogas_nexus.domain.market.returns import contract_move
-    from eurogas_nexus.domain.ontology.markets import quote_currency
     from eurogas_nexus.domain.portfolio.position_ladder import (
         MAX_VAR_GAP_DAYS,
         build_ladder,
         net_position_by_hub,
     )
     from eurogas_nexus.domain.risk.method_notes import method_note
+    from eurogas_quant.market.returns import contract_move
+    from eurogas_quant.ontology.markets import quote_currency
 
     if not book.positions:
         return {
@@ -976,7 +976,7 @@ def _book_row(today: date, book: _Book, prices: dict, read: _Read) -> dict[str, 
                 pnl = {"empty": empty("no_previous_close", f"No previous {hub} close",
                                       "Import settlements")}
             else:
-                from eurogas_nexus.domain.market.units import convert_price
+                from eurogas_quant.market.units import convert_price
 
                 moved = convert_price(price["day_change"], price["unit"], mark["unit_mwh"])
                 pnl = read.add(
@@ -1260,7 +1260,7 @@ def _balance(session, caller: Caller, now, balance_reader, read: _Read) -> dict[
                                "Connect ENTSOG and GIE in Sources")}
     simulated = any(str(source).endswith("_Sim") for source in sources)
     last_day = date.fromisoformat(history[-1]["day"])
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_utc
+    from eurogas_quant.market.gas_day import gas_day_start_utc
 
     # The gas day's start, as the storage figure's period start: one clock for both.
     start = gas_day_start_utc(datetime.combine(last_day, datetime.min.time(), tzinfo=UTC)
@@ -1301,7 +1301,7 @@ def focus_hubs(session, caller: Caller, book: _Book, prices: dict) -> list[str]:
     countries; it is derived, never a filter the user has to set (E.1).
     """
 
-    from eurogas_nexus.domain.ontology.markets import european_gas_hubs
+    from eurogas_quant.ontology.markets import european_gas_hubs
 
     board = [hub.upper() for hub in european_gas_hubs()]
     own: list[str] = []
@@ -1317,7 +1317,7 @@ def focus_hubs(session, caller: Caller, book: _Book, prices: dict) -> list[str]:
             row = session.get(PrincipalPreferenceRecord, str(principal_id))
             personal = dict(row.preferences_json) if row else {}
             effective = effective_preferences(organisation, personal)
-            from eurogas_nexus.domain.ontology.markets import canonical_hub
+            from eurogas_quant.ontology.markets import canonical_hub
 
             # A hub saved under its other name (GTF) is followed as the hub itself (ETF).
             own = list(dict.fromkeys(
@@ -1340,8 +1340,8 @@ def _live_day_ahead(price_book, hub: str, now: datetime, *, against: float, agai
 
     from eurogas_nexus.application.price_resolver import month_window, price_payload
     from eurogas_nexus.application.projections.daily_closes import in_native_unit
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
     from eurogas_nexus.domain.market.products import ProductCodeError, resolve_product
+    from eurogas_quant.market.gas_day import gas_day_label
 
     if price_book is None:
         return None
@@ -1367,8 +1367,8 @@ def _live_day_ahead(price_book, hub: str, now: datetime, *, against: float, agai
 def _todays_day_ahead(close: dict[str, Any], now: datetime) -> bool:
     """Whether a day-ahead close is for the day-ahead contract of the gas day at ``now``."""
 
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
     from eurogas_nexus.domain.market.products import ProductCodeError, resolve_product
+    from eurogas_quant.market.gas_day import gas_day_label
 
     start = close.get("period_start_utc")
     if not isinstance(start, datetime | date):
@@ -1837,7 +1837,7 @@ def _reconciliation_items(session, caller: Caller, now: datetime, read: _Read) -
             needs_me_items,
             reconciliation,
         )
-        from eurogas_nexus.domain.market.gas_day import gas_day_label
+        from eurogas_quant.market.gas_day import gas_day_label
 
         today = date.fromisoformat(gas_day_label(now))
         return needs_me_items(
@@ -1936,7 +1936,7 @@ def _storage_europe(
     """
 
     from eurogas_nexus.application.fundamentals_storage import EU_STORAGE_COUNTRIES, storage_read
-    from eurogas_nexus.domain.ontology.markets import Commodity, Region, markets
+    from eurogas_quant.ontology.markets import Commodity, Region, markets
 
     # Each active European gas hub's country, from the registry, where the EU storage read
     # has that country (GB is not an EU storage country, so NBP adds none).

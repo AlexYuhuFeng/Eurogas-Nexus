@@ -77,7 +77,6 @@ from eurogas_nexus.db.session import (
     redact_database_url,
     resolve_database_url,
 )
-from eurogas_nexus.domain.market.gas_day import EU_CAM_UTC_CALENDAR
 from eurogas_nexus.ingestion.eex_ngp import (
     SOURCE_DATASET as EEX_NGP_SOURCE_DATASET,
 )
@@ -127,6 +126,7 @@ from eurogas_nexus.ingestion.public_sources import (
     reconcile_hub_codes,
 )
 from eurogas_nexus.reference_data.network_bundle import load_bundle
+from eurogas_quant.market.gas_day import EU_CAM_UTC_CALENDAR
 
 # Sources that are export-restricted and therefore require certification
 # before live ingestion (ECB public reference rates are fully public).

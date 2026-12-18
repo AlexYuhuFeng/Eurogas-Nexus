@@ -17,12 +17,12 @@ from sqlalchemy.orm import Session
 
 from eurogas_nexus.db.models import FxObservationRecord, MarketObservationRecord
 from eurogas_nexus.db.repositories.market_intelligence import list_normalized_market_view
-from eurogas_nexus.domain.market.gas_day import EU_CAM_UTC_CALENDAR
 from eurogas_nexus.ingestion.eex_ngp import (
     EexNgpGasDayCalendarContract,
     eex_ttf_ngp_receipt_observations,
     parse_eex_ttf_ngp_csv,
 )
+from eurogas_quant.market.gas_day import EU_CAM_UTC_CALENDAR
 
 RECEIPT = datetime(2026, 10, 29, 14, 54, 5, 623743, tzinfo=UTC)
 EEX_CSV = (

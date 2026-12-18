@@ -18,7 +18,6 @@ from eurogas_nexus.domain.ai.register import (
     AI_SHARING_SETTING,
 )
 from eurogas_nexus.domain.pricing.financial_institutions import SETTING as INSTITUTIONS_SETTING
-from eurogas_nexus.domain.pricing.source_precedence import SETTING as SOURCE_PRECEDENCE_SETTING
 from eurogas_nexus.domain.settings.preferences import (
     SettingsError,
     effective_preferences,
@@ -41,6 +40,7 @@ from eurogas_nexus.security.workspace import (
     validate_job_workspaces,
     validate_personal_workspace,
 )
+from eurogas_quant.pricing.source_precedence import SETTING as SOURCE_PRECEDENCE_SETTING
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -360,7 +360,7 @@ def read_market_access(request: Request) -> dict:
     from datetime import date
 
     from eurogas_nexus.application.market_access import access_document
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     today = date.fromisoformat(gas_day_label(datetime.now(UTC)))
     with _session() as session:

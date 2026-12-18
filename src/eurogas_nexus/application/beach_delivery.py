@@ -564,7 +564,7 @@ def _period_of(text: str) -> tuple[str, str]:
 
 
 def _benchmark_unit(unit: str) -> str:
-    from eurogas_nexus.domain.market.units import UnitConversionError, canonical_price_unit
+    from eurogas_quant.market.units import UnitConversionError, canonical_price_unit
 
     try:
         return canonical_price_unit(unit)
@@ -1243,7 +1243,7 @@ def performance_read(session, caller: Any, *, first: date, last: date, now: date
 
 def _performance_day(item: BeachContract, view: DayView, marks: dict,
                      simulated: bool) -> PerformanceDay:
-    from eurogas_nexus.domain.ontology.markets import quote_currency
+    from eurogas_quant.ontology.markets import quote_currency
 
     hub = item.terms.hub
     quantity = view.allocation or view.confirmed or view.nomination
@@ -1293,7 +1293,7 @@ def pnl_block(session, caller: Any, *, day: date, marks: dict, simulated: bool,
 def operations(session, *, now: datetime) -> dict[str, Any]:
     """Today's and tomorrow's gas day for every beach contract (the Operations timeline)."""
 
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     today = date.fromisoformat(gas_day_label(now))
     days = [today, today + timedelta(days=1)]

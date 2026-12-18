@@ -34,7 +34,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
-from eurogas_nexus.domain.ontology.quantity import convert
+from eurogas_quant.ontology.quantity import convert
 
 #: kWh per MWh, from the unit authority.
 KWH_PER_MWH = convert(1.0, "MWh", "kWh")

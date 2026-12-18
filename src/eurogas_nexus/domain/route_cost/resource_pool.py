@@ -28,13 +28,13 @@ from eurogas_nexus.domain.constraints.access import (
     inaccessible_tsos,
     tso_access_status,
 )
-from eurogas_nexus.domain.economics.financing import simple_interest
 from eurogas_nexus.domain.ontology.vocabulary import (
     AccessStatus,
     CapacityStatus,
     StatusKind,
 )
 from eurogas_nexus.domain.route_cost.enums import DeliveryMode, SourceResourceType
+from eurogas_quant.economics.financing import simple_interest
 
 # 浮点比较容差：容量/路径成本判断统一使用，避免 1e-17 级别的噪声翻转结果。
 _TOLERANCE = 1e-9

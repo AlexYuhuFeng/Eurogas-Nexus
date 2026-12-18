@@ -28,15 +28,15 @@ from eurogas_nexus.application.research.weather_demand_inputs import (
     canonical_source_field_hash,
     compute_degree_days_from_bundle,
 )
-from eurogas_nexus.domain.market.gas_day import (
-    DEFAULT_GAS_DAY_CALENDAR,
-    gas_day_start_for_date,
-)
 from eurogas_nexus.domain.research.weather_demand import (
     DegreeDayFeaturePolicy,
     DegreeDayPolicy,
     RegionLocationWeight,
     TemperatureDerivationMethod,
+)
+from eurogas_quant.market.gas_day import (
+    DEFAULT_GAS_DAY_CALENDAR,
+    gas_day_start_for_date,
 )
 
 GAS_DAY = date(2025, 1, 15)

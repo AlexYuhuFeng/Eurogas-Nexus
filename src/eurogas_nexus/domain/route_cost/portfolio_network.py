@@ -42,8 +42,8 @@ from eurogas_nexus.domain.route_cost.route_cost_service import calculate_route_c
 from eurogas_nexus.domain.route_cost.schemas import RouteCostScenario, RouteTariffLeg
 from eurogas_nexus.domain.route_cost.tariff_models import CapacityTariff
 from eurogas_nexus.domain.route_cost.tariff_units import per_mwh
-from eurogas_nexus.optimization.models import NetworkEdge, SaleOption, SupplyResource
-from eurogas_nexus.optimization.network_flow import (
+from eurogas_quant.optimization.models import NetworkEdge, SaleOption, SupplyResource
+from eurogas_quant.optimization.network_flow import (
     FlowDemand,
     FlowSupply,
     NetworkFlowResult,

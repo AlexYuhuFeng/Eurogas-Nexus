@@ -17,7 +17,7 @@ from eurogas_nexus.domain.market.storage_targets import (
     StorageTrajectoryError,
     storage_trajectory,
 )
-from eurogas_nexus.domain.market.units import (
+from eurogas_quant.market.units import (
     UnitConversionError,
     canonical_price_unit,
     convert_energy,

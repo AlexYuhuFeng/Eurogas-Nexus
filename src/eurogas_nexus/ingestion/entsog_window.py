@@ -12,12 +12,12 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from eurogas_nexus.domain.market.gas_day import (
+from eurogas_nexus.ingestion.entsog_transport import EntsogWindowError, validate_entsog_window
+from eurogas_quant.market.gas_day import (
     EU_CAM_UTC_CALENDAR,
     gas_day_label,
     gas_day_start_for_date,
 )
-from eurogas_nexus.ingestion.entsog_transport import EntsogWindowError, validate_entsog_window
 
 
 class EntsogWindowPolicyError(EntsogWindowError):

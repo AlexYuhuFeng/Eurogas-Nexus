@@ -4,7 +4,7 @@ A mark is what the desk itself says a hub and month is worth. It is the customer
 not a market price, so its class is always ``firm_mark``: there is no field that could make
 it ``sourced``, and every reader receives the class from :data:`FIRM_MARK_CLASS`. Marks are
 kept in the hub's native quotation (NBP in pence per therm, continental hubs in EUR/MWh) and
-converted only through the unit authority (``domain/market/units.py``).
+converted only through the unit authority (``eurogas_quant/market/units.py``).
 """
 
 from __future__ import annotations
@@ -13,14 +13,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
-from eurogas_nexus.domain.market.units import (
+from eurogas_nexus.domain.valuation.periods import DeliveryPeriod, PeriodError
+from eurogas_quant.market.units import (
     PRICE_UNITS,
     UnitConversionError,
     canonical_price_unit,
 )
-from eurogas_nexus.domain.ontology.markets import canonical_hub, european_gas_hubs
-from eurogas_nexus.domain.valuation.periods import DeliveryPeriod, PeriodError
-from eurogas_nexus.domain.valuation.quality import InputClass
+from eurogas_quant.ontology.markets import canonical_hub, european_gas_hubs
+from eurogas_quant.valuation.quality import InputClass
 
 #: The class of every firm mark, wherever it is read.
 FIRM_MARK_CLASS = InputClass.FIRM_MARK
@@ -44,7 +44,7 @@ def check_plausible_mark(number: Decimal, unit: str, period: DeliveryPeriod) -> 
     """
 
     from eurogas_nexus.domain.market.feed import FeedError, check_plausible_price
-    from eurogas_nexus.domain.market.units import convert_price
+    from eurogas_quant.market.units import convert_price
 
     banded = _BANDED_UNIT.get(PRICE_UNITS[unit][0])
     if banded is None:

@@ -180,15 +180,6 @@ def get_boundary_contract(contract_id: str) -> BoundaryContract:
 #: machine-checked AST import gate (AGENTS.md Rule 2).
 PURE_QUANT_MODULES: tuple[str, ...] = (
     "src/eurogas_nexus/quant_sdk.py",
-    "src/eurogas_nexus/optimization/",
-    "src/eurogas_nexus/domain/lng/milp_optimizer.py",
-    "src/eurogas_nexus/domain/lng/stochastic_diversion.py",
-    "src/eurogas_nexus/domain/lng/quality_and_laytime.py",
-    "src/eurogas_nexus/domain/risk/fundamental_stress.py",
-    "src/eurogas_nexus/domain/risk/margin_stress.py",
-    "src/eurogas_nexus/domain/risk/curve_var.py",
-    "src/eurogas_nexus/domain/risk/capital_and_credit.py",
-    "src/eurogas_nexus/domain/portfolio/pnl_explain.py",
     "src/eurogas_nexus/domain/market/intraday_balancing.py",
     "src/eurogas_nexus/domain/market/feed_integrity.py",
     "src/eurogas_nexus/domain/market/roll_and_fx_checks.py",

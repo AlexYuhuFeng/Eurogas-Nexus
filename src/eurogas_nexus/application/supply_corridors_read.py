@@ -60,7 +60,7 @@ def _latest_flows(session, data, *, now: datetime) -> dict[tuple[str, str], dict
     from eurogas_nexus.application.identity_resolution import identity_clause
     from eurogas_nexus.application.pipeline_supply import row_energy_gwh
     from eurogas_nexus.db.models import FlowObservationRecord
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_utc
+    from eurogas_quant.market.gas_day import gas_day_start_utc
 
     wanted = {
         (item["point_key"], item["operator_key"])

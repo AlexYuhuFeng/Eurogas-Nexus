@@ -258,7 +258,7 @@ def _nomination_item(line, day, cutoffs, events, nominated, contracts, native_qu
 def _lng_steps(session, line, day, cutoffs, events, now, slots=None) -> list[dict[str, Any]]:
     from eurogas_nexus.application.gas_day import native_quantity
     from eurogas_nexus.db.models.lng_positions import RegasSlotRecord
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
 
     slot_id = line.ref.split(":", 1)[1]
     slot = slots.get(slot_id) if slots is not None else session.get(RegasSlotRecord, slot_id)
@@ -357,7 +357,7 @@ def _record_view(session, caller, now: datetime, *, lng: bool = True):
 
     from eurogas_nexus.application.gas_day import gas_day_view
     from eurogas_nexus.application.position_inputs import ladder_inputs
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     today = date.fromisoformat(gas_day_label(now))
     inputs = ladder_inputs(caller, today, today, today + timedelta(days=1), prices=False,

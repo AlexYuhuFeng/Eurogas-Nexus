@@ -30,7 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from eurogas_nexus.domain.beach.terms import BeachSupplyTerms
 from eurogas_nexus.domain.contracts.price_terms import PriceTerms, index_from_label
-from eurogas_nexus.domain.ontology.quantity import convert, convert_price
+from eurogas_quant.ontology.quantity import convert, convert_price
 
 SUPPLY_GSA = "SUPPLY_GSA"
 UPSTREAM_TENDER = "UPSTREAM_TENDER"

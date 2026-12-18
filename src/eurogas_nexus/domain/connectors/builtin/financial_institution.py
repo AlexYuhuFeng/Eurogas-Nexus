@@ -2,7 +2,7 @@
 interest rates, configured per institution (TAR-2, ADR Decision 38).
 
 A firm that converts or finances through its clearing or account bank pays that bank's rates,
-not the ECB's; the source-precedence resolver (``domain/pricing/source_precedence.py``) puts
+not the ECB's; the source-precedence resolver (``eurogas_quant/pricing/source_precedence.py``) puts
 them first. Each institution is configured in the organisation setting
 ``financial_institutions`` (``domain/pricing/financial_institutions.py``). Rates arrive by the
 firm's own export, imported through the ``bank.fx_rates.v1`` and ``bank.interest_rates.v1``

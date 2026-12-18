@@ -2,7 +2,7 @@
 
 The engines are currency-agnostic: money comes back in the currency of the prices supplied, in
 fields named ``*_gbp`` for history's sake. These tests pin the label (lead's decision,
-2026-12-04; ``optimization/run_currency.py``) on every ``/api/optimization`` route and
+2026-12-04; ``eurogas_quant/optimization/run_currency.py``) on every ``/api/optimization`` route and
 functional-run kind whose request carries prices or whose result carries money:
 
 * a stated currency is echoed, even when it differs from a named hub's registry currency;
@@ -26,10 +26,10 @@ from pydantic import ValidationError
 from eurogas_nexus.api.app import create_app
 from eurogas_nexus.application.functional_comparison import JointComparison, attribute_joint
 from eurogas_nexus.core.config import Settings
-from eurogas_nexus.domain.ontology.currency import CURRENCIES
-from eurogas_nexus.domain.ontology.markets import Commodity, MarketStatus, markets
-from eurogas_nexus.optimization.joint import JointRequest, optimize_joint
-from eurogas_nexus.optimization.run_currency import (
+from eurogas_quant.ontology.currency import CURRENCIES
+from eurogas_quant.ontology.markets import Commodity, MarketStatus, markets
+from eurogas_quant.optimization.joint import JointRequest, optimize_joint
+from eurogas_quant.optimization.run_currency import (
     NO_CURRENCY_NOTE,
     RUNTIME_CURRENCY_NOTE,
     label_run_currency,

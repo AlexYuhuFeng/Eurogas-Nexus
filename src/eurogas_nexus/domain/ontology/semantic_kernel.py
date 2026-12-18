@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
-from eurogas_nexus.domain.market.gas_day import (
+from eurogas_quant.market.gas_day import (
     DEFAULT_GAS_DAY_CALENDAR,
     GAS_DAY_CALENDARS,
     gas_day_interval_utc,

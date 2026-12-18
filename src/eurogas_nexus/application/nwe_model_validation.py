@@ -33,7 +33,7 @@ class ValidationRequest(ScenarioModel):
 
 
 def validate_weather_model(payload: ValidationRequest, checkpoint=lambda: None) -> dict:
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
 
     gas_day_start_for_date(payload.validation_as_of.date(), payload.gas_day_calendar)
     if len({r.day for r in payload.history}) != len(payload.history) or len(

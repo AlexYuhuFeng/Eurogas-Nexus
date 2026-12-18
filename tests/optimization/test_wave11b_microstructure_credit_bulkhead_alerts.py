@@ -12,10 +12,6 @@ from eurogas_nexus.application.quant_bulkhead import (
     BulkheadFullError,
     QuantBulkheadExecutor,
 )
-from eurogas_nexus.domain.lng.quality_and_laytime import (
-    compute_laytime_demurrage,
-    evaluate_lng_quality_adjustment,
-)
 from eurogas_nexus.domain.market.tso_microstructure import (
     NC_TAR_MULTIPLIER_BOUNDS,
     PRISMA_RBP_AUCTION_SCHEDULE,
@@ -28,7 +24,11 @@ from eurogas_nexus.domain.monitoring.alert_grouping import (
     AlertPolicy,
     group_and_suppress_alerts,
 )
-from eurogas_nexus.domain.risk.capital_and_credit import (
+from eurogas_quant.lng.quality_and_laytime import (
+    compute_laytime_demurrage,
+    evaluate_lng_quality_adjustment,
+)
+from eurogas_quant.risk.capital_and_credit import (
     CounterpartyCreditLimit,
     CounterpartyExposure,
     compute_efet_netted_credit,

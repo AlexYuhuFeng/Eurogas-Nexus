@@ -6,34 +6,34 @@ from datetime import date, timedelta
 
 import pytest
 
-from eurogas_nexus.domain.fundamentals.itp_reconciliation import (
-    GasQualityClass,
-    ReconciledEdgeDay,
-    ReconciliationStrategy,
-    SupplyOriginCorridor,
-)
 from eurogas_nexus.domain.market.intraday_balancing import (
     HourlyProfilePoint,
     IntradayBalancingRule,
     assess_intraday_balancing,
 )
-from eurogas_nexus.domain.research.nonlinear_demand import (
-    NonlinearDemandObservation,
-    fit_nonlinear_demand_model,
+from eurogas_quant.fundamentals.itp_reconciliation import (
+    GasQualityClass,
+    ReconciledEdgeDay,
+    ReconciliationStrategy,
+    SupplyOriginCorridor,
 )
-from eurogas_nexus.domain.risk.fundamental_stress import (
-    WeatherStressInput,
-    run_itp_supply_stress,
-    run_weather_demand_stress,
-)
-from eurogas_nexus.domain.risk.margin_stress import ClearedPosition
-from eurogas_nexus.optimization.whole_book import (
+from eurogas_quant.optimization.whole_book import (
     Book,
     Inflow,
     Link,
     Market,
     Outflow,
 )
+from eurogas_quant.research.nonlinear_demand import (
+    NonlinearDemandObservation,
+    fit_nonlinear_demand_model,
+)
+from eurogas_quant.risk.fundamental_stress import (
+    WeatherStressInput,
+    run_itp_supply_stress,
+    run_weather_demand_stress,
+)
+from eurogas_quant.risk.margin_stress import ClearedPosition
 
 
 def _fit_synthetic_demand_model():

@@ -88,7 +88,7 @@ class IndexLookup:
             curve_quotes,
         )
         from eurogas_nexus.domain.market.forward_curve import build_forward_curve
-        from eurogas_nexus.domain.ontology.markets import quote_currency
+        from eurogas_quant.ontology.markets import quote_currency
 
         # A month-before rule reads the window before delivery: the estimate is the delivery
         # month's forward price (the month after the window).

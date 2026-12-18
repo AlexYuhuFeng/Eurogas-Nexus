@@ -70,7 +70,7 @@ def _now() -> datetime:
 
 
 def _today(now: datetime) -> date:
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     return date.fromisoformat(gas_day_label(now))
 

@@ -100,7 +100,7 @@ def _bookings_on_every_leg(a: str, b: str) -> list:
     """The firm holds yearly capacity at every point of the a → b crossing (TAR-2)."""
 
     from eurogas_nexus.application.route_tariff_cost import LegBooking
-    from eurogas_nexus.domain.tariffs.precedence import Held
+    from eurogas_quant.tariffs.precedence import Held
 
     graph = shipped_market_area_graph()
     crossing = graph.crossings(graph.hub_for(a), graph.hub_for(b))[0]

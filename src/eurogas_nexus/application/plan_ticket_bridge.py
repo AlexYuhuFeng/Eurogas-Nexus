@@ -21,7 +21,7 @@ from eurogas_nexus.domain.deals.ticket import (
     ticket_csv,
     ticket_file_name,
 )
-from eurogas_nexus.optimization.whole_book import Action
+from eurogas_quant.optimization.whole_book import Action
 
 
 @dataclass(frozen=True, slots=True)

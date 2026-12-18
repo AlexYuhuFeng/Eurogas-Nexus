@@ -5,8 +5,8 @@ from itertools import product
 
 import pytest
 
-from eurogas_nexus.optimization.circulation import Arc, solve_circulation
-from eurogas_nexus.optimization.joint import JointRequest, optimize_joint
+from eurogas_quant.optimization.circulation import Arc, solve_circulation
+from eurogas_quant.optimization.joint import JointRequest, optimize_joint
 
 
 def brute(arcs):
@@ -117,7 +117,7 @@ def test_solver_cooperatively_cancels():
 
 
 def test_joint_matches_existing_storage_grid_for_integral_lossless_case():
-    from eurogas_nexus.optimization.storage import (
+    from eurogas_quant.optimization.storage import (
         StorageFacility,
         StoragePeriod,
         optimize_storage_dispatch,

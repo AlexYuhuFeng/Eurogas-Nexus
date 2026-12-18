@@ -25,7 +25,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from eurogas_nexus.api.app import create_app
 from eurogas_nexus.application import functional_runs
-from eurogas_nexus.core import numeric_threads
 from eurogas_nexus.core.config import Settings
 from eurogas_nexus.db.base import Base
 from eurogas_nexus.db.models.functional import FunctionalRunRecord
@@ -33,15 +32,16 @@ from eurogas_nexus.db.repositories.identity import (
     create_identity_api_key,
     create_identity_principal,
 )
-from eurogas_nexus.optimization.storage_extrinsic import (
+from eurogas_nexus.security.permissions import Permission, permission_for_path
+from eurogas_nexus.security.public_surface import REVIEWED_PUBLIC_PATHS
+from eurogas_quant.core import numeric_threads
+from eurogas_quant.optimization.storage_extrinsic import (
     MAX_BACKGROUND_ROLLING_INTRINSIC_SOLVES,
     MAX_ROLLING_INTRINSIC_SOLVES,
     STORAGE_EXTRINSIC_METHOD,
     rolling_intrinsic_solves,
 )
-from eurogas_nexus.optimization.storage_extrinsic_request import StorageExtrinsicRunInputs
-from eurogas_nexus.security.permissions import Permission, permission_for_path
-from eurogas_nexus.security.public_surface import REVIEWED_PUBLIC_PATHS
+from eurogas_quant.optimization.storage_extrinsic_request import StorageExtrinsicRunInputs
 
 ROOT = Path(__file__).resolve().parents[2]
 LIVE = "/api/optimization/storage-extrinsic"
@@ -307,7 +307,7 @@ def test_the_old_route_maximum_is_accepted_as_a_run(desk, monkeypatch):
     body = valuation(60, 256, lsmc_paths=4096, inventory_grid_points=51)
     assert alice.post(LIVE, json=body).status_code == 422
     # Queued only: the valuation itself (11-22 s on one thread) is timed in the module docstring
-    # of optimization/storage_extrinsic.py, not in the test suite.
+    # of eurogas_quant/optimization/storage_extrinsic.py, not in the test suite.
     monkeypatch.setattr(functional_runs, "execute", lambda *args: None)
     queued = submit(alice, body)
     assert queued.status_code == 202, queued.text
@@ -410,7 +410,7 @@ def test_every_highs_model_of_a_run_asks_the_thread_setting(desk, monkeypatch):
 _RUN_IN_A_WORKER = """
 import json, os
 from eurogas_nexus.application import functional_runs
-from eurogas_nexus.core.numeric_threads import highs_threads
+from eurogas_quant.core.numeric_threads import highs_threads
 inputs = json.loads(os.environ["RUN_INPUTS"])
 result = functional_runs.compute("STORAGE_EXTRINSIC", inputs)
 result.pop("solve_ms")

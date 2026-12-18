@@ -30,7 +30,7 @@ from eurogas_nexus.db.models import (
 )
 from eurogas_nexus.domain.portfolio.position_ladder import PositionLeg
 from eurogas_nexus.domain.risk.limits import Mandate, MandateLeg, mandate_usage
-from eurogas_nexus.optimization.whole_book import TradeLimit, optimise
+from eurogas_quant.optimization.whole_book import TradeLimit, optimise
 
 ROOT = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 11, 17, 9, 42, tzinfo=UTC)

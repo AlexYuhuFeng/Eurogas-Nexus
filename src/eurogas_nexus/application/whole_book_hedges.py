@@ -28,7 +28,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from eurogas_nexus.optimization.whole_book import Plan
+    from eurogas_quant.optimization.whole_book import Plan
 
     from .whole_book_run import Composed
 

@@ -19,7 +19,7 @@ from eurogas_nexus.application.market_normalisation import (
     normalise_value,
 )
 from eurogas_nexus.domain.market.fx_forward import Delivery, FxHoldings
-from eurogas_nexus.domain.market.units import DESK_ASSUMED_GCV_KWH_PER_M3, ENERGY_UNITS_PER_MWH
+from eurogas_quant.market.units import DESK_ASSUMED_GCV_KWH_PER_M3, ENERGY_UNITS_PER_MWH
 
 AS_OF = date(2026, 11, 16)
 

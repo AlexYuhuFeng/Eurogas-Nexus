@@ -27,7 +27,7 @@ up to its total to the last digit, and no gas day is more than one quantum from 
 Any rounding remainder lands deterministically on the day where the running total crosses a
 quantum, never on an arbitrary "last day".
 
-Gas-day boundaries and lengths come from :mod:`eurogas_nexus.domain.market.gas_day` (23 and
+Gas-day boundaries and lengths come from :mod:`eurogas_quant.market.gas_day` (23 and
 25 hour days included); nothing here re-implements them.
 
 本模块是多日交易在各燃气日之间分配能量的唯一规则：按小时报价（MW）的欧陆枢纽按每个
@@ -42,7 +42,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_EVEN, Context, Decimal
 from functools import lru_cache
 
-from eurogas_nexus.domain.market.gas_day import (
+from eurogas_quant.market.gas_day import (
     DEFAULT_GAS_DAY_CALENDAR,
     GAS_DAY_CALENDARS,
     gas_day_start_for_date,
@@ -79,7 +79,7 @@ def hub_calendar(hub: str | None) -> str | None:
     An unknown hub reads the default EU calendar (every European gas hub uses it).
     """
 
-    from eurogas_nexus.domain.ontology.markets import find_market
+    from eurogas_quant.ontology.markets import find_market
 
     market = find_market(hub or "")
     if market is None:
@@ -97,7 +97,7 @@ def spread_basis(hub: str | None, quantity_unit: str | None = None) -> str:
     (counted on the default EU gas day).
     """
 
-    from eurogas_nexus.domain.ontology.markets import find_market
+    from eurogas_quant.ontology.markets import find_market
 
     if hub_calendar(hub) is None:
         # A market whose gas day is not modelled has no hours to count: equal per gas day.

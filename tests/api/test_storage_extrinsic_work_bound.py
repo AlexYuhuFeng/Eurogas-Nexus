@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from eurogas_nexus.api.app import create_app
 from eurogas_nexus.api.routes.public.optimization import StorageExtrinsicRequest
 from eurogas_nexus.core.config import Settings
-from eurogas_nexus.optimization.storage_extrinsic import (
+from eurogas_quant.optimization.storage_extrinsic import (
     MAX_ROLLING_INTRINSIC_SOLVES,
     rolling_intrinsic_solves,
 )

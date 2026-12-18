@@ -166,7 +166,7 @@ def test_optimization_domain_validation_returns_structured_422() -> None:
 
 
 def test_capacity_optimization_refuses_more_products_than_it_can_enumerate() -> None:
-    from eurogas_nexus.optimization.capacity import MAX_CAPACITY_PRODUCTS
+    from eurogas_quant.optimization.capacity import MAX_CAPACITY_PRODUCTS
 
     response = _client().post(
         "/api/optimization/capacity",

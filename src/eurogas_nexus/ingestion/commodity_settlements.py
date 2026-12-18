@@ -27,13 +27,13 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from eurogas_nexus.domain.market.products import ProductCodeError, resolve_product
-from eurogas_nexus.domain.market.units import (
+from eurogas_nexus.domain.ontology.boundary import check_boundary, refuse_if_invalid
+from eurogas_quant.market.units import (
     UnitConversionError,
     canonical_price_unit,
     convert_price,
 )
-from eurogas_nexus.domain.ontology.boundary import check_boundary, refuse_if_invalid
-from eurogas_nexus.domain.ontology.markets import Commodity
+from eurogas_quant.ontology.markets import Commodity
 
 #: Licensed families an import may be stored under, with the venue label.
 SETTLEMENT_SOURCES = {

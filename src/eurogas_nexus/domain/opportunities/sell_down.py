@@ -27,8 +27,6 @@ from collections.abc import Iterable
 from datetime import timedelta
 from decimal import Decimal
 
-from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_for_date
-from eurogas_nexus.domain.ontology.markets import quote_currency
 from eurogas_nexus.domain.opportunities.claims import grouped
 from eurogas_nexus.domain.opportunities.evaluator import EvaluationContext, register
 from eurogas_nexus.domain.opportunities.model import (
@@ -43,6 +41,8 @@ from eurogas_nexus.domain.opportunities.model import (
 )
 from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
 from eurogas_nexus.domain.valuation.snapshot import SnapshotInput, SnapshotReader
+from eurogas_quant.market.gas_day import gas_day_label, gas_day_start_for_date
+from eurogas_quant.ontology.markets import quote_currency
 
 MONEY = Decimal("0.01")
 Q = Decimal("0.000001")

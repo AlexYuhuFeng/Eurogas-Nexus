@@ -39,8 +39,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from eurogas_nexus.domain.beach.quantities import per_day_currency
 from eurogas_nexus.domain.contracts.price_terms import PriceTerms
-from eurogas_nexus.domain.ontology.markets import canonical_hub, european_gas_hubs
 from eurogas_nexus.domain.route_cost.tariff_units import parse_unit
+from eurogas_quant.ontology.markets import canonical_hub, european_gas_hubs
 
 SCHEMA = "beach-supply/v1"
 

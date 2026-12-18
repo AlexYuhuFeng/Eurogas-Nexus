@@ -145,7 +145,7 @@ from eurogas_nexus.application.whole_book_economics import (
 from eurogas_nexus.application.whole_book_economics import (
     _wider as _wider,
 )
-from eurogas_nexus.optimization.whole_book import (
+from eurogas_quant.optimization.whole_book import (
     Book,
     Inflow,
     Link,
@@ -539,7 +539,7 @@ class _CargoCosts:
 def _outage_cut(row: Mapping[str, Any], day: date) -> float:
     """The share of an asset an outage takes off for one gas day (0 when none)."""
 
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
 
     technical, unavailable = row.get("technical_capacity"), row.get("unavailable_capacity")
     if not technical or unavailable is None:
@@ -603,8 +603,8 @@ def _booked_routes(
 
     from eurogas_nexus.application.capacity_costs import bookings_as_of, per_day_mwh
     from eurogas_nexus.application.route_tariff_cost import LegBooking
-    from eurogas_nexus.domain.tariffs import precedence
     from eurogas_nexus.reference_data.network_adjacency import shipped_market_area_graph
+    from eurogas_quant.tariffs import precedence
 
     firm: list[tuple[LegBooking, Any]] = []
     for record in bookings_as_of(session, as_of=moment, kinds=("entry", "exit")):
@@ -781,7 +781,7 @@ def _held_stores(
 
     from eurogas_nexus.db.models import StorageFacilityMasterRecord
     from eurogas_nexus.db.repositories.storage_nomination import latest_storage_inventory
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     stores: list[Store] = []
     after = days[-1] + timedelta(days=1)
@@ -909,9 +909,9 @@ def _terminals(
     from eurogas_nexus.application.lng_in_transit import CargoPlanError, send_out_plan
     from eurogas_nexus.db.models import LngCapacityOfferRecord, LngSlotTermsRecord
     from eurogas_nexus.db.models.lng_positions import RegasSlotRecord
-    from eurogas_nexus.domain.lng.disruption import DisruptionError, SlotTerms
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
     from eurogas_nexus.reference_data.outage_aliases import name_key
+    from eurogas_quant.lng.disruption import DisruptionError, SlotTerms
+    from eurogas_quant.market.gas_day import gas_day_label
 
     out = _Terminals()
     lines: dict[str, dict[str, Any]] = {}

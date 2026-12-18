@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from typing import Any
 
-from eurogas_nexus.optimization.whole_book import Inflow, Link, Market, Outflow, Restriction
+from eurogas_quant.optimization.whole_book import Inflow, Link, Market, Outflow, Restriction
 
 
 def merge_and_pair_gas_day_lines(

@@ -112,7 +112,7 @@ the requested gas day, the same basis the RUNTIME_DECISION path uses.
 
 A master declares a **clock**, not an instant: `opens_at` and `closes_at` are
 times of day. The engine matches them against the UTC clock time of the
-submitting instant (`optimization/nomination.py::_find_window`), so the read
+submitting instant (`eurogas_quant/optimization/nomination.py::_find_window`), so the read
 resolves the same basis and states it in `data.time_basis`
 (`utc-clock-on-gas-day`). Resolution lives in
 `domain/market/nomination_windows.py`, on the gas-day calendar, for two reasons:

@@ -20,13 +20,13 @@ from eurogas_nexus.domain.route_cost.resource_pool import (
     PortfolioSaleOption,
     optimize_resource_pool,
 )
-from eurogas_nexus.domain.valuation.quality import InputClass
 from eurogas_nexus.domain.valuation.snapshot import (
     InputKind,
     SnapshotInput,
     assumption_key,
     price_key,
 )
+from eurogas_quant.valuation.quality import InputClass
 
 AS_OF = datetime(2026, 11, 17, 9, 42, tzinfo=UTC)
 D = Decimal

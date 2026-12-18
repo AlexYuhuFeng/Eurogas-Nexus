@@ -2,9 +2,9 @@
 
 These tests pin the rule that turns a declared window *clock* (``opens_at``/``closes_at`` as times
 of day) into the UTC instants a surface can show as deadlines. The rule is not new: it mirrors
-``optimization/nomination.py::_find_window``, so several cases here assert the two agree rather
-than only asserting the arithmetic. The DST cases are the reason the resolution lives in the
-domain layer instead of in a panel.
+``eurogas_quant/optimization/nomination.py::_find_window``, so several cases here assert the
+two agree rather than only asserting the arithmetic. The DST cases are the reason the
+resolution lives in the domain layer instead of in a panel.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from eurogas_nexus.domain.market.nomination_windows import (
     gas_day_bounds_utc,
     resolve_window_occurrence,
 )
-from eurogas_nexus.optimization.nomination import (
+from eurogas_quant.optimization.nomination import (
     NominationInstruction,
     NominationWindow,
     optimize_nomination_schedule,

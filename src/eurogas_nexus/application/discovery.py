@@ -35,7 +35,7 @@ from eurogas_nexus.domain.discovery.findings import (
 )
 from eurogas_nexus.domain.opportunities.claims import grouped
 from eurogas_nexus.domain.opportunities.model import Lane
-from eurogas_nexus.domain.valuation.quality import CLASS_LABEL, InputClass
+from eurogas_quant.valuation.quality import CLASS_LABEL, InputClass
 
 MAX_ITEMS = 25
 CACHE_SECONDS = 60

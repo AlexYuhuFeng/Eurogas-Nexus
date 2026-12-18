@@ -38,12 +38,12 @@ from eurogas_nexus.domain.data_platform.snapshots import (
     SnapshotDescriptor,
 )
 from eurogas_nexus.domain.dataops.entitlement import allowed_source_families
-from eurogas_nexus.domain.market.gas_day import (
+from eurogas_nexus.security.capabilities import UNSUPPORTED_SCOPE_KINDS
+from eurogas_nexus.security.identity import AuthenticatedPrincipal
+from eurogas_quant.market.gas_day import (
     EU_CAM_UTC_CALENDAR,
     gas_day_label,
 )
-from eurogas_nexus.security.capabilities import UNSUPPORTED_SCOPE_KINDS
-from eurogas_nexus.security.identity import AuthenticatedPrincipal
 
 if TYPE_CHECKING:  # pragma: no cover - typing only, keeps the API import DB-free
     from sqlalchemy.orm import Session

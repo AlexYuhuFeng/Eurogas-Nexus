@@ -298,7 +298,7 @@ def build_map_situation(
         UpstreamResourceContractRecord,
     )
     from eurogas_nexus.db.models.reference_network import REFERENCE_RETIRED_QUALITY
-    from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_utc
+    from eurogas_quant.market.gas_day import gas_day_label, gas_day_start_utc
 
     reference_nodes = [
         node

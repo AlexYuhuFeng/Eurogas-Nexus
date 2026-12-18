@@ -10,7 +10,7 @@ import pytest
 from fastapi import HTTPException
 
 from eurogas_nexus.api.routes.public.portfolio import _parse_tenor_shocks
-from eurogas_nexus.domain.market.units import convert_price
+from eurogas_quant.market.units import convert_price
 
 
 def test_a_shock_in_pence_per_therm_is_converted_by_the_unit_authority() -> None:

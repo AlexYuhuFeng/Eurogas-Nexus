@@ -31,7 +31,6 @@ from eurogas_nexus.db.base import Base
 from eurogas_nexus.db.models import FlowObservationRecord
 from eurogas_nexus.db.repositories import research as repo
 from eurogas_nexus.domain.dataops.registry import source_definitions
-from eurogas_nexus.domain.ontology.quantity import convert
 from eurogas_nexus.domain.research.features import FeatureDefinition
 from eurogas_nexus.domain.research.ontology import ONTOLOGY_SCHEMA_VERSION
 from eurogas_nexus.domain.research.resampling import ResamplingPolicy
@@ -40,6 +39,7 @@ from eurogas_nexus.domain.research.temporal import DatasetMode
 from eurogas_nexus.ingestion.entsog_native_observations import (
     native_entsog_flow_observations_from_json,
 )
+from eurogas_quant.ontology.quantity import convert
 
 POINT_KEY = "ITP-00106"  # Zeebrugge ZPT (Zeepipe), Fluxys Belgium: a Norwegian landing
 OPERATOR_KEY = "BE-TSO-0001"

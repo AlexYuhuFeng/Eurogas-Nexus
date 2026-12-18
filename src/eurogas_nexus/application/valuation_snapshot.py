@@ -37,7 +37,6 @@ from uuid import uuid4
 from eurogas_nexus.application.caller import Caller
 from eurogas_nexus.domain.valuation.assumptions import ASSUMPTION_CATALOGUE
 from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
-from eurogas_nexus.domain.valuation.quality import InputClass
 from eurogas_nexus.domain.valuation.snapshot import (
     FX_METHOD_FORWARD,
     FX_METHOD_SPOT,
@@ -48,6 +47,7 @@ from eurogas_nexus.domain.valuation.snapshot import (
     SnapshotManifest,
     missing,
 )
+from eurogas_quant.valuation.quality import InputClass
 
 
 def assumption_label(catalogue_key: str) -> str:

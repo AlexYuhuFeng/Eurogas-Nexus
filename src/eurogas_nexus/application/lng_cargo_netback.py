@@ -38,7 +38,7 @@ from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
-from eurogas_nexus.domain.lng.cargo_economics import (
+from eurogas_quant.lng.cargo_economics import (
     MMBTU_PER_MWH,
     CargoOffer,
     CargoResult,
@@ -48,8 +48,8 @@ from eurogas_nexus.domain.lng.cargo_economics import (
     Valued,
     evaluate_cargo,
 )
-from eurogas_nexus.domain.lng.price_terms import formula_per_mwh, price_per_mwh
-from eurogas_nexus.domain.valuation.quality import InputClass
+from eurogas_quant.lng.price_terms import formula_per_mwh, price_per_mwh
+from eurogas_quant.valuation.quality import InputClass
 
 #: Therms in one MMBtu (exact: 1 therm = 100,000 Btu).
 THERM_PER_MMBTU = Decimal(10)

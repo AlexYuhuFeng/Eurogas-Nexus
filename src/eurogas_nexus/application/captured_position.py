@@ -72,7 +72,7 @@ class CapturedBook:
 
 
 def _gas_days(order) -> tuple[date, date]:
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     start_at, end_at = (
         value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
@@ -159,9 +159,9 @@ def as_order(record):
     """A captured deal shaped as a screen order (so every reader of orders reads it)."""
 
     from eurogas_nexus.application.deal_capture import price_per_mwh, source_text
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
     from eurogas_nexus.domain.market_positioning import ScreenOrderObservation
     from eurogas_nexus.domain.ontology.boundary import check_boundary
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
 
     market = check_boundary(market=record.hub, gas_hub_required=True).market
     calendar = market.calendar if market else "EU-CAM-UTC-2025"

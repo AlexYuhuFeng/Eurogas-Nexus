@@ -27,8 +27,8 @@ from eurogas_nexus.application.fundamentals_flows import flows_read
 from eurogas_nexus.application.pipeline_supply import LANDING_POINTS
 from eurogas_nexus.db.base import Base
 from eurogas_nexus.domain.fundamentals.storage_history import gas_year_of, season_index
-from eurogas_nexus.domain.market.gas_day import gas_day_start_utc
 from eurogas_nexus.security.identity import AuthenticatedPrincipal
+from eurogas_quant.market.gas_day import gas_day_start_utc
 
 ROOT = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 11, 16, 12, tzinfo=UTC)

@@ -34,11 +34,11 @@ from eurogas_nexus.application.reports.sections import (
     source,
     table,
 )
-from eurogas_nexus.domain.ontology.markets import Commodity, MarketStatus, Region, markets
-from eurogas_nexus.domain.ontology.quantity import convert as _convert_units
+from eurogas_quant.ontology.markets import Commodity, MarketStatus, Region, markets
+from eurogas_quant.ontology.quantity import convert as _convert_units
 
 #: Hub to the country its market area serves (sales by country): the registry's country of
-#: each European gas hub (``domain/ontology/markets.py``), under its code and each alias,
+#: each European gas hub (``eurogas_quant/ontology/markets.py``), under its code and each alias,
 #: superseded hubs included.
 HUB_COUNTRY = {
     name: m.country
@@ -711,7 +711,7 @@ def _mtm(data: dict[str, Any], legs, start: date, end: date) -> float | None:
 
     if not legs:
         return None
-    from eurogas_nexus.domain.ontology.markets import quote_currency
+    from eurogas_quant.ontology.markets import quote_currency
 
     inputs = data["inputs"]
     currencies = {quote_currency(leg.hub) for leg in legs}
@@ -728,7 +728,7 @@ def _mtm(data: dict[str, Any], legs, start: date, end: date) -> float | None:
 
 def pnl(ctx: Ctx) -> SectionResult:
     from eurogas_nexus.application.projections.portfolio_reads import pnl_snapshots
-    from eurogas_nexus.domain.ontology.markets import quote_currency
+    from eurogas_quant.ontology.markets import quote_currency
 
     result = _new("pf_pnl")
     data = read(ctx)
@@ -922,8 +922,8 @@ def _buckets(w: dict[str, date]) -> list[tuple[str, date, date]]:
 def outlook(ctx: Ctx) -> SectionResult:
     from eurogas_nexus.application.position_inputs import fx_by_hub_for
     from eurogas_nexus.application.projections.daily_closes import in_native_unit
-    from eurogas_nexus.domain.ontology.markets import quote_currency
     from eurogas_nexus.domain.portfolio.position_ladder import build_ladder
+    from eurogas_quant.ontology.markets import quote_currency
 
     result = _new("pf_outlook")
     data = read(ctx)

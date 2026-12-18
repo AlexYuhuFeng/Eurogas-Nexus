@@ -24,7 +24,7 @@ from eurogas_nexus.application.option_surface import (
     summaries_by_day,
 )
 from eurogas_nexus.application.projections.market_reads import filter_entitled_rows
-from eurogas_nexus.domain.market.units import HUB_NATIVE_PRICE_UNIT
+from eurogas_quant.market.units import HUB_NATIVE_PRICE_UNIT
 
 router = APIRouter(tags=["market"])
 

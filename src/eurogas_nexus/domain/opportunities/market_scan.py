@@ -30,8 +30,6 @@ from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
-from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_for_date
-from eurogas_nexus.domain.ontology.markets import european_gas_hubs
 from eurogas_nexus.domain.opportunities.claims import grouped, signed
 from eurogas_nexus.domain.opportunities.evaluator import EvaluationContext, register
 from eurogas_nexus.domain.opportunities.locational import _Route, shipped_graph
@@ -49,6 +47,8 @@ from eurogas_nexus.domain.opportunities.model import (
 )
 from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
 from eurogas_nexus.domain.valuation.snapshot import SnapshotInput, SnapshotReader
+from eurogas_quant.market.gas_day import gas_day_label, gas_day_start_for_date
+from eurogas_quant.ontology.markets import european_gas_hubs
 
 EUR = "EUR"
 UNIT = "EUR/MWh"

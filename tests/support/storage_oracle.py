@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from eurogas_nexus.optimization.storage import StorageFacility, StoragePeriod
+from eurogas_quant.optimization.storage import StorageFacility, StoragePeriod
 
 
 @dataclass(frozen=True)
@@ -33,7 +33,7 @@ def solve_storage_oracle(
 ) -> OracleResult:
     import highspy
 
-    from eurogas_nexus.core.numeric_threads import highs_threads
+    from eurogas_quant.core.numeric_threads import highs_threads
 
     n = len(periods)
     h = highspy.Highs()

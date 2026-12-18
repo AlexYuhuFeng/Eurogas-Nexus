@@ -331,7 +331,7 @@ def test_deadlines_reach_the_calendar_and_the_alerts(desk):
 
 class _Item:
     def __init__(self, value, klass, label, native=None):
-        from eurogas_nexus.domain.valuation.quality import InputClass
+        from eurogas_quant.valuation.quality import InputClass
 
         self.value = None if value is None else Decimal(str(value))
         self.input_class = InputClass(klass)

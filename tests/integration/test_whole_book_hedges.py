@@ -33,8 +33,8 @@ from eurogas_nexus.db.models import (
     OptimizationRunRecord,
 )
 from eurogas_nexus.domain.contracts import examples, kinds
-from eurogas_nexus.optimization.whole_book import optimise
 from eurogas_nexus.security.portfolio_scope import firm_wide_scope
+from eurogas_quant.optimization.whole_book import optimise
 from tests.integration.whole_book_pricing import month_priced  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]

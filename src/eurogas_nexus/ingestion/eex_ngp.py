@@ -68,8 +68,8 @@ from eurogas_nexus.domain.ingestion.source_timezone import (
     parse_source_instant,
     resolve_payload_zone,
 )
-from eurogas_nexus.domain.market.gas_day import GAS_DAY_CALENDARS, gas_day_start_for_date
 from eurogas_nexus.domain.observations.market import ObservationFreshness
+from eurogas_quant.market.gas_day import GAS_DAY_CALENDARS, gas_day_start_for_date
 
 SOURCE_SYSTEM = "EEX"
 SOURCE_DATASET = "ttf-ngp-15min"
@@ -209,7 +209,7 @@ class EexNgpGasDayCalendarContract:
     The ``Gasday`` column is a *delivery-day* label. This repository has not verified that EEX
     labels its NGP gas days on the CAM convention, so canonical mapping accepts a calendar only
     through this contract: an existing registered calendar id (see
-    :data:`eurogas_nexus.domain.market.gas_day.GAS_DAY_CALENDARS`) plus the evidence that ties
+    :data:`eurogas_quant.market.gas_day.GAS_DAY_CALENDARS`) plus the evidence that ties
     this source to it. This is deliberately *not* derivable from the ``Timestamp Let`` timezone
     evidence: publication timing and delivery calendar are independent questions, and neither
     contract's caller-supplied text certifies official EEX approval by itself.

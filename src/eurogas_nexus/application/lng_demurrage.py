@@ -208,7 +208,7 @@ class FxBook:
         from datetime import UTC, datetime, time
 
         from eurogas_nexus.application.source_precedence import resolve_fx_rate
-        from eurogas_nexus.domain.pricing.source_precedence import TIER_TEXT
+        from eurogas_quant.pricing.source_precedence import TIER_TEXT
 
         try:
             resolution = resolve_fx_rate(

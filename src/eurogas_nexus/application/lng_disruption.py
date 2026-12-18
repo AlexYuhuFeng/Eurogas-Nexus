@@ -1,6 +1,6 @@
 """A disrupted cargo or pipeline supply re-optimised across the book (LNG-3).
 
-Builds the book's portfolio from what the firm holds (``domain/lng/disruption/`` does the
+Builds the book's portfolio from what the firm holds (``eurogas_quant/lng/disruption/`` does the
 optimising):
 
 * cargoes of the book still at sea or discharging (``lng_cargoes``), each at the slot it holds
@@ -67,7 +67,8 @@ from eurogas_nexus.application.pipeline_outages import effective as effective_cu
 from eurogas_nexus.application.pipeline_outages import link_dict as outage_link_dict
 from eurogas_nexus.application.pipeline_outages import link_outages
 from eurogas_nexus.application.pipeline_outages import links as outage_links_of
-from eurogas_nexus.domain.lng.disruption import (
+from eurogas_nexus.domain.ontology.notes import declare, note
+from eurogas_quant.lng.disruption import (
     LNG,
     PIPELINE,
     BerthCall,
@@ -86,7 +87,6 @@ from eurogas_nexus.domain.lng.disruption import (
     option_dict,
     result_dict,
 )
-from eurogas_nexus.domain.ontology.notes import declare, note
 
 CONSUMER_NAME = "lng_disruption"
 #: The roles told about a new recommendation, and the alert category each is routed by.
@@ -143,7 +143,7 @@ def _aware(value: datetime | None) -> datetime | None:
 
 
 def _gas_day(instant: datetime) -> date:
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     return date.fromisoformat(gas_day_label(_aware(instant)))
 
@@ -477,7 +477,7 @@ def load_book(
         PipelineSupplyRecord,
         RegasSlotRecord,
     )
-    from eurogas_nexus.domain.lng.in_transit import build_plan
+    from eurogas_quant.lng.in_transit import build_plan
 
     moment = _aware(now) or datetime.now(UTC)
     today = moment.date()
@@ -845,7 +845,7 @@ def _with_cargo_what_if(
         return book, None
 
     from eurogas_nexus.application.lng_in_transit import _cargo_rows, _inputs, _state
-    from eurogas_nexus.domain.lng.in_transit import build_plan
+    from eurogas_quant.lng.in_transit import build_plan
 
     base_eta = _aware(eta_utc) if eta_utc is not None else _aware(row.eta_utc)
     if base_eta is None:
@@ -1307,8 +1307,8 @@ def _mandate_change(session, book: Book, result: Result, option: Option) -> dict
             mandate_of,
         )
         from eurogas_nexus.application.position_inputs import ladder_inputs
-        from eurogas_nexus.domain.lng.disruption import planned_landings
         from eurogas_nexus.domain.risk.limits import MandateLeg, mandate_usage
+        from eurogas_quant.lng.disruption import planned_landings
 
         today = book.market.now.date()
         start, end = horizon(today)

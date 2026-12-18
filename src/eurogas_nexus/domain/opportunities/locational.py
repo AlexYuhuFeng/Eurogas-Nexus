@@ -49,7 +49,6 @@ from decimal import Decimal
 from typing import Any
 
 from eurogas_nexus.domain.market.fx_forward import Delivery
-from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_for_date
 from eurogas_nexus.domain.opportunities.claims import grouped, period_label, signed
 from eurogas_nexus.domain.opportunities.evaluator import EvaluationContext, register
 from eurogas_nexus.domain.opportunities.model import (
@@ -67,7 +66,6 @@ from eurogas_nexus.domain.opportunities.model import (
     Sensitivity,
 )
 from eurogas_nexus.domain.valuation.periods import DeliveryPeriod
-from eurogas_nexus.domain.valuation.quality import InputClass
 from eurogas_nexus.domain.valuation.snapshot import (
     InputKind,
     SnapshotInput,
@@ -75,6 +73,8 @@ from eurogas_nexus.domain.valuation.snapshot import (
     gas_year_of,
     tariff_key,
 )
+from eurogas_quant.market.gas_day import gas_day_label, gas_day_start_for_date
+from eurogas_quant.valuation.quality import InputClass
 
 EUR = "EUR"
 UNIT = "EUR/MWh"

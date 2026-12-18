@@ -19,7 +19,7 @@ from eurogas_nexus.application.lng_demurrage import FxBook, FxChoice
 from eurogas_nexus.application.lng_substitutes import _transport_cost, load_substitutes
 from eurogas_nexus.db.base import Base
 from eurogas_nexus.db.models import UpstreamResourceContractRecord
-from eurogas_nexus.domain.lng.disruption import Obligation
+from eurogas_quant.lng.disruption import Obligation
 
 DAY = date(2027, 1, 24)
 NOW = datetime(2027, 1, 20, 9, tzinfo=UTC)

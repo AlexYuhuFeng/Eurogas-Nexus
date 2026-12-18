@@ -142,7 +142,7 @@ from eurogas_nexus.application.whole_book_economics import (
 from eurogas_nexus.application.whole_book_economics import (
     _wider as _wider,
 )
-from eurogas_nexus.optimization.whole_book import (
+from eurogas_quant.optimization.whole_book import (
     Bound,
     BudgetSpent,
     NotSolved,

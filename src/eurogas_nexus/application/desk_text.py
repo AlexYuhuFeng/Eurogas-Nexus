@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import re
 
-from eurogas_nexus.domain.ontology.markets import Commodity, MarketStatus, Region, markets
+from eurogas_quant.ontology.markets import Commodity, MarketStatus, Region, markets
 
 CURRENCY_SIGN = {"EUR": "€", "GBP": "£", "USD": "$"}
 
 _EU_GAS = {"commodity": Commodity.NATURAL_GAS, "region": Region.EUROPE}
 #: REMIT balancing-zone names and country codes to the hub that prices them: the country of
 #: each active European gas hub and each superseded hub's successor, from the registry
-#: (``domain/ontology/markets.py``), plus the UK's REMIT code and the French zone's name. The
+#: (``eurogas_quant/ontology/markets.py``), plus the UK's REMIT code and the French zone's name. The
 #: UK's two codes stay first: a zone text naming two countries resolves to the first key.
 ZONE_HUB = {
     "UK": "NBP",
@@ -88,7 +88,7 @@ def hub_for_zone(zone: str) -> str | None:
     # ONT-02: a hub named as a word, by the ontology; "NETHERLANDS" no longer contains THE.
     named = resolve_hub(zone).hub
     if named is not None:
-        from eurogas_nexus.domain.ontology.markets import market
+        from eurogas_quant.ontology.markets import market
 
         # A superseded hub (GASPOOL, NCG) trades as its successor (THE).
         return market(named).superseded_by or named

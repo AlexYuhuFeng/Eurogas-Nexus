@@ -22,8 +22,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from eurogas_nexus.api.routes.public.lng import LngMilpOptimizeBody
-from eurogas_nexus.domain.lng import milp_optimizer
-from eurogas_nexus.domain.lng.milp_optimizer import (
+from eurogas_quant.lng import milp_optimizer
+from eurogas_quant.lng.milp_optimizer import (
     MILP_TIME_LIMIT_SECONDS,
     TIME_LIMIT_STATUS,
     LngCargoInput,

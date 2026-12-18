@@ -82,7 +82,7 @@ def _status_of(item: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def _hub_entry(hubs: dict, hub: str, day: date) -> dict[str, Any]:
     from eurogas_nexus.application.gas_day import native_quantity
-    from eurogas_nexus.domain.ontology.markets import quote_currency
+    from eurogas_quant.ontology.markets import quote_currency
 
     return hubs.setdefault(hub, {
         "hub": hub,
@@ -194,7 +194,7 @@ def _norm(text: str | None) -> str:
 def _point_id(hub: str, name: str | None) -> str | None:
     """The point's key as the capacity registers write it: ``<country>-<NAME>``."""
 
-    from eurogas_nexus.domain.ontology.markets import find_market
+    from eurogas_quant.ontology.markets import find_market
 
     market = find_market(hub)
     country = (market.country if market else "") or ""
@@ -309,8 +309,8 @@ def operations_timeline(session, caller, *, now: datetime, days: int = DEFAULT_D
         native_quantity,
     )
     from eurogas_nexus.application.gas_day_checklist import checklist
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
     from eurogas_nexus.domain.portfolio.gas_day_balance import IN
+    from eurogas_quant.market.gas_day import gas_day_label
 
     days = max(TRACKED_DAYS, min(int(days), MAX_DAYS))
     today = date.fromisoformat(gas_day_label(now))

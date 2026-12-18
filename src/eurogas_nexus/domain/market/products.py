@@ -3,7 +3,7 @@
 Resolves the product codes a European gas desk quotes every day - ``WD``, ``DA``,
 ``WE``, ``BOM``, ``M+n``, ``Q+n``, seasons (``Sum-27`` / ``Win-27``), gas years
 (``GY-27``) and calendar years (``Cal-27``) - into an exact delivery period on
-the gas-day calendar of :mod:`eurogas_nexus.domain.market.gas_day`.
+the gas-day calendar of :mod:`eurogas_quant.market.gas_day`.
 
 Conventions (TTF/THE/PEG/ZTP/PSV/NBP OTC and exchange practice):
 
@@ -32,12 +32,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from eurogas_nexus.domain.market.gas_day import (
+from eurogas_nexus.domain.market.holidays import exchange_holidays, weekend_block
+from eurogas_quant.market.gas_day import (
     DEFAULT_GAS_DAY_CALENDAR,
     gas_day_start_for_date,
 )
-from eurogas_nexus.domain.market.holidays import exchange_holidays, weekend_block
-from eurogas_nexus.domain.ontology.quantity import convert as convert_energy
+from eurogas_quant.ontology.quantity import convert as convert_energy
 
 #: ICE Endex NBP futures deliver a fixed 1,000 therms per gas day regardless of 23h/25h DST.
 NBP_THERMS_PER_LOT_PER_GAS_DAY = 1000.0

@@ -34,7 +34,7 @@ import re
 from dataclasses import dataclass
 
 from eurogas_nexus.domain.ontology.identity import _hub_names
-from eurogas_nexus.domain.ontology.quantity import UNITS
+from eurogas_quant.ontology.quantity import UNITS
 
 _ENGLISH_HUB_WORDS = frozenset({"THE"})
 

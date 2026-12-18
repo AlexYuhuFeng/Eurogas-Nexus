@@ -27,7 +27,6 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from eurogas_nexus.domain.market.gas_day import gas_day_label
 from eurogas_nexus.domain.opportunities.claims import render_claim
 from eurogas_nexus.domain.opportunities.model import (
     Blocker,
@@ -38,8 +37,9 @@ from eurogas_nexus.domain.opportunities.model import (
     OpportunityState,
     OpportunityType,
 )
-from eurogas_nexus.domain.valuation.quality import InputClass
 from eurogas_nexus.domain.valuation.snapshot import InputKind, SnapshotInput
+from eurogas_quant.market.gas_day import gas_day_label
+from eurogas_quant.valuation.quality import InputClass
 
 #: Margin opportunity types an internal (unpublished) input may never feed (J.2 insider wall).
 MARGIN_TYPES = frozenset(

@@ -482,7 +482,7 @@ def test_sell_down_plan_uses_measured_delivery_and_falls_back_to_tolerance(tmp_p
     )
     assert none.status_code == 422 and none.json()["detail"]["code"] == "no_supply_at_hub"
     # The desk enters NBP in p/th (AGENTS rule 17); the same plan in p/th agrees with GBP/MWh.
-    from eurogas_nexus.domain.market.units import convert_price
+    from eurogas_quant.market.units import convert_price
 
     in_pth = {
         **body,

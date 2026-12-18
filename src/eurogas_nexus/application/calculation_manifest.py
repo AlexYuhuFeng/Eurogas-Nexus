@@ -21,12 +21,15 @@ def numerical_bundle_fingerprint():
 
                 hashes[f"{prefix}/{item.name}"] = hashlib.sha256(item.read_bytes()).hexdigest()
 
-    for package in ("domain", "application", "optimization"):
+    for package in ("domain", "application"):
         visit(root.joinpath(package), package)
+    # The engines moved to Eurogas Quant (issue #236): its source stays in the fingerprint.
+    visit(resources.files("eurogas_quant"), "eurogas_quant")
     return content_hash(
         {
             "files": hashes,
             "python": list(sys.version_info[:3]),
+            "eurogas_quant": metadata.version("eurogas-quant"),
             "pydantic": metadata.version("pydantic"),
             "tzdata": metadata.version("tzdata"),
         }

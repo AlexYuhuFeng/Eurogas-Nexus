@@ -21,10 +21,10 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from eurogas_nexus.domain.lng.price_terms import price_per_mwh as _price_per_mwh
-from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
-from eurogas_nexus.domain.market.units import ENERGY_UNITS_PER_MWH, price_per_mwh_factor
 from eurogas_nexus.domain.route_cost.tariff_units import parse_unit, period_days
+from eurogas_quant.lng.price_terms import price_per_mwh as _price_per_mwh
+from eurogas_quant.market.gas_day import gas_day_start_for_date
+from eurogas_quant.market.units import ENERGY_UNITS_PER_MWH, price_per_mwh_factor
 
 #: Daily units: (the authority's energy unit, per hour).
 _DAILY = {

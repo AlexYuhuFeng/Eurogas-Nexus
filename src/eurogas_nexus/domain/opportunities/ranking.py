@@ -15,7 +15,7 @@ from decimal import Decimal
 
 from eurogas_nexus.domain.opportunities.claims import grouped
 from eurogas_nexus.domain.opportunities.model import Lane
-from eurogas_nexus.domain.valuation.quality import CLASS_LABEL, InputClass
+from eurogas_quant.valuation.quality import CLASS_LABEL, InputClass
 
 #: B.5 quality weights (organisation settings later; defaults here).
 QUALITY_WEIGHT: dict[InputClass, Decimal] = {

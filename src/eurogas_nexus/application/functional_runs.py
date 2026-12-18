@@ -59,8 +59,8 @@ def validate_inputs(kind, inputs):
     from eurogas_nexus.application.nwe_model_validation import ValidationRequest
     from eurogas_nexus.application.weather_region_profile import WeatherRegionProfile
     from eurogas_nexus.domain.analysis_contracts import ReadinessRequest
-    from eurogas_nexus.optimization.joint import JointRequest
-    from eurogas_nexus.optimization.storage_extrinsic_request import StorageExtrinsicRunInputs
+    from eurogas_quant.optimization.joint import JointRequest
+    from eurogas_quant.optimization.storage_extrinsic_request import StorageExtrinsicRunInputs
 
     models = {
         "SCENARIO_COMPARISON": JointComparison,
@@ -260,7 +260,7 @@ def failure(exc, deadline_seconds):
     (a path, a query) reaches the caller.
     """
 
-    from eurogas_nexus.optimization.storage_extrinsic import StorageSolveNotOptimal
+    from eurogas_quant.optimization.storage_extrinsic import StorageSolveNotOptimal
 
     if isinstance(exc, TimeoutError):
         return (
@@ -306,11 +306,11 @@ def compute(kind, inputs, checkpoint=lambda: None):
 
         return run_nwe_balance_scenario(payload)
     if kind == "JOINT_OPTIMIZATION":
-        from eurogas_nexus.optimization.joint import optimize_joint
+        from eurogas_quant.optimization.joint import optimize_joint
 
         return optimize_joint(payload, checkpoint)
     if kind == "STORAGE_EXTRINSIC":
-        from eurogas_nexus.optimization.storage_extrinsic_request import (
+        from eurogas_quant.optimization.storage_extrinsic_request import (
             run_storage_extrinsic_request,
         )
 

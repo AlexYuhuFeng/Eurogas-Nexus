@@ -22,8 +22,8 @@ from eurogas_nexus.application.bounded_reads import read_bounded
 from eurogas_nexus.application.caller import caller_of
 from eurogas_nexus.core.config import demo_marks_allowed
 from eurogas_nexus.domain.ontology.identity import resolve_hub
-from eurogas_nexus.domain.ontology.markets import european_gas_hubs, quote_currency
 from eurogas_nexus.domain.ontology.provenance import is_simulated
+from eurogas_quant.ontology.markets import european_gas_hubs, quote_currency
 
 _SHARED_POSITION_SNAPSHOT: ContextVar[dict[Any, Any] | None] = ContextVar(
     "shared_position_snapshot", default=None
@@ -470,7 +470,7 @@ def fx_by_hub_for(hubs, reporting_currency: str, eur_rates: dict[str, float]):
 
     from datetime import date
 
-    from eurogas_nexus.domain.ontology.currency import FxTable
+    from eurogas_quant.ontology.currency import FxTable
 
     table = FxTable.from_pivot_map(eur_rates, as_of=date.today(), source="ECB")
     fx: dict[str, float] = {}
@@ -1053,8 +1053,8 @@ def ladder_inputs(
     from eurogas_nexus.application.projections.portfolio_reads import screen_orders
     from eurogas_nexus.domain.market.delivery_split import delivery_split
     from eurogas_nexus.domain.market.forward_curve import build_forward_curve
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
     from eurogas_nexus.domain.portfolio.position_ladder import PositionLeg
+    from eurogas_quant.market.gas_day import gas_day_label
 
     caller = caller_of(who)
     legs: list[PositionLeg] = []

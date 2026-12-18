@@ -132,7 +132,7 @@ def _aware(value: datetime | None) -> datetime | None:
 
 
 def _day_start(day: date) -> datetime:
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
 
     return gas_day_start_for_date(day)
 
@@ -248,7 +248,7 @@ def planned(number: int, *, legacy: bool = False) -> PlannedCargo:
 def _m3_to_gwh(volume_m3: float, mwh_per_m3: float) -> Decimal:
     """The product's own conversion (``units.lng_m3_to_mwh``), in GWh."""
 
-    from eurogas_nexus.domain.market.units import lng_m3_to_mwh
+    from eurogas_quant.market.units import lng_m3_to_mwh
 
     return lng_m3_to_mwh(Decimal(str(volume_m3)), Decimal(str(mwh_per_m3))) / 1_000
 
@@ -343,7 +343,7 @@ def _slot_row(cargo: PlannedCargo, moment: datetime) -> dict[str, Any]:
 def _expiry_at(month: str) -> datetime:
     """The first instant a month's contract no longer trades: the day after its last."""
 
-    from eurogas_nexus.domain.lng.in_transit import last_trading_day
+    from eurogas_quant.lng.in_transit import last_trading_day
 
     return datetime.combine(last_trading_day(month) + timedelta(days=1),
                             datetime.min.time(), tzinfo=UTC) + timedelta(hours=6)

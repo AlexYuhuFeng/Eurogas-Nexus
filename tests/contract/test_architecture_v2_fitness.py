@@ -775,8 +775,8 @@ FORBIDDEN_LAYER_IMPORTS: dict[str, frozenset[str]] = {
     ),
     "db": frozenset({"api", "application", "cli", "mcp", "llm", "optimization"}),
     "security": frozenset({"api", "application", "cli", "mcp", "llm", "ingestion", "optimization"}),
-    # The solvers see only the domain's types, the pure numerical compute_kernel, and the core.
-    "optimization": _PRODUCT_PACKAGES - {"optimization", "core", "domain", "compute_kernel"},
+    # (The solvers moved to Eurogas Quant, which keeps its own layer rules; no "optimization"
+    # package remains here, and the names below stay forbidden so none is re-created.)
     # The core (configuration, logging, preflight) sits under every other package.
     "core": _PRODUCT_PACKAGES - {"core", "version"},
     # The LLM adapter calls a provider; it decides nothing about the product.
@@ -814,7 +814,6 @@ FORBIDDEN_THIRD_PARTY_IMPORTS: dict[str, frozenset[str]] = {
         {"sqlalchemy", "alembic", "httpx", "requests", "psycopg", "psycopg2", "pg8000", "fastapi",
          "starlette", "valkey", "duckdb"}
     ),
-    "optimization": frozenset({"sqlalchemy", "httpx", "requests", "fastapi", "starlette"}),
     "core": frozenset({"fastapi", "starlette", "httpx", "requests"}),
 }
 
@@ -865,8 +864,8 @@ def _imported_module_names(path: Path) -> set[str]:
     """Absolute ``eurogas_nexus`` modules imported by one source file.
 
     Relative imports are resolved against the file's package so
-    ``from .models import X`` inside ``eurogas_nexus/optimization/`` is reported
-    as ``eurogas_nexus.optimization.models``.
+    ``from .models import X`` inside ``eurogas_nexus/domain/tariffs/`` is reported
+    as ``eurogas_nexus.domain.tariffs.models``.
     """
 
     tree = _python_tree(path)

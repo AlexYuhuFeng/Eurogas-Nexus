@@ -25,7 +25,6 @@ _SRC_ROOT = _REPO_ROOT / "src" / "eurogas_nexus"
 # 契约覆盖的核心模块清单：新增"示范级"模块时应同步加入。
 CHECKED_MODULES = [
     # 第一轮：核心领域模块
-    "domain/market/gas_day.py",
     "domain/monitoring/freshness.py",
     "domain/constraints/access.py",
     "domain/ontology/semantic_kernel.py",
@@ -104,12 +103,6 @@ CHECKED_MODULES = [
     "domain/observations/market.py",
     "data_quality/contracts.py",
     "runtime_store/contracts.py",
-    "optimization/_validation.py",
-    "optimization/models.py",
-    "optimization/network_flow.py",
-    "optimization/nomination.py",
-    "optimization/service.py",
-    "optimization/storage.py",
     "domain/research/allocation.py",
     "domain/research/backtest.py",
     "domain/research/cash_valuation.py",

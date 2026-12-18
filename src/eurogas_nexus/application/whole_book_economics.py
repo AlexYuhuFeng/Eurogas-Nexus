@@ -15,7 +15,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any
 
-from eurogas_nexus.optimization.whole_book import Inflow, Store, Worth
+from eurogas_quant.optimization.whole_book import Inflow, Store, Worth
 
 CURRENCY = "EUR"
 #: The approved assumption that holds what trading one MWh at a hub costs in fees.
@@ -269,7 +269,7 @@ class _Money:
     def line_price(self, legs: list, hub: str, day: date) -> tuple[float | None, str]:
         """A contract's or trade's price in EUR per MWh on the day, or why there is none."""
 
-        from eurogas_nexus.domain.ontology.markets import quote_currency
+        from eurogas_quant.ontology.markets import quote_currency
 
         leg = next((item for item in legs if item.first_gas_day <= day <= item.last_gas_day), None)
         if leg is None:
@@ -318,7 +318,7 @@ class _TradeFees:
             approved_versions,
             in_force_version,
         )
-        from eurogas_nexus.domain.ontology.markets import quote_currency
+        from eurogas_quant.ontology.markets import quote_currency
 
         for book in [*self._books.get(hub, ()), None]:
             key = ("versions", book)

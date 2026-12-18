@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from eurogas_nexus.application.capacity_costs import held_from_record
-from eurogas_nexus.domain.tariffs import precedence
+from eurogas_quant.tariffs import precedence
 
 
 def _booking(first: date, last: date, price: float, unit: str, quantity: float = 1000.0):

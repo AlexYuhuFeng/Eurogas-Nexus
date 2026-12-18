@@ -45,7 +45,7 @@ from eurogas_nexus.application.warm_views import ViewSpec, not_json, warm_view
 from eurogas_nexus.domain.market_positioning import (
     summarize_portfolio,
 )
-from eurogas_nexus.domain.ontology.markets import quote_currency
+from eurogas_quant.ontology.markets import quote_currency
 
 router = APIRouter(tags=["portfolio"])
 
@@ -592,10 +592,10 @@ def put_book(book_id: str, body: BookRequest, request: Request) -> dict:
 
     from datetime import UTC, datetime
 
-    from eurogas_nexus.domain.ontology.markets import Commodity
     from eurogas_nexus.security.authorization import Permission as FinePermission
     from eurogas_nexus.security.authorization import authorize
     from eurogas_nexus.security.identity import legacy_public_token_principal
+    from eurogas_quant.ontology.markets import Commodity
 
     caller_identity = getattr(request.state, "identity", legacy_public_token_principal())
     caller_functions = {
@@ -909,7 +909,7 @@ class PnlExplainRequest(BaseModel):
 def post_pnl_explain(request: Request, body: PnlExplainRequest) -> dict:
     """Institutional daily P&L attribution (curve shift/slope, new trades, FX, imbalance)."""
 
-    from eurogas_nexus.domain.portfolio.pnl_explain import (
+    from eurogas_quant.portfolio.pnl_explain import (
         NewTradeLeg,
         PhysicalImbalanceLeg,
         PositionSnapshotLeg,
@@ -991,7 +991,7 @@ def post_margin_stress(request: Request, body: MarginStressRequest) -> dict:
         BulkheadFullError,
         default_quant_bulkhead,
     )
-    from eurogas_nexus.domain.risk.margin_stress import ClearedPosition, compute_margin_stress
+    from eurogas_quant.risk.margin_stress import ClearedPosition, compute_margin_stress
 
     try:
         report = default_quant_bulkhead().run(

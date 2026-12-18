@@ -28,7 +28,7 @@ from eurogas_nexus.db.pg_notify import (
     drain_pg_notifications,
     listen_pg_channel,
 )
-from eurogas_nexus.optimization.whole_book import Book, Inflow, Outflow
+from eurogas_quant.optimization.whole_book import Book, Inflow, Outflow
 from scripts.ci.select_test_shard import main as select_shard_main
 from scripts.ci.select_test_shard import select_shard_files
 from tests.support.whole_book_patch import replace_in_run

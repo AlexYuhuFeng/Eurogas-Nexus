@@ -84,9 +84,9 @@ from eurogas_nexus.db.models.lng_positions import LngCargoRecord
 from eurogas_nexus.db.models.observation import LngObservationRecord, StorageObservationRecord
 from eurogas_nexus.db.models.power import PowerObservationRecord
 from eurogas_nexus.db.session import get_session_factory
-from eurogas_nexus.domain.market.gas_day import gas_day_start_utc
 from eurogas_nexus.domain.risk.limits import CounterpartyLeg, CreditLine, credit_exposure
 from eurogas_nexus.reference_data.network_bundle import seed_reference_bundle
+from eurogas_quant.market.gas_day import gas_day_start_utc
 
 SOURCE = "DEMO_Sim"
 #: Rows deleted per statement (and committed) by :func:`_delete_in_batches`.
@@ -850,7 +850,7 @@ def _native(hub: str, price_per_mwh: float) -> dict:
     same, through the unit authority, so a demo row is shaped like a settlement row.
     """
 
-    from eurogas_nexus.domain.market.units import (
+    from eurogas_quant.market.units import (
         HUB_NATIVE_PRICE_UNIT,
         PRICE_UNITS,
         convert_price,
@@ -869,7 +869,7 @@ def seed(session, now: datetime, history_days: int = HISTORY_DAYS) -> dict[str, 
     ``history_days`` shortens the daily history (tests); the demo default is a gas year+.
     """
 
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     rng = random.Random(20261107)
     today = now.date()
@@ -1499,7 +1499,7 @@ def seed_lng_disruption_case(session, now: datetime) -> dict[str, int]:
         PipelineSupplyRecord,
         RegasSlotRecord,
     )
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
 
     clear_lng_disruption_case(session)
     session.flush()
@@ -1855,8 +1855,8 @@ def seed_demo_beach(session, now: datetime) -> dict[str, int]:
         GasDayNominationEventRecord,
     )
     from eurogas_nexus.domain.beach.quantities import gas_day_hours, to_mwh
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
-    from eurogas_nexus.domain.market.units import price_per_mwh_factor
+    from eurogas_quant.market.gas_day import gas_day_label
+    from eurogas_quant.market.units import price_per_mwh_factor
 
     counts = {"beach_capacity": 0, "beach_quantities": 0, "beach_instructions": 0,
               "beach_benchmarks": 0}
@@ -2201,7 +2201,7 @@ def seed_demo_storage_stock(session, now: datetime) -> int:
     """
 
     from eurogas_nexus.db.models import StorageInventoryObservationRecord
-    from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_label, gas_day_start_for_date
 
     today = date.fromisoformat(gas_day_label(now))
     start = gas_day_start_for_date(today)
@@ -2300,8 +2300,8 @@ def seed_demo_gas_day(session, now: datetime) -> dict[str, int]:
         GasDayScheduleLineRecord,
     )
     from eurogas_nexus.db.models.lng_positions import RegasSlotRecord
-    from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_for_date
     from eurogas_nexus.domain.valuation.assumptions import AssumptionValue, values_digest
+    from eurogas_quant.market.gas_day import gas_day_label, gas_day_start_for_date
 
     counts = {"gas_day_lines": 0, "gas_day_nominations": 0, "gas_day_slots": 0,
               "gas_day_splits": 0, "cash_out_sets": 0}
@@ -2475,7 +2475,7 @@ def backfill_demo_gas_days(session, now: datetime, days: int = GAS_DAY_HISTORY_D
     """
 
     from eurogas_nexus.db.models import GasDayScheduleLineRecord
-    from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_label, gas_day_start_for_date
 
     if session.get(TradingBookRecord, "demo-uk-nbp") is None:
         return 0
@@ -2504,8 +2504,8 @@ def close_demo_gas_days(session, now: datetime, days: int = GAS_DAY_HISTORY_DAYS
     import hashlib
 
     from eurogas_nexus.db.models import GasDayNominationEventRecord
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
     from eurogas_nexus.domain.market.hub_cutoffs import nomination_deadline
+    from eurogas_quant.market.gas_day import gas_day_label
 
     today = date.fromisoformat(gas_day_label(now))
     newest: dict[tuple[date, str], GasDayNominationEventRecord] = {}
@@ -2554,7 +2554,7 @@ def seed_demo_operations(session, now: datetime) -> dict[str, int]:
     from eurogas_nexus.db.models import CapacityBookingRecord
     from eurogas_nexus.db.models.lng_positions import RegasSlotRecord
     from eurogas_nexus.db.models.regas_auction import RegasAuctionCaseRecord
-    from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_label, gas_day_start_for_date
 
     counts = {"ops_cargoes": 0, "ops_slots": 0, "ops_bookings": 0, "ops_agency_cases": 0}
     if session.get(TradingBookRecord, "demo-nl-ttf") is None:
@@ -2689,8 +2689,8 @@ def _nominate_demo_cargo_sale(session, now: datetime) -> int:
     breaks. Idempotent by fixed id; nothing here nominates."""
 
     from eurogas_nexus.db.models import GasDayNominationEventRecord
-    from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_for_date
     from eurogas_nexus.domain.market.hub_cutoffs import nomination_deadline
+    from eurogas_quant.market.gas_day import gas_day_label, gas_day_start_for_date
 
     today = date.fromisoformat(gas_day_label(now))
     added = 0
@@ -2741,8 +2741,8 @@ def seed_demo_trade_nominations(session, now: datetime) -> int:
     """
 
     from eurogas_nexus.db.models import GasDayNominationEventRecord
-    from eurogas_nexus.domain.market.gas_day import gas_day_label, gas_day_start_for_date
     from eurogas_nexus.domain.market.hub_cutoffs import nomination_deadline
+    from eurogas_quant.market.gas_day import gas_day_label, gas_day_start_for_date
 
     order = session.get(ScreenOrderObservationRecord, DEMO_TRADE_NOMINATED)
     if order is None:
@@ -4161,7 +4161,7 @@ def _roll_outages(session, now: datetime) -> int:
 def _roll_deliveries(session, now: datetime, rng: random.Random) -> int:
     from sqlalchemy import func
 
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     # The current gas day, not the calendar day: its row is the nomination the demo gas day
     # records (between midnight and 06:00 CET the two differ).
@@ -4660,7 +4660,7 @@ def demo_board_now(session, now: datetime) -> list:
 def _board_day(now: datetime) -> date:
     """The gas day the desk trades on at ``now`` (a gas day starts at 06:00 CET/CEST)."""
 
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     return date.fromisoformat(gas_day_label(now))
 
@@ -4770,7 +4770,7 @@ def demo_exchange_feed_running(session=None, now: datetime | None = None) -> set
 def _quote_row(market, hub, currency, code, label, kind, mid, start, end, now, day, *,
                stamp=None, planted=None, last=None):
     from eurogas_nexus.domain.market.products import board_tenor
-    from eurogas_nexus.domain.market.units import HUB_NATIVE_PRICE_UNIT
+    from eurogas_quant.market.units import HUB_NATIVE_PRICE_UNIT
 
     bid, native_mid, ask = market.quote(hub, mid, kind)
     native_unit = HUB_NATIVE_PRICE_UNIT.get(hub) or f"{currency}/MWh"

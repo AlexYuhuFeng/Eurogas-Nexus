@@ -19,7 +19,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from eurogas_nexus.application.whole_book_limits import binding
-from eurogas_nexus.optimization.whole_book import (
+from eurogas_quant.optimization.whole_book import (
     CAPACITY,
     BudgetSpent,
     Hold,

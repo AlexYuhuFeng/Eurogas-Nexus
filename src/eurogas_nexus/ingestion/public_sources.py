@@ -19,7 +19,7 @@ from eurogas_nexus.domain.ingestion.source_timezone import (
     parse_source_instant,
     resolve_payload_zone,
 )
-from eurogas_nexus.domain.market.gas_day import EU_CAM_UTC_CALENDAR
+from eurogas_quant.market.gas_day import EU_CAM_UTC_CALENDAR
 
 
 def entsog_connectionpoint_placeable(record: dict[str, Any]) -> bool:
@@ -955,7 +955,7 @@ def _market_hub_code(label: str, fallback: str) -> str:
     codes ETF, so the map node, the routes and the prices are one hub.
     """
 
-    from eurogas_nexus.domain.ontology.markets import Commodity, find_market
+    from eurogas_quant.ontology.markets import Commodity, find_market
 
     cleaned = re.sub(r"[^A-Za-z0-9 -]", " ", label).strip()
     if not cleaned:
@@ -977,7 +977,7 @@ def _gas_day_period(record: dict[str, Any]) -> tuple[datetime, datetime]:
     to the following gas day, using the corrected versioned calendar
     ``EU-CAM-UTC-2025``.
     """
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
 
     start_date = _parse_date(record.get("gasDayStart"))
     if start_date is None:

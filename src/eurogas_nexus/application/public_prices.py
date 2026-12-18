@@ -69,7 +69,7 @@ def per_mwh(point: PricePoint) -> tuple[float, str, str, float, str]:
 
     if point.unit == "GBp/kWh":
         # 1 p/kWh = 10 GBP/MWh; the desk reads NBP in p/th, through the units authority.
-        from eurogas_nexus.domain.market.units import convert_price
+        from eurogas_quant.market.units import convert_price
 
         gbp_mwh = point.value * 10.0
         return (round(gbp_mwh, 6), "GBP", "GBP/MWh",
@@ -82,7 +82,7 @@ def per_mwh(point: PricePoint) -> tuple[float, str, str, float, str]:
 def delivery_window(point: PricePoint) -> tuple[datetime, datetime]:
     """The delivery's UTC window: from the first gas day's start to the day after the last."""
 
-    from eurogas_nexus.domain.market.gas_day import (
+    from eurogas_quant.market.gas_day import (
         EU_CAM_UTC_CALENDAR,
         UK_LEGACY_CALENDAR,
         gas_day_start_for_date,

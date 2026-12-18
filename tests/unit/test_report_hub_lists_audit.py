@@ -60,8 +60,8 @@ def test_norway_lands_in_the_same_markets_for_the_report_and_surveillance() -> N
 
 
 def test_the_market_scan_prices_every_active_hub_etf_included() -> None:
-    from eurogas_nexus.domain.ontology.markets import european_gas_hubs
     from eurogas_nexus.domain.opportunities.market_scan import SCAN_HUBS
+    from eurogas_quant.ontology.markets import european_gas_hubs
 
     assert "ETF" in SCAN_HUBS
     assert SCAN_HUBS == european_gas_hubs()

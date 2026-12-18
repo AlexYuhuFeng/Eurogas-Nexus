@@ -12,7 +12,7 @@ from eurogas_nexus.application.research.duckdb_olap import (
     DailyClosePoint,
     DuckDbMarketOlap,
 )
-from eurogas_nexus.compute_kernel import (
+from eurogas_quant.compute_kernel import (
     boil_off_delivered_fast,
     ewma_scale_matrix_fast,
     tail_risk_fast,

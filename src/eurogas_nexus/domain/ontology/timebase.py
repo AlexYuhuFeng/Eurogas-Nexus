@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
-from eurogas_nexus.domain.ontology.markets import market
+from eurogas_quant.ontology.markets import market
 
 
 class NaiveDatetimeError(ValueError):
@@ -69,7 +69,7 @@ def office_local(moment: datetime, office_code: str) -> datetime:
 def business_date(moment: datetime, market_code: str) -> date:
     """The business date an instant falls in for a market (gas day or power day)."""
 
-    from eurogas_nexus.domain.market.gas_day import (
+    from eurogas_quant.market.gas_day import (
         GAS_DAY_CALENDARS,
         gas_day_start_for_date,
     )

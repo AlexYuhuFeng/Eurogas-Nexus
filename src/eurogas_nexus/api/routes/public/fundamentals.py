@@ -19,7 +19,6 @@ from eurogas_nexus.application.bounded_reads import read_bounded
 from eurogas_nexus.application.nwe_balance_scenario import run_nwe_balance_scenario
 from eurogas_nexus.application.projections.market_reads import filter_entitled_rows
 from eurogas_nexus.application.warm_views import ViewSpec, not_json, warm_view
-from eurogas_nexus.domain.ontology.markets import Commodity, find_market, markets
 from eurogas_nexus.domain.power.gas_for_power import (
     API2_MWH_TH_PER_TONNE,
     SystemHour,
@@ -29,6 +28,7 @@ from eurogas_nexus.domain.power.gas_for_power import (
     implied_gas_burn_mwh_th,
     residual_load_mw,
 )
+from eurogas_quant.ontology.markets import Commodity, find_market, markets
 
 router = APIRouter(tags=["market"])
 
@@ -966,7 +966,7 @@ def post_itp_reconcile(body: ItpReconcileRequest) -> dict[str, Any]:
 
     from collections import defaultdict
 
-    from eurogas_nexus.domain.fundamentals.itp_reconciliation import (
+    from eurogas_quant.fundamentals.itp_reconciliation import (
         EdgeSpec,
         GasQualityClass,
         PointOperatorKey,

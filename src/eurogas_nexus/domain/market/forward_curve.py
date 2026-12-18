@@ -44,7 +44,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import lru_cache
 
-from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+from eurogas_quant.market.gas_day import gas_day_start_for_date
 
 #: Strip repricing difference, as a share of the product price, worth reporting.
 STRIP_TOLERANCE = 0.005
@@ -155,7 +155,7 @@ def _month_key(day: date) -> str:
 def gas_day_hours(day: date) -> int:
     """Delivery hours of one gas day: 24, or 23/25 on the summer-time changes."""
 
-    # The gas-day calendar owns the boundary (domain/market/gas_day.py).
+    # The gas-day calendar owns the boundary (eurogas_quant/market/gas_day.py).
     start = gas_day_start_for_date(day)
     end = gas_day_start_for_date(day + timedelta(days=1))
     return round((end - start).total_seconds() / 3600)

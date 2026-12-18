@@ -25,7 +25,7 @@ from eurogas_nexus.application import whole_book_what_if as asking
 from eurogas_nexus.application.whole_book_steps import steps_now
 from eurogas_nexus.db.base import Base
 from eurogas_nexus.db.models import ContractDeliveryRecord
-from eurogas_nexus.optimization.whole_book import floor_owed, optimise
+from eurogas_quant.optimization.whole_book import floor_owed, optimise
 from tests.integration.whole_book_pricing import month_priced  # noqa: F401
 
 #: Set on the month's price for the gas days after tomorrow (``whole_book_pricing``).

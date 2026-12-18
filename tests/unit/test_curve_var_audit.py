@@ -15,7 +15,7 @@ from datetime import date
 import numpy as np
 import pytest
 
-from eurogas_nexus.domain.risk.curve_var import tail_risk_metrics
+from eurogas_quant.risk.curve_var import tail_risk_metrics
 
 
 def _losses(n: int) -> np.ndarray:
@@ -68,7 +68,7 @@ def test_the_flat_hub_and_full_curve_methods_agree_on_a_whole_number_tail():
 
 
 def test_the_rust_kernel_counts_the_same_tails():
-    from eurogas_nexus import compute_kernel
+    from eurogas_quant import compute_kernel
 
     compute_kernel.reset_kernel_cache()
     if compute_kernel.kernel_backend() != "rust_cdylib":

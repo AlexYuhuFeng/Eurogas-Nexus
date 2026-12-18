@@ -4,9 +4,10 @@ from datetime import date
 
 import pytest
 
-from eurogas_nexus.domain.market.gas_day import GAS_DAY_CALENDARS, gas_day_start_for_date
-from eurogas_nexus.domain.market.units import HUB_NATIVE_PRICE_UNIT, canonical_price_unit
-from eurogas_nexus.domain.ontology.markets import (
+from eurogas_nexus.domain.ontology.vocabulary import MARKET_HUB_SUPERSESSIONS, MarketHub
+from eurogas_quant.market.gas_day import GAS_DAY_CALENDARS, gas_day_start_for_date
+from eurogas_quant.market.units import HUB_NATIVE_PRICE_UNIT, canonical_price_unit
+from eurogas_quant.ontology.markets import (
     MARKETS,
     Commodity,
     MarketStatus,
@@ -17,7 +18,6 @@ from eurogas_nexus.domain.ontology.markets import (
     markets,
     quote_currency,
 )
-from eurogas_nexus.domain.ontology.vocabulary import MARKET_HUB_SUPERSESSIONS, MarketHub
 
 
 def test_every_gas_hub_in_the_vocabulary_is_a_market():
@@ -63,7 +63,7 @@ def test_naesb_gas_day_starts_at_nine_central():
 def test_no_hubs_aliases_name_another_registered_market():
     """A hub's alias that is another market's code silently moves prices (ETF was TTF's)."""
 
-    from eurogas_nexus.domain.ontology.markets import MARKETS
+    from eurogas_quant.ontology.markets import MARKETS
 
     codes = {m.code.upper(): m.code for m in MARKETS}
     clashes = [

@@ -29,7 +29,6 @@ from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
 from eurogas_nexus.domain.research.weather_demand import (
     DegreeDayFeaturePolicy,
     DegreeDayPolicy,
@@ -41,6 +40,7 @@ from eurogas_nexus.domain.research.weather_demand import (
     WeatherDemandInputError,
     compute_degree_days,
 )
+from eurogas_quant.market.gas_day import gas_day_start_for_date
 
 if TYPE_CHECKING:
     # Imported for typing only: the projection is a pure structural read of the

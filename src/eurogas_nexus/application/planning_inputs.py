@@ -17,7 +17,7 @@ from datetime import date, datetime, time
 from typing import Any
 
 from eurogas_nexus.domain.market.hub_cutoffs import default_cutoffs
-from eurogas_nexus.domain.ontology.markets import find_market
+from eurogas_quant.ontology.markets import find_market
 
 
 def _hhmm(value: time) -> str:

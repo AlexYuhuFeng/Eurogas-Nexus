@@ -4,12 +4,12 @@ from datetime import date, timedelta
 
 import pytest
 
-from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
 from eurogas_nexus.domain.research.weather_demand import (
     DegreeDayPolicy,
     DegreeDayRequest,
     compute_degree_days,
 )
+from eurogas_quant.market.gas_day import gas_day_start_for_date
 from tests.unit.test_weather_demand import _forecast, _single_weight
 
 

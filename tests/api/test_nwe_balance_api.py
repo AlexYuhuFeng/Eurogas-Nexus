@@ -121,7 +121,7 @@ def test_balance_history_and_forecast_with_a_norwegian_outage(
     assert hit["storage_net_withdrawal_gwh"] == plain["storage_net_withdrawal_gwh"] + 220.0
     assert plain["methods"]["norway"] == "7_day_average_less_remit_outages"
     assert data["norway_outages"] == 1 and plain["fill_pct"] is not None
-    from eurogas_nexus.domain.market.gas_day import gas_day_label
+    from eurogas_quant.market.gas_day import gas_day_label
 
     runtime = TestClient(create_app(), headers={"X-Eurogas-Api-Key": "test-public-api-token"}).post(
         "/api/market/nwe-balance",

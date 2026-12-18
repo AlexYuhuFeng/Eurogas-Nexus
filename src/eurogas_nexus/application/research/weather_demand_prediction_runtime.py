@@ -48,7 +48,6 @@ from eurogas_nexus.db.repositories.ecmwf_forecast_reads import (
 from eurogas_nexus.db.repositories.ecmwf_forecast_reads import (
     MAX_LIMIT as MAX_FORECAST_READ_LIMIT,
 )
-from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
 from eurogas_nexus.domain.ontology.vocabulary import TargetScope
 from eurogas_nexus.domain.research.weather_demand import (
     DailyWeatherFeature,
@@ -65,6 +64,7 @@ from eurogas_nexus.domain.research.weather_demand import (
     WeatherDemandInputError,
     predict_selected_demand,
 )
+from eurogas_quant.market.gas_day import gas_day_start_for_date
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session

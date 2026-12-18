@@ -11,11 +11,11 @@ from datetime import date, datetime
 import pytest
 
 from eurogas_nexus.domain.pricing import financial_institutions as fi
-from eurogas_nexus.domain.pricing import source_precedence as sp
-from eurogas_nexus.domain.tariffs import precedence as p
 from eurogas_nexus.domain.tariffs import tariff_year as ty
 from eurogas_nexus.domain.tariffs.model import status_as_of
 from eurogas_nexus.domain.tariffs.publishers import PUBLISHERS, publication_window_open, publisher
+from eurogas_quant.pricing import source_precedence as sp
+from eurogas_quant.tariffs import precedence as p
 
 # ----------------------------------------------------------------------- tariff years
 

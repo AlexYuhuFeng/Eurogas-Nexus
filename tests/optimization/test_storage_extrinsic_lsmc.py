@@ -16,12 +16,12 @@ import pytest
 
 pytest.importorskip("highspy")
 
-from eurogas_nexus.optimization.storage import (  # noqa: E402
+from eurogas_quant.optimization.storage import (  # noqa: E402
     StorageFacility,
     StoragePeriod,
     StorageRatchetSegment,
 )
-from eurogas_nexus.optimization.storage_extrinsic import (  # noqa: E402
+from eurogas_quant.optimization.storage_extrinsic import (  # noqa: E402
     HEADLINE_METHOD,
     LSMC_CONVERGENCE_TOLERANCE,
     STORAGE_EXTRINSIC_METHOD,

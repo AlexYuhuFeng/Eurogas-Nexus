@@ -20,7 +20,6 @@ PY_SRC = ROOT / "src" / "eurogas_nexus"
 
 #: Additional core runtime & observability modules held to 100% return-type coverage.
 STRICT_EXTRA_MODULES: tuple[str, ...] = (
-    "src/eurogas_nexus/compute_kernel.py",
     "src/eurogas_nexus/core/tracing.py",
     "src/eurogas_nexus/application/quant_bulkhead.py",
     "src/eurogas_nexus/application/whole_book_cache.py",

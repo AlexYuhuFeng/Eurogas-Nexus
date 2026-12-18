@@ -9,13 +9,13 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from eurogas_nexus.application.position_inputs import hub_close_series
-from eurogas_nexus.domain.market.returns import contract_move, contract_returns
 from eurogas_nexus.domain.portfolio.position_ladder import (
     VAR_MIN_OBSERVATIONS,
     PositionLeg,
     historical_var,
     ladder_report,
 )
+from eurogas_quant.market.returns import contract_move, contract_returns
 
 START = date(2025, 9, 1)
 

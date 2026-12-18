@@ -14,7 +14,7 @@ from datetime import datetime
 
 import pytest
 
-from eurogas_nexus.domain.market.gas_day import DEFAULT_GAS_DAY_CALENDAR
+from eurogas_quant.market.gas_day import DEFAULT_GAS_DAY_CALENDAR
 
 try:
     from tests.api.test_ecmwf_forecasts_api import (

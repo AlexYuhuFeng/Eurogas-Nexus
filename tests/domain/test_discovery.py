@@ -10,7 +10,7 @@ import pytest
 from eurogas_nexus.domain.discovery.credit_moves import credit_under_moves
 from eurogas_nexus.domain.discovery.findings import Finding, audience_of, phrase, rank
 from eurogas_nexus.domain.risk.limits import CounterpartyLeg, CreditLine
-from eurogas_nexus.domain.valuation.quality import InputClass
+from eurogas_quant.valuation.quality import InputClass
 
 TODAY = date(2026, 11, 17)
 

@@ -27,7 +27,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, get_args
 
-from eurogas_nexus.optimization.whole_book import Inflow, Link, Store
+from eurogas_quant.optimization.whole_book import Inflow, Link, Store
 
 #: The change kind that adds a cargo.
 KIND = "add_cargo"
@@ -68,7 +68,7 @@ def _indexes() -> tuple[str, ...]:
     price formula reads (``price_terms.INDEX_NAMES``)."""
 
     from eurogas_nexus.domain.contracts.price_terms import INDEX_NAMES
-    from eurogas_nexus.domain.ontology.markets import european_gas_hubs
+    from eurogas_quant.ontology.markets import european_gas_hubs
 
     return tuple(code for code in european_gas_hubs() if code in INDEX_NAMES)
 
@@ -155,7 +155,7 @@ def choices(session, composed) -> dict[str, Any]:
     send-out rate on record), the hubs, the books, the gas days and the price terms taken."""
 
     from eurogas_nexus.application.lng_cargo_economics import known_terminals
-    from eurogas_nexus.domain.market.units import DESK_ASSUMED_LNG_MWH_PER_M3
+    from eurogas_quant.market.units import DESK_ASSUMED_LNG_MWH_PER_M3
 
     nodes = _nodes(composed)
     terminals = []
@@ -230,7 +230,7 @@ def _number(
 def _hours(day: date, since: datetime) -> float:
     """The hours of gas day ``day`` from ``since`` (all of them when it starts later)."""
 
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
 
     start, end = gas_day_start_for_date(day), gas_day_start_for_date(day + timedelta(days=1))
     return max(0.0, (end - max(start, since)).total_seconds() / 3600.0)
@@ -280,19 +280,19 @@ def resolve(
         _Money,
         terms_price,
     )
-    from eurogas_nexus.domain.lng.in_transit import (
+    from eurogas_nexus.security.portfolio_scope import firm_wide_scope
+    from eurogas_quant.lng.in_transit import (
         CargoInTransit,
         InTransitError,
         SlotWindow,
         build_plan,
     )
-    from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
-    from eurogas_nexus.domain.market.units import (
+    from eurogas_quant.market.gas_day import gas_day_start_for_date
+    from eurogas_quant.market.units import (
         DESK_ASSUMED_LNG_MWH_PER_M3,
         UnitConversionError,
         lng_m3_to_mwh,
     )
-    from eurogas_nexus.security.portfolio_scope import firm_wide_scope
 
     book = composed.book
     days = book.days

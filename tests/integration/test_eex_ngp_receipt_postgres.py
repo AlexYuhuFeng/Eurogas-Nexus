@@ -37,7 +37,6 @@ from eurogas_nexus.db.repositories.eex_ngp_persistence import (
     EexNgpRevisionRequiresHistoryError,
     upsert_eex_ngp_observation_rows,
 )
-from eurogas_nexus.domain.market.gas_day import EU_CAM_UTC_CALENDAR
 from eurogas_nexus.domain.market_intelligence.source_price import (
     STATUS_EXACT,
     resolve_source_price,
@@ -58,6 +57,7 @@ from eurogas_nexus.ingestion.eex_public_download import (
     OFFICIAL_SOURCE_URL,
     EexPublicCapture,
 )
+from eurogas_quant.market.gas_day import EU_CAM_UTC_CALENDAR
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("RUNTIME_STORE_DATABASE_URL", "").startswith("postgresql"),

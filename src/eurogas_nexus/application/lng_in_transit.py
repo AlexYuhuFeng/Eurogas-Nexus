@@ -1,4 +1,4 @@
-"""The firm's cargoes in transit, each as one linked plan (``domain/lng/in_transit.py``).
+"""The firm's cargoes in transit, each as one linked plan (``eurogas_quant/lng/in_transit.py``).
 
 Reads the cargo (``lng_cargoes``: ETA, loading time, energy), its regas slot
 (``regas_slots``), the hedges the desk recorded against it (``lng_cargo_hedges``), the
@@ -22,7 +22,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import uuid4
 
-from eurogas_nexus.domain.lng.in_transit import (
+from eurogas_quant.lng.in_transit import (
     CargoInTransit,
     CargoPlan,
     HedgeLeg,
@@ -861,7 +861,7 @@ def record_hedges(
 
     from eurogas_nexus.application.market_event_capture import capture_desk
     from eurogas_nexus.db.models import LngCargoHedgeRecord
-    from eurogas_nexus.domain.ontology.markets import find_market
+    from eurogas_quant.ontology.markets import find_market
 
     moment = _aware(now) or datetime.now(UTC)
     row, _slot, current = _cargo_rows(session, cargo_id)

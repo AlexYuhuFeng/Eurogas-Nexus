@@ -430,7 +430,7 @@ def test_a_book_of_forward_months_only_is_unchanged_by_the_freshness_rule():
 
 
 def test_the_engine_reports_the_refusal_and_the_days_it_used():
-    from eurogas_nexus.domain.risk.curve_var import (
+    from eurogas_quant.risk.curve_var import (
         CURVE_REFUSAL_STALE,
         CurveExposure,
         compute_full_curve_var,

@@ -45,8 +45,8 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
-from eurogas_nexus.domain.market.gas_day import gas_day_start_for_date
 from eurogas_nexus.reference_data.outage_aliases import name_key, shipped_aliases
+from eurogas_quant.market.gas_day import gas_day_start_for_date
 
 AUTO = "auto"
 MANUAL = "manual"

@@ -2,7 +2,7 @@
 
 Loads the firm's bookings (``capacity_bookings``, imported through ``etrm.capacity_bookings.v1``)
 as held at an instant and prices a requirement through the precedence split
-(``domain/tariffs/precedence.py``, built on the source-precedence resolver):
+(``eurogas_quant/tariffs/precedence.py``, built on the source-precedence resolver):
 
 * :func:`pipeline_cost`: entry or exit capacity at a point: the booked part at its contracted
   cost, the rest at the public tariff for the product it would be bought as (``DAILY``: the
@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
 
-from eurogas_nexus.domain.tariffs import precedence
+from eurogas_quant.tariffs import precedence
 
 #: A capacity unit's quantity per gas day in MWh/d.
 _TO_MWH_PER_DAY = {"MWh/d": 1.0, "kWh/h": 0.024, "kWh/d": 0.001, "MWh": 1.0}
