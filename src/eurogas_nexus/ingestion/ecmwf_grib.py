@@ -2,7 +2,7 @@
 
 The transport module returns exact bytes from one indexed GRIB message.  This
 module validates the GRIB2 container and the ecCodes metadata against the exact
-run/step/2t request before asking ecCodes for one nearest grid point per explicit
+run/step/field request before asking ecCodes for one nearest grid point per explicit
 location.  A missing or incompatible ecCodes installation is a typed error, not a
 mock fallback and not a skipped test.
 
@@ -24,10 +24,9 @@ from numbers import Integral, Real
 from eurogas_nexus.ingestion.ecmwf_open_data import (
     GRID_NAME,
     MAX_FIELD_BYTES,
-    PARAM_ID,
-    PARAM_UNITS,
     EcmwfField,
     EcmwfFieldReference,
+    EcmwfFieldSpec,
     EcmwfOpenDataRequest,
 )
 
@@ -104,6 +103,10 @@ class EcmwfGribValueMissingError(EcmwfGribError):
     code = "ecmwf_grib_value_missing"
 
 
+class EcmwfGribValueRangeError(EcmwfGribError):
+    code = "ecmwf_grib_value_out_of_range"
+
+
 @dataclass(frozen=True, slots=True)
 class EcmwfDecoderMetadata:
     """Validated decoder/library, grid, run and validity provenance."""
@@ -147,6 +150,37 @@ class EcmwfDecodedField:
     reference: EcmwfFieldReference
     metadata: EcmwfDecoderMetadata
     points: tuple[EcmwfPoint, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class EcmwfScalarPoint:
+    """One location's nearest-cell value of any registered field, native units.
+
+    ``value`` is ``None`` when the provider marks the cell missing (for the wave
+    fields: land).  A missing value is never zero.
+    """
+
+    reference: EcmwfFieldReference
+    point_id: str
+    requested_latitude: float
+    requested_longitude: float
+    grid_latitude: float
+    grid_longitude: float
+    distance_km: float
+    value: float | None
+
+    @property
+    def grib_sha256(self) -> str:
+        return self.reference.grib_sha256
+
+
+@dataclass(frozen=True, slots=True)
+class EcmwfDecodedScalarField:
+    reference: EcmwfFieldReference
+    metadata: EcmwfDecoderMetadata
+    parameter: str
+    units: str
+    points: tuple[EcmwfScalarPoint, ...]
 
 
 def _parse_version(raw: object) -> tuple[int, int, int]:
@@ -238,6 +272,31 @@ def _utc_minute(value: datetime, key: str) -> int:
     return utc_value.hour * 60 + utc_value.minute
 
 
+def _scalar_value(
+    raw_value: object, missing_float: float | None, spec: EcmwfFieldSpec
+) -> float | None:
+    """Native-unit value, ``None`` for a provider-missing cell, never a silent 0."""
+
+    if raw_value is None:
+        return None
+    if isinstance(raw_value, bool) or not isinstance(raw_value, (Real, str)):
+        raise EcmwfGribPointError("nearest value is not numeric")
+    try:
+        value = float(raw_value)
+    except (TypeError, ValueError) as exc:
+        raise EcmwfGribPointError("nearest value is not numeric") from exc
+    if not math.isfinite(value):
+        return None
+    if missing_float is not None and value == missing_float:
+        return None
+    if not spec.min_value <= value <= spec.max_value:
+        raise EcmwfGribValueRangeError(
+            f"{spec.short_name} value {value} is outside "
+            f"[{spec.min_value}, {spec.max_value}] {spec.grib_units}"
+        )
+    return value
+
+
 class EcmwfGribDecoder:
     """Lazy ecCodes decoder with a narrow fake-binding seam for unit mechanics."""
 
@@ -294,11 +353,30 @@ class EcmwfGribDecoder:
             return None
 
     def decode(self, field: EcmwfField) -> EcmwfDecodedField:
+        """Decode a ``2t`` field (missing nearest value is an error)."""
+
+        decoded = self._decode(field, scalar=False)
+        assert isinstance(decoded, EcmwfDecodedField)
+        return decoded
+
+    def decode_scalar(self, field: EcmwfField) -> EcmwfDecodedScalarField:
+        """Decode any registered field in native units; missing cells are ``None``."""
+
+        decoded = self._decode(field, scalar=True)
+        assert isinstance(decoded, EcmwfDecodedScalarField)
+        return decoded
+
+    def _decode(
+        self, field: EcmwfField, *, scalar: bool
+    ) -> EcmwfDecodedField | EcmwfDecodedScalarField:
         if not isinstance(field, EcmwfField):
             raise EcmwfGribValidationError("field must be EcmwfField")
         request = field.run.request
         if not isinstance(request, EcmwfOpenDataRequest):
             raise EcmwfGribValidationError("field has no typed request")
+        spec = request.field_spec
+        if not scalar and spec.short_name != "2t":
+            raise EcmwfGribValidationError("decode() handles 2t only; use decode_scalar()")
         expected_request_hash = request.fingerprint()
         if (
             field.run.request_sha256 != expected_request_hash
@@ -334,11 +412,14 @@ class EcmwfGribDecoder:
                 raise EcmwfGribValidationError("ecCodes returned no GRIB handle")
 
             param_id = _as_int(self._required(binding, handle, "paramId"), "paramId")
-            if param_id != PARAM_ID:
-                raise EcmwfGribParamMismatchError("GRIB paramId is not 167")
+            if param_id != spec.param_id:
+                raise EcmwfGribParamMismatchError(f"GRIB paramId is not {spec.param_id}")
             units = _as_text(self._required(binding, handle, "units"), "units")
-            if units != PARAM_UNITS:
-                raise EcmwfGribUnitMismatchError("GRIB units are not K")
+            if units != spec.grib_units:
+                raise EcmwfGribUnitMismatchError(
+                    "GRIB units are not K" if spec.short_name == "2t"
+                    else f"GRIB units are not {spec.grib_units}"
+                )
             step_type = _as_text(self._required(binding, handle, "stepType"), "stepType")
             if step_type.lower() != "instant":
                 raise EcmwfGribInstantMismatchError("GRIB stepType is not instant")
@@ -393,6 +474,7 @@ class EcmwfGribDecoder:
                 missing_float = None
 
             points: list[EcmwfPoint] = []
+            scalar_points: list[EcmwfScalarPoint] = []
             for location in request.locations:
                 try:
                     nearest = binding.codes_grib_find_nearest(  # type: ignore[attr-defined]
@@ -419,6 +501,28 @@ class EcmwfGribDecoder:
                 grid_longitude = _as_float(point["lon"], "nearest lon")
                 distance_km = _as_float(point["distance"], "nearest distance")
                 raw_value = point["value"]
+                if scalar:
+                    if not -90.0 <= grid_latitude <= 90.0:
+                        raise EcmwfGribPointError("nearest latitude is outside [-90, 90]")
+                    if not -180.0 <= grid_longitude <= 360.0:
+                        raise EcmwfGribPointError(
+                            "nearest longitude is outside provider conventions"
+                        )
+                    if distance_km < 0.0:
+                        raise EcmwfGribPointError("nearest distance is negative")
+                    scalar_points.append(
+                        EcmwfScalarPoint(
+                            reference=field.reference,
+                            point_id=location.point_id,
+                            requested_latitude=location.latitude,
+                            requested_longitude=location.longitude,
+                            grid_latitude=grid_latitude,
+                            grid_longitude=grid_longitude,
+                            distance_km=distance_km,
+                            value=_scalar_value(raw_value, missing_float, spec),
+                        )
+                    )
+                    continue
                 if raw_value is None:
                     raise EcmwfGribValueMissingError(
                         f"nearest value is missing for {location.point_id}"
@@ -490,6 +594,14 @@ class EcmwfGribDecoder:
                 forecast_step_hours=step_hours,
                 request_sha256=expected_request_hash,
             )
+            if scalar:
+                return EcmwfDecodedScalarField(
+                    reference=field.reference,
+                    metadata=metadata,
+                    parameter=spec.short_name,
+                    units=units,
+                    points=tuple(scalar_points),
+                )
             return EcmwfDecodedField(
                 reference=field.reference,
                 metadata=metadata,

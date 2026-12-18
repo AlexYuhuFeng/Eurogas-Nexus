@@ -1,8 +1,9 @@
 """Bounded, credentialless access to ECMWF's official open-data GRIB2 assets.
 
 Phase A only: discover the official directory (or the ECMWF-managed AWS replica),
-select the single indexed ``2t``/paramId 167 surface message for an IFS 0p25
-``oper`` run/step, and fetch only that message with an HTTP byte range.
+select the single indexed surface message of one field from a small closed
+registry (``FIELD_SPECS``; ``2t`` by default) for an IFS 0p25 run/step, and fetch
+only that message with an HTTP byte range.
 
 This module deliberately has no persistence, scheduler, source activation, or
 provider-payload JSON weather model.  A successful result is either exact GRIB2
@@ -23,6 +24,7 @@ from email.utils import parsedate_to_datetime
 from enum import StrEnum
 from html.parser import HTMLParser
 from types import MappingProxyType
+from typing import TYPE_CHECKING
 from urllib.parse import quote, unquote, urlencode, urljoin, urlsplit, urlunsplit
 from xml.etree import ElementTree
 
@@ -30,12 +32,17 @@ import httpx
 
 from eurogas_nexus.core.outbound_http import client_options
 
+if TYPE_CHECKING:
+    from eurogas_nexus.ingestion.ecmwf_grib import EcmwfDecodedScalarField
+
 MODEL_NAME = "ifs"
 GRID_NAME = "0p25"
 PRODUCT_STREAM = "oper"
 PARAM_ID = 167
 PARAM_SHORT_NAME = "2t"
 PARAM_UNITS = "K"
+WAVE_STREAM = "wave"
+DEFAULT_FIELD = PARAM_SHORT_NAME
 
 CYCLE_HOURS = frozenset({0, 6, 12, 18})
 MIN_RUN_DATE = date(2023, 1, 18)
@@ -64,6 +71,77 @@ _USER_AGENT = "eurogas-nexus/0.5 (ECMWF open-data phase A; credentialless)"
 _CONTENT_RANGE_RE = re.compile(r"^bytes (\d+)-(\d+)/(\d+)$")
 _DATE_RE = re.compile(r"^\d{8}$")
 _INT_RE = re.compile(r"^[+-]?\d+$")
+
+
+@dataclass(frozen=True, slots=True)
+class EcmwfFieldSpec:
+    """One reviewed ECMWF open-data field; the registry below is closed.
+
+    ``stream`` is both the open-data directory and the filename token
+    (``<run>-<step>h-<stream>-fc.grib2``).  ``grib_units`` is what ecCodes reports
+    for the message.  ``min_value``/``max_value`` are sanity bounds on a decoded
+    native-unit value (a breach is a decoding fault, never silently clipped).
+    ``levels`` are the index ``levelist`` strings accepted when a row carries one.
+    """
+
+    short_name: str
+    param_id: int
+    name: str
+    grib_units: str
+    stream: str
+    min_value: float
+    max_value: float
+    level_type: str = "sfc"
+    levels: frozenset[str] = frozenset()
+
+
+# ParamIds are from the ECMWF parameter database (codes.ecmwf.int/grib/param-db).
+# 10u/10v/2t are stream ``oper``; the wave parameters are in the separate ``wave``
+# stream, whose messages are missing (GRIB bitmap) over land.  Official open-data
+# index rows carry only ``param`` (no paramId), so the id is derived from this
+# reviewed table and then proved by the GRIB decoder.
+_FIELD_SPEC_LIST = (
+    EcmwfFieldSpec(
+        "2t", 167, "2 metre temperature", "K", PRODUCT_STREAM, 150.0, 350.0,
+        levels=frozenset({"2", "2.0"}),
+    ),
+    EcmwfFieldSpec(
+        "10u", 165, "10 metre U wind component", "m s**-1", PRODUCT_STREAM, -120.0, 120.0,
+        levels=frozenset({"10", "10.0"}),
+    ),
+    EcmwfFieldSpec(
+        "10v", 166, "10 metre V wind component", "m s**-1", PRODUCT_STREAM, -120.0, 120.0,
+        levels=frozenset({"10", "10.0"}),
+    ),
+    EcmwfFieldSpec(
+        "swh", 140229, "Significant height of combined wind waves and swell", "m",
+        WAVE_STREAM, 0.0, 40.0,
+    ),
+    EcmwfFieldSpec(
+        "mwd", 140230, "Mean wave direction", "Degree true", WAVE_STREAM, 0.0, 360.0,
+    ),
+    EcmwfFieldSpec(
+        "mwp", 140232, "Mean wave period", "s", WAVE_STREAM, 0.0, 60.0,
+    ),
+)
+FIELD_SPECS: Mapping[str, EcmwfFieldSpec] = MappingProxyType(
+    {spec.short_name: spec for spec in _FIELD_SPEC_LIST}
+)
+_SPEC_BY_PARAM_ID: Mapping[int, EcmwfFieldSpec] = MappingProxyType(
+    {spec.param_id: spec for spec in _FIELD_SPEC_LIST}
+)
+
+
+def resolve_field_spec(field_name: object) -> EcmwfFieldSpec:
+    """Resolve only a registered short name; anything else is refused."""
+
+    if isinstance(field_name, str):
+        spec = FIELD_SPECS.get(field_name)
+        if spec is not None:
+            return spec
+    raise EcmwfInvalidRequestError(
+        "field is not in the reviewed registry: " + ", ".join(FIELD_SPECS)
+    )
 
 
 class EcmwfOpenDataError(RuntimeError):
@@ -155,7 +233,7 @@ class EcmwfParamIdBasis(StrEnum):
 
     Actual official index rows currently carry only the reviewed ``param`` short
     name.  A short name is never mapped to an arbitrary numeric id: only the
-    reviewed ``2t`` -> 167 pair is derived.
+    reviewed ``FIELD_SPECS`` pairs are derived.
     """
 
     INDEX_DECLARED = "index_declared"
@@ -251,14 +329,19 @@ class EcmwfLocation:
 
 @dataclass(frozen=True, slots=True)
 class EcmwfOpenDataRequest:
-    """Immutable Phase A request: one IFS 0p25 oper 2t run/step and locations."""
+    """Immutable Phase A request: one registered IFS 0p25 field, run/step, locations.
+
+    ``parameter`` is a ``FIELD_SPECS`` short name and defaults to ``2t``.
+    """
 
     run_date: date
     cycle_hour: int
     step_hours: int
     locations: tuple[EcmwfLocation, ...]
+    parameter: str = DEFAULT_FIELD
 
     def __post_init__(self) -> None:
+        resolve_field_spec(self.parameter)
         if isinstance(self.run_date, datetime) or not isinstance(self.run_date, date):
             raise EcmwfInvalidRequestError("run_date must be a date")
         if self.run_date < MIN_RUN_DATE:
@@ -290,6 +373,10 @@ class EcmwfOpenDataRequest:
         object.__setattr__(self, "locations", locations)
 
     @property
+    def field_spec(self) -> EcmwfFieldSpec:
+        return resolve_field_spec(self.parameter)
+
+    @property
     def issued_at_utc(self) -> datetime:
         """Nominal model issue time; this is not a publication/receipt time."""
 
@@ -308,7 +395,7 @@ class EcmwfOpenDataRequest:
     @property
     def asset_filename(self) -> str:
         stamp = f"{self.run_date:%Y%m%d}{self.cycle_hour:02d}0000"
-        return f"{stamp}-{self.step_hours}h-oper-fc.grib2"
+        return f"{stamp}-{self.step_hours}h-{self.field_spec.stream}-fc.grib2"
 
     @property
     def index_filename(self) -> str:
@@ -318,18 +405,19 @@ class EcmwfOpenDataRequest:
     def s3_prefix(self) -> str:
         return (
             f"{self.run_date:%Y%m%d}/{self.cycle_hour:02d}z/"
-            f"{MODEL_NAME}/{GRID_NAME}/{PRODUCT_STREAM}/"
+            f"{MODEL_NAME}/{GRID_NAME}/{self.field_spec.stream}/"
         )
 
     def fingerprint(self) -> str:
+        spec = self.field_spec
         canonical = json.dumps(
             {
                 "schema": "ecmwf-open-data-phase-a-v1",
                 "model": MODEL_NAME,
                 "grid": GRID_NAME,
-                "stream": PRODUCT_STREAM,
-                "param_id": PARAM_ID,
-                "param": PARAM_SHORT_NAME,
+                "stream": spec.stream,
+                "param_id": spec.param_id,
+                "param": spec.short_name,
                 "run_date": self.run_date.isoformat(),
                 "cycle_hour": self.cycle_hour,
                 "step_hours": self.step_hours,
@@ -355,7 +443,7 @@ class EcmwfIndexRow:
     """One official JSONL index row; ``row_json`` preserves the raw row verbatim.
 
     ``param_id`` is the row's declared id when present and is derived only from the
-    reviewed ``2t`` short name otherwise.  It is ``None`` for any other row that
+    reviewed registry short name otherwise.  It is ``None`` for any other row that
     does not declare an id, so an unrecognized parameter is never relabelled 167.
     ``param_id_basis`` distinguishes a declared id from a reviewed derivation.
     """
@@ -466,6 +554,13 @@ class EcmwfField:
 
         return EcmwfGribDecoder().decode(self)
 
+    def decode_scalar(self) -> EcmwfDecodedScalarField:
+        """Decode any registered field in native units; missing cells are ``None``."""
+
+        from eurogas_nexus.ingestion.ecmwf_grib import EcmwfGribDecoder
+
+        return EcmwfGribDecoder().decode_scalar(self)
+
 
 class _Anchors(HTMLParser):
     def __init__(self) -> None:
@@ -557,8 +652,10 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 
 def _reviewed_param_id(short_name: str | None) -> int | None:
-    if short_name is not None and short_name.lower() == PARAM_SHORT_NAME:
-        return PARAM_ID
+    if short_name is not None:
+        spec = FIELD_SPECS.get(short_name.lower())
+        if spec is not None:
+            return spec.param_id
     return None
 
 
@@ -581,8 +678,8 @@ def _build_index_row(
         reviewed = _reviewed_param_id(short_name)
         if reviewed is not None and reviewed != param_id:
             raise EcmwfIndexError("index paramId conflicts with reviewed shortName")
-        if param_id == PARAM_ID and short_name is not None and reviewed is None:
-            raise EcmwfIndexError("index paramId 167 conflicts with shortName")
+        if param_id in _SPEC_BY_PARAM_ID and short_name is not None and reviewed is None:
+            raise EcmwfIndexError(f"index paramId {param_id} conflicts with shortName")
     else:
         param_id = _reviewed_param_id(short_name)
         param_id_basis = (
@@ -637,26 +734,26 @@ def _build_index_row(
     )
 
 
-def _is_this_2t_surface(row: EcmwfIndexRow) -> bool:
-    if row.param_id != PARAM_ID:
+def _is_requested_surface_field(row: EcmwfIndexRow, spec: EcmwfFieldSpec) -> bool:
+    if row.param_id != spec.param_id:
         return False
-    if row.short_name is not None and row.short_name.lower() != PARAM_SHORT_NAME:
+    if row.short_name is not None and row.short_name.lower() != spec.short_name:
         return False
-    if row.level_type is not None and row.level_type.lower() != "sfc":
+    if row.level_type is not None and row.level_type.lower() != spec.level_type:
         return False
-    if row.level is not None and row.level not in {"2", "2.0"}:
+    if row.level is not None and row.level not in spec.levels:
         return False
     return True
 
 
 def parse_grib_index(raw_index: bytes, request: EcmwfOpenDataRequest) -> EcmwfIndex:
-    """Select exactly one official-index 2t surface message.
+    """Select exactly one official-index surface message of the requested field.
 
     Official index dictionaries are read tolerantly (unknown keys are retained in
     ``row_json``) but the selection is strict: one surface row whose declared or
-    reviewed-derived parameter id is 167, with present run/time/step/unit metadata
+    reviewed-derived parameter id is the requested field's, with present run/time/step/unit metadata
     agreeing with the request.  The actual index may omit units and name; the
-    authentic GRIB decoder, not this index, proves paramId 167 and K.
+    authentic GRIB decoder, not this index, proves the paramId and units.
     """
 
     if not isinstance(request, EcmwfOpenDataRequest):
@@ -697,25 +794,33 @@ def parse_grib_index(raw_index: bytes, request: EcmwfOpenDataRequest) -> EcmwfIn
         )
         offset += len(line_with_newline)
 
-    candidates = [row for row in rows if _is_this_2t_surface(row)]
+    spec = request.field_spec
+    name = spec.short_name
+    candidates = [row for row in rows if _is_requested_surface_field(row, spec)]
     if not candidates:
-        raise EcmwfAssetNotFoundError("index has no 2t/paramId 167 surface message")
+        raise EcmwfAssetNotFoundError(
+            f"index has no {name}/paramId {spec.param_id} surface message"
+        )
     if len(candidates) != 1:
-        raise EcmwfIndexAmbiguousError("index has more than one 2t surface message")
+        raise EcmwfIndexAmbiguousError(f"index has more than one {name} surface message")
     selected = candidates[0]
 
-    if selected.units is not None and selected.units != PARAM_UNITS:
-        raise EcmwfIndexMismatchError("2t index metadata does not report kelvin")
+    if selected.units is not None and selected.units != spec.grib_units:
+        raise EcmwfIndexMismatchError(
+            f"{name} index metadata does not report {spec.grib_units}"
+            if name != "2t"
+            else "2t index metadata does not report kelvin"
+        )
     if selected.run_date is not None and selected.run_date != request.run_date:
-        raise EcmwfIndexMismatchError("2t index run date does not match the request")
+        raise EcmwfIndexMismatchError(f"{name} index run date does not match the request")
     if selected.cycle_hour is not None and selected.cycle_hour != request.cycle_hour:
-        raise EcmwfIndexMismatchError("2t index cycle does not match the request")
+        raise EcmwfIndexMismatchError(f"{name} index cycle does not match the request")
     if selected.step_hours is not None and selected.step_hours != request.step_hours:
-        raise EcmwfIndexMismatchError("2t index step does not match the request")
-    if selected.stream is not None and selected.stream.lower() != PRODUCT_STREAM:
-        raise EcmwfIndexMismatchError("2t index stream is not oper")
+        raise EcmwfIndexMismatchError(f"{name} index step does not match the request")
+    if selected.stream is not None and selected.stream.lower() != spec.stream:
+        raise EcmwfIndexMismatchError(f"{name} index stream is not {spec.stream}")
     if selected.data_type is not None and selected.data_type.lower() != "fc":
-        raise EcmwfIndexMismatchError("2t index type is not deterministic forecast")
+        raise EcmwfIndexMismatchError(f"{name} index type is not deterministic forecast")
 
     return EcmwfIndex(
         raw_sha256=hashlib.sha256(raw_index).hexdigest(),
@@ -1096,7 +1201,7 @@ class EcmwfOpenDataClient:
             f"{date_path}{request.cycle_hour:02d}z/",
             f"{date_path}{request.cycle_hour:02d}z/{MODEL_NAME}/",
             f"{date_path}{request.cycle_hour:02d}z/{MODEL_NAME}/{GRID_NAME}/",
-            f"{date_path}{request.cycle_hour:02d}z/{MODEL_NAME}/{GRID_NAME}/{PRODUCT_STREAM}/",
+            f"{date_path}{request.cycle_hour:02d}z/{MODEL_NAME}/{GRID_NAME}/{request.field_spec.stream}/",
         )
         for expected_path in expected_paths:
             text, digest = self._get_text(
