@@ -1,6 +1,6 @@
 """Which compute backend a kernel parity test is really comparing.
 
-``eurogas_nexus.compute_kernel`` loads the Rust shared library from
+``eurogas_nexus.compute_kernel`` (Eurogas Quant's bridge) loads the Rust shared library from
 ``crates/eurogas-compute/target/{release,debug}`` (or ``EUROGAS_COMPUTE_LIB``) and falls back to
 NumPy when none is there. Without a built library a parity test compares NumPy with NumPy and
 passes whatever the Rust code does (desk review 2026-12-03, sections 1.7 and 8 test 7).

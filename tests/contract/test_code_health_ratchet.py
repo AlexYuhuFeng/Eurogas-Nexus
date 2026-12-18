@@ -75,9 +75,7 @@ _PYTHON_FUNC_CEILINGS: dict[str, int] = {
     "src/eurogas_nexus/db/repositories/ecmwf_forecasts.py::_validate_archive_evidence": 404,
     "src/eurogas_nexus/domain/glossary.py::baseline_glossary_terms": 326,
     "src/eurogas_nexus/domain/glossary_desk.py::desk_glossary_terms": 507,
-    "src/eurogas_nexus/domain/lng/milp_optimizer.py::optimize_lng_fleet_milp": 366,
     "src/eurogas_nexus/domain/opportunities/locational.py::price": 340,
-    "src/eurogas_nexus/domain/risk/curve_var.py::compute_full_curve_var": 453,
     "src/eurogas_nexus/domain/route_cost/portfolio_network.py::compose_portfolio_network": 341,
 }
 

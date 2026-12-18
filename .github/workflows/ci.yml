@@ -350,6 +350,9 @@ jobs:
 
       - name: Parity with the NumPy engines, Rust library required
         env:
+          # The bridge now lives in Eurogas Quant (an installed package), so it is pointed at
+          # the library built here rather than finding it beside its own source.
+          EUROGAS_COMPUTE_LIB: ${{ github.workspace }}/crates/eurogas-compute/target/release/libeurogas_compute.so
           EUROGAS_EXPECT_RUST_KERNEL: "1"
         run: |
           pytest -q tests/optimization/test_rust_compute_kernel_parity.py \

@@ -240,7 +240,14 @@ def test_the_rust_compute_kernel_is_built_locked_and_its_parity_tests_require_it
         (i, step) for i, step in enumerate(steps) if "pytest" in str(step.get("run", ""))
     )
     assert parity_index > build_index
-    assert parity["env"] == {"EUROGAS_EXPECT_RUST_KERNEL": "1"}
+    # The bridge is Eurogas Quant's installed module, so the job points it at the library it
+    # built; the strict variable then makes a missing library fail instead of skip.
+    assert parity["env"] == {
+        "EUROGAS_COMPUTE_LIB": (
+            "${{ github.workspace }}/crates/eurogas-compute/target/release/libeurogas_compute.so"
+        ),
+        "EUROGAS_EXPECT_RUST_KERNEL": "1",
+    }
     assert "tests/optimization/test_rust_compute_kernel_parity.py" in parity["run"]
     assert "test_rust_compute_kernel_bit_parity_with_numpy_fallback" in parity["run"]
     # The variable that makes the tests strict is the one the test support reads.
