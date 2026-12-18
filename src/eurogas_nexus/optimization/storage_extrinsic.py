@@ -563,15 +563,13 @@ class _WarmRollingHighs:
     def __init__(self, facility: StorageFacility, n_steps: int) -> None:
         import highspy
 
-        from eurogas_nexus.core.numeric_threads import highs_threads
+        from eurogas_nexus.core.numeric_threads import new_highs
         from eurogas_nexus.optimization.storage import STORAGE_TIME_LIMIT_SECONDS
 
         self.facility = facility
         self.n = n_steps
         self._highspy = highspy
-        h = highspy.Highs()
-        h.setOptionValue("output_flag", False)
-        h.setOptionValue("threads", highs_threads())
+        h = new_highs(highspy)
         h.setOptionValue("time_limit", float(STORAGE_TIME_LIMIT_SECONDS))
         h.changeObjectiveSense(highspy.ObjSense.kMaximize)
 
@@ -1305,8 +1303,6 @@ def optimize_storage_with_cycle_limit(
 
     import highspy
 
-    from eurogas_nexus.core.numeric_threads import highs_threads
-
     if not periods:
         raise ValueError("periods must be non-empty")
     if not math.isfinite(max_cycles) or max_cycles < 0.0:
@@ -1318,7 +1314,6 @@ def optimize_storage_with_cycle_limit(
 
     warm = _WarmRollingHighs(facility, n)
     h = warm._h
-    h.setOptionValue("threads", highs_threads())
     # Unlock period 0 (which _WarmRollingHighs locks for rolling m>=1).
     h.changeColBounds(0, 0.0, facility.maximum_injection_mwh)
     h.changeColBounds(n, 0.0, facility.maximum_withdrawal_mwh)

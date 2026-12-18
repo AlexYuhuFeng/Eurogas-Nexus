@@ -111,5 +111,5 @@ def test_extended_audit_columns_persist() -> None:
         assert row.permission == "identity.manage"
         assert row.correlation_id == "corr-123"
         assert row.after_summary == {"status": "DISABLED"}
-        session.delete(row)
-        session.commit()
+        # The row stays: audit events are append-only and leave only by an approved prune, which
+        # the database itself enforces (eurogas_audit_guard).

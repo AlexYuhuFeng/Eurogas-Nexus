@@ -156,7 +156,7 @@ def test_writers_work_on_compressed_chunks(engine, tmp_path):
         trade = {"hub": "TTF", "product": "DA", "price": 30.1, "qty": 10, "trade_id": "T1",
                  "exchange_time": (now - timedelta(seconds=4)).isoformat()}
         ingest_ticks(session, source_system="EEX_Sim", quotes=[tick], trades=[trade],
-                     simulated_allowed=True, received_at=now, evaluate=False)
+                     simulated_allowed=True, received_at=now)
         quote = session.query(MarketQuoteRecord).one()
         quote_id = quote.quote_id
         row = {column.name: getattr(quote, column.name)
@@ -187,7 +187,7 @@ def test_writers_work_on_compressed_chunks(engine, tmp_path):
         # (recognised by id) and the retention delete all work on compressed chunks.
         upsert_market_quotes(session, [dict(row, bid_price=29.9)])
         ingest_ticks(session, source_system="EEX_Sim", quotes=[tick], trades=[trade],
-                     simulated_allowed=True, received_at=now, evaluate=False)
+                     simulated_allowed=True, received_at=now)
         session.commit()
         assert session.get(RawPayloadArchiveRecord, "raw-ts-1") is not None
         assert session.query(MarketTradeRecord).count() == 1
