@@ -381,12 +381,10 @@ def _solve_flow_highs(
             row_indices.append(col)
             row_values.append(coeff)
 
-    from eurogas_nexus.core.numeric_threads import highs_threads
+    from eurogas_nexus.core.numeric_threads import new_highs
 
-    h = highspy.Highs()
-    h.setOptionValue("output_flag", False)
-    # One documented thread setting for every HiGHS model (core.numeric_threads).
-    h.setOptionValue("threads", highs_threads())
+    # Silent and on the one documented thread setting (core.numeric_threads).
+    h = new_highs(highspy)
     h.changeObjectiveSense(highspy.ObjSense.kMaximize)
     added_cols = h.addCols(n_vars, col_costs, col_lower, col_upper, 0, [], [], [])
     added_rows = h.addRows(

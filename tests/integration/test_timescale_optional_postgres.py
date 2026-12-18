@@ -180,10 +180,10 @@ def test_writers_keep_working_against_the_widened_primary_key(engine, tmp_path):
         trade = {"hub": "TTF", "product": "DA", "price": 30.1, "qty": 10, "trade_id": "T1",
                  "exchange_time": (now - timedelta(seconds=4)).isoformat()}
         ingest_ticks(session, source_system="EEX_Sim", quotes=[tick], trades=[trade],
-                     simulated_allowed=True, received_at=now, evaluate=False)
+                     simulated_allowed=True, received_at=now)
         # The same batch again is recognised by id and stored once.
         ingest_ticks(session, source_system="EEX_Sim", quotes=[tick], trades=[trade],
-                     simulated_allowed=True, received_at=now, evaluate=False)
+                     simulated_allowed=True, received_at=now)
         quote = session.query(MarketQuoteRecord).one()
         row = {column.name: getattr(quote, column.name)
                for column in MarketQuoteRecord.__table__.columns}

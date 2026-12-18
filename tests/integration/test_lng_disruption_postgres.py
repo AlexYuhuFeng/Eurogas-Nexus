@@ -670,7 +670,7 @@ def test_a_remit_outage_reaches_the_pipeline_supply_through_the_outbox(engine):
 
     from eurogas_nexus.application import pipeline_outages
     from eurogas_nexus.application.market_event_capture import capture_rows
-    from eurogas_nexus.db.models import AuditEventRecord, PipelineOutageLinkRecord, RemitUmmRecord
+    from eurogas_nexus.db.models import PipelineOutageLinkRecord, RemitUmmRecord
 
     case = Case()
     eic = f"21Z-LNG4-{case.sfx}"[:32]
@@ -785,9 +785,7 @@ def test_a_remit_outage_reaches_the_pipeline_supply_through_the_outbox(engine):
             session.query(RemitUmmRecord).filter(
                 RemitUmmRecord.message_id == f"lng3-{case.sfx}-umm"
             ).delete(synchronize_session=False)
-            session.query(AuditEventRecord).filter(
-                AuditEventRecord.resource == f"pipeline_supply:{case.ids['P']}"
-            ).delete(synchronize_session=False)
+            # Its audit events stay: append-only, pruned only by approval (eurogas_audit_guard).
             session.query(NotificationOutboxRecord).filter(
                 NotificationOutboxRecord.dedupe_key.like(f"lng_disruption:{case.book}:%")
             ).delete(synchronize_session=False)
