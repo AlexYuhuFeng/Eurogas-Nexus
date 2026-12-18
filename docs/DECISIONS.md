@@ -12,10 +12,12 @@ Owner and architecture decisions code cannot express; "D<n>" is the number code 
   execution tool; a trader confirms every order there and the product never sends an order,
   nomination, tender or settlement itself (D29, AGENTS rule 8).
 - The ETRM is the sole record of trades: the product keeps provisional copies from the venues'
-  trade feeds and from a phone trade recorded once, pre-fills an ETRM ticket by file first and by
-  the ETRM's own import interface later, and the ETRM's bookings replace the provisional trades at
-  the close and win on any difference; it never edits or deletes an ETRM booking (D44, owner,
-  2026-12-04).
+  trade feeds and from a phone trade recorded once, and books a trader-confirmed, already-executed
+  trade in the ETRM through the ETRM's own import interface as a new booking pending the ETRM's
+  validation (front office captures, middle office validates there), idempotent and audited; the
+  ETRM's bookings replace the provisional trades at the close and win on any difference, and it
+  never amends, cancels or deletes an ETRM booking (D44, owner, 2026-12-18; replaces the
+  pre-fill-only rule of 2026-12-04: booking an executed trade is not execution).
 - Material decisions stay with a person; no screen implies a submission.
 - AI never produces a number a decision rests on, explains only figures it was given, and never
   sits in the flow when a person commits a trade, nomination, limit, approval or access grant.

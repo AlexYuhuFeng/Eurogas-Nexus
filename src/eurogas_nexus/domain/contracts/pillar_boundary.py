@@ -4,7 +4,9 @@ This pure domain module defines the three-pillar boundary separating:
 
 - ``ETRM``: the firm's external authoritative system of record for booked trades,
   confirmations, settlements, and physical nominations (``AGENTS.md`` Rule 8).
-  Eurogas Nexus never edits or deletes ETRM bookings and never submits orders.
+  Eurogas Nexus never submits orders and never amends, cancels or deletes an ETRM booking;
+  it may book a trader-confirmed, already-executed trade through the ETRM's own import
+  interface, pending the ETRM's validation.
 - ``QUANT``: pure deterministic quantitative analytics and optimization engines
   (Eurogas Quant). Every module under :data:`PURE_QUANT_MODULES` must stay free
   of database, ORM, HTTP, and web-API imports (enforced by AST gate per
