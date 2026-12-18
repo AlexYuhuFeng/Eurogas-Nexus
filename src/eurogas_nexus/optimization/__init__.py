@@ -1,37 +1,8 @@
-"""Phase-two optimization engines for Eurogas Nexus."""
+"""Moved to Eurogas Quant as ``eurogas_quant.optimization`` (issue #236).
 
-from .capacity import optimize_capacity_bookings
-from .contract import optimize_contract_dispatch
-from .models import (
-    CapacityBookingResult,
-    CapacityProduct,
-    ContractDispatch,
-    NetworkEdge,
-    OptimizationResult,
-    OptimizationStatus,
-    ResourceAllocation,
-    RouteResult,
-    SaleOption,
-    SupplyResource,
-)
-from .resource_pool import optimize_resource_pool
-from .route import find_min_cost_route
-from .service import PhaseTwoOptimizer
+The package stays so that each of its modules resolves to its alias (one module object, shared
+with Eurogas Quant); its own names are Eurogas Quant's. Removed in step Q4.
+"""
 
-__all__ = [
-    "CapacityBookingResult",
-    "CapacityProduct",
-    "ContractDispatch",
-    "NetworkEdge",
-    "OptimizationResult",
-    "OptimizationStatus",
-    "PhaseTwoOptimizer",
-    "ResourceAllocation",
-    "RouteResult",
-    "SaleOption",
-    "SupplyResource",
-    "find_min_cost_route",
-    "optimize_capacity_bookings",
-    "optimize_contract_dispatch",
-    "optimize_resource_pool",
-]
+from eurogas_quant.optimization import *  # noqa: F403
+from eurogas_quant.optimization import __all__  # noqa: F401

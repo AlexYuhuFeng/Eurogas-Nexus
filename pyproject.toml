@@ -37,7 +37,7 @@ dependencies = [
     # The calculation engines, moving from this repository in steps (issue #236): a pinned
     # release of AlexYuhuFeng/Eurogas-Quant (proprietary, the same owner), hash-checked in the
     # locks.
-    "eurogas-quant @ https://github.com/AlexYuhuFeng/Eurogas-Quant/releases/download/v0.4.1/eurogas_quant-0.4.1-py3-none-any.whl",
+    "eurogas-quant @ https://github.com/AlexYuhuFeng/Eurogas-Quant/releases/download/v0.5.0/eurogas_quant-0.5.0-py3-none-any.whl",
 ]
 
 [project.optional-dependencies]
