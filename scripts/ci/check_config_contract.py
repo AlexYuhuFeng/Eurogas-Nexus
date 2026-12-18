@@ -20,6 +20,7 @@ Exit codes: 0 ok, 1 configuration defect, 2 cannot check.
 from __future__ import annotations
 
 import ast
+import importlib.util
 import re
 import sys
 from pathlib import Path
@@ -34,6 +35,11 @@ SCAN_ROOTS = (
     REPO_ROOT / "packages",
 )
 SCAN_EXTRA = (REPO_ROOT / "alembic",)
+
+#: First-party engine packages the product installs and runs (Eurogas Quant, issue #236). The
+#: variables they read are this product's configuration too, so their installed source is
+#: scanned as well; a missing package fails the check rather than shrinking the scan.
+FIRST_PARTY_PACKAGES = ("eurogas_quant",)
 
 # The contract module names every variable by design; it is not a read site.
 SCAN_EXCLUDE = {CONFIG_CONTRACT}
@@ -112,11 +118,37 @@ def _is_infrastructure(name: str) -> bool:
     return name in INFRASTRUCTURE_NAMES or name.startswith(("GITHUB_",))
 
 
+def first_party_package_roots() -> tuple[Path, ...]:
+    """Return the installed source directories of :data:`FIRST_PARTY_PACKAGES`."""
+
+    roots: list[Path] = []
+    for name in FIRST_PARTY_PACKAGES:
+        spec = importlib.util.find_spec(name)
+        if spec is None or not spec.submodule_search_locations:
+            raise SystemExit(
+                f"{name} is not installed: install requirements.lock, so the variables it reads "
+                "are checked against the configuration contract"
+            )
+        roots.extend(Path(location) for location in spec.submodule_search_locations)
+    return tuple(roots)
+
+
+def display_path(path: Path) -> str:
+    """Return a path relative to the repository, or to site-packages for an installed package."""
+
+    if path.is_relative_to(REPO_ROOT):
+        return str(path.relative_to(REPO_ROOT)).replace("\\", "/")
+    for root in first_party_package_roots():
+        if path.is_relative_to(root.parent):
+            return str(path.relative_to(root.parent)).replace("\\", "/")
+    return str(path)
+
+
 def iter_python_files() -> list[Path]:
     """Return every Python file in the scanned roots."""
 
     files: list[Path] = []
-    for root in SCAN_ROOTS + SCAN_EXTRA:
+    for root in SCAN_ROOTS + SCAN_EXTRA + first_party_package_roots():
         if root.is_dir():
             files.extend(sorted(root.rglob("*.py")))
     return [path for path in files if path not in SCAN_EXCLUDE]
@@ -520,7 +552,7 @@ def main() -> int:
         for name, lines in read_sites(path).items():
             if _is_infrastructure(name):
                 continue
-            relative = str(path.relative_to(REPO_ROOT)).replace("\\", "/")
+            relative = display_path(path)
             for line in lines:
                 reads.setdefault(name, []).append(f"{relative}:{line}")
 
