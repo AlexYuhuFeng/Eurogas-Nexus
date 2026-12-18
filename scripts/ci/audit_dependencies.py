@@ -69,7 +69,9 @@ fails closed, and no mode interprets SPDX ``OR``/``WITH`` expressions legally.
 Usage:
     python scripts/ci/audit_dependencies.py [site_packages_dir]
     python scripts/ci/audit_dependencies.py --npm-lock clients/web/package-lock.json
-    python scripts/ci/audit_dependencies.py --cargo-lock crates/eurogas-compute/Cargo.lock
+    python scripts/ci/fetch_compute_kernel_source.py --dest build/compute-kernel-source
+    python scripts/ci/audit_dependencies.py \
+        --cargo-lock build/compute-kernel-source/crates/eurogas-compute/Cargo.lock
 """
 
 from __future__ import annotations

@@ -1,12 +1,19 @@
 # Kernel stage: the optional native compute kernel (ADR Decision 43), built from its own
-# zero-dependency crate with the toolchain rust-toolchain.toml pins. musl links a cdylib
-# statically by default; the runtime image's musl is shared, so the C runtime is too. Rust's
-# standard library also needs libgcc_s (unwinding), which the runtime stage installs.
+# zero-dependency crate, which lives in the released Eurogas Quant sdist pinned in
+# deploy/runtime/compute-kernel-source.json (URL, version, SHA-256, toolchain; the contract test
+# tests/contract/test_compute_kernel_source_pin.py keeps this stage equal to that pin and to the
+# eurogas-quant wheel the Python bridge comes from). ADD --checksum makes the build fail unless
+# the downloaded bytes match the pinned SHA-256. musl links a cdylib statically by default; the
+# runtime image's musl is shared, so the C runtime is too. Rust's standard library also needs
+# libgcc_s (unwinding), which the runtime stage installs.
 FROM rust:1.94.0-alpine@sha256:ff0adc35894eb79586ce752a1b5a9eadc88b938c56d8f2b4b537b6258ff3fa10 AS kernel
 
 WORKDIR /build
-COPY crates/eurogas-compute/Cargo.toml crates/eurogas-compute/Cargo.lock ./
-COPY crates/eurogas-compute/src ./src
+ADD --checksum=sha256:8c5a472545ca1c2c768073b0b745b3b1441620dc7bfc6d74eb55cf2a1079fa8c https://github.com/AlexYuhuFeng/Eurogas-Quant/releases/download/v0.4.1/eurogas_quant-0.4.1.tar.gz /build/quant.tar.gz
+RUN mkdir /build/quant \
+    && tar -xzf /build/quant.tar.gz -C /build/quant --strip-components=1 \
+    && grep -q 'channel = "1.94.0"' /build/quant/rust-toolchain.toml
+WORKDIR /build/quant/crates/eurogas-compute
 RUN RUSTFLAGS="-C target-feature=-crt-static" cargo build --release --locked --offline
 
 # Build stage: produce the project wheel using hash-pinned build dependencies.
@@ -75,7 +82,7 @@ RUN python -m pip install --no-cache-dir --no-deps --no-index \
 RUN --mount=type=secret,id=build_ca \
     if [ -f /run/secrets/build_ca ]; then export SSL_CERT_FILE=/run/secrets/build_ca; fi; \
     apk add --no-cache libgcc
-COPY --from=kernel /build/target/release/libeurogas_compute.so /usr/local/lib/eurogas-nexus/libeurogas_compute.so
+COPY --from=kernel /build/quant/crates/eurogas-compute/target/release/libeurogas_compute.so /usr/local/lib/eurogas-nexus/libeurogas_compute.so
 ENV EUROGAS_COMPUTE_LIB=/usr/local/lib/eurogas-nexus/libeurogas_compute.so
 RUN python -c "from eurogas_nexus.compute_kernel import kernel_backend; b = kernel_backend(); assert b == 'rust_cdylib', b"
 

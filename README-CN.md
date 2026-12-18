@@ -119,7 +119,7 @@ flowchart LR
 
 ## 开发
 
-固定工具链（`.python-version`、`.nvmrc`、`rust-toolchain.toml`）：Python `3.13.18`（需 3.13+）、Node.js `24.13.1`、PostgreSQL 16；仅构建可选的计算内核（`crates/eurogas-compute`）时需要 Rust `1.94.0`。
+固定工具链（`.python-version`、`.nvmrc`、`deploy/runtime/compute-kernel-source.json`）：Python `3.13.18`（需 3.13+）、Node.js `24.13.1`、PostgreSQL 16；仅构建可选的计算内核（固定版本的 Eurogas Quant sdist）时需要 Rust `1.94.0`。
 
 ```bash
 python3.13 -m venv .venv && source .venv/bin/activate

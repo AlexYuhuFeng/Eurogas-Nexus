@@ -324,8 +324,11 @@ jobs:
         # conservative lock coverage rather than shipped-artifact proof.
         run: python scripts/ci/audit_dependencies.py --npm-lock clients/web/package-lock.json
 
+      - name: Fetch the pinned compute kernel source (Eurogas Quant sdist, SHA-256 verified)
+        run: python scripts/ci/fetch_compute_kernel_source.py --dest build/compute-kernel-source
+
       - name: Rust license policy audit (compute kernel crate graph, fail-closed)
-        run: python scripts/ci/audit_dependencies.py --cargo-lock crates/eurogas-compute/Cargo.lock
+        run: python scripts/ci/audit_dependencies.py --cargo-lock build/compute-kernel-source/crates/eurogas-compute/Cargo.lock
 
       - name: Install pip-audit from hash-pinned lock
         run: python -m pip install --require-hashes -r requirements-build.lock
@@ -364,7 +367,7 @@ jobs:
         run: cargo install cargo-audit --version 0.22.2 --locked
 
       - name: Run Rust vulnerability scan
-        working-directory: crates/eurogas-compute
+        working-directory: build/compute-kernel-source/crates/eurogas-compute
         run: cargo audit
 
       - name: Upload scan evidence

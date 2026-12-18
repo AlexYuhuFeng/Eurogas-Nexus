@@ -1,13 +1,14 @@
 """Which compute backend a kernel parity test is really comparing.
 
 ``eurogas_nexus.compute_kernel`` (Eurogas Quant's bridge) loads the Rust shared library from
-``crates/eurogas-compute/target/{release,debug}`` (or ``EUROGAS_COMPUTE_LIB``) and falls back to
+``target/{release,debug}`` of the kernel crate (or ``EUROGAS_COMPUTE_LIB``) and falls back to
 NumPy when none is there. Without a built library a parity test compares NumPy with NumPy and
 passes whatever the Rust code does (desk review 2026-12-03, sections 1.7 and 8 test 7).
 
-The ``rust-compute-kernel`` job in ``.github/workflows/ci.yml`` builds the crate and then sets
-``EUROGAS_EXPECT_RUST_KERNEL=1``: under that variable a parity test fails unless the Rust library
-is the active backend. The variable is read here, by the tests, never by the product.
+The ``rust-compute-kernel`` job in ``.github/workflows/ci.yml`` builds the crate from the pinned
+Eurogas Quant sdist and then sets ``EUROGAS_EXPECT_RUST_KERNEL=1``: under that variable a parity
+test fails unless the Rust library is the active backend. The variable is read here, by the
+tests, never by the product.
 """
 
 from __future__ import annotations

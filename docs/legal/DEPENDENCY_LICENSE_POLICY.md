@@ -44,8 +44,8 @@ version and source to `cargo metadata --locked --all-features` over the full gra
 the same licence checks as npm. A stale lock, a crate missing from either side, and a git, path or
 alternate-registry crate (which is listed for provenance review) fail the gate. Failures report
 only a status and an instruction, never raw `cargo` output, which can carry private registry URLs
-or credentials. A lock that holds only the repository's own crate (today `crates/eurogas-compute`,
-which has no dependencies) has nothing third-party to match: the gate passes it and says so
+or credentials. A lock that holds only the kernel's own crate (today the one in the pinned Eurogas Quant sdist,
+unpacked by `scripts/ci/fetch_compute_kernel_source.py`, which has no dependencies) has nothing third-party to match: the gate passes it and says so
 (`no third-party crates: nothing to audit`) without running `cargo`, but only after checking that the
 lock is valid, its single package is the sibling `Cargo.toml` root with no `source`, and that manifest
 declares no dependencies. An unreadable or malformed lock, an empty one, any other local package and a

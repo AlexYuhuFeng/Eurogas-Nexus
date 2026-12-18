@@ -158,16 +158,19 @@ test("a theme choice is setMode and one save: no read, no key, no remount hangs 
   const store = read("../src/stores/theme.ts");
   assert.equal(/from "@\/(api|stores\/api|app\/data)|readCache/.test(store), false, "the theme store knows nothing of the API or the read cache");
 
+  // Paths are shown relative to clients/web, whatever directory the checkout lives in.
+  const webRoot = fileURLToPath(new URL("../", import.meta.url));
+
   // Nothing is keyed on the theme: a key on a mode would remount the screen below it.
   const offenders = sourceFiles(fileURLToPath(new URL("../src", import.meta.url)))
     .filter((path) => /\bkey=\{[^}]*\b(themeMode|theme\.mode|themeKey|theme)\b[^}]*\}/.test(readFileSync(path, "utf8")) && !path.endsWith("HeaderPreferencesMenu.tsx"))
-    .map((path) => path.slice(path.indexOf("src")));
+    .map((path) => path.slice(webRoot.length));
   assert.deepEqual(offenders, [], "no component is keyed on the theme (the chart rebuilds its colours inside itself)");
 
   // Only the chart reads the theme to redraw; no screen subscribes to it for its data.
   const readers = sourceFiles(fileURLToPath(new URL("../src", import.meta.url)))
     .filter((path) => /useThemeStore/.test(readFileSync(path, "utf8")))
-    .map((path) => path.slice(path.indexOf("src")).replace(/\\/g, "/"))
+    .map((path) => path.slice(webRoot.length).replace(/\\/g, "/"))
     .sort();
   assert.deepEqual(readers, [
     "src/app/hooks/useAppController.ts",

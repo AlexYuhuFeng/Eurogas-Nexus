@@ -1,10 +1,11 @@
 """Rust compute kernel parity with the engines' own NumPy code, on the shapes the engines use.
 
-``crates/eurogas-compute`` (ADR Decision 43) is an optional native build of inner loops: the
-EWMA volatility filter and the tail metrics of ``domain.risk.curve_var``, the compounded boil-off
-of ``domain.lng.milp_optimizer``, the two-factor forward-curve simulation, and the storage LSMC's
-backward and valuation steps (``optimization.storage_extrinsic._run_lsmc``, Wave 20A; these are
-checked for exact equality, as they repeat NumPy's operations in NumPy's order).
+The kernel crate in the pinned Eurogas Quant sdist (ADR Decision 43) is an optional native build
+of inner loops: the EWMA volatility filter and the tail metrics of ``domain.risk.curve_var``,
+the compounded boil-off of ``domain.lng.milp_optimizer``, the two-factor forward-curve
+simulation, and the storage LSMC's backward and valuation steps
+(``optimization.storage_extrinsic._run_lsmc``, Wave 20A; these are checked for exact equality,
+as they repeat NumPy's operations in NumPy's order).
 ``eurogas_nexus.compute_kernel`` dispatches to it when the shared library is built and to NumPy
 otherwise, and promises identical figures either way.
 
@@ -64,7 +65,9 @@ def rust_backend() -> str:
     backend = active_kernel_backend()
     if backend != "rust_cdylib":
         pytest.skip(
-            "Rust compute kernel not built (cargo build --release in crates/eurogas-compute); "
+            "Rust compute kernel not built (fetch the pinned sdist with "
+            "scripts/ci/fetch_compute_kernel_source.py, then cargo build --release in its "
+            "crates/eurogas-compute); "
             f"set {EXPECT_RUST_KERNEL_ENV}=1 to make this a failure"
         )
     return backend

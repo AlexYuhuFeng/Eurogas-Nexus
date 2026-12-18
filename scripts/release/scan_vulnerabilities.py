@@ -16,6 +16,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+#: Where the verified Eurogas Quant sdist (the compute kernel source) is unpacked.
+KERNEL_SOURCE_DIR = ROOT / "build" / "compute-kernel-source"
 
 
 def _run(command: list[str], cwd: Path | None = None) -> tuple[int, str]:
@@ -107,11 +109,24 @@ def npm_scan(package_dir: str) -> dict:
     }
 
 
-def rust_scan() -> dict:
-    code, output = _run(
-        ["cargo", "audit", "--file", "Cargo.lock", "--json"],
-        cwd=ROOT / "crates" / "eurogas-compute",
-    )
+def rust_scan(source_dir: Path = KERNEL_SOURCE_DIR) -> dict:
+    """``cargo audit`` of the crate the API image ships: the pinned Eurogas Quant sdist.
+
+    The sdist is fetched and SHA-256 verified by ``scripts/ci/fetch_compute_kernel_source.py``
+    when ``source_dir`` does not hold it yet; a source that cannot be verified is SCAN_FAILED,
+    never a pass.
+    """
+
+    sys.path.insert(0, str(ROOT / "scripts" / "ci"))
+    import fetch_compute_kernel_source as kernel_source  # noqa: PLC0415
+
+    crate_dir = source_dir / kernel_source.load_pin_crate_dir()
+    if not (crate_dir / "Cargo.lock").is_file():
+        try:
+            kernel_source.fetch_and_extract(kernel_source.load_pin(), source_dir)
+        except kernel_source.KernelSourceError as error:
+            return {"tool": "cargo-audit", "status": "SCAN_FAILED", "detail": str(error)[:500]}
+    code, output = _run(["cargo", "audit", "--file", "Cargo.lock", "--json"], cwd=crate_dir)
     if code != 0 and ("No such file" in output or "not found" in output or "cargo-audit" in output):
         return {
             "tool": "cargo-audit",
@@ -177,6 +192,11 @@ def main(argv: list[str] | None = None) -> int:
         "--exceptions",
         default=str(ROOT / "scripts" / "release" / "policy" / "vulnerability_exceptions.json"),
     )
+    parser.add_argument(
+        "--kernel-source-dir",
+        default=str(KERNEL_SOURCE_DIR),
+        help="where the pinned Eurogas Quant sdist is (or will be) unpacked for the Rust scan",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -187,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
     scans = {
         "python-runtime": python_scan(),
         "web-node": npm_scan("clients/web"),
-        "compute-rust": rust_scan(),
+        "compute-rust": rust_scan(Path(args.kernel_source_dir)),
         "container": {
             "tool": "trivy",
             "status": "SCANNED_AT_DIGEST",

@@ -45,7 +45,7 @@ Pinned toolchains (verified by `python scripts/ci/check_toolchain_versions.py`):
 
 - **Python**: `3.13.18` (`.python-version`)
 - **Node.js**: `24.13.1` (`.nvmrc`)
-- **Rust**: `1.94.0` (`rust-toolchain.toml`, required only to build the optional compute kernel in `crates/eurogas-compute`)
+- **Rust**: `1.94.0` (`rust_toolchain` in `deploy/runtime/compute-kernel-source.json`, required only to build the optional compute kernel from the pinned Eurogas Quant sdist)
 
 ### Windows PowerShell
 

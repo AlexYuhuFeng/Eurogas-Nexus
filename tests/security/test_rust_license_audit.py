@@ -23,7 +23,6 @@ from __future__ import annotations
 import json
 import re
 import subprocess
-import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -38,8 +37,12 @@ ROOT = Path(__file__).resolve().parents[2]
 INDEX = "registry+https://github.com/rust-lang/crates.io-index"
 GIT_SOURCE = "git+https://example.invalid/org/dep?rev=deadbeef#deadbeefcafefeed"
 
+#: The kernel crate is read from the pinned Eurogas Quant sdist, unpacked by the fetch script.
+KERNEL_SOURCE_DIR = "build/compute-kernel-source"
+FETCH_COMMAND = f"python scripts/ci/fetch_compute_kernel_source.py --dest {KERNEL_SOURCE_DIR}"
 CARGO_LOCK_COMMAND = (
-    "python scripts/ci/audit_dependencies.py --cargo-lock crates/eurogas-compute/Cargo.lock"
+    f"python scripts/ci/audit_dependencies.py --cargo-lock {KERNEL_SOURCE_DIR}"
+    "/crates/eurogas-compute/Cargo.lock"
 )
 JOB_HEADER_RE = re.compile(r"^  ([a-z0-9][a-z0-9-]*):$", re.MULTILINE)
 
@@ -978,9 +981,9 @@ def test_cargo_audit_passes_a_lock_with_only_the_local_root_package(
     assert main([CARGO_LOCK_FLAG, str(root_only)]) == 0
     capsys.readouterr()
 
-    # The repository's real lock is exactly this case.
-    assert audit_cargo_lock(ROOT / "crates" / "eurogas-compute" / "Cargo.lock") == 0
-    assert "no third-party crates" in capsys.readouterr().out
+    # The shipped lock (the pinned Eurogas Quant sdist's) is exactly this case. It is fetched
+    # over the network, which tests never do, so it is audited live by the CI and release steps
+    # after the verified fetch; the two wiring tests below hold those steps in place.
 
 
 @pytest.mark.parametrize(
@@ -1096,8 +1099,14 @@ def test_release_cargo_license_gate_is_wired_after_rust_setup_and_before_evidenc
 
     assert section.count("Rust license policy audit") == 1
     assert section.count(CARGO_LOCK_COMMAND) == 1
-    assert (ROOT / "crates/eurogas-compute/Cargo.lock").is_file()
+    assert section.count(FETCH_COMMAND) == 1
+    assert not (ROOT / "crates" / "eurogas-compute").exists()
     rust_setup = section.index("Set up Rust")
+    # The audited lock is the verified pinned sdist's: fetched before the audit and before
+    # cargo audit runs on the same directory.
+    assert section.index(FETCH_COMMAND) < section.index(CARGO_LOCK_COMMAND)
+    assert section.index(FETCH_COMMAND) < section.index("working-directory: " + KERNEL_SOURCE_DIR)
+    assert section.count("working-directory: " + KERNEL_SOURCE_DIR + "/crates/eurogas-compute") == 1
     audit_at = section.index(CARGO_LOCK_COMMAND)
     wrap_at = section.index("Wrap scan evidence in a bound envelope")
     upload_at = section.index("Upload scan evidence")
@@ -1107,8 +1116,10 @@ def test_release_cargo_license_gate_is_wired_after_rust_setup_and_before_evidenc
 def test_ci_runs_the_live_locked_rust_audit_after_toolchain_setup() -> None:
     section = _job_section("ci.yml", "dependency-audit")
     assert section.count(CARGO_LOCK_COMMAND) == 1
+    assert section.count(FETCH_COMMAND) == 1
     assert "dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772" in section
     assert section.index("Set up Rust") < section.index(CARGO_LOCK_COMMAND)
+    assert section.index(FETCH_COMMAND) < section.index(CARGO_LOCK_COMMAND)
     assert "continue-on-error" not in section
 
 
@@ -1145,9 +1156,9 @@ def test_workflows_remain_valid_yaml() -> None:
 
 
 def test_all_rust_setup_actions_supply_the_repository_toolchain_pin() -> None:
-    pin = tomllib.loads((ROOT / "rust-toolchain.toml").read_text(encoding="utf-8"))["toolchain"][
-        "channel"
-    ]
+    pin = json.loads(
+        (ROOT / "deploy" / "runtime" / "compute-kernel-source.json").read_text(encoding="utf-8")
+    )["rust_toolchain"]
     counts: dict[str, int] = {}
     setup_jobs: dict[str, set[str]] = {}
     for path in sorted(WORKFLOW_DIR.glob("*.yml")) + sorted(WORKFLOW_DIR.glob("*.yaml")):
@@ -1164,7 +1175,7 @@ def test_all_rust_setup_actions_supply_the_repository_toolchain_pin() -> None:
                 job_id,
             )
 
-    # CI has two Rust steps: dependency-audit and rust-compute-kernel (crates/eurogas-compute).
+    # CI has two Rust steps: dependency-audit and rust-compute-kernel (the pinned sdist's crate).
     ci = _workflow_payload("ci.yml")
     assert "desktop-client-build" not in ci["jobs"]
     assert counts.get("ci.yml") == 2
