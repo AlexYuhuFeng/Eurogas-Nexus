@@ -2,9 +2,9 @@
 
 **English** · [简体中文](README-CN.md)
 
-[![CI](https://github.com/AlexYuhuFeng/EurogasNexus/actions/workflows/ci.yml/badge.svg)](https://github.com/AlexYuhuFeng/EurogasNexus/actions/workflows/ci.yml)
-[![Build and Release](https://github.com/AlexYuhuFeng/EurogasNexus/actions/workflows/release.yml/badge.svg)](https://github.com/AlexYuhuFeng/EurogasNexus/actions/workflows/release.yml)
-[![Release](https://img.shields.io/github/v/release/AlexYuhuFeng/EurogasNexus?include_prereleases&label=release)](https://github.com/AlexYuhuFeng/EurogasNexus/releases)
+[![CI](https://github.com/AlexYuhuFeng/Eurogas-Nexus/actions/workflows/ci.yml/badge.svg)](https://github.com/AlexYuhuFeng/Eurogas-Nexus/actions/workflows/ci.yml)
+[![Build and Release](https://github.com/AlexYuhuFeng/Eurogas-Nexus/actions/workflows/release.yml/badge.svg)](https://github.com/AlexYuhuFeng/Eurogas-Nexus/actions/workflows/release.yml)
+[![Release](https://img.shields.io/github/v/release/AlexYuhuFeng/Eurogas-Nexus?include_prereleases&label=release)](https://github.com/AlexYuhuFeng/Eurogas-Nexus/releases)
 
 **A decision-support workstation for European gas trading desks.** Traders, analysts,
 risk, management and compliance staff read prices, fundamentals, positions and research

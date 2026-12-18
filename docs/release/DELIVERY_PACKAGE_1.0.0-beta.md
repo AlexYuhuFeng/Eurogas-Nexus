@@ -54,7 +54,7 @@ Build provenance: every file carries a GitHub artifact attestation from the rele
 With the GitHub CLI:
 
 ```bash
-gh attestation verify Eurogas-Nexus-Client-1.0.0-beta.1-linux-x64.deb --repo AlexYuhuFeng/EurogasNexus
+gh attestation verify Eurogas-Nexus-Client-1.0.0-beta.1-linux-x64.deb --repo AlexYuhuFeng/Eurogas-Nexus
 ```
 
 **Signatures.** The installers of this beta are **unsigned**: no Authenticode signature on

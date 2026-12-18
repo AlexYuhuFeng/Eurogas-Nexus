@@ -107,7 +107,7 @@ The release workflow runs `actions/attest-build-provenance` with OIDC over the
 final bundle after all hashes exist. Verify after publication:
 
 ```bash
-gh attestation verify --repo AlexYuhuFeng/EurogasNexus --tag <release-tag>
+gh attestation verify --repo AlexYuhuFeng/Eurogas-Nexus --tag <release-tag>
 ```
 
 Provenance links artifacts to repository, commit, workflow, and run. It is not
@@ -153,7 +153,7 @@ python scripts/release/check_version_consistency.py
 python scripts/release/verify_checksums.py --artifacts-dir <release>
 python scripts/release/validate_release_artifacts.py --context <ctx> --artifacts-dir <release>
 python scripts/release/validate_stable_release.py --context <ctx> --artifacts-dir <release>
-gh attestation verify --repo AlexYuhuFeng/EurogasNexus --tag <tag>
+gh attestation verify --repo AlexYuhuFeng/Eurogas-Nexus --tag <tag>
 docker buildx imagetools inspect ghcr.io/alexyuhufeng/eurogasnexus-api@sha256:<digest>
 ```
 

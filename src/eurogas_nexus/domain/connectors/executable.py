@@ -1,17 +1,17 @@
-"""Typed extension & plugin contracts for EurogasNexus Core (3-repo modular architecture).
+"""Typed extension & plugin contracts for Eurogas Nexus Core.
 
-EurogasNexus Core serves as the European gas fundamentals, physical asset optimization,
+Eurogas Nexus Core serves as the European gas fundamentals, physical asset optimization,
 risk, and bi-temporal data platform. External workloads plug in through three clean,
 versioned contracts rather than tightly coupling heavy ML or ETRM lifecycles into Core:
 
 1. :class:`ExecutableConnector` — runnable data-source plugins discovered via the
    ``eurogas_nexus.connectors`` entry-point group (Kpler, ICE, EEX, Gassco, etc.).
 2. :class:`PortfolioSyncAdapter` — loosely-coupled ETRM integration contract implemented
-   by ``EurogasETRM`` or a thin adapter for the firm's ETRM (inbound trade &
+   by Eurogas ETRM (``eurogas_etrm``) or a thin adapter for the firm's ETRM (inbound trade &
    position sync + stateless Pre-fill hand-off).
 3. :class:`ExternalForecastPoint` / :class:`ExternalForecastBatch` — probabilistic
-   forecast ingestion contract (``P10``/``P50``/``P90`` + scoring metadata) published by
-   ``EurogasQuant`` or customer quant notebooks back into Core.
+   forecast ingestion contract (``P10``/``P50``/``P90`` + scoring metadata) published by the
+   Eurogas Data Workbench (``eurogas_data_workbench``) or customer quant notebooks back into Core.
 """
 
 from __future__ import annotations
@@ -92,7 +92,7 @@ class PortfolioSyncAdapter(Protocol):
 
 @dataclass(frozen=True)
 class ExternalForecastPoint:
-    """One probabilistic forecast point pushed from ``EurogasQuant`` or a quant workbench."""
+    """One probabilistic forecast point pushed from the Eurogas Data Workbench."""
 
     series_id: str
     entity_id: str
