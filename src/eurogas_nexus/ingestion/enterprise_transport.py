@@ -1,7 +1,7 @@
 """Generic Enterprise Data Ingestion Transport Engine (REST, SFTP, S3/Blob, Webhook, CDC SQL).
 
 Provides vendor-agnostic, zero-guessing enterprise transport primitives so customers and
-certified commercial connector plugins (Kpler, ICE, EEX, ICIS, Argus, Enuit ENTRADE, banks)
+certified commercial connector plugins (Kpler, ICE, EEX, ICIS, Argus, the firm's ETRM, banks)
 plug into one governed, auditable pipeline without hardcoding brittle per-vendor scripts:
 
 1. **Declarative REST / JSON / XML Poller** (`RestTransportConfig`, `extract_json_records`).
