@@ -60,10 +60,12 @@ RUN --mount=type=secret,id=build_ca \
     -r requirements-runtime.lock
 
 COPY --from=builder /wheels ./wheels
+# The installers leave with their last use: a running server installs nothing, and pip's own
+# vendored packages were the image scanner's only findings in the Python tree.
 RUN python -m pip install --no-cache-dir --no-deps --no-index \
     --find-links ./wheels eurogas_nexus \
     && rm -rf ./wheels \
-    && python -m pip uninstall --yes setuptools wheel
+    && python -m pip uninstall --yes setuptools wheel pip
 
 # The native kernel: the hot numerical loops (EWMA, tail risk, LSMC storage steps) run in it,
 # bit-identical to the NumPy path they replace. It needs the GCC runtime (libgcc_s, GCC Runtime
