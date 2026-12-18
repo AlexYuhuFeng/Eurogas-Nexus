@@ -148,9 +148,9 @@ and **Valkey** for multi-worker API scaling (`compose.scale.yaml`).
 
 ## Develop
 
-Pinned toolchains (`.python-version`, `.nvmrc`, `rust-toolchain.toml`): Python `3.13.18`
+Pinned toolchains (`.python-version`, `.nvmrc`, `deploy/runtime/compute-kernel-source.json`): Python `3.13.18`
 (3.13+ required), Node.js `24.13.1`, PostgreSQL 16 for the full path (a SQLite file is enough
-for the SDK quickstart's demo desk), Rust `1.94.0` only to build the optional compute kernel (`crates/eurogas-compute`).
+for the SDK quickstart's demo desk), Rust `1.94.0` only to build the optional compute kernel (the pinned Eurogas Quant sdist).
 
 ```bash
 python3.13 -m venv .venv && source .venv/bin/activate

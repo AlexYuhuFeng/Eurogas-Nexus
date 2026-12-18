@@ -1,0 +1,10 @@
+{
+  "_comment": "The one pin of the native compute kernel source (ADR Decision 43). The API image, the rust-compute-kernel CI job and the Rust licence, advisory and SBOM checks all build or read exactly this sdist; scripts/ci/fetch_compute_kernel_source.py verifies it. Bump together with the eurogas-quant pin in pyproject.toml and the locks; tests/contract/test_compute_kernel_source_pin.py fails on drift.",
+  "package": "eurogas-quant",
+  "version": "0.4.1",
+  "url": "https://github.com/AlexYuhuFeng/Eurogas-Quant/releases/download/v0.4.1/eurogas_quant-0.4.1.tar.gz",
+  "sha256": "8c5a472545ca1c2c768073b0b745b3b1441620dc7bfc6d74eb55cf2a1079fa8c",
+  "archive_root": "eurogas_quant-0.4.1",
+  "crate_dir": "crates/eurogas-compute",
+  "rust_toolchain": "1.94.0"
+}

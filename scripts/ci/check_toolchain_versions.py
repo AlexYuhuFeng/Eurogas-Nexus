@@ -6,7 +6,9 @@ them:
 
 * ``.python-version`` -- what pyenv and several IDEs read;
 * ``.nvmrc`` -- what nvm reads;
-* ``rust-toolchain.toml`` -- what rustup reads;
+* ``deploy/runtime/compute-kernel-source.json`` ``rust_toolchain`` -- the Rust toolchain of the
+  pinned Eurogas Quant sdist that holds the compute kernel (the sdist's own ``rust-toolchain.toml``
+  is checked against it by ``scripts/ci/fetch_compute_kernel_source.py``);
 * ``pyproject.toml`` ``requires-python`` -- what a package installer enforces;
 * ``clients/*/package.json`` ``engines.node`` -- what npm warns about;
 * the ``PYTHON_VERSION`` / ``NODE_VERSION`` / ``RUST_TOOLCHAIN`` environment blocks
@@ -35,7 +37,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PYTHON_VERSION_FILE = REPO_ROOT / ".python-version"
 NODE_VERSION_FILE = REPO_ROOT / ".nvmrc"
-RUST_TOOLCHAIN_FILE = REPO_ROOT / "rust-toolchain.toml"
+RUST_TOOLCHAIN_FILE = REPO_ROOT / "deploy" / "runtime" / "compute-kernel-source.json"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 WORKFLOW_DIR = REPO_ROOT / ".github" / "workflows"
 CLIENT_PACKAGES = (
@@ -57,12 +59,10 @@ def canonical_node() -> str:
 
 
 def canonical_rust() -> str:
-    match = re.search(
-        r'^channel\s*=\s*"([^"]+)"', RUST_TOOLCHAIN_FILE.read_text(encoding="utf-8"), re.M
-    )
-    if not match:
-        raise SystemExit(f"cannot check: no channel in {RUST_TOOLCHAIN_FILE.name}")
-    return match.group(1)
+    channel = json.loads(RUST_TOOLCHAIN_FILE.read_text(encoding="utf-8")).get("rust_toolchain")
+    if not isinstance(channel, str) or not channel:
+        raise SystemExit(f"cannot check: no rust_toolchain in {RUST_TOOLCHAIN_FILE.name}")
+    return channel
 
 
 def python_minor(version: str) -> str:
@@ -201,7 +201,7 @@ def main() -> int:
     print("Toolchain version consistency")
     print(f"  python : {python}   (.python-version)")
     print(f"  node   : {node}   (.nvmrc)")
-    print(f"  rust   : {rust}   (rust-toolchain.toml)")
+    print(f"  rust   : {rust}   (compute-kernel-source.json)")
     print()
 
     findings = (

@@ -34,8 +34,9 @@ and later (RSALv2/SSPLv1, and AGPLv3 from 8.0) are refused, as the policy refuse
 
 ## Native compute kernel in the API image (2026-12-17)
 
-The API image ships the optional Rust kernel (`crates/eurogas-compute`, D43, MIT, no crate
-dependencies), built in a `rust:1.94.0-alpine` stage that is not shipped. The kernel links Rust's
+The API image ships the optional Rust kernel (from the pinned Eurogas Quant sdist, D43, MIT, no crate
+dependencies), built in a `rust:1.94.0-alpine` stage that is not shipped; the sdist is
+fetched with `ADD --checksum`, so the build fails unless its SHA-256 matches the pin. The kernel links Rust's
 standard library (MIT OR Apache-2.0) and needs the GCC runtime `libgcc_s`, installed from the base
 image's Alpine repository (`apk add libgcc`): GPL-3.0 with the GCC Runtime Library Exception,
 which permits linking and redistribution in proprietary products. It is an OS package like the

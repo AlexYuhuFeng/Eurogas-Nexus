@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | Python | `requirements.lock`, `requirements-runtime.lock`, `requirements-build.lock` | `pip install --require-hashes` |
 | Web Node | `clients/web/package-lock.json` | `npm ci` |
-| Rust (optional compute kernel) | `crates/eurogas-compute/Cargo.lock` | `cargo build --release --locked` |
+| Rust (optional compute kernel) | `Cargo.lock` inside the Eurogas Quant sdist pinned (URL, SHA-256) in `deploy/runtime/compute-kernel-source.json` | `scripts/ci/fetch_compute_kernel_source.py`, then `cargo build --release --locked` |
 
 Release-time dependency resolution is not allowed to float.
 
@@ -23,7 +23,7 @@ Release-time dependency resolution is not allowed to float.
 
 - Runners: `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`.
 - Toolchains: Python `3.13.18`, Node `24.13.1`, Rust `1.94.0`
-  (`rust-toolchain.toml`; no `rustup install stable`).
+  (`rust_toolchain` in `deploy/runtime/compute-kernel-source.json`, equal to the sdist's own `rust-toolchain.toml`; no `rustup install stable`).
 - Every release action is pinned to a full commit SHA; the reviewed major
   version is kept in an adjacent comment.
 

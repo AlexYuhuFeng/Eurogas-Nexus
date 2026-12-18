@@ -19,10 +19,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Declared once. `.python-version`, `.nvmrc` and `rust-toolchain.toml` are the
-  # canonical files a developer toolchain reads; these mirror them for the runner,
-  # and `scripts/ci/check_toolchain_versions.py` fails the build when any of the
-  # five places disagree. Six hard-coded copies of the Python version used to sit
+  # Declared once. `.python-version`, `.nvmrc` and the `rust_toolchain` field of
+  # `deploy/runtime/compute-kernel-source.json` are the canonical files; these mirror them
+  # for the runner, and `scripts/ci/check_toolchain_versions.py` fails the build when any
+  # of the places disagree. Six hard-coded copies of the Python version used to sit
   # throughout this file, so bumping a toolchain meant finding them all.
   PYTHON_VERSION: "3.13.18"
   NODE_VERSION: "24.13.1"
@@ -134,7 +134,7 @@ jobs:
         run: python scripts/ci/generate_env_template.py --check
 
       - name: Toolchain versions agree
-        # .python-version / .nvmrc / rust-toolchain.toml are canonical; pyproject,
+        # .python-version / .nvmrc / compute-kernel-source.json are canonical; pyproject,
         # both client engines fields, the workflow env blocks and the lock headers
         # must all match them. A partial bump leaves a developer or a runner on an
         # interpreter the lock file was not compiled for.
@@ -304,12 +304,14 @@ jobs:
           pytest -q -n auto "${files[@]}"
 
   rust-compute-kernel:
-    # Builds the optional Rust compute kernel (crates/eurogas-compute, ADR Decision 43) and runs
+    # Builds the optional Rust compute kernel (ADR Decision 43) from the pinned, SHA-256 verified
+    # Eurogas Quant sdist (deploy/runtime/compute-kernel-source.json), the same source the API
+    # image builds, and runs
     # its parity tests against the library it built. The test shards above have no library, so
     # there the kernel bridge falls back to NumPy and a parity test would compare NumPy with
     # NumPy; EUROGAS_EXPECT_RUST_KERNEL=1 makes those tests fail unless the Rust library is the
     # backend actually loaded (tests/support/rust_kernel.py). Zero crates, so --locked against
-    # the committed Cargo.lock needs no registry. About 2 minutes, nearly all of it setup.
+    # the sdist's Cargo.lock needs no registry. About 2 minutes, nearly all of it setup.
     name: validate rust compute kernel
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
@@ -340,19 +342,22 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
+      - name: Fetch the pinned compute kernel source (Eurogas Quant sdist, SHA-256 verified)
+        run: python scripts/ci/fetch_compute_kernel_source.py --dest build/compute-kernel-source
+
       - name: Build the compute kernel (release, locked)
-        working-directory: crates/eurogas-compute
+        working-directory: build/compute-kernel-source/crates/eurogas-compute
         run: cargo build --release --locked
 
       - name: Rust unit tests (locked)
-        working-directory: crates/eurogas-compute
+        working-directory: build/compute-kernel-source/crates/eurogas-compute
         run: cargo test --locked
 
       - name: Parity with the NumPy engines, Rust library required
         env:
           # The bridge now lives in Eurogas Quant (an installed package), so it is pointed at
           # the library built here rather than finding it beside its own source.
-          EUROGAS_COMPUTE_LIB: ${{ github.workspace }}/crates/eurogas-compute/target/release/libeurogas_compute.so
+          EUROGAS_COMPUTE_LIB: ${{ github.workspace }}/build/compute-kernel-source/crates/eurogas-compute/target/release/libeurogas_compute.so
           EUROGAS_EXPECT_RUST_KERNEL: "1"
         run: |
           pytest -q tests/optimization/test_rust_compute_kernel_parity.py \
@@ -449,8 +454,11 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
+      - name: Fetch the pinned compute kernel source (Eurogas Quant sdist, SHA-256 verified)
+        run: python scripts/ci/fetch_compute_kernel_source.py --dest build/compute-kernel-source
+
       - name: Rust license policy audit (compute kernel crate graph, fail-closed)
-        run: python scripts/ci/audit_dependencies.py --cargo-lock crates/eurogas-compute/Cargo.lock
+        run: python scripts/ci/audit_dependencies.py --cargo-lock build/compute-kernel-source/crates/eurogas-compute/Cargo.lock
 
   python-license-texts:
     name: Python license text evidence (runtime lock)

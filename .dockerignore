@@ -49,4 +49,3 @@ docs
 tests
 dist
 infra
-crates/*/target

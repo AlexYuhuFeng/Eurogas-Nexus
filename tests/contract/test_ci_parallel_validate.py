@@ -222,7 +222,7 @@ def test_the_rust_compute_kernel_is_built_locked_and_its_parity_tests_require_it
     ci = _ci()
     job = ci["jobs"]["rust-compute-kernel"]
     assert job["needs"] == "changes"
-    assert (ROOT / "crates" / "eurogas-compute" / "Cargo.lock").is_file()
+    assert not (ROOT / "crates" / "eurogas-compute").exists()
 
     steps = job["steps"]
     rust = next(step for step in steps if "dtolnay/rust-toolchain@" in step.get("uses", ""))
@@ -233,18 +233,26 @@ def test_the_rust_compute_kernel_is_built_locked_and_its_parity_tests_require_it
     assert "-r requirements-build.lock -r requirements.lock" in install["run"]
 
     runs = [(step.get("working-directory"), str(step.get("run", ""))) for step in steps]
-    assert ("crates/eurogas-compute", "cargo build --release --locked") in runs
-    assert ("crates/eurogas-compute", "cargo test --locked") in runs
+    source = "build/compute-kernel-source"
+    crate = f"{source}/crates/eurogas-compute"
+    # The crate is the pinned Eurogas Quant sdist's, fetched and SHA-256 verified first.
+    fetch_index = next(
+        i
+        for i, (_wd, run) in enumerate(runs)
+        if run == f"python scripts/ci/fetch_compute_kernel_source.py --dest {source}"
+    )
+    assert (crate, "cargo build --release --locked") in runs
+    assert (crate, "cargo test --locked") in runs
     build_index = next(i for i, (_wd, run) in enumerate(runs) if run.startswith("cargo build"))
     parity_index, parity = next(
         (i, step) for i, step in enumerate(steps) if "pytest" in str(step.get("run", ""))
     )
-    assert parity_index > build_index
+    assert fetch_index < build_index < parity_index
     # The bridge is Eurogas Quant's installed module, so the job points it at the library it
     # built; the strict variable then makes a missing library fail instead of skip.
     assert parity["env"] == {
         "EUROGAS_COMPUTE_LIB": (
-            "${{ github.workspace }}/crates/eurogas-compute/target/release/libeurogas_compute.so"
+            f"${{{{ github.workspace }}}}/{crate}/target/release/libeurogas_compute.so"
         ),
         "EUROGAS_EXPECT_RUST_KERNEL": "1",
     }

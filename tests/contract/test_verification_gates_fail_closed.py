@@ -37,7 +37,7 @@ COPY_FILES = (
     "pyproject.toml",
     ".python-version",
     ".nvmrc",
-    "rust-toolchain.toml",
+    "deploy/runtime/compute-kernel-source.json",
     "requirements.lock",
     "requirements-runtime.lock",
     "requirements-build.lock",
@@ -106,6 +106,7 @@ def _build_tree(destination: Path) -> None:
     for name in COPY_FILES:
         source = REPO_ROOT / name
         if source.is_file():
+            (destination / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination / name)
 
 
