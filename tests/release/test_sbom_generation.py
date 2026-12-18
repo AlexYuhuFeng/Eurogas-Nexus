@@ -906,9 +906,7 @@ def test_approved_records_keep_declared_set_concluded_and_emit_full_notices(
     assert "Permission is hereby granted, free of charge" in text
 
     manifest = json.loads((output / "sbom-manifest.json").read_text(encoding="utf-8"))
-    cargo_input = next(
-        item for item in manifest["inputs"] if item["component"] == "desktop-rust"
-    )
+    cargo_input = next(item for item in manifest["inputs"] if item["component"] == "desktop-rust")
     assert len(cargo_input["reviewed_choices"]) == 2
     for entry in cargo_input["reviewed_choices"]:
         assert entry["text_sha256"]
@@ -983,3 +981,58 @@ def test_sbom_rejects_tampered_missing_proposed_and_stale_reviewed_evidence(
     assert generate(stale_root, tmp_path / "stale-sbom", monkeypatch) == 1
     assert not (tmp_path / "stale-sbom").exists()
     capsys.readouterr()
+
+
+_QUANT_WHEEL = (
+    "eurogas-quant @ https://github.com/AlexYuhuFeng/Eurogas-Quant/releases/download/v0.2.0/"
+    "eurogas_quant-0.2.0-py3-none-any.whl"
+)
+
+
+def test_a_first_party_release_wheel_is_inventoried_with_its_origin(tmp_path: Path) -> None:
+    lock = tmp_path / "requirements-runtime.lock"
+    lock.write_text(
+        DEFAULT_PYTHON_LOCK + _QUANT_WHEEL + " \\\n    --hash=sha256:" + "b" * 64 + "\n",
+        encoding="utf-8",
+    )
+
+    (entry,) = [
+        p for p in generate_sboms.python_packages(lock).packages if p["name"] == "eurogas-quant"
+    ]
+    assert entry["version"] == "0.2.0"
+    assert entry["origin"] == "first-party-release"
+    assert entry["purl"] == "pkg:github/AlexYuhuFeng/Eurogas-Quant@v0.2.0"
+    assert entry["download_url"].endswith("/v0.2.0/eurogas_quant-0.2.0-py3-none-any.whl")
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        # Another owner, another host, another repository name.
+        _QUANT_WHEEL.replace("AlexYuhuFeng", "someone-else"),
+        _QUANT_WHEEL.replace("github.com", "example.invalid"),
+        _QUANT_WHEEL.replace("Eurogas-Quant/", "Other-Quant/"),
+        # The wheel names another distribution or another version than the requirement.
+        _QUANT_WHEEL.replace("eurogas_quant-0.2.0", "eurogas_other-0.2.0"),
+        _QUANT_WHEEL.replace("eurogas_quant-0.2.0", "eurogas_quant-0.3.0"),
+        # A platform wheel or an sdist instead of the pure wheel CI released.
+        _QUANT_WHEEL.replace("py3-none-any.whl", "cp313-cp313-linux_x86_64.whl"),
+    ],
+)
+def test_any_other_url_requirement_is_still_refused(tmp_path: Path, declaration: str) -> None:
+    lock = tmp_path / "requirements-runtime.lock"
+    lock.write_text(declaration + " \\\n    --hash=sha256:" + "b" * 64 + "\n", encoding="utf-8")
+
+    with pytest.raises(generate_sboms.SbomInputError):
+        generate_sboms.python_packages(lock)
+
+
+@pytest.mark.parametrize(
+    "hashes", ["", " \\\n    --hash=md5:" + "0" * 32, " \\\n    --hash=sha256:" + "a" * 63]
+)
+def test_a_first_party_release_wheel_needs_a_sha256(tmp_path: Path, hashes: str) -> None:
+    lock = tmp_path / "requirements-runtime.lock"
+    lock.write_text(DEFAULT_PYTHON_LOCK + _QUANT_WHEEL + hashes + "\n", encoding="utf-8")
+
+    with pytest.raises(generate_sboms.SbomInputError):
+        generate_sboms.python_packages(lock)
