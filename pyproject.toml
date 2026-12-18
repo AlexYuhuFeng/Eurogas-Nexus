@@ -34,6 +34,10 @@ dependencies = [
     # (NumPy 2.4+, BSD-3-Clause with PEP 639 License-Expression metadata); see ADR Decision 42.
     "highspy>=1.8,<2",
     "numpy>=2.4,<3",
+    # The calculation engines, moving from this repository in steps (issue #236): a pinned
+    # release of AlexYuhuFeng/Eurogas-Quant (proprietary, the same owner), hash-checked in the
+    # locks.
+    "eurogas-quant @ https://github.com/AlexYuhuFeng/Eurogas-Quant/releases/download/v0.2.0/eurogas_quant-0.2.0-py3-none-any.whl",
 ]
 
 [project.optional-dependencies]

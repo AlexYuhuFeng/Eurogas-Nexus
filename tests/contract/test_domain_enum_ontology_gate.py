@@ -25,7 +25,6 @@ _REVIEWED_DOMAIN_STR_ENUMS: set[str] = {
     "eurogas_nexus.domain.federation.contracts:Region",
     "eurogas_nexus.domain.analysis.contracts:AnalysisTask",
     "eurogas_nexus.domain.ingestion.certification:CertificationStage",
-    "eurogas_nexus.domain.market.gas_day:GasDayCalendar",
     "eurogas_nexus.domain.market_intelligence.opportunity_engine:AccessStatus",
     "eurogas_nexus.domain.market_intelligence.opportunity_engine:OpportunityStatus",
     "eurogas_nexus.domain.monitoring.freshness:FreshnessStatus",
@@ -122,8 +121,8 @@ _REVIEWED_DOMAIN_STR_ENUMS: set[str] = {
     # SurfaceKind names where a product is served, AvailabilityState says whether
     # one Analysis Snapshot descriptor field could be resolved, and TimeBasis
     # names the basis a data product's values are expressed in. The gas-day part
-    # of TimeBasis is owned by domain/market/gas_day.py, whose GasDayCalendar is
-    # allowlisted here for the same reason, and the time-basis vocabulary is the
+    # of TimeBasis is owned by the gas-day calendar (GasDayCalendar, now in
+    # Eurogas-Quant as eurogas_quant.market.gas_day), and the time-basis vocabulary is the
     # data-contract companion of the allowlisted
     # domain.monitoring.freshness:FreshnessStatus.
     "eurogas_nexus.domain.data_platform.products:DataProductAvailability",

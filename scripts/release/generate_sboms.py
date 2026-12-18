@@ -122,6 +122,16 @@ _PY_DECLARATION_RE = re.compile(
     r"==(?P<version>[0-9][0-9A-Za-z.!+_-]*)"
     r"(?:\s*;\s*(?P<marker>.+))?"
 )
+#: The one URL requirement the locks may hold: a wheel the suite's own CI released to GitHub
+#: Releases of the owner's Eurogas repositories (Eurogas-Quant, issue #236), whose file name
+#: carries the same distribution and version, pinned by SHA-256. Any other URL is still refused.
+FIRST_PARTY_RELEASE_OWNER = "AlexYuhuFeng"
+_PY_FIRST_PARTY_WHEEL_RE = re.compile(
+    r"(?P<name>eurogas-[a-z-]+) @ https://github\.com/"
+    + re.escape(FIRST_PARTY_RELEASE_OWNER)
+    + r"/(?P<repo>Eurogas-[A-Za-z]+)/releases/download/v(?P<version>[0-9]+(?:\.[0-9]+)*)/"
+    r"(?P<wheel>(?P<dist>eurogas_[a-z_]+)-(?P=version)-py3-none-any\.whl)"
+)
 #: PEP 508 environment variables and operators seen in the enforced lock.
 #: Markers outside this subset are refused instead of being guessed at.
 _PY_MARKER_VARIABLES = (
@@ -274,14 +284,55 @@ def _python_logical_lines(lock_path: Path, text: str) -> list[tuple[int, str]]:
     return logical
 
 
+def _first_party_wheel(
+    lock_path: Path, lineno: int, match: re.Match[str], hash_tokens: list[str]
+) -> dict[str, Any]:
+    """The inventory entry of a first-party release wheel (see ``_PY_FIRST_PARTY_WHEEL_RE``).
+
+    Its file name names the same distribution as the requirement, and it is pinned by one or
+    more SHA-256 hashes; anything else fails the parse.
+    """
+
+    name, version = match.group("name"), match.group("version")
+    if match.group("dist") != name.replace("-", "_"):
+        raise SbomInputError(
+            f"{lock_path}:{lineno}: release wheel {match.group('wheel')!r} is not {name}"
+        )
+    if not hash_tokens:
+        raise SbomInputError(f"{lock_path}:{lineno}: release wheel {name} has no --hash entries")
+    for token in hash_tokens:
+        hash_match = _PY_HASH_RE.fullmatch(token)
+        if (
+            hash_match is None
+            or hash_match.group("algorithm").lower() != "sha256"
+            or len(hash_match.group("digest")) != 64
+        ):
+            raise SbomInputError(
+                f"{lock_path}:{lineno}: release wheel {name} needs sha256 hashes: {token!r}"
+            )
+    repo = match.group("repo")
+    return {
+        "name": name,
+        "version": version,
+        "license": None,
+        "purl": build_purl("github", repo, f"v{version}", namespace=FIRST_PARTY_RELEASE_OWNER),
+        "origin": "first-party-release",
+        "download_url": (
+            f"https://github.com/{FIRST_PARTY_RELEASE_OWNER}/{repo}/releases/download/"
+            f"v{version}/{match.group('wheel')}"
+        ),
+    }
+
+
 def python_packages(lock_path: Path) -> LockInventory:
     """Parse the enforced Python runtime lock.
 
     Every non-comment line must be a fully parsed, hash-pinned
     ``name==version`` declaration with optional extras, environment marker and
-    one or more ``--hash=<algorithm>:<hex>`` entries. Directives, URLs,
-    editables and range specifiers fail the parse instead of being dropped, so
-    a successful parse covers every requirement declaration in the file.
+    one or more ``--hash=<algorithm>:<hex>`` entries, or a first-party release
+    wheel pinned by SHA-256 (``_PY_FIRST_PARTY_WHEEL_RE``). Directives, other
+    URLs, editables and range specifiers fail the parse instead of being
+    dropped, so a successful parse covers every requirement declaration.
     """
     text = _read_required_text(lock_path)
     packages = []
@@ -292,7 +343,12 @@ def python_packages(lock_path: Path) -> LockInventory:
             (index for index, token in enumerate(tokens) if token.startswith("--hash=")),
             len(tokens),
         )
-        match = _PY_DECLARATION_RE.fullmatch(" ".join(tokens[:hashes_at]))
+        declaration = " ".join(tokens[:hashes_at])
+        first_party = _PY_FIRST_PARTY_WHEEL_RE.fullmatch(declaration)
+        if first_party is not None:
+            packages.append(_first_party_wheel(lock_path, lineno, first_party, tokens[hashes_at:]))
+            continue
+        match = _PY_DECLARATION_RE.fullmatch(declaration)
         if match is None:
             raise SbomInputError(
                 f"{lock_path}:{lineno}: unsupported or malformed requirement (only hash-pinned "
