@@ -37,8 +37,8 @@ def _postgres_test_files() -> set[str]:
     found: set[str] = set()
     for path in tracked:
         name = Path(path).name
-        if not (name.startswith("test_") and name.endswith(".py")):
-            continue
+        if not (name.startswith("test_") and name.endswith(".py")) or name == Path(__file__).name:
+            continue  # not a test, or this check itself (it names the gates, it does not use them)
         text = (ROOT / path).read_text(encoding="utf-8")
         if "postgres" in name or any(gate in text for gate in _POSTGRES_GATES):
             found.add(path)
