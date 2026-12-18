@@ -22,9 +22,13 @@ Rule numbers are cited from code and tests; keep them stable.
    order in the firm's own execution tool; a trader confirms every order there, and the product
    never sends one by itself (owner, 2026-11-27). The ETRM is the sole authoritative record of
    trades. The product may keep a provisional copy of the desk's trades, from the venues' trade
-   feeds and from a phone trade recorded once, and may pre-fill an ETRM ticket for it; the ETRM's
-   booking replaces the copy and wins on any difference, and the product never edits or deletes a
-   booking in the ETRM (owner, 2026-12-04).
+   feeds and from a phone trade recorded once. Once a named trader confirms such an
+   already-executed trade in the product, the product may book it in the ETRM through the ETRM's
+   own import interface, never its database, as a new booking pending the ETRM's own validation
+   (middle office validates it there); every submission is idempotent and audited (who confirmed,
+   when, what was sent, the ETRM's answer). The product never amends or cancels a booking in the
+   ETRM, and the ETRM's booking replaces the copy and wins on any difference (owner, 2026-12-18;
+   replaces pre-fill only, 2026-12-04).
 9. A new page needs a job and workflow that no existing page serves; otherwise the capability
    joins the page whose job it serves. A technical module earns no page because it exists, and
    each piece of information has one home: link to the page that owns it instead of repeating it
