@@ -40,6 +40,9 @@ from eurogas_nexus.domain.route_cost.tariff_selection import (
     TARIFF_APPLICABILITY_NOT_ASSESSED,
 )
 
+#: PostgreSQL's name for the table's unnamed primary key; TimescaleDB's conversion keeps it.
+MARKET_QUOTES_PRIMARY_KEY = "market_quotes_pkey"
+
 
 def upsert_market_quotes(session: Session, rows: list[dict]) -> int:
     """Persist normalized quote rows via single-statement bulk upsert (PostgreSQL & SQLite)."""
@@ -76,8 +79,11 @@ def upsert_market_quotes(session: Session, rows: list[dict]) -> int:
         update_cols = {
             col: getattr(stmt.excluded, col) for col in columns if col != "quote_id"
         }
+        # The primary key by name, never by columns: on TimescaleDB it is widened to
+        # (quote_id, observed_at_utc) under the same name (db/timescale.py), and a quote id is a
+        # digest that includes its time, so the conflict is the same row either way.
         session.execute(
-            stmt.on_conflict_do_update(index_elements=["quote_id"], set_=update_cols)
+            stmt.on_conflict_do_update(constraint=MARKET_QUOTES_PRIMARY_KEY, set_=update_cols)
         )
     elif dialect == "sqlite":
         from sqlalchemy.dialects.sqlite import insert as sqlite_insert

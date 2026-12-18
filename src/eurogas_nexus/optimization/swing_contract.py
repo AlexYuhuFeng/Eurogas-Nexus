@@ -25,7 +25,7 @@ from typing import Any
 
 import highspy
 
-from eurogas_nexus.core.numeric_threads import highs_threads
+from eurogas_nexus.core.numeric_threads import new_highs
 
 SWING_TIME_LIMIT_SECONDS = 10.0
 
@@ -291,9 +291,7 @@ def optimize_swing_contract(
                 ],
             )
 
-    h = highspy.Highs()
-    h.setOptionValue("output_flag", False)
-    h.setOptionValue("threads", highs_threads())
+    h = new_highs(highspy)
     h.setOptionValue("time_limit", float(SWING_TIME_LIMIT_SECONDS))
     h.changeObjectiveSense(highspy.ObjSense.kMaximize)
     h.addCols(n_vars, costs, lowers, uppers, 0, [], [], [])

@@ -280,11 +280,9 @@ def _solve_storage_highs(
             solver_backend="highs_lp",
         )
 
-    from eurogas_nexus.core.numeric_threads import highs_threads
+    from eurogas_nexus.core.numeric_threads import new_highs
 
-    h = highspy.Highs()
-    h.setOptionValue("output_flag", False)
-    h.setOptionValue("threads", highs_threads())
+    h = new_highs(highspy)
     h.setOptionValue("time_limit", float(STORAGE_TIME_LIMIT_SECONDS))
     h.changeObjectiveSense(highspy.ObjSense.kMaximize)
 

@@ -85,8 +85,9 @@ def test_the_r1_break_is_read_alerted_and_withdrawn_on_postgresql(monkeypatch):
         seed.seed(session, _at(9), history_days=3)
         session.commit()
         (item,) = reconciliation(session, caller, DAY, now=_at(23, 30))["breaks"]
-        assert (item["kind"], item["mwh_at_risk"]) == ("lesser_rule_cut", 1_200)
-        assert item["cash_out"]["value"] == 1_440
+        # The demo desk's NBP deal: 600 traded, 480 nominated (test_gas_day_reconciliation.py).
+        assert (item["kind"], item["mwh_at_risk"]) == ("lesser_rule_cut", 120)
+        assert item["cash_out"]["value"] == 144
 
         started = time.perf_counter()
         first = queue_break_alerts(session, now=_at(23, 30))
@@ -98,14 +99,14 @@ def test_the_r1_break_is_read_alerted_and_withdrawn_on_postgresql(monkeypatch):
         assert queue_break_alerts(session, now=_at(23, 35))["notified"] == 0
         session.commit()
 
-        # Aldermoor renominates 6,000 and the TSO matches it: the alert is withdrawn.
+        # Aldermoor renominates the 600 traded and the TSO matches it: the alert is withdrawn.
         for status, minute in (("renominated", 40), ("confirmed", 45)):
             session.add(GasDayNominationEventRecord(
                 event_id=f"pg-{status}", gas_day=DAY, line_ref="trade:demo-etrm-ald-1",
                 hub="NBP", book_id="demo-uk-nbp", step="renomination", status=status,
-                quantity_mwh=6_000.0, origin="import", recorded_by="test",
+                quantity_mwh=600.0, origin="import", recorded_by="test",
                 recorded_at_utc=_at(23, minute), source_system="TEST",
-                counterparty_quantity_mwh=6_000.0 if status == "confirmed" else None))
+                counterparty_quantity_mwh=600.0 if status == "confirmed" else None))
         session.commit()
         assert queue_break_alerts(session, now=_at(23, 50))["withdrawn"] == 1
         session.commit()
