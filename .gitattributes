@@ -10,3 +10,5 @@
 /.automation export-ignore
 /.agent export-ignore
 /AGENTS.md export-ignore
+# Pinned by SHA-256 in both repositories: keep the bytes exactly as committed.
+contracts/** -text

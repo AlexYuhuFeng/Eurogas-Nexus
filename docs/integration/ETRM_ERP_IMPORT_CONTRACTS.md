@@ -6,6 +6,14 @@ is sent again, and where the rows land. The contracts are defined in code
 (`src/eurogas_nexus/application/import_contracts.py`). This page describes them, and
 `GET /api/imports/contracts` lists them.
 
+Two of the contracts are written by another repository, the Eurogas ETRM: `etrm.bookings.v1`
+and `etrm.market_access.v1`. Each has a machine-readable file and an invented sample in
+`contracts/` (`contracts/etrm.bookings.v1.json`, `contracts/etrm.market_access.v1.json` and
+`contracts/<id>.sample.csv`). They are generated from the code with
+`python scripts/ci/generate_contract_files.py`, and the Eurogas ETRM pins a copy and tests its
+producer against it; `tests/contract/test_shared_file_contracts.py` fails when either side
+drifts.
+
 Eurogas Nexus is a decision-support layer. Importing a deal or a booking records a trade the
 ETRM already booked. Importing a nomination status records what the scheduler or the TSO already
 confirmed. Importing an invoice records a reference the ERP already holds. Nothing is booked,
