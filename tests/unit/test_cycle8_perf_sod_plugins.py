@@ -131,7 +131,7 @@ def test_external_forecast_publish_and_list_roundtrip(tmp_path, monkeypatch) -> 
     try:
         with TestClient(create_app()) as client:
             payload = {
-                "model_provider": "eurogas-quant",
+                "model_provider": "eurogas-data-workbench",
                 "model_version": "lgbm-demand-v1.0",
                 "dataset_snapshot_id": "snap-2026-12-08",
                 "points": [
@@ -162,7 +162,7 @@ def test_external_forecast_publish_and_list_roundtrip(tmp_path, monkeypatch) -> 
 
             listed = client.get(
                 "/api/research/forecasts/external",
-                params={"model_provider": "eurogas-quant", "series_id": "demand.nwe.gas"},
+                params={"model_provider": "eurogas-data-workbench", "series_id": "demand.nwe.gas"},
             )
             assert listed.status_code == 200, listed.text
             rows = listed.json()["data"]
@@ -191,7 +191,7 @@ def test_plugin_protocol_dataclasses_construct_cleanly() -> None:
         p90=468.0,
     )
     batch = ExternalForecastBatch(
-        model_provider="eurogas-quant",
+        model_provider="eurogas-data-workbench",
         model_version="v1",
         points=(pt,),
     )

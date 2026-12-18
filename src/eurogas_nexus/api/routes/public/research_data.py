@@ -959,7 +959,7 @@ def download_dataset(
 
 
 class ExternalForecastPointRequest(BaseModel):
-    """One probabilistic forecast point pushed from an external quant workbench (EurogasQuant)."""
+    """One probabilistic forecast point pushed from the Eurogas Data Workbench."""
 
     series_id: str = Field(..., min_length=1, max_length=160)
     entity_id: str = Field(..., min_length=1, max_length=128)
@@ -986,7 +986,7 @@ class ExternalForecastPublishRequest(BaseModel):
 
 @router.post("/api/research/forecasts/external")
 def publish_external_forecasts(body: ExternalForecastPublishRequest, request: Request) -> dict:
-    """Ingest versioned probabilistic forecasts (P10/P50/P90) from EurogasQuant or a quant repo."""
+    """Ingest versioned probabilistic forecasts (P10/P50/P90) from the Eurogas Data Workbench."""
 
     import hashlib
 

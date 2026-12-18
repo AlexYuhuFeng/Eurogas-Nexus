@@ -2,9 +2,9 @@
 
 [English](README.md) · **简体中文**
 
-[![CI](https://github.com/AlexYuhuFeng/EurogasNexus/actions/workflows/ci.yml/badge.svg)](https://github.com/AlexYuhuFeng/EurogasNexus/actions/workflows/ci.yml)
-[![Build and Release](https://github.com/AlexYuhuFeng/EurogasNexus/actions/workflows/release.yml/badge.svg)](https://github.com/AlexYuhuFeng/EurogasNexus/actions/workflows/release.yml)
-[![Release](https://img.shields.io/github/v/release/AlexYuhuFeng/EurogasNexus?include_prereleases&label=release)](https://github.com/AlexYuhuFeng/EurogasNexus/releases)
+[![CI](https://github.com/AlexYuhuFeng/Eurogas-Nexus/actions/workflows/ci.yml/badge.svg)](https://github.com/AlexYuhuFeng/Eurogas-Nexus/actions/workflows/ci.yml)
+[![Build and Release](https://github.com/AlexYuhuFeng/Eurogas-Nexus/actions/workflows/release.yml/badge.svg)](https://github.com/AlexYuhuFeng/Eurogas-Nexus/actions/workflows/release.yml)
+[![Release](https://img.shields.io/github/v/release/AlexYuhuFeng/Eurogas-Nexus?include_prereleases&label=release)](https://github.com/AlexYuhuFeng/Eurogas-Nexus/releases)
 
 **面向欧洲天然气交易团队的决策支持工作台。** 交易员、分析师、风控、管理层与合规人员在同一处查看
 价格、基本面、头寸与研究结果；使用交易台惯用单位（p/th、EUR/MWh、MWh/d），数据来自客户自有的

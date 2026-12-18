@@ -238,7 +238,7 @@ Lands in `erp_references` under the kind `access` (no table of its own). The key
 system and `access_id`. The ETRM is the record of the list: where the organisation is registered
 as a shipper, a terminal user, a storage customer, a hub trader or a platform member, and which
 counterparties it has onboarded. Until the organisation's ETRM holds it, the list is kept, checked
-and exported by the EurogasETRM project (`eurogas_etrm.access`), in these columns. Core keeps a
+and exported by the Eurogas ETRM project (`eurogas_etrm.access`), in these columns. Core keeps a
 read copy only: `GET /api/settings/market-access` and Settings show it, and nothing edits it.
 
 The whole-book plan (`application/whole_book_run.py`) trades only at the hubs, books new capacity
@@ -427,7 +427,7 @@ configuration, so confirm every mapping with the system's administrator.
 | `etrm.nominations.v1` | the ETRM's scheduling module or the nominations agent's confirmations | Nomination and renomination quantities per gas day and point, with a status that moves from submitted to confirmed or matched, and confirmation times. TSO confirmations follow the Edig@s message flow, which the scheduler typically records |
 | `etrm.cargo_schedule.v1` | the ETRM's LNG or shipping module | A cargo or voyage id, vessel, load port, laycan or loading window, discharge terminal, ETA, and volume (m3) or energy |
 | `etrm.capacity_bookings.v1` | the ETRM's transport or capacity module, or a download from the booking platform (PRISMA, a terminal's portal) | A capacity contract or booking number, point or terminal, direction, product, period, booked quantity (often kWh/h), auction premium or contracted price, and the platform it was bought on |
-| `etrm.market_access.v1` | the ETRM's master data, or the export of the EurogasETRM project's access list | A shipper registration per TSO, a terminal or storage user agreement, hub and platform memberships, and onboarded counterparties, each with a status and dates |
+| `etrm.market_access.v1` | the ETRM's master data, or the export of the Eurogas ETRM project's access list | A shipper registration per TSO, a terminal or storage user agreement, hub and platform memberships, and onboarded counterparties, each with a status and dates |
 | `bank.fx_rates.v1`, `bank.interest_rates.v1` | the bank's own rate export or the treasury system | A currency pair or rate name, value date, rate and its type (mid, buy, sell), and the bank's reference |
 | `erp.counterparties.v1` | SAP S/4HANA or ECC, and other ERPs | A business partner or customer/vendor number, legal name, country, company code, payment terms and a posting or payment block flag. Bank details and tax numbers are also held there, and they are deliberately not taken |
 | `erp.invoices.v1` | SAP S/4HANA or ECC (accounts receivable and payable), and other ERPs | Document number, company code, customer or vendor number, document and due dates, gross amount and currency, clearing status, and a reference or assignment field that often carries the ETRM's deal number |
