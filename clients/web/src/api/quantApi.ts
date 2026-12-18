@@ -9,39 +9,41 @@
  * Strictly advisory (`AGENTS.md` Rule 8): never submits orders, books capacity, or nominates.
  */
 
+/** Mirrors `LngMilpCargoBody` (`extra="forbid"`: an unknown key is a 422). */
 export interface LngMilpCargoInputDTO {
   cargo_id: string;
-  vessel_name?: string;
-  loaded_volume_mwh: number;
-  boil_off_rate_per_day?: number;
-  charter_rate_eur_per_day?: number;
-  demurrage_rate_eur_per_day?: number;
+  loaded_energy_mwh: number;
+  daily_boil_off_rate?: number;
+  demurrage_eur_per_day?: number;
+  laytime_days?: number;
+  divertible?: boolean;
+  current_terminal_id?: string | null;
   fob_cost_eur_mwh?: number;
 }
 
+/** Mirrors `LngMilpTerminalBody`. */
 export interface LngMilpTerminalInputDTO {
   terminal_id: string;
   hub: string;
   hub_price_eur_mwh: number;
-  regas_tariff_eur_mwh?: number;
+  regas_tariff_eur_mwh: number;
   tank_capacity_mwh: number;
-  initial_tank_mwh?: number;
+  initial_tank_mwh: number;
   max_sendout_mwh_per_day: number;
   berth_turnaround_days?: number;
   heel_min_mwh?: number;
   available_arrival_days?: number[] | null;
 }
 
+/** Mirrors `LngMilpVoyageOptionBody`. */
 export interface LngMilpVoyageOptionDTO {
   cargo_id: string;
   terminal_id: string;
-  speed_knots: number;
-  sailing_days: number;
-  arrival_day: number;
-  fuel_cost_eur: number;
-  canal_toll_eur?: number;
-  port_fee_eur?: number;
-  carbon_cost_eur?: number;
+  speed_mode?: "eco" | "normal" | "fast";
+  voyage_days: number;
+  voyage_cost_eur: number;
+  speed_knots?: number | null;
+  extra_boil_off_rate_per_day?: number;
 }
 
 export interface LngMilpOptimizeRequestDTO {
@@ -119,6 +121,12 @@ export interface LngMilpOptimizeResultDTO {
   mip_gap: number | null;
 }
 
+export interface StorageRatchetSegmentDTO {
+  inventory_mwh: number;
+  max_injection_mwh: number;
+  max_withdrawal_mwh: number;
+}
+
 export interface StorageExtrinsicRequestDTO {
   facility: {
     initial_inventory_mwh: number;
@@ -131,7 +139,7 @@ export interface StorageExtrinsicRequestDTO {
     injection_cost_gbp_mwh?: number;
     withdrawal_cost_gbp_mwh?: number;
     terminal_inventory_mwh?: number | null;
-    ratchet_segments?: Array<Record<string, unknown>>;
+    ratchet_segments?: StorageRatchetSegmentDTO[];
   };
   periods: Array<{
     period_id: string;
@@ -202,6 +210,9 @@ export interface PnlExplainRequestDTO {
     tenor: string;
     net_mwh: number;
     currency?: string;
+    book_id?: string | null;
+    gamma?: number | null;
+    theta_daily?: number | null;
   }>;
   prior_prices: Record<string, number>;
   today_prices: Record<string, number>;
@@ -210,9 +221,10 @@ export interface PnlExplainRequestDTO {
   new_trades?: Array<{
     hub: string;
     tenor: string;
-    quantity_mwh: number;
+    signed_mwh: number;
     trade_price: number;
     currency?: string;
+    book_id?: string | null;
   }>;
   imbalances?: Array<{
     hub: string;

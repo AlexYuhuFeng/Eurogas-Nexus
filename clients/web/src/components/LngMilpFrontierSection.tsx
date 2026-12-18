@@ -2,6 +2,7 @@ import { useState } from "react";
 import { optimizeLngFleetMilp } from "@/api/client";
 import type { LngMilpOptimizeResultDTO } from "@/api/quantApi";
 import { extractHubPrices } from "@/app/model/curvePaste";
+import { buildLngMilpRequest } from "@/app/model/lngMilpRequest";
 import { displayNumber } from "@/app/time/displayTime";
 import { plainDecimal } from "@/app/time/valueFormat";
 import { Button, DataGrid, EvidenceBlock } from "@/components/ui";
@@ -91,41 +92,9 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
     setBusy(true);
     setError(null);
     try {
-      const response = await optimizeLngFleetMilp({
-        cargoes: [
-          {
-            cargo_id: cargoId.trim(),
-            loaded_volume_mwh: vol,
-            boil_off_rate_per_day: 0.0012,
-            charter_rate_eur_per_day: 65000,
-            demurrage_rate_eur_per_day: 75000,
-          },
-        ],
-        terminals: [
-          {
-            terminal_id: "GATE",
-            hub: "TTF",
-            hub_price_eur_mwh: pTtf,
-            regas_tariff_eur_mwh: 0.55,
-            tank_capacity_mwh: 3000000,
-            max_sendout_mwh_per_day: 250000,
-          },
-          {
-            terminal_id: "ISLE_OF_GRAIN",
-            hub: "NBP",
-            hub_price_eur_mwh: pNbp,
-            regas_tariff_eur_mwh: 0.65,
-            tank_capacity_mwh: 3000000,
-            max_sendout_mwh_per_day: 250000,
-          },
-        ],
-        voyage_options: [
-          { cargo_id: cargoId.trim(), terminal_id: "GATE", speed_knots: 16.0, sailing_days: 14, arrival_day: 14, fuel_cost_eur: 420000, port_fee_eur: 110000 },
-          { cargo_id: cargoId.trim(), terminal_id: "GATE", speed_knots: 18.5, sailing_days: 12, arrival_day: 12, fuel_cost_eur: 540000, port_fee_eur: 110000 },
-          { cargo_id: cargoId.trim(), terminal_id: "ISLE_OF_GRAIN", speed_knots: 16.0, sailing_days: 13, arrival_day: 13, fuel_cost_eur: 400000, port_fee_eur: 125000 },
-        ],
-        horizon_days: 28,
-      });
+      const response = await optimizeLngFleetMilp(
+        buildLngMilpRequest({ cargoId, loadedEnergyMwh: vol, ttfPriceEurMwh: pTtf, nbpPriceEurMwh: pNbp }),
+      );
       setResult(response.data);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("quant.common.request_failed"));
