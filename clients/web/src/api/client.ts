@@ -19,6 +19,7 @@ import type {
   ItpReconcileResultDTO,
   LngMilpOptimizeRequestDTO,
   LngMilpOptimizeResultDTO,
+  LngMilpTerminalInputsDTO,
   MarginStressRequestDTO,
   MarginStressResultDTO,
   PnlExplainRequestDTO,
@@ -935,6 +936,17 @@ export async function fetchWeatherForecasts(
     { signal: options.signal },
   );
   return { data: response.data, meta: response.meta };
+}
+
+/** The terminals the product holds for the MILP panel, each input with its source (`GET /api/lng/milp/terminal-inputs`). */
+export async function getLngMilpTerminalInputs(
+  query: { cargoMwh?: number; arrivalMonth?: string } = {},
+  options: ApiRequestOptions = {},
+): Promise<ApiResponse<LngMilpTerminalInputsDTO>> {
+  const params: Record<string, string> = {};
+  if (query.cargoMwh !== undefined) params.cargo_mwh = String(query.cargoMwh);
+  if (query.arrivalMonth) params.arrival_month = query.arrivalMonth;
+  return get<LngMilpTerminalInputsDTO>("/lng/milp/terminal-inputs", params, options);
 }
 
 /** Advisory LNG multi-cargo fleet MILP & Switching Price frontier (`POST /api/lng/milp/optimize`). */

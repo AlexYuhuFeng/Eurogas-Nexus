@@ -41,4 +41,8 @@ def test_the_request_the_milp_panel_builds_is_accepted_by_the_route(client: Test
         "/api/lng/milp/optimize", json=body, headers={"Authorization": f"Bearer {_TOKEN}"}
     )
     assert response.status_code == 200, response.text
-    assert response.json()["data"]["assignments"], "the panel's request should route its cargo"
+    data = response.json()["data"]
+    assert data["assignments"], "the panel's request should route its cargo"
+    # The result states what the trader typed or overrode (AGENTS.md rule 19), exactly as sent.
+    assert body["hand_entered"], "the pinned request names its hand-entered inputs"
+    assert data["inputs_entered_by_hand"] == body["hand_entered"]

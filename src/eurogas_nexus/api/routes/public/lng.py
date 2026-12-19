@@ -1247,6 +1247,62 @@ class LngMilpOptimizeBody(BaseModel):
     max_anchorage_wait_days: int = Field(default=7, ge=0, le=30)
     must_deliver_all: bool = True
     eur_usd_fx: float = Field(default=1.08, gt=0.1, le=10.0)
+    #: The inputs the trader typed or overrode, as field paths of this request
+    #: (``terminals[GATE].regas_tariff_eur_mwh``). The result echoes them (AGENTS.md rule 19).
+    hand_entered: list[str] = Field(default_factory=list, max_length=500)
+
+
+@router.get("/api/lng/milp/terminal-inputs")
+def lng_milp_terminal_inputs(
+    request: Request,
+    as_of: datetime | None = Query(
+        None, description="Evaluation instant (default now); nothing observed after it is read."
+    ),
+    arrival_month: str | None = Query(
+        None,
+        pattern=r"^\d{4}-(0[1-9]|1[0-2])$",
+        description="Arrival month (YYYY-MM) the hub price and tariff are read for; default the "
+        "month 14 days after as_of.",
+    ),
+    cargo_mwh: float = Query(
+        1_000_000.0,
+        gt=0,
+        le=5_000_000,
+        description="The cargo's MWh: the regas charge is stated per MWh of this cargo.",
+    ),
+) -> dict:
+    """The terminals the desk can choose for the MILP panel, with each input the product holds.
+
+    Per terminal: hub price, regas tariff, tank capacity, starting tank and send-out cap, each
+    ``{value, unit, basis (held | indicative | missing), source, as_of, reason}``. A value the
+    product does not hold is missing with the reason, never estimated. Advisory only (Rule 8).
+    """
+
+    from datetime import UTC
+
+    from eurogas_nexus.api.dependencies.row_entitlement import filter_rows
+    from eurogas_nexus.application import lng_milp_inputs
+    from eurogas_nexus.application.caller import caller_of
+    from eurogas_nexus.security.authorization import Permission
+
+    _actor(request, Permission.PORTFOLIO_READ)
+    moment = as_of or datetime.now(UTC)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    sqlalchemy_error = _sqlalchemy_error_type()
+    with _register_session() as session:
+        try:
+            data = lng_milp_inputs.terminal_inputs(
+                session,
+                as_of=moment,
+                caller=caller_of(request),
+                entitled=lambda rows: list(filter_rows(request, rows)),
+                arrival_month=arrival_month,
+                cargo_mwh=cargo_mwh,
+            )
+        except sqlalchemy_error as exc:
+            raise _db_unavailable(exc) from exc
+    return _runtime_env(data)
 
 
 @router.post("/api/lng/milp/optimize")
@@ -1257,6 +1313,13 @@ def optimize_lng_fleet(body: LngMilpOptimizeBody, request: Request) -> dict:
     never books berths, diverts ships or executes hedges.
     """
 
+    from datetime import UTC
+
+    from eurogas_nexus.application.lng_milp_inputs import (
+        hand_entered_value,
+        invalid_hand_entered,
+    )
+    from eurogas_nexus.application.manual_inputs import manual_input
     from eurogas_nexus.application.quant_bulkhead import (
         BulkheadFullError,
         default_quant_bulkhead,
@@ -1269,7 +1332,19 @@ def optimize_lng_fleet(body: LngMilpOptimizeBody, request: Request) -> dict:
         optimize_lng_fleet_milp,
     )
 
-    _actor(request, Permission.PORTFOLIO_READ)
+    actor = _actor(request, Permission.PORTFOLIO_READ)
+    sent = body.model_dump(exclude={"hand_entered"}, exclude_unset=True)
+    bad_paths = invalid_hand_entered(body.hand_entered, sent)
+    if bad_paths:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": "lng_milp_hand_entered_invalid",
+                "code": "lng_milp_hand_entered_invalid",
+                "message": "hand_entered names fields that are not in this request: "
+                + ", ".join(bad_paths),
+            },
+        )
     try:
         cargoes = [LngCargoInput(**c.model_dump()) for c in body.cargoes]
         terminals = [
@@ -1318,5 +1393,14 @@ def optimize_lng_fleet(body: LngMilpOptimizeBody, request: Request) -> dict:
                 "message": str(exc),
             },
         ) from exc
-    return _runtime_env(result.as_dict())
+    typed = list(dict.fromkeys(body.hand_entered))
+    envelope = _runtime_env({**result.as_dict(), "inputs_entered_by_hand": typed})
+    entered_at = datetime.now(UTC).isoformat()
+    envelope["meta"]["manual_inputs"] = [
+        manual_input(
+            path, hand_entered_value(path, sent), None, entered_by=actor, entered_at=entered_at
+        )
+        for path in typed
+    ]
+    return envelope
 
