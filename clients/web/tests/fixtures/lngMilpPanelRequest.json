@@ -9,7 +9,7 @@
   ],
   "terminals": [
     {
-      "terminal_id": "GATE",
+      "terminal_id": "gate-terminal",
       "hub": "TTF",
       "hub_price_eur_mwh": 35,
       "regas_tariff_eur_mwh": 0.55,
@@ -18,19 +18,69 @@
       "max_sendout_mwh_per_day": 250000
     },
     {
-      "terminal_id": "ISLE_OF_GRAIN",
+      "terminal_id": "grain-lng",
       "hub": "NBP",
       "hub_price_eur_mwh": 34,
-      "regas_tariff_eur_mwh": 0.65,
+      "regas_tariff_eur_mwh": 0.7,
       "tank_capacity_mwh": 3000000,
       "initial_tank_mwh": 0,
       "max_sendout_mwh_per_day": 250000
     }
   ],
   "voyage_options": [
-    {"cargo_id": "CARGO-1", "terminal_id": "GATE", "speed_mode": "normal", "speed_knots": 16, "voyage_days": 14, "voyage_cost_eur": 530000},
-    {"cargo_id": "CARGO-1", "terminal_id": "GATE", "speed_mode": "fast", "speed_knots": 18.5, "voyage_days": 12, "voyage_cost_eur": 650000},
-    {"cargo_id": "CARGO-1", "terminal_id": "ISLE_OF_GRAIN", "speed_mode": "normal", "speed_knots": 16, "voyage_days": 13, "voyage_cost_eur": 525000}
+    {
+      "cargo_id": "CARGO-1",
+      "terminal_id": "gate-terminal",
+      "speed_mode": "normal",
+      "speed_knots": 16,
+      "voyage_days": 14,
+      "voyage_cost_eur": 530000
+    },
+    {
+      "cargo_id": "CARGO-1",
+      "terminal_id": "gate-terminal",
+      "speed_mode": "fast",
+      "speed_knots": 18.5,
+      "voyage_days": 12,
+      "voyage_cost_eur": 650000
+    },
+    {
+      "cargo_id": "CARGO-1",
+      "terminal_id": "grain-lng",
+      "speed_mode": "normal",
+      "speed_knots": 16,
+      "voyage_days": 14,
+      "voyage_cost_eur": 530000
+    },
+    {
+      "cargo_id": "CARGO-1",
+      "terminal_id": "grain-lng",
+      "speed_mode": "fast",
+      "speed_knots": 18.5,
+      "voyage_days": 12,
+      "voyage_cost_eur": 650000
+    }
   ],
-  "horizon_days": 28
+  "horizon_days": 28,
+  "hand_entered": [
+    "cargoes[CARGO-1].loaded_energy_mwh",
+    "cargoes[CARGO-1].daily_boil_off_rate",
+    "cargoes[CARGO-1].demurrage_eur_per_day",
+    "terminals[gate-terminal].tank_capacity_mwh",
+    "terminals[gate-terminal].initial_tank_mwh",
+    "terminals[grain-lng].regas_tariff_eur_mwh",
+    "voyage_options[CARGO-1/gate-terminal/normal].speed_knots",
+    "voyage_options[CARGO-1/gate-terminal/normal].voyage_days",
+    "voyage_options[CARGO-1/gate-terminal/normal].voyage_cost_eur",
+    "voyage_options[CARGO-1/gate-terminal/fast].speed_knots",
+    "voyage_options[CARGO-1/gate-terminal/fast].voyage_days",
+    "voyage_options[CARGO-1/gate-terminal/fast].voyage_cost_eur",
+    "voyage_options[CARGO-1/grain-lng/normal].speed_knots",
+    "voyage_options[CARGO-1/grain-lng/normal].voyage_days",
+    "voyage_options[CARGO-1/grain-lng/normal].voyage_cost_eur",
+    "voyage_options[CARGO-1/grain-lng/fast].speed_knots",
+    "voyage_options[CARGO-1/grain-lng/fast].voyage_days",
+    "voyage_options[CARGO-1/grain-lng/fast].voyage_cost_eur",
+    "horizon_days"
+  ]
 }

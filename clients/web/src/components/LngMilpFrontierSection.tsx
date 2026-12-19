@@ -1,11 +1,26 @@
-import { useState } from "react";
-import { optimizeLngFleetMilp } from "@/api/client";
-import type { LngMilpOptimizeResultDTO } from "@/api/quantApi";
+import { useEffect, useMemo, useState } from "react";
+import { getLngMilpTerminalInputs, optimizeLngFleetMilp } from "@/api/client";
+import type {
+  LngMilpHeldInputDTO,
+  LngMilpHeldTerminalDTO,
+  LngMilpOptimizeResultDTO,
+  LngMilpTerminalInputName,
+  LngMilpTerminalInputsDTO,
+} from "@/api/quantApi";
 import { extractHubPrices } from "@/app/model/curvePaste";
-import { buildLngMilpRequest } from "@/app/model/lngMilpRequest";
+import {
+  buildLngMilpRequest,
+  defaultVoyages,
+  LNG_MILP_TERMINAL_INPUTS,
+  resolveTerminalInput,
+  resolveTerminals,
+  voyageKey,
+  type LngMilpVoyagePanelInput,
+} from "@/app/model/lngMilpRequest";
 import { displayNumber } from "@/app/time/displayTime";
 import { plainDecimal } from "@/app/time/valueFormat";
-import { Button, DataGrid, EvidenceBlock } from "@/components/ui";
+import { Button, DataGrid, EvidenceBlock, Fold, RecordPicker, type RecordOption } from "@/components/ui";
+import { ManualInputsNote } from "@/components/ui/ManualInputsNote";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -19,6 +34,9 @@ interface LngMilpFrontierSectionProps {
   readonly cargoes?: readonly LngMilpBoardCargoSummary[];
 }
 
+type TypedValues = Record<string, Partial<Record<LngMilpTerminalInputName, string>>>;
+type VoyageEdits = Record<string, { days?: string; cost?: string }>;
+
 function num(raw: string): number | null {
   const value = Number(raw.trim());
   return Number.isFinite(value) ? value : null;
@@ -30,10 +48,73 @@ function eur(value: number | null | undefined): string {
   return `${sign}${displayNumber(Math.round(value), { maximumFractionDigits: 0 })} EUR`;
 }
 
+/** The held value as the text an input starts with. */
+function heldText(held: LngMilpHeldInputDTO): string {
+  return held.basis !== "missing" && held.value !== null ? String(held.value) : "";
+}
+
+/**
+ * One input of a chosen terminal: the held value (or an empty box with the reason it is not
+ * held), a mark when it is indicative or typed by hand, and its source folded on demand.
+ */
+function TerminalInput({
+  t,
+  terminalId,
+  name,
+  held,
+  typed,
+  onType,
+}: {
+  readonly t: Translate;
+  readonly terminalId: string;
+  readonly name: LngMilpTerminalInputName;
+  readonly held: LngMilpHeldInputDTO;
+  readonly typed: string | undefined;
+  readonly onType: (text: string | undefined) => void;
+}) {
+  const resolved = resolveTerminalInput(held, typed);
+  const id = `milp-${terminalId}-${name}`;
+  const shown = typed ?? heldText(held);
+  const mark = resolved.handEntered
+    ? t("quant.lng_milp.by_hand")
+    : held.basis === "indicative"
+      ? t("quant.lng_milp.basis_indicative")
+      : null;
+  return (
+    <span className="decision-assessment-field" data-milp-input={name} data-basis={held.basis}>
+      <label className="field-label" htmlFor={id}>
+        {t(`quant.lng_milp.input_${name}`)} ({held.unit})
+      </label>
+      <input
+        id={id}
+        type="text"
+        inputMode="decimal"
+        value={shown}
+        placeholder={held.basis === "missing" ? t("quant.lng_milp.enter_value") : undefined}
+        onChange={(e) => onType(e.target.value === heldText(held) ? undefined : e.target.value)}
+      />
+      {mark && <span className="muted" data-milp-mark={mark}>{mark}</span>}
+      <Fold quiet summary={t("quant.lng_milp.source")}>
+        {held.basis === "missing" ? (
+          <p className="muted">{held.reason}</p>
+        ) : (
+          <ul>
+            <li>{held.source}</li>
+            {held.as_of && <li>{t("quant.lng_milp.as_of", { when: held.as_of })}</li>}
+            <li>{t(`quant.lng_milp.basis_${held.basis}`)}</li>
+          </ul>
+        )}
+      </Fold>
+    </span>
+  );
+}
+
 /**
  * Collapsible LNG Multi-Cargo Fleet MILP & Switching Price Frontier drawer inside `CargoBoard`.
- * Calls `POST /api/lng/milp/optimize` on explicit trader-supplied cargo & terminal inputs.
- * Advisory only (`AGENTS.md` Rule 8).
+ * The trader picks receiving terminals from those the product holds
+ * (`GET /api/lng/milp/terminal-inputs`); each value is pre-filled with its source, may be
+ * overridden, and is typed where the product holds none. `POST /api/lng/milp/optimize` states
+ * which inputs were typed. Advisory only (`AGENTS.md` Rule 8).
  */
 /** The backend states demurrage per assignment; the board shows their sum. */
 function totalDemurrage(result: LngMilpOptimizeResultDTO): number {
@@ -44,12 +125,60 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
   const [selectedBoardCargoId, setSelectedBoardCargoId] = useState("");
   const [cargoId, setCargoId] = useState("CARGO-1");
   const [loadedMwh, setLoadedMwh] = useState("1000000");
-  const [ttfPrice, setTtfPrice] = useState("");
-  const [nbpPrice, setNbpPrice] = useState("");
+  const [loadedFromBoard, setLoadedFromBoard] = useState(false);
   const [pasteText, setPasteText] = useState("");
+  const [opened, setOpened] = useState(false);
+  const [held, setHeld] = useState<LngMilpTerminalInputsDTO | null>(null);
+  const [heldError, setHeldError] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [typed, setTyped] = useState<TypedValues>({});
+  const [voyageEdits, setVoyageEdits] = useState<VoyageEdits>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<LngMilpOptimizeResultDTO | null>(null);
+  const [resultMeta, setResultMeta] = useState<unknown>(null);
+
+  const cargoMwh = num(loadedMwh);
+  // The regas charge is stated per MWh of this cargo: read again when the cargo size changes.
+  useEffect(() => {
+    if (!opened) return undefined;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      getLngMilpTerminalInputs(
+        cargoMwh !== null && cargoMwh > 0 ? { cargoMwh } : {},
+        { signal: controller.signal },
+      )
+        .then((response) => {
+          setHeld(response.data);
+          setHeldError(null);
+        })
+        .catch((err: unknown) => {
+          if (controller.signal.aborted) return;
+          setHeldError(err instanceof Error ? err.message : t("quant.common.request_failed"));
+        });
+    }, 400);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [opened, cargoMwh, t]);
+
+  const terminalOptions = useMemo<RecordOption[] | null>(
+    () =>
+      held === null
+        ? null
+        : held.terminals.map((terminal) => ({
+            id: terminal.terminal_id,
+            label: terminal.name,
+            detail: [terminal.hub, terminal.country].filter(Boolean).join(" · "),
+            keywords: [terminal.hub, terminal.terminal_id, terminal.country ?? ""],
+          })),
+    [held],
+  );
+  const heldTerminals: readonly LngMilpHeldTerminalDTO[] = held?.terminals ?? [];
+  const chosenTerminals = chosen
+    .map((id) => heldTerminals.find((terminal) => terminal.terminal_id === id))
+    .filter((terminal): terminal is LngMilpHeldTerminalDTO => terminal !== undefined);
 
   const effectiveBoardCargoId =
     selectedBoardCargoId && cargoes.some((item) => item.cargo_id === selectedBoardCargoId)
@@ -57,35 +186,63 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
       : (cargoes[0]?.cargo_id ?? "");
 
   function applyBoardCargo(targetCargoId: string): void {
-    const chosen = cargoes.find((item) => item.cargo_id === targetCargoId);
-    if (!chosen) return;
-    setCargoId(chosen.cargo_id);
-    if (chosen.delivered_mwh !== null && Number.isFinite(chosen.delivered_mwh) && chosen.delivered_mwh > 0) {
-      setLoadedMwh(plainDecimal(Math.round(chosen.delivered_mwh), 0));
+    const chosenCargo = cargoes.find((item) => item.cargo_id === targetCargoId);
+    if (!chosenCargo) return;
+    setCargoId(chosenCargo.cargo_id);
+    if (chosenCargo.delivered_mwh !== null && Number.isFinite(chosenCargo.delivered_mwh) && chosenCargo.delivered_mwh > 0) {
+      setLoadedMwh(plainDecimal(Math.round(chosenCargo.delivered_mwh), 0));
+      setLoadedFromBoard(true);
     }
     setError(null);
+  }
+
+  function typeInput(terminalId: string, name: LngMilpTerminalInputName, text: string | undefined): void {
+    setTyped((current) => {
+      const next = { ...(current[terminalId] ?? {}) };
+      if (text === undefined) delete next[name];
+      else next[name] = text;
+      return { ...current, [terminalId]: next };
+    });
   }
 
   function applyPastedHubPrices(): void {
     const parsed = extractHubPrices(pasteText);
-    const nextTtf = parsed.pricesByHub.TTF;
-    const nextNbp = parsed.pricesByHub.NBP;
-    if (!nextTtf && !nextNbp) {
+    const targets = chosenTerminals.filter((terminal) => parsed.pricesByHub[terminal.hub] !== undefined);
+    if (targets.length === 0) {
       setError(parsed.errors[0] ?? t("quant.lng_milp.paste_missing_hubs"));
       return;
     }
-    if (nextTtf) setTtfPrice(nextTtf);
-    if (nextNbp) setNbpPrice(nextNbp);
+    for (const terminal of targets) {
+      typeInput(terminal.terminal_id, "hub_price_eur_mwh", parsed.pricesByHub[terminal.hub]);
+    }
     setPasteText("");
     setError(null);
   }
 
+  const voyages: LngMilpVoyagePanelInput[] = chosenTerminals.flatMap((terminal) =>
+    defaultVoyages(terminal.terminal_id).map((voyage) => {
+      const edit = voyageEdits[voyageKey(cargoId.trim(), voyage)] ?? {};
+      return {
+        ...voyage,
+        voyageDays: num(edit.days ?? "") ?? voyage.voyageDays,
+        voyageCostEur: num(edit.cost ?? "") ?? voyage.voyageCostEur,
+      };
+    }),
+  );
+
   async function runMilp(): Promise<void> {
     const vol = num(loadedMwh);
-    const pTtf = num(ttfPrice);
-    const pNbp = num(nbpPrice);
-    if (!cargoId.trim() || vol === null || vol <= 0 || pTtf === null || pNbp === null) {
-      setError(t("quant.lng_milp.enter_prices"));
+    if (!cargoId.trim() || vol === null || vol <= 0) {
+      setError(t("quant.lng_milp.enter_volume"));
+      return;
+    }
+    if (chosenTerminals.length === 0) {
+      setError(t("quant.lng_milp.choose_terminals"));
+      return;
+    }
+    const resolved = resolveTerminals(heldTerminals, chosen, typed);
+    if (resolved.unfilled.length > 0) {
+      setError(t("quant.lng_milp.fill_inputs", { inputs: resolved.unfilled.join("; ") }));
       return;
     }
 
@@ -93,9 +250,16 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
     setError(null);
     try {
       const response = await optimizeLngFleetMilp(
-        buildLngMilpRequest({ cargoId, loadedEnergyMwh: vol, ttfPriceEurMwh: pTtf, nbpPriceEurMwh: pNbp }),
+        buildLngMilpRequest({
+          cargoId,
+          loadedEnergyMwh: vol,
+          loadedEnergyHandEntered: !loadedFromBoard,
+          terminals: resolved.terminals,
+          voyages,
+        }),
       );
       setResult(response.data);
+      setResultMeta(response.meta);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("quant.common.request_failed"));
     } finally {
@@ -104,7 +268,13 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
   }
 
   return (
-    <details className="limit-warnings" data-quant-panel="lng-milp-frontier">
+    <details
+      className="limit-warnings"
+      data-quant-panel="lng-milp-frontier"
+      onToggle={(event) => {
+        if ((event.currentTarget as HTMLDetailsElement).open) setOpened(true);
+      }}
+    >
       <summary>{t("quant.lng_milp.title")}</summary>
       <p className="muted">{t("quant.lng_milp.note")}</p>
       {cargoes.length > 0 && (
@@ -133,17 +303,84 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
         </span>
         <span className="decision-assessment-field">
           <label className="field-label" htmlFor="milp-loaded-mwh">{t("quant.lng_milp.loaded_mwh")}</label>
-          <input id="milp-loaded-mwh" type="text" inputMode="decimal" value={loadedMwh} onChange={(e) => setLoadedMwh(e.target.value)} />
+          <input
+            id="milp-loaded-mwh"
+            type="text"
+            inputMode="decimal"
+            value={loadedMwh}
+            onChange={(e) => {
+              setLoadedMwh(e.target.value);
+              setLoadedFromBoard(false);
+            }}
+          />
         </span>
-        <span className="decision-assessment-field">
-          <label className="field-label" htmlFor="milp-ttf-price">{t("quant.lng_milp.ttf_price")}</label>
-          <input id="milp-ttf-price" type="text" inputMode="decimal" placeholder="EUR/MWh" value={ttfPrice} onChange={(e) => setTtfPrice(e.target.value)} />
-        </span>
-        <span className="decision-assessment-field">
-          <label className="field-label" htmlFor="milp-nbp-price">{t("quant.lng_milp.nbp_price")}</label>
-          <input id="milp-nbp-price" type="text" inputMode="decimal" placeholder="EUR/MWh" value={nbpPrice} onChange={(e) => setNbpPrice(e.target.value)} />
-        </span>
+        <RecordPicker
+          id="milp-terminals"
+          multiple
+          label={t("quant.lng_milp.terminals")}
+          options={terminalOptions}
+          value={chosen}
+          recentKey="lng-milp-terminal"
+          emptyText={t("quant.lng_milp.no_terminals")}
+          onChange={setChosen}
+        />
       </div>
+      {heldError && <p className="strategy-error" role="alert">{heldError}</p>}
+      {held && held.terminals.length === 0 && <p className="muted">{t("quant.lng_milp.no_terminals")}</p>}
+      {chosenTerminals.map((terminal) => (
+        <fieldset key={terminal.terminal_id} className="decision-assessment-group" data-milp-terminal={terminal.terminal_id}>
+          <legend>{terminal.name} → {terminal.hub}</legend>
+          <div className="decision-assessment-grid">
+            {LNG_MILP_TERMINAL_INPUTS.map((name) => (
+              <TerminalInput
+                key={name}
+                t={t}
+                terminalId={terminal.terminal_id}
+                name={name}
+                held={terminal.inputs[name]}
+                typed={typed[terminal.terminal_id]?.[name]}
+                onType={(text) => typeInput(terminal.terminal_id, name, text)}
+              />
+            ))}
+          </div>
+        </fieldset>
+      ))}
+      {chosenTerminals.length > 0 && (
+        <Fold quiet summary={t("quant.lng_milp.voyages")} meta={t("quant.lng_milp.voyages_by_hand")}>
+          <div className="decision-assessment-grid">
+            {voyages.map((voyage) => {
+              const key = voyageKey(cargoId.trim(), voyage);
+              const edit = voyageEdits[key] ?? {};
+              const name = chosenTerminals.find((terminal) => terminal.terminal_id === voyage.terminalId)?.name;
+              const editVoyage = (patch: { days?: string; cost?: string }) =>
+                setVoyageEdits((current) => ({ ...current, [key]: { ...current[key], ...patch } }));
+              return (
+                <span key={key} className="decision-assessment-field" data-milp-voyage={key}>
+                  <span className="field-label">
+                    {name} · {t(`quant.lng_milp.speed_${voyage.speedMode}`)} ({plainDecimal(voyage.speedKnots, 1)} kn)
+                  </span>
+                  <label className="field-label" htmlFor={`milp-days-${key}`}>{t("quant.lng_milp.voyage_days")}</label>
+                  <input
+                    id={`milp-days-${key}`}
+                    type="text"
+                    inputMode="decimal"
+                    value={edit.days ?? String(voyage.voyageDays)}
+                    onChange={(e) => editVoyage({ days: e.target.value })}
+                  />
+                  <label className="field-label" htmlFor={`milp-cost-${key}`}>{t("quant.lng_milp.voyage_cost")}</label>
+                  <input
+                    id={`milp-cost-${key}`}
+                    type="text"
+                    inputMode="decimal"
+                    value={edit.cost ?? String(voyage.voyageCostEur)}
+                    onChange={(e) => editVoyage({ cost: e.target.value })}
+                  />
+                </span>
+              );
+            })}
+          </div>
+        </Fold>
+      )}
       <div className="decision-assessment-grid">
         <span className="decision-assessment-field">
           <label className="field-label" htmlFor="milp-paste-prices">{t("quant.lng_milp.paste_label")}</label>
@@ -194,6 +431,7 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
               { label: t("quant.lng_milp.demurrage"), value: eur(totalDemurrage(result)), detail: t("quant.common.advisory_only") },
             ]}
           />
+          <ManualInputsNote meta={resultMeta} />
           {result.switching_prices.length > 0 && (
             <DataGrid
               id="lng-milp-switching-frontier"

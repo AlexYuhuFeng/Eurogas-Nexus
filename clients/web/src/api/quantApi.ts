@@ -54,6 +54,46 @@ export interface LngMilpOptimizeRequestDTO {
   max_anchorage_wait_days?: number;
   must_deliver_all?: boolean;
   eur_usd_fx?: number;
+  /** Field paths the trader typed or overrode (`terminals[GATE].regas_tariff_eur_mwh`). */
+  hand_entered?: string[];
+}
+
+export type LngMilpTerminalInputName =
+  | "hub_price_eur_mwh"
+  | "regas_tariff_eur_mwh"
+  | "tank_capacity_mwh"
+  | "initial_tank_mwh"
+  | "max_sendout_mwh_per_day";
+
+/** held: a record; indicative: held but not executable or not reviewed; missing: type it. */
+export type LngMilpInputBasis = "held" | "indicative" | "missing";
+
+/** One terminal input as the product holds it (`GET /api/lng/milp/terminal-inputs`). */
+export interface LngMilpHeldInputDTO {
+  value: number | null;
+  unit: string;
+  basis: LngMilpInputBasis;
+  source: string | null;
+  as_of: string | null;
+  /** Why the product holds no value; null when it does. */
+  reason: string | null;
+  detail: Record<string, unknown>;
+}
+
+export interface LngMilpHeldTerminalDTO {
+  terminal_id: string;
+  name: string;
+  hub: string;
+  country: string | null;
+  inputs: Record<LngMilpTerminalInputName, LngMilpHeldInputDTO>;
+}
+
+export interface LngMilpTerminalInputsDTO {
+  as_of: string;
+  arrival_month: string;
+  cargo_mwh: number;
+  terminals: LngMilpHeldTerminalDTO[];
+  notes: string[];
 }
 
 export interface LngMilpAssignmentDTO {
@@ -119,6 +159,8 @@ export interface LngMilpOptimizeResultDTO {
   solver_backend: string;
   best_bound_eur: number | null;
   mip_gap: number | null;
+  /** Field paths of the request that were typed or overridden (rule 19). */
+  inputs_entered_by_hand: string[];
 }
 
 export interface StorageRatchetSegmentDTO {

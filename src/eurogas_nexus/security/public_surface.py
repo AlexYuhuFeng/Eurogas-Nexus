@@ -198,6 +198,7 @@ REVIEWED_PUBLIC_PATHS: frozenset[str] = frozenset(
         "/api/lng/cargoes/{cargo_id}/disruption-options/{option_id}/choose",
         "/api/lng/disruption/frontier",
         "/api/lng/milp/optimize",
+        "/api/lng/milp/terminal-inputs",
         "/api/lng/pipeline-supplies/{supply_id}/outage-links",
         "/api/lng/pipeline-supplies/{supply_id}/outage-override",
         "/api/market/fx",
