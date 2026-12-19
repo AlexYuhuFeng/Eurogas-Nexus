@@ -158,3 +158,26 @@ def test_no_tracked_file_enumerates_the_harness_tree() -> None:
         "these tracked files enumerate the local `.automation` harness with diff-stat "
         f"counts, which CA-08 requires be kept out of delivery: {leaks}"
     )
+
+
+def test_no_symbolic_link_or_dependency_directory_is_tracked() -> None:
+    """A tracked symlink or ``node_modules`` entry is a local install captured by mistake.
+
+    ``clients/web/node_modules`` was once committed as a symlink to itself: it breaks every
+    fresh checkout's ``npm ci`` and travels into source archives.
+    """
+
+    raw = subprocess.run(
+        ["git", "ls-files", "-s", "-z"], cwd=REPO_ROOT, capture_output=True, check=True
+    ).stdout
+    found = []
+    for entry in raw.split(b"\x00"):
+        if not entry:
+            continue
+        meta, _, path = entry.decode("utf-8", errors="replace").partition("\t")
+        if meta.startswith("120000") or "node_modules" in path.split("/"):
+            found.append(path)
+    assert found == [], (
+        "Do not track symbolic links or node_modules (a local install, not source): "
+        f"git rm --cached {' '.join(found)}"
+    )

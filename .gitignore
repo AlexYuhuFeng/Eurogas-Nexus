@@ -41,6 +41,8 @@ dist/*
 
 node_modules/
 clients/*/node_modules/
+# Without the slash too: a symlinked install is a file, which the line above does not match.
+clients/*/node_modules
 clients/*/dist/
 clients/web/dist-acceptance/
 # Browser-acceptance tooling is installed from its committed lock file, never
