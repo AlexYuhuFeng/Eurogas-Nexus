@@ -44,13 +44,14 @@ def test_release_start_refuses_an_old_schema_and_says_what_to_run(
     assert "upgrade_database.py upgrade --operator" in out
     # Every pending revision with whether it can be undone, in run order.
     assert "  0001_v1_0_baseline" in out
+    assert "  0002_lng_terminal_marine_rules" in out
     assert "can be undone: yes, unless data recorded since would be lost" in out
 
 
 def test_plan_changes_nothing_and_exits_zero(empty_sqlite, capsys) -> None:
     assert upgrade_database.main(["plan"]) == 0
-    # Every revision of the chain is pending on an empty store: the v1.0 baseline.
-    assert "pending revisions : 1," in capsys.readouterr().out
+    # Every revision of the chain is pending on an empty store: the baseline and 0002.
+    assert "pending revisions : 2," in capsys.readouterr().out
 
 
 def test_upgrade_needs_confirmation_in_a_script(empty_sqlite, monkeypatch, capsys) -> None:
@@ -84,7 +85,10 @@ def test_plan_json_lists_each_revision_with_its_declaration(empty_sqlite, capsys
     assert payload["empty_store"] is True and payload["up_to_date"] is False
     by_revision = {item["revision"]: item["reversibility"] for item in payload["pending"]}
     # The baseline's downgrade refuses while any table holds a row (audit EN-02).
-    assert by_revision == {"0001_v1_0_baseline": "conditional"}
+    assert by_revision == {
+        "0001_v1_0_baseline": "conditional",
+        "0002_lng_terminal_marine_rules": "conditional",
+    }
 
 
 def test_revisions_to_undo_walks_down_from_the_current_revision(empty_sqlite) -> None:

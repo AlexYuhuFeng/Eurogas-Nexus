@@ -30,6 +30,7 @@ from eurogas_nexus.api.routes.public.health import router as health_router
 from eurogas_nexus.api.routes.public.imports import router as imports_router
 from eurogas_nexus.api.routes.public.jobs import router as jobs_router
 from eurogas_nexus.api.routes.public.lng import router as lng_router
+from eurogas_nexus.api.routes.public.lng_marine_rules import router as lng_marine_rules_router
 from eurogas_nexus.api.routes.public.market import router as market_router
 from eurogas_nexus.api.routes.public.market_normalisation import (
     router as market_normalisation_router,
@@ -130,6 +131,7 @@ def register_routes(
         app.include_router(fundamentals_router)
         app.include_router(physical_router)
         app.include_router(lng_router)
+        app.include_router(lng_marine_rules_router)
         app.include_router(storage_router)
         app.include_router(weather_router)
         app.include_router(contracts_router)

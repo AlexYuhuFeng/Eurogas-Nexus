@@ -42,6 +42,8 @@ PARAM_ID = 167
 PARAM_SHORT_NAME = "2t"
 PARAM_UNITS = "K"
 WAVE_STREAM = "wave"
+#: The attribution CC-BY-4.0 asks every value taken from ECMWF Open Data to carry.
+ECMWF_ATTRIBUTION = "ECMWF Open Data (CC BY 4.0)"
 DEFAULT_FIELD = PARAM_SHORT_NAME
 
 CYCLE_HOURS = frozenset({0, 6, 12, 18})

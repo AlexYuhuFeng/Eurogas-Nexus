@@ -265,6 +265,11 @@ ROUTE_PERMISSIONS: tuple[tuple[str, Permission], ...] = (
     ("/api/lng/terminal-tariffs/price", Permission.READ),
     ("/api/lng/terminal-tariffs/{tariff_id}/review", Permission.OPERATOR),
     ("/api/lng/terminal-tariffs/operators/{operator}", Permission.ADMIN),
+    # A terminal's own marine rules, entered by hand from its published document and reviewed by
+    # a second person (four eyes in the handler): source operation, as the tariff review.
+    ("/api/lng/terminal-marine-rules", Permission.READ),
+    ("/api/lng/terminal-marine-rules/{terminal_id}", Permission.OPERATOR),
+    ("/api/lng/terminal-marine-rules/{rule_id}/review", Permission.OPERATOR),
     ("/api/lng/freight-routes", Permission.READ),
     ("/api/lng/freight-routes/{route_id}", Permission.GOVERNED),
     ("/api/lng/cargo-economics", Permission.READ),

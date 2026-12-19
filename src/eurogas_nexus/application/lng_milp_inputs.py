@@ -55,6 +55,8 @@ MISSING = "missing"
 DEFAULT_CARGO_MWH = 1_000_000.0
 #: The arrival month defaults to the month that contains ``as_of`` plus this many days.
 ARRIVAL_LEAD_DAYS = 14
+#: The MILP horizon the arrival days are read for when the caller names none (the panel's default).
+DEFAULT_HORIZON_DAYS = 30
 
 #: The inputs a terminal's panel row takes, named as the optimize request names them.
 INPUT_FIELDS = (
@@ -63,6 +65,8 @@ INPUT_FIELDS = (
     "tank_capacity_mwh",
     "initial_tank_mwh",
     "max_sendout_mwh_per_day",
+    "berth_turnaround_days",
+    "available_arrival_days",
 )
 _UNITS = {
     "hub_price_eur_mwh": "EUR/MWh",
@@ -70,6 +74,8 @@ _UNITS = {
     "tank_capacity_mwh": "MWh",
     "initial_tank_mwh": "MWh",
     "max_sendout_mwh_per_day": "MWh/d",
+    "berth_turnaround_days": "days",
+    "available_arrival_days": "gas-day offsets",
 }
 
 _TARIFF_REASONS = {
@@ -515,10 +521,15 @@ def terminal_inputs(
     entitled: Entitled,
     arrival_month: str | None = None,
     cargo_mwh: float = DEFAULT_CARGO_MWH,
+    horizon_days: int = DEFAULT_HORIZON_DAYS,
 ) -> dict[str, Any]:
-    """The terminals the desk can choose, each with its five MILP inputs and their provenance."""
+    """The terminals the desk can choose, each with its seven MILP inputs and their provenance."""
 
     from eurogas_nexus.application.lng_cargo_economics import terminal_choices
+    from eurogas_nexus.application.lng_terminal_availability import (
+        arrival_days_field,
+        berth_turnaround_field,
+    )
     from eurogas_nexus.application.valuation_snapshot import open_valuation_snapshot
 
     month = arrival_month or default_arrival_month(as_of)
@@ -536,6 +547,10 @@ def terminal_inputs(
                 session, reader, terminal_id, month, cargo_mwh
             ),
             **_alsi_fields(session, terminal_id, now=as_of, entitled=entitled),
+            "berth_turnaround_days": berth_turnaround_field(session, terminal_id, as_of=as_of),
+            "available_arrival_days": arrival_days_field(
+                session, terminal_id, as_of=as_of, horizon_days=horizon_days
+            ),
         }
         terminals.append(
             {
@@ -550,6 +565,7 @@ def terminal_inputs(
         "as_of": _iso(as_of),
         "arrival_month": month,
         "cargo_mwh": cargo_mwh,
+        "horizon_days": horizon_days,
         "terminals": terminals,
         "notes": [
             "Every value states where it came from; a value the product does not hold is "
@@ -557,6 +573,12 @@ def terminal_inputs(
             "inputs that were typed.",
             "Tank figures are GIE ALSI (source: GIE); send-out cap is ENTSOG firm technical "
             "entry capacity; the regas tariff is the cargo's charge over its MWh.",
+            "Arrival days and the berth turnaround come from what the terminal itself publishes: "
+            "its REMIT unavailability notices and the marine rules the firm recorded from its "
+            "access code (kept by hand, reviewed by a second person). The ECMWF forecast "
+            "(ECMWF Open Data, CC BY 4.0; modified here) closes a day only against a limit the "
+            "terminal states; tidal and daylight windows are not applied, and days beyond the "
+            "forecast stay open and are marked not forecast.",
         ],
     }
 

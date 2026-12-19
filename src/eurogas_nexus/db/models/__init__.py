@@ -105,6 +105,7 @@ from eurogas_nexus.db.models.lng_positions import (
     LngCargoRecord,
     RegasSlotRecord,
 )
+from eurogas_nexus.db.models.lng_terminal_marine import LngTerminalMarineRulesRecord
 from eurogas_nexus.db.models.lng_terminal_tariff import (
     LngTerminalOperatorTermsRecord,
     LngTerminalTariffRecord,
@@ -421,6 +422,7 @@ __all__ = [
     "DealPositionKindRecord",
     "EtrmBookingRecord",
     "LngTerminalOperatorTermsRecord",
+    "LngTerminalMarineRulesRecord",
     "LngTerminalTariffRecord",
     "TsoTariffEntryRecord",
     "TariffVersionRecord",

@@ -19,6 +19,7 @@ import type {
   ItpReconcileResultDTO,
   LngMilpOptimizeRequestDTO,
   LngMilpOptimizeResultDTO,
+  LngMilpMarineRulesBodyDTO, LngMilpMarineRulesDTO, LngMilpMarineRulesRegisterDTO,
   LngMilpTerminalInputsDTO,
   MarginStressRequestDTO,
   MarginStressResultDTO,
@@ -940,14 +941,20 @@ export async function fetchWeatherForecasts(
 
 /** The terminals the product holds for the MILP panel, each input with its source (`GET /api/lng/milp/terminal-inputs`). */
 export async function getLngMilpTerminalInputs(
-  query: { cargoMwh?: number; arrivalMonth?: string } = {},
+  query: { cargoMwh?: number; arrivalMonth?: string; horizonDays?: number } = {},
   options: ApiRequestOptions = {},
 ): Promise<ApiResponse<LngMilpTerminalInputsDTO>> {
   const params: Record<string, string> = {};
   if (query.cargoMwh !== undefined) params.cargo_mwh = String(query.cargoMwh);
   if (query.arrivalMonth) params.arrival_month = query.arrivalMonth;
+  if (query.horizonDays !== undefined) params.horizon_days = String(query.horizonDays);
   return get<LngMilpTerminalInputsDTO>("/lng/milp/terminal-inputs", params, options);
 }
+
+/** Terminal marine rules, kept by hand and reviewed four-eyes (`/api/lng/terminal-marine-rules`). */
+export const getLngTerminalMarineRules = (options: ApiRequestOptions = {}) => get<LngMilpMarineRulesRegisterDTO>("/lng/terminal-marine-rules", {}, options);
+export const putLngTerminalMarineRules = (terminalId: string, body: LngMilpMarineRulesBodyDTO) => put<LngMilpMarineRulesDTO>(`/lng/terminal-marine-rules/${encodeURIComponent(terminalId)}`, body);
+export const reviewLngTerminalMarineRules = (ruleId: string) => post<LngMilpMarineRulesDTO>(`/lng/terminal-marine-rules/${encodeURIComponent(ruleId)}/review`, {});
 
 /** Advisory LNG multi-cargo fleet MILP & Switching Price frontier (`POST /api/lng/milp/optimize`). */
 export async function optimizeLngFleetMilp(

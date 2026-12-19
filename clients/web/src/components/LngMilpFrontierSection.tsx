@@ -11,15 +11,18 @@ import { extractHubPrices } from "@/app/model/curvePaste";
 import {
   buildLngMilpRequest,
   defaultVoyages,
+  LNG_MILP_HORIZON_DAYS,
   LNG_MILP_TERMINAL_INPUTS,
   resolveTerminalInput,
   resolveTerminals,
   voyageKey,
+  type LngMilpTypedInputName,
   type LngMilpVoyagePanelInput,
 } from "@/app/model/lngMilpRequest";
 import { displayNumber } from "@/app/time/displayTime";
 import { plainDecimal } from "@/app/time/valueFormat";
 import { Button, DataGrid, EvidenceBlock, Fold, RecordPicker, type RecordOption } from "@/components/ui";
+import { LngMilpArrivalDays } from "@/components/LngMilpArrivalDays";
 import { ManualInputsNote } from "@/components/ui/ManualInputsNote";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -34,7 +37,7 @@ interface LngMilpFrontierSectionProps {
   readonly cargoes?: readonly LngMilpBoardCargoSummary[];
 }
 
-type TypedValues = Record<string, Partial<Record<LngMilpTerminalInputName, string>>>;
+type TypedValues = Record<string, Partial<Record<LngMilpTypedInputName, string>>>;
 type VoyageEdits = Record<string, { days?: string; cost?: string }>;
 
 function num(raw: string): number | null {
@@ -67,7 +70,7 @@ function TerminalInput({
 }: {
   readonly t: Translate;
   readonly terminalId: string;
-  readonly name: LngMilpTerminalInputName;
+  readonly name: LngMilpTypedInputName;
   readonly held: LngMilpHeldInputDTO;
   readonly typed: string | undefined;
   readonly onType: (text: string | undefined) => void;
@@ -132,6 +135,7 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
   const [heldError, setHeldError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const [typed, setTyped] = useState<TypedValues>({});
+  const [typedDays, setTypedDays] = useState<Record<string, string>>({});
   const [voyageEdits, setVoyageEdits] = useState<VoyageEdits>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -145,7 +149,9 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       getLngMilpTerminalInputs(
-        cargoMwh !== null && cargoMwh > 0 ? { cargoMwh } : {},
+        cargoMwh !== null && cargoMwh > 0
+          ? { cargoMwh, horizonDays: LNG_MILP_HORIZON_DAYS }
+          : { horizonDays: LNG_MILP_HORIZON_DAYS },
         { signal: controller.signal },
       )
         .then((response) => {
@@ -196,12 +202,21 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
     setError(null);
   }
 
-  function typeInput(terminalId: string, name: LngMilpTerminalInputName, text: string | undefined): void {
+  function typeInput(terminalId: string, name: LngMilpTypedInputName, text: string | undefined): void {
     setTyped((current) => {
       const next = { ...(current[terminalId] ?? {}) };
       if (text === undefined) delete next[name];
       else next[name] = text;
       return { ...current, [terminalId]: next };
+    });
+  }
+
+  function typeArrivalDays(terminalId: string, text: string | undefined): void {
+    setTypedDays((current) => {
+      const next = { ...current };
+      if (text === undefined) delete next[terminalId];
+      else next[terminalId] = text;
+      return next;
     });
   }
 
@@ -240,7 +255,7 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
       setError(t("quant.lng_milp.choose_terminals"));
       return;
     }
-    const resolved = resolveTerminals(heldTerminals, chosen, typed);
+    const resolved = resolveTerminals(heldTerminals, chosen, typed, typedDays);
     if (resolved.unfilled.length > 0) {
       setError(t("quant.lng_milp.fill_inputs", { inputs: resolved.unfilled.join("; ") }));
       return;
@@ -342,6 +357,21 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
                 onType={(text) => typeInput(terminal.terminal_id, name, text)}
               />
             ))}
+            <TerminalInput
+              t={t}
+              terminalId={terminal.terminal_id}
+              name="berth_turnaround_days"
+              held={terminal.inputs.berth_turnaround_days}
+              typed={typed[terminal.terminal_id]?.berth_turnaround_days}
+              onType={(text) => typeInput(terminal.terminal_id, "berth_turnaround_days", text)}
+            />
+            <LngMilpArrivalDays
+              t={t}
+              terminalId={terminal.terminal_id}
+              held={terminal.inputs.available_arrival_days}
+              typed={typedDays[terminal.terminal_id]}
+              onType={(text) => typeArrivalDays(terminal.terminal_id, text)}
+            />
           </div>
         </fieldset>
       ))}
