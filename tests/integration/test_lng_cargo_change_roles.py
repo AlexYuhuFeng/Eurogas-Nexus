@@ -204,7 +204,14 @@ def test_a_late_cargo_reaches_each_role_with_its_own_message(desk) -> None:
         days = [item for item in scheduler["items"] if item["key"].startswith("gas_day:")]
         assert days[0]["gas_day"] == "2026-11-27" and days[0]["send_out_after_mwh"] == 0
         assert all(item["cutoff"]["action"] == "nominate" for item in days)
-        assert all(not item["cutoff"]["passed"] for item in days)
+        passed = [(item["gas_day"], item["cutoff"]) for item in days if item["cutoff"]["passed"]]
+        # Issue #246: seen once under load and not reproduced; every cut-off here falls after
+        # NOW, so name what was read as passed and the instant the alert was built at.
+        assert not passed, (
+            f"cut-offs read as passed at NOW={NOW.isoformat()}: {passed}; "
+            f"alert updated {alerts['scheduler'].updated_at_utc}, "
+            f"inputs {alerts['scheduler'].evidence_snapshot.get('inputs_as_of')}"
+        )
         assert scheduler["due_utc"] == days[0]["cutoff"]["at_utc"]
 
         # Risk: the net exposure by month and the mandate it moves into breach.
