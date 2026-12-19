@@ -12,7 +12,6 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import StaticPool
 
 import eurogas_nexus.db.session as db_session
 from eurogas_nexus.api.routes.public import streaming
@@ -23,16 +22,18 @@ NOW = datetime.now(UTC).replace(microsecond=0)
 
 
 @pytest.fixture()
-def engine():
-    # One connection for every thread: the stream is polled by the process's poller thread.
+def engine(tmp_path):
+    # A database file, so the stream's poller thread and the test each get their own
+    # connection: one shared in-memory connection let the poller's transaction and the test's
+    # commit interleave ("cannot commit - no transaction is active", main, 2026-12-19).
     engine = create_engine(
-        "sqlite+pysqlite:///:memory:",
+        f"sqlite+pysqlite:///{(tmp_path / 'stream.sqlite').as_posix()}",
         future=True,
         connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
     )
     Base.metadata.create_all(engine)
-    return engine
+    yield engine
+    engine.dispose()
 
 
 def _record(opportunity_id: str, *, state="actionable", surfaced=True, changed=NOW, expires=None):
