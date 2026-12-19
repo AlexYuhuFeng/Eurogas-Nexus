@@ -32,6 +32,7 @@ FIELDS = {
     "tank_capacity_mwh",
     "initial_tank_mwh",
     "max_sendout_mwh_per_day",
+    "berth_turnaround_days",
     "available_arrival_days",
 }
 AS_OF = "2026-12-18T09:00:00Z"
@@ -83,6 +84,20 @@ def client(tmp_path, monkeypatch):
             wave=lambda _k, _step: 1.0, receipt=datetime(2026, 12, 18, 8, 0, tzinfo=UTC),
             points={"gate-terminal": (51.894, 3.8548)},
         )
+        # The terminal's own rules, as the firm recorded and a second person reviewed them
+        # (invented values, an invented document).
+        from eurogas_nexus.application import lng_terminal_marine_rules as marine
+
+        stored = marine.record_rules(
+            db, "gate-terminal",
+            {"window_kind": "none_stated", "slot_days": 1.2, "wind_limit_kn": 25.0,
+             "document_title": "Invented access code (synthetic)",
+             "document_url": "https://example.invalid/code.pdf", "review_due_on": date(2027, 6, 1)},
+            actor="enterer", now_utc=datetime(2026, 12, 1, tzinfo=UTC),
+        )
+        marine.review_rules(
+            db, stored["rule_id"], reviewer="reviewer", now_utc=datetime(2026, 12, 2, tzinfo=UTC)
+        )
         db.commit()
     return TestClient(create_app(Settings(api_profile="release"))), headers
 
@@ -113,7 +128,7 @@ def test_the_terminals_come_with_every_input_and_its_provenance(client):
     assert gate["inputs"]["max_sendout_mwh_per_day"]["reason"]
 
 
-def test_the_sea_forecast_closes_days_and_says_why_with_the_attribution(client):
+def test_the_terminals_own_rules_and_the_forecast_close_days_and_say_why(client):
     http, headers = client
     data = http.get(
         INPUTS, params={"as_of": AS_OF, "horizon_days": 14}, headers=headers["viewer"]
@@ -121,19 +136,21 @@ def test_the_sea_forecast_closes_days_and_says_why_with_the_attribution(client):
     assert data["horizon_days"] == 14
     gate = {t["terminal_id"]: t for t in data["terminals"]}["gate-terminal"]
     field = gate["inputs"]["available_arrival_days"]
-    assert field["unit"] == "gas-day offsets" and field["basis"] == "indicative"
+    assert field["unit"] == "gas-day offsets" and field["basis"] == "held"
     assert 2 not in field["value"] and 1 in field["value"] and 12 in field["value"]
     detail = field["detail"]
     assert detail["closed_days"] == [2]
     day = {d["day"]: d for d in detail["days"]}[2]
-    assert day["status"] == "closed" and "wind 31 kn above the 25 kn limit" in day["reason"]
+    assert day["closed"] and "wind 31 kn above the terminal's 25 kn limit" in day["reason"]
     assert detail["attribution"] == "ECMWF Open Data (CC BY 4.0)"
-    assert "ECMWF Open Data (CC BY 4.0)" in field["source"]
-    assert detail["limits"]["basis"] == "default_assumption"
-    # A terminal with no position or no stored forecast is missing, with the reason.
-    others = [t for t in data["terminals"] if t["terminal_id"] != "gate-terminal"]
-    for other in others:
+    assert "ECMWF Open Data (CC BY 4.0)" in field["source"] and "kept by hand" in field["source"]
+    assert detail["stated_limits"] == {"wind_kn": 25.0}
+    turnaround = gate["inputs"]["berth_turnaround_days"]
+    assert (turnaround["value"], turnaround["basis"], turnaround["unit"]) == (2.0, "held", "days")
+    # A terminal with no rules, notices or forecast is missing, with the reason.
+    for other in [t for t in data["terminals"] if t["terminal_id"] != "gate-terminal"]:
         assert other["inputs"]["available_arrival_days"]["basis"] == "missing"
+        assert other["inputs"]["berth_turnaround_days"]["basis"] == "missing"
     bad = http.get(INPUTS, params={"horizon_days": 0}, headers=headers["viewer"])
     assert bad.status_code == 422
 

@@ -65,6 +65,7 @@ INPUT_FIELDS = (
     "tank_capacity_mwh",
     "initial_tank_mwh",
     "max_sendout_mwh_per_day",
+    "berth_turnaround_days",
     "available_arrival_days",
 )
 _UNITS = {
@@ -73,6 +74,7 @@ _UNITS = {
     "tank_capacity_mwh": "MWh",
     "initial_tank_mwh": "MWh",
     "max_sendout_mwh_per_day": "MWh/d",
+    "berth_turnaround_days": "days",
     "available_arrival_days": "gas-day offsets",
 }
 
@@ -521,10 +523,13 @@ def terminal_inputs(
     cargo_mwh: float = DEFAULT_CARGO_MWH,
     horizon_days: int = DEFAULT_HORIZON_DAYS,
 ) -> dict[str, Any]:
-    """The terminals the desk can choose, each with its six MILP inputs and their provenance."""
+    """The terminals the desk can choose, each with its seven MILP inputs and their provenance."""
 
     from eurogas_nexus.application.lng_cargo_economics import terminal_choices
-    from eurogas_nexus.application.lng_sea_conditions import arrival_days_field
+    from eurogas_nexus.application.lng_terminal_availability import (
+        arrival_days_field,
+        berth_turnaround_field,
+    )
     from eurogas_nexus.application.valuation_snapshot import open_valuation_snapshot
 
     month = arrival_month or default_arrival_month(as_of)
@@ -542,6 +547,7 @@ def terminal_inputs(
                 session, reader, terminal_id, month, cargo_mwh
             ),
             **_alsi_fields(session, terminal_id, now=as_of, entitled=entitled),
+            "berth_turnaround_days": berth_turnaround_field(session, terminal_id, as_of=as_of),
             "available_arrival_days": arrival_days_field(
                 session, terminal_id, as_of=as_of, horizon_days=horizon_days
             ),
@@ -567,10 +573,12 @@ def terminal_inputs(
             "inputs that were typed.",
             "Tank figures are GIE ALSI (source: GIE); send-out cap is ENTSOG firm technical "
             "entry capacity; the regas tariff is the cargo's charge over its MWh.",
-            "Arrival days are the gas days a terminal is open for berthing by the ECMWF wind and "
-            "wave forecast at its approach point (ECMWF Open Data, CC BY 4.0; modified here). "
-            "Without the terminal's own limits, stated assumption limits are used, not the "
-            "terminal's rule; days beyond the forecast stay open and are marked not forecast.",
+            "Arrival days and the berth turnaround come from what the terminal itself publishes: "
+            "its REMIT unavailability notices and the marine rules the firm recorded from its "
+            "access code (kept by hand, reviewed by a second person). The ECMWF forecast "
+            "(ECMWF Open Data, CC BY 4.0; modified here) closes a day only against a limit the "
+            "terminal states; tidal and daylight windows are not applied, and days beyond the "
+            "forecast stay open and are marked not forecast.",
         ],
     }
 

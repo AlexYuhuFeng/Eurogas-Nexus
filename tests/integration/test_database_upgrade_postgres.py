@@ -18,7 +18,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
-from tests.support.synthetic_migrations import BASELINE
+from tests.support.synthetic_migrations import REAL_HEAD as BASELINE
 from tests.support.synthetic_migrations import synthetic_chain as synthetic_chain  # noqa: F401
 
 _POSTGRES_URL = os.environ.get("EUROGAS_NEXUS_TEST_POSTGRES_URL", "")

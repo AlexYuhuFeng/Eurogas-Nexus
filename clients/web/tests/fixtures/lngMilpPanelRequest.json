@@ -43,7 +43,8 @@
         25,
         26,
         27
-      ]
+      ],
+      "berth_turnaround_days": 2
     },
     {
       "terminal_id": "grain-lng",

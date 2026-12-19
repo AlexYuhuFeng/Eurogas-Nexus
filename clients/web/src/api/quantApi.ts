@@ -80,14 +80,27 @@ export interface LngMilpHeldInputDTO {
   detail: Record<string, unknown>;
 }
 
-/** The sixth input is a list of gas-day offsets, not a number: its name is `available_arrival_days`. */
+/** `available_arrival_days` is a list of gas-day offsets, not a number. */
 export type LngMilpArrivalDaysName = "available_arrival_days";
 
-/** One gas day of the horizon as the sea forecast at the terminal's approach judges it. */
-export interface LngMilpArrivalDayDTO {
-  /** Offset from the gas day that contains `as_of`. */
-  day: number;
-  gas_day: string;
+/** An optional number the product holds from the terminal's rules; none is sent when missing. */
+export type LngMilpOptionalInputName = "berth_turnaround_days";
+
+/** A REMIT notice that closed a day: the message, who published it, when, and its window. */
+export interface LngMilpUmmRefDTO {
+  message_id: string;
+  version: number;
+  publisher: string;
+  published_at_utc: string;
+  event_start_utc: string;
+  event_stop_utc: string | null;
+  open_ended: boolean;
+  unavailability_type: string;
+  basis?: string;
+}
+
+/** The ECMWF forecast for one gas day. It closes the day only against a limit the terminal states. */
+export interface LngMilpForecastDayDTO {
   /** `not_forecast`: no stored forecast reaches the day; it stays open and is not assessed. */
   status: "open" | "closed" | "not_forecast";
   closed: boolean;
@@ -95,6 +108,8 @@ export interface LngMilpArrivalDayDTO {
   wave_max_m: number | null;
   /** `land_cell`: the wave model has no value at the point (land): judged on wind alone. */
   wave_state: "assessed" | "land_cell" | "not_stored" | null;
+  /** The stated limits the day was held to; empty: the forecast is information only. */
+  judged_against: string[];
   reason: string | null;
   run_issued_at_utc: string | null;
   steps_h: [number, number] | null;
@@ -102,27 +117,86 @@ export interface LngMilpArrivalDayDTO {
   grid_cell: { latitude: number | null; longitude: number | null; distance_km: number | null } | null;
 }
 
-export interface LngMilpArrivalDaysDetailDTO {
-  horizon_days: number;
-  limits: {
-    wind_kn: number;
-    wave_hs_m: number;
-    /** `firm`: the firm's own limits for the terminal; `default_assumption`: not the terminal's rule. */
-    basis: "firm" | "default_assumption";
-    basis_text: string;
-    source: string | null;
-    as_of: string | null;
-  };
-  position: { latitude: number; longitude: number; source: string; point_id: string };
-  days: LngMilpArrivalDayDTO[];
-  closed_days: number[];
-  not_forecast_days: number[];
-  /** CC-BY-4.0 attribution that travels with every value taken from ECMWF Open Data. */
-  attribution: string;
-  modification_notice: string;
+/** One gas day of the horizon. */
+export interface LngMilpArrivalDayDTO {
+  /** Offset from the gas day that contains `as_of`. */
+  day: number;
+  gas_day: string;
+  closed: boolean;
+  closed_by: Array<"remit_umm" | "forecast_over_terminal_limit">;
+  reason: string | null;
+  umm: LngMilpUmmRefDTO[];
+  forecast: LngMilpForecastDayDTO | null;
+  /** Set on an open day when the terminal's window needs tide or daylight times not held. */
+  window: string | null;
 }
 
-/** The days open for berthing (`value`), with the sea forecast behind each day in `detail`. */
+/** A terminal's rules as the firm recorded them from its document (kept by hand). */
+export interface LngMilpMarineRulesDTO {
+  rule_id: string;
+  terminal_id: string;
+  slot_days: number | null;
+  tides_per_slot: number | null;
+  window_kind: "tidal" | "daylight" | "none_stated";
+  tidal_hours_around_high_water: number | null;
+  wind_limit_kn: number | null;
+  wave_limit_hs_m: number | null;
+  visibility_limit_m: number | null;
+  document_title: string;
+  document_url: string;
+  document_issued_on: string | null;
+  effective_from: string | null;
+  note: string;
+  review_due_on: string;
+  review_overdue: boolean;
+  review_status: "CANDIDATE" | "REVIEWED";
+  recorded_by: string;
+  recorded_at_utc: string;
+  reviewed_by: string | null;
+  reviewed_at_utc: string | null;
+  entry: string;
+  operator: string | null;
+}
+
+/** The body of an entry, as `PUT /api/lng/terminal-marine-rules/{terminal_id}` takes it. */
+export interface LngMilpMarineRulesBodyDTO {
+  window_kind: "tidal" | "daylight" | "none_stated";
+  slot_days?: number | null;
+  tides_per_slot?: number | null;
+  tidal_hours_around_high_water?: number | null;
+  wind_limit_kn?: number | null;
+  wave_limit_hs_m?: number | null;
+  visibility_limit_m?: number | null;
+  document_title: string;
+  document_url: string;
+  document_issued_on?: string | null;
+  effective_from?: string | null;
+  note?: string;
+  review_due_on: string;
+}
+
+export interface LngMilpMarineRulesRegisterDTO {
+  rules: LngMilpMarineRulesDTO[];
+  note: string;
+}
+
+export interface LngMilpArrivalDaysDetailDTO {
+  horizon_days: number;
+  rules: LngMilpMarineRulesDTO | null;
+  stated_limits: { wind_kn?: number; wave_hs_m?: number };
+  days: LngMilpArrivalDayDTO[];
+  closed_days: number[];
+  notices_not_closing: LngMilpUmmRefDTO[];
+  window_note: string | null;
+  forecast_information_only: boolean;
+  position: { latitude: number; longitude: number; source: string; node_id: string } | null;
+  /** Present when a forecast is stored: the CC-BY-4.0 attribution travels with every value. */
+  attribution?: string;
+  modification_notice?: string;
+  not_forecast_days?: number[];
+}
+
+/** The days open for berthing (`value`), with what closed the rest in `detail`. */
 export interface LngMilpHeldArrivalDaysDTO {
   value: number[] | null;
   unit: string;
@@ -138,7 +212,7 @@ export interface LngMilpHeldTerminalDTO {
   name: string;
   hub: string;
   country: string | null;
-  inputs: Record<LngMilpTerminalInputName, LngMilpHeldInputDTO> & {
+  inputs: Record<LngMilpTerminalInputName | LngMilpOptionalInputName, LngMilpHeldInputDTO> & {
     available_arrival_days: LngMilpHeldArrivalDaysDTO;
   };
 }

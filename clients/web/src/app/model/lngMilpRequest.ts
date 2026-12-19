@@ -4,9 +4,11 @@
  *
  * The terminals come from `GET /api/lng/milp/terminal-inputs`: each of the five inputs (hub price,
  * regas tariff, tank capacity, starting tank, send-out cap) is a held value with its source, or
- * missing with the reason. The sixth, `available_arrival_days`, is the list of gas days the sea
- * forecast leaves open for berthing; it is sent as held and named in `hand_entered` only when the
- * trader overrides it. The trader picks terminals from that list, may override any value, and
+ * missing with the reason. Two more come from what the terminal itself publishes (its REMIT
+ * notices and the marine rules the firm recorded from its access code): `available_arrival_days`,
+ * the gas days open for berthing, and `berth_turnaround_days`, the reviewed slot length rounded
+ * up. Each is sent as held when the product holds it, sent by nobody when it does not (the
+ * optimizer's own default applies), and named in `hand_entered` only when the trader overrides it. The trader picks terminals from that list, may override any value, and
  * types the ones the product does not hold. Every value that is typed or overridden is named in
  * `hand_entered`, which the API echoes in its result, so the result states which inputs were
  * entered by hand. Voyage options are not sourced from a record yet: they are editable and always
@@ -22,8 +24,12 @@ import type {
   LngMilpHeldInputDTO,
   LngMilpHeldTerminalDTO,
   LngMilpOptimizeRequestDTO,
+  LngMilpOptionalInputName,
   LngMilpTerminalInputName,
 } from "@/api/quantApi";
+
+/** What the trader can type for a terminal: the five numbers and the optional turnaround. */
+export type LngMilpTypedInputName = LngMilpTerminalInputName | LngMilpOptionalInputName;
 
 /** The inputs of a terminal, in the order the request names them. */
 export const LNG_MILP_TERMINAL_INPUTS: readonly LngMilpTerminalInputName[] = [
@@ -61,6 +67,9 @@ export interface LngMilpTerminalPanelInput {
   readonly initialTankMwh: number;
   readonly maxSendoutMwhPerDay: number;
   readonly handEntered: readonly LngMilpTerminalInputName[];
+  /** Whole days a call holds the berth, from the terminal's slot length; null sends none. */
+  readonly berthTurnaroundDays: number | null;
+  readonly berthTurnaroundHandEntered: boolean;
   /** Gas-day offsets open for berthing; null sends none (every day is open). */
   readonly availableArrivalDays: readonly number[] | null;
   /** The trader typed the arrival days instead of taking the sea forecast's. */
@@ -175,7 +184,7 @@ export interface ResolvedTerminals {
 export function resolveTerminals(
   held: readonly LngMilpHeldTerminalDTO[],
   chosenIds: readonly string[],
-  typed: Readonly<Record<string, Partial<Record<LngMilpTerminalInputName, string>>>>,
+  typed: Readonly<Record<string, Partial<Record<LngMilpTypedInputName, string>>>>,
   typedArrivalDays: Readonly<Record<string, string>> = {},
 ): ResolvedTerminals {
   const terminals: LngMilpTerminalPanelInput[] = [];
@@ -199,6 +208,15 @@ export function resolveTerminals(
       values[name] = resolved.value as number;
       if (resolved.handEntered) handEntered.push(name);
     }
+    // The turnaround is optional: held, typed, or not sent (the optimizer's default applies).
+    const turnaround = resolveTerminalInput(
+      record.inputs.berth_turnaround_days,
+      typed[id]?.berth_turnaround_days,
+    );
+    const turnaroundUsable =
+      turnaround.value === null ||
+      (Number.isInteger(turnaround.value) && turnaround.value >= 1 && turnaround.value <= 14);
+    if (!turnaroundUsable) gaps.push(`${record.name}: berth_turnaround_days`);
     const arrival = resolveArrivalDays(record.inputs.available_arrival_days, typedArrivalDays[id]);
     if (arrival.invalid) gaps.push(`${record.name}: available_arrival_days`);
     if (gaps.length > 0) {
@@ -214,6 +232,8 @@ export function resolveTerminals(
       initialTankMwh: values.initial_tank_mwh as number,
       maxSendoutMwhPerDay: values.max_sendout_mwh_per_day as number,
       handEntered,
+      berthTurnaroundDays: turnaround.value,
+      berthTurnaroundHandEntered: turnaround.handEntered && turnaround.value !== null,
       availableArrivalDays: arrival.days,
       arrivalDaysHandEntered: arrival.handEntered,
     });
@@ -234,6 +254,9 @@ export function buildLngMilpRequest(inputs: LngMilpPanelInputs): LngMilpOptimize
       if (terminal.handEntered.includes(name)) {
         handEntered.push(`terminals[${terminal.terminalId}].${name}`);
       }
+    }
+    if (terminal.berthTurnaroundHandEntered) {
+      handEntered.push(`terminals[${terminal.terminalId}].berth_turnaround_days`);
     }
     if (terminal.arrivalDaysHandEntered) {
       handEntered.push(`terminals[${terminal.terminalId}].available_arrival_days`);
@@ -265,6 +288,9 @@ export function buildLngMilpRequest(inputs: LngMilpPanelInputs): LngMilpOptimize
       tank_capacity_mwh: terminal.tankCapacityMwh,
       initial_tank_mwh: terminal.initialTankMwh,
       max_sendout_mwh_per_day: terminal.maxSendoutMwhPerDay,
+      ...(terminal.berthTurnaroundDays === null
+        ? {}
+        : { berth_turnaround_days: terminal.berthTurnaroundDays }),
       ...(terminal.availableArrivalDays === null
         ? {}
         : { available_arrival_days: [...terminal.availableArrivalDays] }),

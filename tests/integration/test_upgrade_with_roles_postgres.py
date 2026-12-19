@@ -23,7 +23,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 
-from tests.support.synthetic_migrations import BASELINE
+from tests.support.synthetic_migrations import REAL_HEAD as BASELINE
 from tests.support.synthetic_migrations import synthetic_chain as synthetic_chain  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]

@@ -16,6 +16,7 @@ import {
   resolveTerminalInput,
   resolveTerminals,
   voyageKey,
+  type LngMilpTypedInputName,
   type LngMilpVoyagePanelInput,
 } from "@/app/model/lngMilpRequest";
 import { displayNumber } from "@/app/time/displayTime";
@@ -36,7 +37,7 @@ interface LngMilpFrontierSectionProps {
   readonly cargoes?: readonly LngMilpBoardCargoSummary[];
 }
 
-type TypedValues = Record<string, Partial<Record<LngMilpTerminalInputName, string>>>;
+type TypedValues = Record<string, Partial<Record<LngMilpTypedInputName, string>>>;
 type VoyageEdits = Record<string, { days?: string; cost?: string }>;
 
 function num(raw: string): number | null {
@@ -69,7 +70,7 @@ function TerminalInput({
 }: {
   readonly t: Translate;
   readonly terminalId: string;
-  readonly name: LngMilpTerminalInputName;
+  readonly name: LngMilpTypedInputName;
   readonly held: LngMilpHeldInputDTO;
   readonly typed: string | undefined;
   readonly onType: (text: string | undefined) => void;
@@ -201,7 +202,7 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
     setError(null);
   }
 
-  function typeInput(terminalId: string, name: LngMilpTerminalInputName, text: string | undefined): void {
+  function typeInput(terminalId: string, name: LngMilpTypedInputName, text: string | undefined): void {
     setTyped((current) => {
       const next = { ...(current[terminalId] ?? {}) };
       if (text === undefined) delete next[name];
@@ -356,6 +357,14 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
                 onType={(text) => typeInput(terminal.terminal_id, name, text)}
               />
             ))}
+            <TerminalInput
+              t={t}
+              terminalId={terminal.terminal_id}
+              name="berth_turnaround_days"
+              held={terminal.inputs.berth_turnaround_days}
+              typed={typed[terminal.terminal_id]?.berth_turnaround_days}
+              onType={(text) => typeInput(terminal.terminal_id, "berth_turnaround_days", text)}
+            />
             <LngMilpArrivalDays
               t={t}
               terminalId={terminal.terminal_id}

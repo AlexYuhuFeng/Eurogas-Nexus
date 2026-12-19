@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -157,12 +156,3 @@ def store_run(
                 )
             )
     return out
-
-
-def set_firm_limits(session: Session, key: str, **limits: Any) -> None:
-    from eurogas_nexus.db.models.research import CanonicalEntityRecord
-    from eurogas_nexus.db.repositories.ecmwf_scalar_forecasts import entity_id_for
-
-    entity = session.get(CanonicalEntityRecord, entity_id_for(key))
-    entity.metadata_json = {**(entity.metadata_json or {}), "berthing_limits": limits}
-    session.flush()

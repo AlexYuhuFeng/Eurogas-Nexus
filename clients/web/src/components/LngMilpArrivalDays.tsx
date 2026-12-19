@@ -43,8 +43,8 @@ export function LngMilpArrivalDays({
         ? t("quant.lng_milp.basis_indicative")
         : null;
   const closed: LngMilpArrivalDayDTO[] = detail?.days.filter((day) => day.closed) ?? [];
-  const wavesOnLand = detail?.days.some((day) => day.wave_state === "land_cell") ?? false;
-  const newestRun = detail?.days.map((day) => day.run_issued_at_utc).filter(Boolean).sort().pop();
+  const wavesOnLand = detail?.days.some((day) => day.forecast?.wave_state === "land_cell") ?? false;
+  const rules = detail?.rules ?? null;
   return (
     <span
       className="decision-assessment-field"
@@ -64,7 +64,7 @@ export function LngMilpArrivalDays({
       {mark && <span className="muted" data-milp-mark={mark}>{mark}</span>}
       <Fold
         quiet
-        summary={t("quant.lng_milp.weather")}
+        summary={t("quant.lng_milp.terminal_notices")}
         meta={
           detail === null
             ? undefined
@@ -73,9 +73,8 @@ export function LngMilpArrivalDays({
               : t("quant.lng_milp.weather_none_closed")
         }
       >
-        {detail === null ? (
-          <p className="muted">{held.reason}</p>
-        ) : (
+        {held.basis === "missing" && <p className="muted">{held.reason}</p>}
+        {detail !== null && (
           <>
             {closed.length > 0 && (
               <ul data-milp-weather-closed>
@@ -86,33 +85,44 @@ export function LngMilpArrivalDays({
                 ))}
               </ul>
             )}
-            {detail.not_forecast_days.length > 0 && (
+            {detail.notices_not_closing.length > 0 && (
               <p className="muted">
-                {t("quant.lng_milp.weather_not_forecast", {
-                  days: formatDayList(detail.not_forecast_days),
+                {t("quant.lng_milp.notices_not_closing", {
+                  ids: detail.notices_not_closing.map((item) => item.message_id).join(", "),
                 })}
               </p>
             )}
+            {detail.window_note && <p className="muted">{detail.window_note}</p>}
+            {(detail.not_forecast_days?.length ?? 0) > 0 && (
+              <p className="muted">
+                {t("quant.lng_milp.weather_not_forecast", {
+                  days: formatDayList(detail.not_forecast_days ?? []),
+                })}
+              </p>
+            )}
+            {detail.forecast_information_only && (
+              <p className="muted">{t("quant.lng_milp.forecast_information_only")}</p>
+            )}
             {wavesOnLand && <p className="muted">{t("quant.lng_milp.weather_wave_land")}</p>}
             <ul>
-              <li>
-                {detail.limits.basis === "firm"
-                  ? t("quant.lng_milp.weather_limits_firm", {
-                      wind: detail.limits.wind_kn,
-                      wave: detail.limits.wave_hs_m,
-                      source: detail.limits.source ?? "",
-                    })
-                  : t("quant.lng_milp.weather_limits_assumed", {
-                      wind: detail.limits.wind_kn,
-                      wave: detail.limits.wave_hs_m,
-                    })}
-              </li>
-              {detail.limits.basis !== "firm" && <li>{detail.limits.basis_text}</li>}
-              <li>{t("quant.lng_milp.weather_position", { source: detail.position.source })}</li>
-              {newestRun && <li>{t("quant.lng_milp.weather_run", { run: newestRun })}</li>}
+              {rules ? (
+                <li data-milp-rules>
+                  {t("quant.lng_milp.rules_line", {
+                    title: rules.document_title,
+                    status: t(`quant.lng_milp.rules_${rules.review_status === "REVIEWED" ? "reviewed" : "unreviewed"}`),
+                    due: rules.review_due_on,
+                  })}
+                  {rules.review_overdue && ` ${t("quant.lng_milp.rules_overdue")}`}
+                </li>
+              ) : (
+                <li>{t("quant.lng_milp.rules_none")}</li>
+              )}
+              {detail.position && (
+                <li>{t("quant.lng_milp.weather_position", { source: detail.position.source })}</li>
+              )}
               <li>{held.source}</li>
-              <li>{detail.modification_notice}</li>
-              <li data-milp-attribution>{detail.attribution}</li>
+              {detail.modification_notice && <li>{detail.modification_notice}</li>}
+              {detail.attribution && <li data-milp-attribution>{detail.attribution}</li>}
             </ul>
           </>
         )}

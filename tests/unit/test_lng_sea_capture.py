@@ -94,8 +94,8 @@ def test_a_run_is_captured_for_every_placeable_terminal_and_read_back(session) -
     assert again["rows_inserted"] == 0 and again["rows_duplicate"] == report["rows_inserted"]
     rows = session.scalars(select(ForecastObservationRecord)).all()
     assert {r.provenance["attribution"] for r in rows} == {"ECMWF Open Data (CC BY 4.0)"}
-    field = sea.arrival_days_field(session, "gate-terminal", as_of=NOW, horizon_days=3)
-    days = {d["day"]: d for d in field["detail"]["days"]}
+    result = sea.forecast_days(session, "gate-terminal", as_of=NOW, horizon_days=3)
+    days = {d["day"]: d for d in result["days"]}
     assert days[0]["wave_state"] == "land_cell" and days[0]["status"] == "open"
     assert days[0]["wind_max_kn"] == pytest.approx(4.0 * sea.KNOTS_PER_MS * 2**0.5, abs=0.1)
 
@@ -108,8 +108,7 @@ def test_a_run_not_yet_published_is_reported_not_stored(session) -> None:
     )
     assert report["fields_stored"] == 0 and report["not_published"] is True
     assert session.scalars(select(ForecastObservationRecord)).all() == []
-    field = sea.arrival_days_field(session, "gate-terminal", as_of=NOW, horizon_days=3)
-    assert field["basis"] == "missing"
+    assert sea.forecast_days(session, "gate-terminal", as_of=NOW, horizon_days=3) is None
 
 
 def test_steps_and_candidate_runs() -> None:
