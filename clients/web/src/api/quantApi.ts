@@ -80,18 +80,74 @@ export interface LngMilpHeldInputDTO {
   detail: Record<string, unknown>;
 }
 
+/** The sixth input is a list of gas-day offsets, not a number: its name is `available_arrival_days`. */
+export type LngMilpArrivalDaysName = "available_arrival_days";
+
+/** One gas day of the horizon as the sea forecast at the terminal's approach judges it. */
+export interface LngMilpArrivalDayDTO {
+  /** Offset from the gas day that contains `as_of`. */
+  day: number;
+  gas_day: string;
+  /** `not_forecast`: no stored forecast reaches the day; it stays open and is not assessed. */
+  status: "open" | "closed" | "not_forecast";
+  closed: boolean;
+  wind_max_kn: number | null;
+  wave_max_m: number | null;
+  /** `land_cell`: the wave model has no value at the point (land): judged on wind alone. */
+  wave_state: "assessed" | "land_cell" | "not_stored" | null;
+  reason: string | null;
+  run_issued_at_utc: string | null;
+  steps_h: [number, number] | null;
+  steps_used: number;
+  grid_cell: { latitude: number | null; longitude: number | null; distance_km: number | null } | null;
+}
+
+export interface LngMilpArrivalDaysDetailDTO {
+  horizon_days: number;
+  limits: {
+    wind_kn: number;
+    wave_hs_m: number;
+    /** `firm`: the firm's own limits for the terminal; `default_assumption`: not the terminal's rule. */
+    basis: "firm" | "default_assumption";
+    basis_text: string;
+    source: string | null;
+    as_of: string | null;
+  };
+  position: { latitude: number; longitude: number; source: string; point_id: string };
+  days: LngMilpArrivalDayDTO[];
+  closed_days: number[];
+  not_forecast_days: number[];
+  /** CC-BY-4.0 attribution that travels with every value taken from ECMWF Open Data. */
+  attribution: string;
+  modification_notice: string;
+}
+
+/** The days open for berthing (`value`), with the sea forecast behind each day in `detail`. */
+export interface LngMilpHeldArrivalDaysDTO {
+  value: number[] | null;
+  unit: string;
+  basis: LngMilpInputBasis;
+  source: string | null;
+  as_of: string | null;
+  reason: string | null;
+  detail: LngMilpArrivalDaysDetailDTO | Record<string, never>;
+}
+
 export interface LngMilpHeldTerminalDTO {
   terminal_id: string;
   name: string;
   hub: string;
   country: string | null;
-  inputs: Record<LngMilpTerminalInputName, LngMilpHeldInputDTO>;
+  inputs: Record<LngMilpTerminalInputName, LngMilpHeldInputDTO> & {
+    available_arrival_days: LngMilpHeldArrivalDaysDTO;
+  };
 }
 
 export interface LngMilpTerminalInputsDTO {
   as_of: string;
   arrival_month: string;
   cargo_mwh: number;
+  horizon_days: number;
   terminals: LngMilpHeldTerminalDTO[];
   notes: string[];
 }

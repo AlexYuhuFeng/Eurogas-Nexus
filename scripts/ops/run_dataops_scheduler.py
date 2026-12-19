@@ -154,6 +154,7 @@ _SCRIPT_COMMANDS = {
 # outside the baseline customer-image scheduled source registry.
 _SUPPLEMENTAL_SCRIPT_COMMANDS = {
     "src-ecmwf": ("ingest_ecmwf_forecasts.py", "--commit", "--json"),
+    "src-ecmwf-sea": ("ingest_ecmwf_sea.py", "--commit", "--json"),
     "src-gie-facilities": ("ingest_gie_facilities.py", "--commit", "--json"),
     "src-lng-tariffs": ("refresh_lng_terminal_tariffs.py", "--commit", "--json"),
 }

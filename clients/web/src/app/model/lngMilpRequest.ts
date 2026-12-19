@@ -4,7 +4,9 @@
  *
  * The terminals come from `GET /api/lng/milp/terminal-inputs`: each of the five inputs (hub price,
  * regas tariff, tank capacity, starting tank, send-out cap) is a held value with its source, or
- * missing with the reason. The trader picks terminals from that list, may override any value, and
+ * missing with the reason. The sixth, `available_arrival_days`, is the list of gas days the sea
+ * forecast leaves open for berthing; it is sent as held and named in `hand_entered` only when the
+ * trader overrides it. The trader picks terminals from that list, may override any value, and
  * types the ones the product does not hold. Every value that is typed or overridden is named in
  * `hand_entered`, which the API echoes in its result, so the result states which inputs were
  * entered by hand. Voyage options are not sourced from a record yet: they are editable and always
@@ -16,6 +18,7 @@
  */
 
 import type {
+  LngMilpHeldArrivalDaysDTO,
   LngMilpHeldInputDTO,
   LngMilpHeldTerminalDTO,
   LngMilpOptimizeRequestDTO,
@@ -34,7 +37,8 @@ export const LNG_MILP_TERMINAL_INPUTS: readonly LngMilpTerminalInputName[] = [
 /** The cargo defaults the panel sends (not held in any record, so named as entered by hand). */
 const CARGO_BOIL_OFF_PER_DAY = 0.0012;
 const CARGO_DEMURRAGE_EUR_PER_DAY = 75000;
-const HORIZON_DAYS = 28;
+export const LNG_MILP_HORIZON_DAYS = 28;
+const HORIZON_DAYS = LNG_MILP_HORIZON_DAYS;
 
 export type LngMilpSpeedMode = "normal" | "fast";
 
@@ -57,6 +61,10 @@ export interface LngMilpTerminalPanelInput {
   readonly initialTankMwh: number;
   readonly maxSendoutMwhPerDay: number;
   readonly handEntered: readonly LngMilpTerminalInputName[];
+  /** Gas-day offsets open for berthing; null sends none (every day is open). */
+  readonly availableArrivalDays: readonly number[] | null;
+  /** The trader typed the arrival days instead of taking the sea forecast's. */
+  readonly arrivalDaysHandEntered: boolean;
 }
 
 export interface LngMilpPanelInputs {
@@ -104,6 +112,59 @@ export function resolveTerminalInput(
   return { value, handEntered: heldValue === null || value !== heldValue };
 }
 
+/** `0-3, 5` as the offsets 0,1,2,3,5; null when the text is not a list of days inside the horizon. */
+export function parseDayList(text: string, horizon: number = HORIZON_DAYS): number[] | null {
+  const days = new Set<number>();
+  for (const part of text.split(/[,;\s]+/).filter((item) => item !== "")) {
+    const match = /^(\d+)(?:-(\d+))?$/.exec(part);
+    if (!match) return null;
+    const from = Number(match[1]);
+    const to = match[2] === undefined ? from : Number(match[2]);
+    if (to < from || to >= horizon) return null;
+    for (let day = from; day <= to; day += 1) days.add(day);
+  }
+  return days.size === 0 ? null : [...days].sort((a, b) => a - b);
+}
+
+/** The offsets as the shortest list of ranges: `[0,1,2,4]` is `0-2, 4`. */
+export function formatDayList(days: readonly number[]): string {
+  const parts: string[] = [];
+  for (let i = 0; i < days.length; i += 1) {
+    let j = i;
+    while (j + 1 < days.length && days[j + 1] === days[j] + 1) j += 1;
+    parts.push(j > i ? `${days[i]}-${days[j]}` : String(days[i]));
+    i = j;
+  }
+  return parts.join(", ");
+}
+
+export interface ResolvedArrivalDays {
+  readonly days: number[] | null;
+  readonly handEntered: boolean;
+  /** The trader typed something that is not a list of days inside the horizon. */
+  readonly invalid: boolean;
+}
+
+/**
+ * The arrival days a terminal takes: the typed list, else the sea forecast's open days. A terminal
+ * with no forecast sends none (every day open). A typed list equal to the held one is not an
+ * override.
+ */
+export function resolveArrivalDays(
+  held: LngMilpHeldArrivalDaysDTO | undefined,
+  typed: string | undefined,
+  horizon: number = HORIZON_DAYS,
+): ResolvedArrivalDays {
+  const heldDays = held && held.basis !== "missing" && held.value !== null ? held.value : null;
+  const text = typed?.trim() ?? "";
+  if (text === "") return { days: heldDays, handEntered: false, invalid: false };
+  const days = parseDayList(text, horizon);
+  if (days === null) return { days: null, handEntered: true, invalid: true };
+  const same =
+    heldDays !== null && heldDays.length === days.length && heldDays.every((day, i) => day === days[i]);
+  return { days, handEntered: !same, invalid: false };
+}
+
 export interface ResolvedTerminals {
   readonly terminals: LngMilpTerminalPanelInput[];
   /** `terminal: input` pairs that have neither a held nor a typed usable value. */
@@ -115,6 +176,7 @@ export function resolveTerminals(
   held: readonly LngMilpHeldTerminalDTO[],
   chosenIds: readonly string[],
   typed: Readonly<Record<string, Partial<Record<LngMilpTerminalInputName, string>>>>,
+  typedArrivalDays: Readonly<Record<string, string>> = {},
 ): ResolvedTerminals {
   const terminals: LngMilpTerminalPanelInput[] = [];
   const unfilled: string[] = [];
@@ -137,6 +199,8 @@ export function resolveTerminals(
       values[name] = resolved.value as number;
       if (resolved.handEntered) handEntered.push(name);
     }
+    const arrival = resolveArrivalDays(record.inputs.available_arrival_days, typedArrivalDays[id]);
+    if (arrival.invalid) gaps.push(`${record.name}: available_arrival_days`);
     if (gaps.length > 0) {
       unfilled.push(...gaps);
       continue;
@@ -150,6 +214,8 @@ export function resolveTerminals(
       initialTankMwh: values.initial_tank_mwh as number,
       maxSendoutMwhPerDay: values.max_sendout_mwh_per_day as number,
       handEntered,
+      availableArrivalDays: arrival.days,
+      arrivalDaysHandEntered: arrival.handEntered,
     });
   }
   return { terminals, unfilled };
@@ -168,6 +234,9 @@ export function buildLngMilpRequest(inputs: LngMilpPanelInputs): LngMilpOptimize
       if (terminal.handEntered.includes(name)) {
         handEntered.push(`terminals[${terminal.terminalId}].${name}`);
       }
+    }
+    if (terminal.arrivalDaysHandEntered) {
+      handEntered.push(`terminals[${terminal.terminalId}].available_arrival_days`);
     }
   }
   for (const voyage of inputs.voyages) {
@@ -196,6 +265,9 @@ export function buildLngMilpRequest(inputs: LngMilpPanelInputs): LngMilpOptimize
       tank_capacity_mwh: terminal.tankCapacityMwh,
       initial_tank_mwh: terminal.initialTankMwh,
       max_sendout_mwh_per_day: terminal.maxSendoutMwhPerDay,
+      ...(terminal.availableArrivalDays === null
+        ? {}
+        : { available_arrival_days: [...terminal.availableArrivalDays] }),
     })),
     voyage_options: inputs.voyages.map((voyage) => ({
       cargo_id: cargoId,

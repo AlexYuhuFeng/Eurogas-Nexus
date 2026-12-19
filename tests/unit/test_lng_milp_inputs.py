@@ -158,7 +158,10 @@ def test_a_terminal_with_every_source_present_is_prefilled_with_provenance(sessi
         assert inputs[name]["detail"]["freshness"] == "live"
         assert inputs[name]["detail"]["research_only"] is True
     assert "ENTSOG" in inputs["max_sendout_mwh_per_day"]["source"]
-    for field in inputs.values():
+    for name, field in inputs.items():
+        if name == "available_arrival_days":  # no sea forecast is stored in this test
+            assert field["basis"] == "missing" and field["reason"]
+            continue
         assert field["reason"] is None and field["as_of"]
 
 

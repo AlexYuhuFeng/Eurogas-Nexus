@@ -40,6 +40,7 @@ from eurogas_nexus.domain.research.weather_demand import (
     RegionLocationWeight,
     WeatherDemandInputError,
 )
+from eurogas_nexus.ingestion.ecmwf_open_data import ECMWF_ATTRIBUTION
 
 
 def get_session_factory():
@@ -53,7 +54,7 @@ def get_session_factory():
 router = APIRouter(tags=["weather"])
 
 _SOURCE = "ECMWF_OPEN_DATA"
-_ATTRIBUTION = "ECMWF Open Data (CC BY 4.0)"
+_ATTRIBUTION = ECMWF_ATTRIBUTION
 _DEFAULT_LIMIT = 100
 _MAX_LIMIT = 256
 _DEGREE_DAY_MAX_ROWS = 256

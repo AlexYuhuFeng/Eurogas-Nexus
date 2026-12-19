@@ -1270,10 +1270,18 @@ def lng_milp_terminal_inputs(
         le=5_000_000,
         description="The cargo's MWh: the regas charge is stated per MWh of this cargo.",
     ),
+    horizon_days: int = Query(
+        30,
+        ge=1,
+        le=120,
+        description="The MILP horizon: the arrival days are judged for gas days 0..horizon-1, "
+        "day 0 the gas day containing as_of.",
+    ),
 ) -> dict:
     """The terminals the desk can choose for the MILP panel, with each input the product holds.
 
-    Per terminal: hub price, regas tariff, tank capacity, starting tank and send-out cap, each
+    Per terminal: hub price, regas tariff, tank capacity, starting tank, send-out cap and the
+    arrival days open for berthing by the sea forecast, each
     ``{value, unit, basis (held | indicative | missing), source, as_of, reason}``. A value the
     product does not hold is missing with the reason, never estimated. Advisory only (Rule 8).
     """
@@ -1299,6 +1307,7 @@ def lng_milp_terminal_inputs(
                 entitled=lambda rows: list(filter_rows(request, rows)),
                 arrival_month=arrival_month,
                 cargo_mwh=cargo_mwh,
+                horizon_days=horizon_days,
             )
         except sqlalchemy_error as exc:
             raise _db_unavailable(exc) from exc

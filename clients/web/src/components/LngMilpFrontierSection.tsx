@@ -11,6 +11,7 @@ import { extractHubPrices } from "@/app/model/curvePaste";
 import {
   buildLngMilpRequest,
   defaultVoyages,
+  LNG_MILP_HORIZON_DAYS,
   LNG_MILP_TERMINAL_INPUTS,
   resolveTerminalInput,
   resolveTerminals,
@@ -20,6 +21,7 @@ import {
 import { displayNumber } from "@/app/time/displayTime";
 import { plainDecimal } from "@/app/time/valueFormat";
 import { Button, DataGrid, EvidenceBlock, Fold, RecordPicker, type RecordOption } from "@/components/ui";
+import { LngMilpArrivalDays } from "@/components/LngMilpArrivalDays";
 import { ManualInputsNote } from "@/components/ui/ManualInputsNote";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -132,6 +134,7 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
   const [heldError, setHeldError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const [typed, setTyped] = useState<TypedValues>({});
+  const [typedDays, setTypedDays] = useState<Record<string, string>>({});
   const [voyageEdits, setVoyageEdits] = useState<VoyageEdits>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -145,7 +148,9 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       getLngMilpTerminalInputs(
-        cargoMwh !== null && cargoMwh > 0 ? { cargoMwh } : {},
+        cargoMwh !== null && cargoMwh > 0
+          ? { cargoMwh, horizonDays: LNG_MILP_HORIZON_DAYS }
+          : { horizonDays: LNG_MILP_HORIZON_DAYS },
         { signal: controller.signal },
       )
         .then((response) => {
@@ -205,6 +210,15 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
     });
   }
 
+  function typeArrivalDays(terminalId: string, text: string | undefined): void {
+    setTypedDays((current) => {
+      const next = { ...current };
+      if (text === undefined) delete next[terminalId];
+      else next[terminalId] = text;
+      return next;
+    });
+  }
+
   function applyPastedHubPrices(): void {
     const parsed = extractHubPrices(pasteText);
     const targets = chosenTerminals.filter((terminal) => parsed.pricesByHub[terminal.hub] !== undefined);
@@ -240,7 +254,7 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
       setError(t("quant.lng_milp.choose_terminals"));
       return;
     }
-    const resolved = resolveTerminals(heldTerminals, chosen, typed);
+    const resolved = resolveTerminals(heldTerminals, chosen, typed, typedDays);
     if (resolved.unfilled.length > 0) {
       setError(t("quant.lng_milp.fill_inputs", { inputs: resolved.unfilled.join("; ") }));
       return;
@@ -342,6 +356,13 @@ export function LngMilpFrontierSection({ t, cargoes = [] }: LngMilpFrontierSecti
                 onType={(text) => typeInput(terminal.terminal_id, name, text)}
               />
             ))}
+            <LngMilpArrivalDays
+              t={t}
+              terminalId={terminal.terminal_id}
+              held={terminal.inputs.available_arrival_days}
+              typed={typedDays[terminal.terminal_id]}
+              onType={(text) => typeArrivalDays(terminal.terminal_id, text)}
+            />
           </div>
         </fieldset>
       ))}

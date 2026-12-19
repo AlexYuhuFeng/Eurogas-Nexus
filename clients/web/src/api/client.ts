@@ -940,12 +940,13 @@ export async function fetchWeatherForecasts(
 
 /** The terminals the product holds for the MILP panel, each input with its source (`GET /api/lng/milp/terminal-inputs`). */
 export async function getLngMilpTerminalInputs(
-  query: { cargoMwh?: number; arrivalMonth?: string } = {},
+  query: { cargoMwh?: number; arrivalMonth?: string; horizonDays?: number } = {},
   options: ApiRequestOptions = {},
 ): Promise<ApiResponse<LngMilpTerminalInputsDTO>> {
   const params: Record<string, string> = {};
   if (query.cargoMwh !== undefined) params.cargo_mwh = String(query.cargoMwh);
   if (query.arrivalMonth) params.arrival_month = query.arrivalMonth;
+  if (query.horizonDays !== undefined) params.horizon_days = String(query.horizonDays);
   return get<LngMilpTerminalInputsDTO>("/lng/milp/terminal-inputs", params, options);
 }
 
