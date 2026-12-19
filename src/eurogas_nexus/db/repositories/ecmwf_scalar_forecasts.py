@@ -8,10 +8,11 @@ so no table or migration is added (AGENTS.md rule 5).
 
 Two rules the 2 m path does not need:
 
-* A cell the provider marks missing (the wave fields over land) is **never stored as a value**.
-  It is stored as a marker row (``quality_state = CELL_MISSING``, value ``MISSING_VALUE`` which
-  no field can take) so a reader can tell "the nearest cell is land" from "not captured yet";
-  every reader keeps only ``quality_state = FORECAST``.
+* A cell the provider marks missing (the wave fields over land) gets **no row at all**: nothing
+  in ``forecast_observations`` can be read as a value for it. The fact is recorded in the
+  provenance of the same terminal's 10u row for that run and step (``wave_cells``: parameter,
+  state ``land``, the cell), so a reader can tell "the nearest cell is land" from "not captured
+  yet". Capture stores 10u first for that reason.
 * The grid cell the value came from (its latitude, longitude and distance from the requested
   point) is recorded on every row: the wave grid is the coarser one, and a point is only as good
   as its cell.
@@ -29,6 +30,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -66,10 +68,8 @@ from eurogas_nexus.ingestion.ecmwf_open_data import (
 RECORD_SCHEMA = "ecmwf-open-data-scalar-observation/v1"
 METHOD_VERSION = "ecmwf-scalar-nearest-grid/v1"
 QUALITY_FORECAST = "FORECAST"
-QUALITY_CELL_MISSING = "CELL_MISSING"
-#: Stored as the value of a marker row. Below every registered field's minimum, so it is never a
-#: real value of one; readers must test ``quality_state``, not this number.
-MISSING_VALUE = -1.0
+WIND_ANCHOR = "10u"
+WAVE_FIELDS = frozenset({"swh", "mwd", "mwp"})
 ENTITY_TYPE = "LNG_APPROACH_POINT"
 
 #: The scalar fields persisted here, with the unit each is stored in (GRIB units are not
@@ -231,6 +231,7 @@ def append_ecmwf_scalar_forecast(
     mappings = _load_point_mappings(session, tuple(by_point))
     rows: list[ForecastObservationRecord] = []
     missing: list[str] = []
+    missing_cells: list[tuple[Any, SeriesDefinitionRecord]] = []
     for point in decoded.points:
         binding = by_point[point.point_id]
         series = series_by_id.get(binding.series_id)
@@ -252,6 +253,9 @@ def append_ecmwf_scalar_forecast(
             missing.append(point.point_id)
         elif not math.isfinite(point.value):
             raise EcmwfForecastValidationError("decoded value is not finite")
+        if point.value is None:
+            missing_cells.append((point, series))
+            continue
         rows.append(
             _row(
                 transport=transport,
@@ -288,6 +292,8 @@ def append_ecmwf_scalar_forecast(
             if pending:
                 session.add_all(pending)
                 session.flush()
+            for point, series in missing_cells:
+                _record_missing_cell(session, decoded, transport, point, series, valid_at)
     except IntegrityError as exc:
         raise EcmwfForecastConflict("database refused a conflicting scalar observation") from exc
     return EcmwfScalarInsertSummary(
@@ -298,6 +304,50 @@ def append_ecmwf_scalar_forecast(
         missing_points=tuple(missing),
         forecast_observation_ids=tuple(r.forecast_observation_id for r in rows),
     )
+
+
+def _record_missing_cell(
+    session: Session,
+    decoded: EcmwfDecodedScalarField,
+    transport: EcmwfField,
+    point: Any,
+    series: SeriesDefinitionRecord,
+    valid_at: datetime,
+) -> None:
+    """Say on the terminal's 10u row for this run and step that its wave cell is land."""
+
+    if decoded.parameter not in WAVE_FIELDS:
+        raise EcmwfForecastValidationError(
+            f"the provider marks a {decoded.parameter} cell missing, which a wind cell never is"
+        )
+    anchor = session.scalars(
+        select(ForecastObservationRecord).where(
+            ForecastObservationRecord.series_id == series_id_for_entity(series, WIND_ANCHOR),
+            ForecastObservationRecord.forecast_issued_at
+            == _explicit_utc(transport.run.issued_at_utc, "forecast_issued_at"),
+            ForecastObservationRecord.forecast_valid_start == valid_at,
+        )
+    ).first()
+    if anchor is None:
+        return  # no wind row to carry it: the reader then says "not stored", never "land"
+    provenance = dict(anchor.provenance or {})
+    cells = dict(provenance.get("wave_cells") or {})
+    cells[decoded.parameter] = {
+        "state": "land",
+        "reason": "the provider marks the nearest grid cell missing (land cell)",
+        "latitude": point.grid_latitude,
+        "longitude": point.grid_longitude,
+        "distance_km": point.distance_km,
+    }
+    provenance["wave_cells"] = cells
+    anchor.provenance = provenance
+    session.flush()
+
+
+def series_id_for_entity(series: SeriesDefinitionRecord, short_name: str) -> str:
+    """The sibling series (same terminal, another field) of a stored series."""
+
+    return series.series_id.rsplit(":", 1)[0] + ":" + short_name
 
 
 def _validate(transport: EcmwfField, decoded: EcmwfDecodedScalarField) -> EcmwfFieldSpec:
@@ -373,7 +423,6 @@ def _row(
 ) -> ForecastObservationRecord:
     run = transport.run
     request = run.request
-    missing = point.value is None
     identity = {
         "schema": RECORD_SCHEMA,
         "series_id": series.series_id,
@@ -395,13 +444,13 @@ def _row(
         forecast_valid_start=valid_at,
         forecast_valid_end=valid_at,
         horizon=f"{request.step_hours}h",
-        value=MISSING_VALUE if missing else float(point.value),
+        value=float(point.value),
         unit=STORED_UNITS[spec.short_name],
         source_system=SOURCE_SYSTEM,
         model_provider=MODEL_PROVIDER,
         available_at_utc=receipt,
         ingested_at_utc=ingested,
-        quality_state=QUALITY_CELL_MISSING if missing else QUALITY_FORECAST,
+        quality_state=QUALITY_FORECAST,
         provenance={
             "schema": RECORD_SCHEMA,
             "method_version": METHOD_VERSION,
@@ -409,10 +458,6 @@ def _row(
             "param_id": spec.param_id,
             "grib_units": decoded.units,
             "stream": spec.stream,
-            "value_is_missing": missing,
-            "missing_reason": (
-                "the provider marks the nearest grid cell missing (land cell)" if missing else None
-            ),
             "point_id": point.point_id,
             "requested": [point.requested_latitude, point.requested_longitude],
             "grid_cell": {
@@ -450,8 +495,8 @@ def _row(
 __all__ = [
     "ECMWF_ATTRIBUTION",
     "ENTITY_TYPE",
-    "MISSING_VALUE",
-    "QUALITY_CELL_MISSING",
+    "WAVE_FIELDS",
+    "WIND_ANCHOR",
     "QUALITY_FORECAST",
     "STORED_UNITS",
     "EcmwfScalarInsertSummary",

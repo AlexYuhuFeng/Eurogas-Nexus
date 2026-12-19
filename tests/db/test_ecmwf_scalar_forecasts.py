@@ -21,8 +21,6 @@ from eurogas_nexus.db.repositories.ecmwf_forecasts import (
     EcmwfForecastValidationError,
 )
 from eurogas_nexus.db.repositories.ecmwf_scalar_forecasts import (
-    MISSING_VALUE,
-    QUALITY_CELL_MISSING,
     QUALITY_FORECAST,
     STORED_UNITS,
     append_ecmwf_scalar_forecast,
@@ -95,24 +93,93 @@ def test_each_registered_field_is_stored_in_its_own_unit_and_series(session) -> 
         assert row.horizon == "6h"
 
 
-def test_a_land_cell_is_a_marker_never_a_value(session) -> None:
+def test_a_land_cell_has_no_row_and_is_recorded_on_the_wind_row(session) -> None:
+    _append(session, "10u", lambda _k, _s: 4.0)
     summary, _ = _append(session, "swh", lambda k, _s: None if k == "zeebrugge" else 1.5)
-    assert summary.missing_points == ("sea-zeebrugge",)
-    land = session.scalars(
+    assert summary.missing_points == ("sea-zeebrugge",) and summary.inserted == 1
+    assert session.scalars(
         select(ForecastObservationRecord).where(
             ForecastObservationRecord.series_id == series_id_for("zeebrugge", "swh")
         )
+    ).all() == []  # nothing in the table can be read as a value for a land cell
+    wind = session.scalars(
+        select(ForecastObservationRecord).where(
+            ForecastObservationRecord.series_id == series_id_for("zeebrugge", "10u")
+        )
     ).one()
-    assert land.quality_state == QUALITY_CELL_MISSING
-    assert land.value == MISSING_VALUE
-    assert land.provenance["value_is_missing"] is True
-    assert "land" in land.provenance["missing_reason"]
+    cell = wind.provenance["wave_cells"]["swh"]
+    assert cell["state"] == "land" and "land" in cell["reason"]
+    assert set(cell) >= {"latitude", "longitude", "distance_km"}
+    other = session.scalars(
+        select(ForecastObservationRecord).where(
+            ForecastObservationRecord.series_id == series_id_for("gate-terminal", "10u")
+        )
+    ).one()
+    assert "wave_cells" not in other.provenance
     sea = session.scalars(
         select(ForecastObservationRecord).where(
             ForecastObservationRecord.series_id == series_id_for("gate-terminal", "swh")
         )
     ).one()
     assert (sea.quality_state, sea.value) == (QUALITY_FORECAST, 1.5)
+    again, _ = _append(session, "swh", lambda k, _s: None if k == "zeebrugge" else 1.5)
+    assert (again.inserted, again.duplicates) == (0, 1)
+
+
+def test_the_research_forecast_listing_never_shows_a_land_cell(session) -> None:
+    _append(session, "10u", lambda _k, _s: 4.0)
+    _append(session, "swh", lambda k, _s: None if k == "zeebrugge" else 1.5)
+    session.commit()
+    from contextlib import contextmanager
+    from unittest.mock import patch
+
+    from eurogas_nexus.api.routes.public import research_data
+
+    @contextmanager
+    def same_session():
+        yield session
+
+    with patch.object(research_data, "_session", same_session):
+        listed = research_data.list_external_forecasts(
+            None, series_id=None, entity_id=None, model_provider=None, limit=500
+        )["data"]
+    swh = [i for i in listed if i["series_id"].endswith(":swh")]
+    assert [i["series_id"] for i in swh] == [series_id_for("gate-terminal", "swh")]
+    assert all(i["p50"] > 0 for i in listed)  # no sentinel or zero stands in for a land cell
+    assert not any(
+        "zeebrugge" in i["series_id"] and i["series_id"].endswith(":swh") for i in listed
+    )
+
+
+def test_sea_rows_never_enter_a_2t_read(session) -> None:
+    from eurogas_nexus.db.repositories.ecmwf_forecast_reads import read_ecmwf_forecasts
+
+    _append(session, "10u", lambda _k, _s: 4.0)
+    _append(session, "swh", lambda _k, _s: 1.5)
+    session.commit()
+    valid = datetime(2026, 12, 19, 6, tzinfo=UTC)
+    issued = datetime(2026, 12, 18, tzinfo=UTC)
+    two_t = ForecastObservationRecord(
+        forecast_observation_id="ecmwf-2t-row", series_id="series-2t", entity_id="entity-2t",
+        forecast_issued_at=issued, forecast_valid_start=valid, forecast_valid_end=valid,
+        horizon="30h", value=4.5, unit="degC", source_system="ECMWF_OPEN_DATA",
+        model_provider="ECMWF", available_at_utc=RECEIPT, ingested_at_utc=RECEIPT,
+        provenance={}, quality_state="FORECAST",
+    )
+    session.add(two_t)
+    session.commit()
+    ids = ["series-2t", *(series_id_for(k, p) for k in TERMINALS for p in STORED_UNITS)]
+    entities = ["entity-2t", *(f"lng-approach:{k}" for k in TERMINALS)]
+    # Even when a caller names the sea series and entities explicitly, the 2t read's degC filter
+    # keeps every sea row out; with no sea rows present it returns exactly the same (nothing).
+    rows = read_ecmwf_forecasts(
+        session, ids, entities, datetime(2026, 12, 19, tzinfo=UTC),
+        datetime(2026, 12, 17, tzinfo=UTC), datetime(2026, 12, 20, tzinfo=UTC), 100,
+    )
+    assert [r.forecast_observation_id for r in rows] == ["ecmwf-2t-row"]
+    everything = session.scalars(select(ForecastObservationRecord)).all()
+    sea_units = {r.unit for r in everything if r.forecast_observation_id != "ecmwf-2t-row"}
+    assert sea_units == {"m/s", "m"}
 
 
 def test_a_calm_zero_is_a_real_value_not_missing(session) -> None:

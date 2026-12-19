@@ -36,7 +36,6 @@ from eurogas_nexus.application.lng_milp_inputs import (
 )
 from eurogas_nexus.db.repositories.ecmwf_scalar_forecasts import (
     ENTITY_TYPE,
-    QUALITY_CELL_MISSING,
     QUALITY_FORECAST,
     entity_id_for,
     point_id_for,
@@ -241,7 +240,9 @@ def _day(
             if "swh" in entry and entry["swh"][1] == QUALITY_FORECAST
         ]
         wave_missing = any(
-            "swh" in entry and entry["swh"][1] == QUALITY_CELL_MISSING for entry in steps.values()
+            (entry["10u"][2].provenance or {}).get("wave_cells", {}).get("swh", {}).get("state")
+            == "land"
+            for entry in steps.values()
         )
         wave = max(waves) if waves else None
         reasons: list[str] = []
